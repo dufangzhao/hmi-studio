@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hmi.Runtime" />
+    <EmbeddedResource Include="../../schemas/*.schema.json" LogicalName="%(Filename)%(Extension)" />
+    <PackageReference Include="JsonSchema.Net" Version="7.4.0" />
+  </ItemGroup>
+</Project>

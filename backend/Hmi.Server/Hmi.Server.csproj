@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Hmi.Core/Hmi.Core.csproj" />
+    <ProjectReference Include="../Hmi.Runtime/Hmi.Runtime.csproj" />
+    <ProjectReference Include="../Hmi.Storage/Hmi.Storage.csproj" />
+  </ItemGroup>
+</Project>
