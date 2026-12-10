@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HMI Widget Manifest",
+  "description": "可注册控件的渲染、编辑、变量槽位和电气拓扑元数据。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "id", "version", "name", "category", "renderKind", "defaultSize",
+    "resizable", "rotatable", "propsSchema", "tagSlots", "ports", "topology", "themeTokens"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1, "description": "控件版本。" },
+    "name": { "type": "string", "minLength": 1 },
+    "category": { "enum": ["electrical", "display", "equipment", "annotation"] },
+    "renderKind": { "enum": ["svg", "image-overlay", "composite"] },
+    "defaultSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "resizable": { "type": "boolean" },
+    "rotatable": { "type": "boolean" },
+    "dynamicPorts": { "type": "boolean", "default": false, "description": "母线可按 portCount、portOffsets 或连线引用生成 p1..pN。" },
+    "propsSchema": {
+      "type": "object",
+      "description": "属性名到属性描述的映射，用于生成编辑面板。",
+      "additionalProperties": { "$ref": "#/$defs/prop" }
+    },
+    "tagSlots": {
+      "type": "object",
+      "description": "绑定槽位名到槽位描述的映射。",
+      "additionalProperties": { "$ref": "#/$defs/slot" }
+    },
+    "dynamicSlots": {
+      "type": "object",
+      "description": "正则表达式到可选槽位描述的映射，例如 ^temp[1-6]$。静态槽位优先，否则槽位名须恰好匹配一个模式。",
+      "propertyNames": { "format": "regex" },
+      "additionalProperties": {
+        "$ref": "#/$defs/slot",
+        "properties": { "required": { "const": false } }
+      }
+    },
+    "ports": { "type": "array", "items": { "$ref": "#/$defs/port" } },
+    "topology": { "$ref": "#/$defs/topology" },
+    "faceplate": { "type": ["string", "null"], "minLength": 1, "description": "默认 Faceplate ID，例如 switch-control。" },
+    "themeTokens": {
+      "type": "array",
+      "description": "控件使用的 CSS 主题 Token。",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "prop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title"],
+      "properties": {
+        "type": { "enum": ["string", "number", "boolean", "enum", "color", "asset", "array", "object"] },
+        "title": { "type": "string", "minLength": 1 },
+        "default": { "description": "与属性类型一致的默认值。" },
+        "options": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "enum": ["string", "enum", "color", "asset"] } } },
+          "then": { "properties": { "default": { "type": "string" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "number" } } },
+          "then": { "properties": { "default": { "type": "number" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "boolean" } } },
+          "then": { "properties": { "default": { "type": "boolean" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "array" } } },
+          "then": { "properties": { "default": { "type": "array" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "object" } } },
+          "then": { "properties": { "default": { "type": "object" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "enum" } } },
+          "then": { "required": ["options"] },
+          "else": { "properties": { "options": false } }
+        }
+      ]
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "dataTypes", "direction", "required"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "dataTypes": {
+          "type": "array",
+          "items": { "enum": ["bool", "int16", "uint16", "int32", "uint32", "float32", "float64", "string"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "direction": { "enum": ["read", "write"] },
+        "required": { "type": "boolean" }
+      }
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "side", "offset", "electrical"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "side": { "enum": ["top", "right", "bottom", "left"] },
+        "offset": { "type": "number", "minimum": 0, "maximum": 1, "description": "端口沿边的位置比例。" },
+        "electrical": { "type": "boolean", "description": "端口是否参与电气拓扑求解。" }
+      }
+    },
+    "topology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role"],
+      "properties": {
+        "role": { "enum": ["none", "source", "conductor", "switch", "terminal"] },
+        "conduction": { "$ref": "#/$defs/conduction" },
+        "sourceWhen": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["whenSlot", "equals"],
+          "description": "电源激活条件，比较 whenSlot 绑定点的值。省略条件时电源无条件激活。",
+          "properties": {
+            "whenSlot": { "type": "string", "minLength": 1 },
+            "equals": { "type": ["boolean", "number", "string"] }
+          }
+        }
+      },
+      "if": { "properties": { "role": { "const": "switch" } } },
+      "then": {
+        "required": ["conduction"],
+        "properties": { "conduction": { "properties": { "mode": { "const": "conditional" } } } }
+      }
+    },
+    "conduction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["always", "conditional"] },
+        "whenSlot": { "type": "string", "minLength": 1 },
+        "equals": { "type": ["boolean", "number", "string"] },
+        "pairs": {
+          "type": "array",
+          "description": "控件内部成对导通的端口 ID。",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "if": { "properties": { "mode": { "const": "conditional" } } },
+      "then": { "required": ["whenSlot", "equals", "pairs"] },
+      "else": { "properties": { "whenSlot": false, "equals": false } }
+    }
+  }
+}

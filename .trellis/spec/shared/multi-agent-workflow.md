@@ -148,16 +148,18 @@
 | `.trellis/`、`AGENTS.md` | Trellis 工作流、协同规范、分层 Spec、任务与派单脚本 | `.trellis/workflow.md`<br>`.trellis/spec/shared/index.md` | 勿编辑 `AGENTS.md` 中 `TRELLIS:START..END` 托管块 |
 | `.codex/`、`.agents/` | Trellis 生成的 Codex 配置/Hook 与通用 Skills | `.trellis/workflow.md` | 保留 `[agents] max_depth = 1` 防止原生递归派生；勿在此硬编码过时 `model` 覆盖 T3 派单 |
 
-### 2. 待定型业务模块规划占位（技术栈定稿后回填）
+### 2. Phase 1 业务目录与落地波次
 
-| 逻辑模块 | 职责范围 | 拟对应 Spec 入口 | 关键不可协商约束 |
+| 仓库路径 | 职责范围 | Spec 入口 | 落地波次 |
 |---|---|---|---|
-| **控件契约与画面 Schema** | 底层解耦的 Widget Contract（`manifest.json`/属性/Tag 绑定/电气端口/导通规则/主题 Token）与画面 JSON Schema | `.trellis/spec/shared/index.md` | AI 生成与人工编辑读写**同一份声明式 JSON**，双向无损；更换主题/控件样式不得丢失 Tag 绑定 |
-| **前端画布、编辑器与控件库** | 运行态实时预览 + 编辑态微调（替换控件、连线拐点、位置/大小、文字标注）、SVG 符号 / AI 实物图 / 复合仪表与 Faceplate 弹窗、拓扑着色 | `.trellis/spec/frontend/index.md` | 遵循统一 Widget Contract 与语义化主题 Token，不把业务点位硬编码进通用控件 |
-| **后台服务与三合一数据库** | ① 历史时序变量（曲线查询与 TTL 清理）；② 操作审计日志；③ 安全报警引擎与日志（阈值/死区/防抖） | `.trellis/spec/backend/index.md` | **操作审计只增不改（Append-only）**；**报警引擎必须独立常驻后端**，不依赖前端页面在线，完整维护 `触发 → 确认 → 恢复` 状态机 |
-| **工业协议采集网关与仿真源** | PLC/仪表协议采集（Modbus / OPC UA / S7 / IEC104 等）、离线仿真数据发生器、写控制联锁出口 | `.trellis/spec/backend/index.md` | 与 HMI 画面解耦；**AI 仅在工程开发态/仿真态操作，运行态严禁绕过受控接口与联锁校验直连 PLC 写控制** |
-| **AI 接入层（Skills / MCP）** | 面向部门控件沉淀的控件创建 Skill、电气图/点表辅助生成与修改画面工具 | `.trellis/spec/shared/index.md` | 严格基于底层 Widget Contract 与 Schema 校验落盘，拒绝绕过校验的野格式 |
-| **测试与质量门禁** | 单测、集成测试、E2E 与统一门禁脚本 | `.trellis/spec/guides/index.md` | 未实测一律标「待验收」，严禁伪造或混报仿真/实机结果 |
+| `schemas/` | 工程、点表、画面与控件清单 JSON Schema，供前后端及 CLI 对齐 | [共享规范](./index.md) | Wave 0 已建四份 Schema，控件 bundle 由 Wave 2 生成 |
+| `backend/` | C# / ASP.NET Core `.NET 10` 服务、CLI、拓扑、仿真、受控写入、只增 JSONL 审计与测试 | [后端规范](../backend/index.md) | Wave 1 建立。SQLite 历史与常驻报警留到 Phase 2，Modbus 和 S7 驱动留到 Phase 3 |
+| `frontend/` | React / TypeScript / Vite 与 AntV X6 v3，提供画布编辑、主题、控件与 Faceplate | [前端规范](../frontend/index.md) | Wave 1 建立画布底座和生成脚本，Wave 2 落地控件及编辑界面 |
+| `projects/` | `dec-12mw-demo` 的工程、点表、画面与独立设备图资产。AI 与浏览器共编同一份工程文件 | [共享规范](./index.md) | Wave 2 建立 |
+| `docs/` | 由控件清单生成的 `widget-reference.md` | [共享规范](./index.md) | Wave 2 建立 |
+| `skills/` | 外部 Agent 的 `hmi-authoring` Skill，按 Schema 和 CLI 校验工程 | [共享规范](./index.md) | Wave 2 建立 |
+
+后端是控制指令和联锁检查的统一入口。运行态禁止 AI 绕过受控接口直写设备。历史样本的点表抽取和素材复用应在独立副本中完成。
 
 ### 3. 验证门禁命令（区分 Windows PowerShell / Linux）
 
@@ -182,12 +184,35 @@ python3 ./.trellis/scripts/delegate_task.py --help
 python3 ./.trellis/scripts/task.py list
 ```
 
-#### 业务模块门禁（待架构定稿后替换下方占位）
+#### Wave 0 · Schema
 
-- **前端 / 画布 / 控件库**：`[待定稿回填：lint / typecheck / unit test / build]`
-- **后台 / 数据库 / 报警与审计**：`[待定稿回填：lint / typecheck / unit & DB migration test]`
-- **契约与 Schema 校验**：`[待定稿回填：Widget manifest & screen JSON schema validation]`
-- **端到端 E2E / 仿真联调**：`[待定稿回填：隔离仿真栈 + 浏览器 E2E 验收命令]`
+在仓库根目录运行。若本机已装 `jsonschema`，再执行 Draft 2020-12 meta-schema 校验。
+
+```powershell
+py -3 -c "import json,glob; files=sorted(glob.glob('schemas/*.schema.json')); assert len(files)==4, files; [json.load(open(f,encoding='utf-8')) for f in files]; print('SCHEMAS_OK', files)"
+py -3 -c "import json,glob; from jsonschema import Draft202012Validator; [Draft202012Validator.check_schema(json.load(open(f,encoding='utf-8'))) for f in sorted(glob.glob('schemas/*.schema.json'))]"
+```
+
+```bash
+python3 -c "import json,glob; files=sorted(glob.glob('schemas/*.schema.json')); assert len(files)==4, files; [json.load(open(f,encoding='utf-8')) for f in files]; print('SCHEMAS_OK', files)"
+python3 -c "import json,glob; from jsonschema import Draft202012Validator; [Draft202012Validator.check_schema(json.load(open(f,encoding='utf-8'))) for f in sorted(glob.glob('schemas/*.schema.json'))]"
+```
+
+#### Wave 1/2 · 业务门禁（随目录落地执行）
+
+Microsoft PowerShell 5.1 与 Linux 均从仓库根目录逐条执行以下命令。前四条在 Wave 1 执行，Wave 2 增加控件生成物与示例工程校验并复跑前四条。
+
+```text
+dotnet test backend/HmiPlatform.sln -c Release --nologo
+pnpm --dir frontend exec tsc --noEmit
+pnpm --dir frontend test -- --run
+pnpm --dir frontend build
+node frontend/scripts/gen-widget-ref.mjs --check
+dotnet run --project backend/Hmi.Cli -- check projects/dec-12mw-demo --manifests schemas/widget-manifests.bundle.json
+dotnet run --project backend/Hmi.Cli -- refs projects/dec-12mw-demo 3AH.1QF.status
+```
+
+Phase 1 的实际入口验收使用示例工程和模拟数据，经浏览器验证热重载、编辑写回与冲突、拓扑着色及受控操作。业务命令与仿真联调在对应波次验收，现场设备门禁随真实协议驱动交付。
 
 ---
 

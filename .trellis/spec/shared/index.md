@@ -12,6 +12,22 @@
 
 ## 分层 Spec 导航
 
-- 前端画布、编辑器与控件库：[`.trellis/spec/frontend/index.md`](../frontend/index.md)（待技术栈定稿后按实补全）
-- 后台服务、数据库与协议采集：[`.trellis/spec/backend/index.md`](../backend/index.md)（待技术栈定稿后按实补全）
-- 控件契约（Widget Contract）与画面 JSON Schema：待架构定稿后新增专题规范并登记于此。
+- 前端画布、编辑器与控件库见[前端规范](../frontend/index.md)。
+- 后台服务、数据库与协议采集见[后端规范](../backend/index.md)。
+
+## JSON Schema 契约
+
+工程、点表、控件清单与画面使用 Draft 2020-12，文件中的 `schemaVersion` 为 `"1.0"`。
+
+| 契约入口 | 校验对象 |
+|---|---|
+| [工程 Schema](../../../schemas/project.schema.json) | `projects/<name>/project.json`，默认画面、主题、采集模式与画面索引 |
+| [点表 Schema](../../../schemas/tags.schema.json) | `projects/<name>/tags.json`，设备、点位、质量、地址、报警与历史 |
+| [画面 Schema](../../../schemas/screen.schema.json) | `projects/<name>/screens/*.json`，画布、节点、连线与修订号 |
+| [控件清单 Schema](../../../schemas/widget-manifest.schema.json) | `frontend/src/widgets/<id>/manifest.json`，属性、槽位、端口与拓扑规则 |
+
+各控件的 `manifest.json` 是元数据源，生成脚本汇总为 `schemas/widget-manifests.bundle.json`。跨文件引用、同名 ID、报警阈值顺序和资源路径由 `hmi check` 校验。
+
+- 条件导通用 `topology.conduction` 的 `whenSlot`、`equals` 与 `pairs`。电源条件 `topology.sourceWhen` 用同一组 `whenSlot`、`equals`。已配置条件但绑定不可用时，按未知态处理。
+- `tagSlots` 以槽位名为键。可选的 `dynamicSlots` 以正则表达式为键，复用槽位描述，且 `required` 为 `false`。消费端编译并匹配正则，优先使用静态槽位。
+- `themeOverride` 与 `faceplateOverride` 可省略或为 `null`，分别继承工程主题和控件清单的 Faceplate。Schema 中的 `default` 是注解，读取端负责应用默认值。

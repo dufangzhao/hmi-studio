@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HMI Tags",
+  "description": "设备、点位、协议地址以及报警和历史配置。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "devices", "tags"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "devices": { "type": "array", "items": { "$ref": "#/$defs/device" } },
+    "tags": { "type": "array", "items": { "$ref": "#/$defs/tag" } }
+  },
+  "$defs": {
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "protocol", "enabled"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "protocol": { "enum": ["simulator", "s7", "modbus-tcp", "modbus-rtu"] },
+        "pollIntervalMs": { "type": "integer", "minimum": 1 },
+        "enabled": { "type": "boolean" },
+        "s7": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu", "host", "rack", "slot"],
+          "properties": {
+            "cpu": { "type": "string", "minLength": 1 },
+            "host": { "type": "string", "minLength": 1 },
+            "rack": { "type": "integer", "minimum": 0 },
+            "slot": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "modbus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unitId"],
+          "properties": {
+            "host": { "type": "string", "minLength": 1 },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "serialPort": { "type": "string", "minLength": 1, "description": "RTU 串口名称。" },
+            "baudRate": { "type": "integer", "minimum": 1 },
+            "dataBits": { "enum": [7, 8] },
+            "parity": { "enum": ["none", "even", "odd"] },
+            "stopBits": { "enum": [1, 2] },
+            "unitId": { "type": "integer", "minimum": 0, "maximum": 255 }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "protocol": { "const": "s7" } } },
+          "then": { "required": ["s7"] },
+          "else": { "properties": { "s7": false } }
+        },
+        {
+          "if": { "properties": { "protocol": { "const": "modbus-tcp" } } },
+          "then": {
+            "required": ["modbus"],
+            "properties": {
+              "modbus": {
+                "required": ["host", "port"],
+                "properties": { "serialPort": false, "baudRate": false, "dataBits": false, "parity": false, "stopBits": false }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "protocol": { "const": "modbus-rtu" } } },
+          "then": {
+            "required": ["modbus"],
+            "properties": {
+              "modbus": {
+                "required": ["serialPort", "baudRate"],
+                "properties": { "host": false, "port": false }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "protocol": { "enum": ["simulator", "s7"] } } },
+          "then": { "properties": { "modbus": false } }
+        }
+      ]
+    },
+    "tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "dataType", "access", "deviceId"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "group": { "type": "string" },
+        "dataType": { "enum": ["bool", "int16", "uint16", "int32", "uint32", "float32", "float64", "string"] },
+        "access": { "enum": ["ro", "rw", "wo"] },
+        "deviceId": { "type": "string", "minLength": 1, "description": "引用 devices 中的 id。" },
+        "unit": { "type": "string", "description": "工程量单位。" },
+        "format": { "type": "string", "description": "工程量显示格式。" },
+        "initialValue": { "type": ["boolean", "number", "string", "null"], "description": "初始工程量值，非空值须与 dataType 一致。" },
+        "initialQuality": { "enum": ["good", "bad", "uncertain", "simulated"] },
+        "address": { "$ref": "#/$defs/address" },
+        "alarm": { "$ref": "#/$defs/alarm" },
+        "history": { "$ref": "#/$defs/history" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "dataType": { "const": "bool" } } },
+          "then": { "properties": { "initialValue": { "type": ["boolean", "null"] } } }
+        },
+        {
+          "if": { "properties": { "dataType": { "const": "string" } } },
+          "then": { "properties": { "initialValue": { "type": ["string", "null"] } } }
+        },
+        {
+          "if": { "properties": { "dataType": { "enum": ["int16", "uint16", "int32", "uint32"] } } },
+          "then": { "properties": { "initialValue": { "type": ["integer", "null"] } } }
+        },
+        {
+          "if": { "properties": { "dataType": { "enum": ["float32", "float64"] } } },
+          "then": { "properties": { "initialValue": { "type": ["number", "null"] } } }
+        }
+      ]
+    },
+    "address": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "协议地址，可同时预留 S7 和 Modbus 地址。",
+      "properties": {
+        "s7": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["spec"],
+          "properties": {
+            "spec": { "type": "string", "minLength": 1, "description": "S7 地址，例如 DB1.DBX0.0。" }
+          }
+        },
+        "modbus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["area", "offset"],
+          "properties": {
+            "area": { "enum": ["coil", "discreteInput", "holdingRegister", "inputRegister"] },
+            "offset": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "从零开始的地址偏移。" },
+            "byteOrder": { "enum": ["ABCD", "BADC", "CDAB", "DCBA"], "default": "ABCD" },
+            "scale": { "type": "number", "not": { "const": 0 }, "default": 1, "description": "工程量 = 原始值 × scale + bias。" },
+            "bias": { "type": "number", "default": 0 },
+            "writeFunc": { "enum": ["fc05", "fc06", "fc16"] }
+          }
+        }
+      }
+    },
+    "alarm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "hh": { "type": ["number", "null"], "description": "高高限。null 表示未配置。" },
+        "h": { "type": ["number", "null"], "description": "高限。null 表示未配置。" },
+        "l": { "type": ["number", "null"], "description": "低限。null 表示未配置。" },
+        "ll": { "type": ["number", "null"], "description": "低低限。null 表示未配置。" },
+        "onState": { "type": ["boolean", "null"], "description": "触发开关量报警的状态。null 表示未配置。" },
+        "deadband": { "type": "number", "minimum": 0 },
+        "delaySec": { "type": "number", "minimum": 0 },
+        "priority": { "enum": ["low", "medium", "high", "critical"] },
+        "sound": { "type": "string", "description": "告警音标识。" }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "enum": ["interval", "cov"], "description": "定时采样或变化死区采样。" },
+        "intervalSec": { "type": "number", "exclusiveMinimum": 0 },
+        "deadband": { "type": "number", "minimum": 0 },
+        "retentionDays": { "type": "integer", "minimum": 1 }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": {
+        "required": ["mode"],
+        "if": { "properties": { "mode": { "const": "interval" } } },
+        "then": { "required": ["intervalSec"] }
+      }
+    }
+  }
+}

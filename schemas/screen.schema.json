@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HMI Screen",
+  "description": "画布尺寸、控件实例、点位绑定和连线。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "title", "revision", "canvas", "nodes", "edges"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "revision": { "type": "integer", "minimum": 0, "description": "画面修订号，由服务端保存时递增。" },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "gridSize", "backgroundToken"],
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "gridSize": { "type": "number", "exclusiveMinimum": 0 },
+        "backgroundToken": { "type": "string", "minLength": 1, "description": "画布背景的 CSS 主题 Token。" }
+      }
+    },
+    "themeOverride": { "type": ["string", "null"], "minLength": 1, "description": "画面主题 ID，省略或为 null 时继承工程主题。" },
+    "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+    "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "widgetId", "x", "y", "width", "height", "props", "tagBindings"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "widgetId": { "type": "string", "minLength": 1, "description": "引用控件 manifest 的 id。" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "rotation": { "type": "number", "default": 0, "description": "旋转角度，单位为度。" },
+        "zIndex": { "type": "integer", "default": 0, "description": "图层顺序。" },
+        "locked": { "type": "boolean", "default": false, "description": "编辑态锁定标志。" },
+        "props": { "type": "object", "description": "控件实例属性，以 manifest 的 propsSchema 为准。" },
+        "tagBindings": {
+          "type": "object",
+          "description": "槽位名到点位 ID 的映射。",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "faceplateOverride": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "实例使用的 Faceplate ID，省略或为 null 时继承控件配置。"
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "target", "kind"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "source": { "$ref": "#/$defs/endpoint" },
+        "target": { "$ref": "#/$defs/endpoint" },
+        "kind": { "enum": ["bus", "cable", "dashed", "signal"] },
+        "voltageLevel": { "type": "string", "description": "电压等级，如 35kV。" },
+        "vertices": {
+          "type": "array",
+          "description": "按源端到目标端顺序保存的折线拐点。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y"],
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" }
+            }
+          }
+        },
+        "label": { "type": "string" }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId", "portId"],
+      "properties": {
+        "nodeId": { "type": "string", "minLength": 1 },
+        "portId": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
