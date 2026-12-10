@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/shared/multi-agent-workflow.md", "reason": "Authoritative multi-agent workflow, role/model mapping, directory isolation, and red lines"}
+{"file": ".trellis/spec/shared/index.md", "reason": "Shared cross-layer specification index"}
+{"file": ".trellis/spec/guides/index.md", "reason": "Engineering conventions (demand-driven, right-sized) and thinking guides"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Cross-layer contract alignment across JSON schemas, C# backend, and React/X6 frontend"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend specification entry point"}
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend specification entry point"}
+{"file": ".trellis/tasks/12-08-ai-hmi-phase1/research/legacy-fameview-and-landscape.md", "reason": "Legacy 12MW FameView facts, AntV X6 v3 plugin merge note, and FluentHMI-Studio clean-room research"}

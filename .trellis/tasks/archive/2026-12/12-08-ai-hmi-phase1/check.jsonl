@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/shared/multi-agent-workflow.md", "reason": "Read-only Codex Gate contract (first-line APPROVE/REQUEST_CHANGES, evidence, zero edits)"}
+{"file": ".trellis/spec/guides/index.md", "reason": "AI cross-review verification rules and false-positive guardrails"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "Check for duplication and single-source-of-truth adherence"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Verify schema, C# backend, TS frontend, and CLI consistency"}
+{"file": ".trellis/tasks/12-08-ai-hmi-phase1/research/legacy-fameview-and-landscape.md", "reason": "Verify clean-room license compliance (no GPL/AGPL) and AntV X6 v3 usage"}
