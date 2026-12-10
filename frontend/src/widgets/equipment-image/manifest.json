@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "1.0",
+  "id": "equipment-image",
+  "version": "1.0.0",
+  "name": "实物图容器",
+  "category": "equipment",
+  "renderKind": "image-overlay",
+  "defaultSize": { "width": 160, "height": 120 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "src": { "type": "asset", "title": "设备图", "default": "" },
+    "label": { "type": "string", "title": "设备名称", "default": "设备" },
+    "subtitle": { "type": "string", "title": "副标题", "default": "" },
+    "topologyRole": {
+      "type": "enum",
+      "title": "拓扑角色",
+      "options": ["none", "conductor", "terminal"],
+      "default": "terminal"
+    },
+    "enabledPorts": { "type": "array", "title": "启用电气端口", "default": ["top", "bottom"] },
+    "overlays": { "type": "array", "title": "叠加层", "default": [] }
+  },
+  "tagSlots": {
+    "status": { "label": "运行状态", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "fault": { "label": "故障", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "dynamicSlots": {
+    "^temp[1-6]$": {
+      "label": "温度测点",
+      "dataTypes": ["int16", "uint16", "int32", "uint32", "float32", "float64"],
+      "direction": "read",
+      "required": false
+    },
+    "^led[1-8]$": { "label": "状态灯", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true },
+    { "id": "left", "side": "left", "offset": 0.5, "electrical": true },
+    { "id": "right", "side": "right", "offset": 0.5, "electrical": true }
+  ],
+  "topology": { "role": "terminal" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-alpha",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-alarm-warn",
+    "--hmi-accent",
+    "--hmi-unknown",
+    "--hmi-interlock-bg",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

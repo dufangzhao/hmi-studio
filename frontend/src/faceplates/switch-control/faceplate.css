@@ -1,0 +1,281 @@
+.hmi-faceplate-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--hmi-backdrop);
+}
+
+.hmi-faceplate {
+  width: 360px;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface);
+  box-shadow: var(--hmi-shadow-md);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+}
+
+.hmi-faceplate-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--hmi-border);
+}
+
+.hmi-faceplate-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.hmi-faceplate-tag {
+  font-family: var(--hmi-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-faceplate-kind {
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.hmi-faceplate-close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--hmi-radius-sm);
+  background: transparent;
+  color: var(--hmi-text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hmi-faceplate-close:hover {
+  border-color: var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-faceplate-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--hmi-surface-elevated);
+  border-bottom: 1px solid var(--hmi-border);
+}
+
+.hmi-faceplate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--hmi-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.hmi-faceplate-pill[data-state='closed'] {
+  border: 1px solid var(--hmi-energized);
+  background: color-mix(in srgb, var(--hmi-energized) 14%, transparent);
+  color: var(--hmi-energized);
+}
+
+.hmi-faceplate-pill[data-state='open'] {
+  border: 1px solid var(--hmi-deenergized);
+  background: color-mix(in srgb, var(--hmi-deenergized) 14%, transparent);
+  color: var(--hmi-deenergized);
+}
+
+.hmi-faceplate-pill[data-state='unknown'] {
+  border: 1px dashed var(--hmi-unknown);
+  background: color-mix(in srgb, var(--hmi-unknown) 14%, transparent);
+  color: var(--hmi-unknown);
+}
+
+.hmi-faceplate-quality {
+  padding: 1px 5px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.hmi-faceplate-quality[data-quality='bad'],
+.hmi-faceplate-quality[data-quality='uncertain'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+  color: var(--hmi-unknown);
+}
+
+.hmi-faceplate-tagid {
+  margin-left: auto;
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-faceplate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+
+.hmi-faceplate-warning {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-alarm-high);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-faceplate-warning strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.hmi-faceplate-warning span {
+  display: block;
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  opacity: 0.85;
+}
+
+.hmi-faceplate-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hmi-faceplate-button {
+  height: 40px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hmi-faceplate-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hmi-faceplate-button[data-tone='close'] {
+  border-color: var(--hmi-energized);
+  color: var(--hmi-energized);
+}
+
+.hmi-faceplate-button[data-tone='open'] {
+  border-color: var(--hmi-deenergized);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-faceplate-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--hmi-alarm-warn);
+  border-radius: var(--hmi-radius-md);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+}
+
+.hmi-faceplate-confirm p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.hmi-faceplate-confirm b,
+.hmi-faceplate-confirm code {
+  font-family: var(--hmi-font-mono);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.hmi-faceplate-button.hmi-faceplate-submit {
+  background: var(--hmi-accent);
+  border-color: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-faceplate-button.hmi-faceplate-submit[data-tone='close'] {
+  background: var(--hmi-energized);
+  border-color: var(--hmi-energized);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-faceplate-button.hmi-faceplate-submit[data-tone='open'] {
+  background: var(--hmi-accent);
+  border-color: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-faceplate-note {
+  margin: 0;
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.hmi-faceplate-result {
+  padding: 8px 10px;
+  border-radius: var(--hmi-radius-sm);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.hmi-faceplate-result[data-kind='success'] {
+  border: 1px solid var(--hmi-good);
+  background: color-mix(in srgb, var(--hmi-good) 10%, var(--hmi-surface));
+  color: var(--hmi-good);
+}
+
+.hmi-faceplate-result[data-kind='blocked'],
+.hmi-faceplate-result[data-kind='error'] {
+  border: 1px solid var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-faceplate-result code {
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+}

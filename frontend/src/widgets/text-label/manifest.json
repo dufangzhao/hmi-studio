@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.0",
+  "id": "text-label",
+  "version": "1.0.0",
+  "name": "文字标注",
+  "category": "annotation",
+  "renderKind": "composite",
+  "defaultSize": { "width": 120, "height": 28 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "text": { "type": "string", "title": "文字内容", "default": "文字标注" },
+    "fontSize": { "type": "number", "title": "字号 (px)", "default": 14 },
+    "fontWeight": { "type": "enum", "title": "字重", "options": ["normal", "medium", "bold"], "default": "medium" },
+    "align": { "type": "enum", "title": "对齐", "options": ["left", "center", "right"], "default": "center" },
+    "variant": { "type": "enum", "title": "样式", "options": ["plain", "badge", "card"], "default": "plain" }
+  },
+  "tagSlots": {},
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-text-primary",
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-shadow-sm",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-sans"
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "id": "power-source",
+  "version": "1.0.0",
+  "name": "电源点",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 64, "height": 48 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "35kV 电源" },
+    "voltageLevel": { "type": "string", "title": "电压等级", "default": "35kV" }
+  },
+  "tagSlots": {
+    "active": { "label": "电源带电", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "ports": [
+    { "id": "out", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "source",
+    "sourceWhen": { "whenSlot": "active", "equals": true }
+  },
+  "themeTokens": [
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-text-primary",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

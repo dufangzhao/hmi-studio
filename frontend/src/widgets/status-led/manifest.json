@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "id": "status-led",
+  "version": "1.0.0",
+  "name": "状态指示灯",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 84, "height": 24 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "状态" },
+    "labelPosition": {
+      "type": "enum",
+      "title": "标签位置",
+      "options": ["left", "right", "top", "bottom"],
+      "default": "right"
+    },
+    "onColor": { "type": "enum", "title": "点亮颜色", "options": ["good", "alarm", "warn", "accent"], "default": "good" },
+    "offColor": { "type": "enum", "title": "熄灭颜色", "options": ["muted", "good", "alarm", "warn"], "default": "muted" }
+  },
+  "tagSlots": {
+    "state": {
+      "label": "状态",
+      "dataTypes": ["bool", "int16", "uint16", "int32", "uint32"],
+      "direction": "read",
+      "required": true
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-alarm-warn",
+    "--hmi-accent",
+    "--hmi-deenergized",
+    "--hmi-border",
+    "--hmi-unknown",
+    "--hmi-text-primary",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

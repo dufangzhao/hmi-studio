@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0",
+  "id": "busbar",
+  "version": "1.0.0",
+  "name": "母线",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 320, "height": 24 },
+  "resizable": true,
+  "rotatable": false,
+  "dynamicPorts": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "母线名", "default": "1AH" },
+    "voltageLevel": { "type": "string", "title": "电压等级", "default": "" },
+    "portCount": { "type": "number", "title": "端口数量", "default": 4 },
+    "portSide": { "type": "enum", "title": "端口所在边", "options": ["bottom", "top"], "default": "bottom" },
+    "portSides": { "type": "array", "title": "逐端口方位", "default": [] },
+    "portOffsets": { "type": "array", "title": "自定义端口偏移", "default": [] },
+    "orientation": { "type": "enum", "title": "走向", "options": ["horizontal", "vertical"], "default": "horizontal" }
+  },
+  "tagSlots": {},
+  "ports": [],
+  "topology": { "role": "conductor" },
+  "themeTokens": [
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-surface",
+    "--hmi-text-inverse",
+    "--hmi-font-sans"
+  ]
+}

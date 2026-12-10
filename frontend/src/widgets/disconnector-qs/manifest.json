@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0",
+  "id": "disconnector-qs",
+  "version": "1.0.0",
+  "name": "隔离开关 (QS)",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 56, "height": 72 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "1QS" },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "top"
+    },
+    "interlockText": { "type": "string", "title": "联锁提示", "default": "禁止并网" }
+  },
+  "tagSlots": {
+    "status": { "label": "合闸反馈", "dataTypes": ["bool"], "direction": "read", "required": true },
+    "cmdClose": { "label": "合闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
+    "cmdOpen": { "label": "分闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
+    "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "switch",
+    "conduction": {
+      "mode": "conditional",
+      "whenSlot": "status",
+      "equals": true,
+      "pairs": [["top", "bottom"]]
+    }
+  },
+  "faceplate": "switch-control",
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-alarm-high",
+    "--hmi-interlock-bg",
+    "--hmi-accent",
+    "--hmi-font-mono",
+    "--hmi-font-sans",
+    "--hmi-radius-sm"
+  ]
+}

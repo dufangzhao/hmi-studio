@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "1.0",
+  "id": "numeric-box",
+  "version": "1.0.0",
+  "name": "数值框",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 112, "height": 32 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "" },
+    "unit": { "type": "string", "title": "单位", "default": "" },
+    "decimals": { "type": "number", "title": "小数位", "default": 1 },
+    "align": { "type": "enum", "title": "数值对齐", "options": ["left", "center", "right"], "default": "center" },
+    "compact": { "type": "boolean", "title": "紧凑模式", "default": false }
+  },
+  "tagSlots": {
+    "value": {
+      "label": "遥测值",
+      "dataTypes": ["int16", "uint16", "int32", "uint32", "float32", "float64"],
+      "direction": "read",
+      "required": true
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}
