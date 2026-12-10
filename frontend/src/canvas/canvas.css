@@ -1,0 +1,46 @@
+.hmi-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hmi-x6-surface {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hmi-widget-host {
+  width: 100%;
+  height: 100%;
+}
+
+.hmi-widget-host[data-faceplate] {
+  cursor: pointer;
+}
+
+.hmi-x6-surface .hmi-port[magnet="true"]:hover {
+  r: 5px;
+  fill: var(--hmi-accent);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--hmi-accent) 28%, transparent));
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-selection-box,
+.hmi-canvas .hmi-x6-surface .x6-widget-transform {
+  border-color: var(--hmi-accent);
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform > div {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-surface);
+}
+
+.hmi-canvas .hmi-x6-surface :is(.x6-widget-snapline-vertical, .x6-widget-snapline-horizontal) {
+  stroke: var(--hmi-accent);
+  stroke-dasharray: 4 3;
+}

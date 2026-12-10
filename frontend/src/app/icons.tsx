@@ -1,0 +1,275 @@
+import type { ReactNode } from 'react'
+
+export interface IconProps {
+  size?: number
+  className?: string
+}
+
+/** 本地内联 SVG 图标：零外链图标库，描边统一 1.5px，颜色一律继承 `currentColor`。 */
+function Glyph({ size = 16, className, children }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  )
+}
+
+export function IconLogo(props: IconProps) {
+  return (
+    <Glyph {...props} size={props.size ?? 20}>
+      <path d="M1.5 4.5h13" />
+      <path d="M8 4.5V7" />
+      <rect x="5" y="7" width="6" height="6" rx="1" />
+      <path d="M8 13v1.5" />
+    </Glyph>
+  )
+}
+
+export function IconSun(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="8" cy="8" r="3" />
+      <path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1" />
+    </Glyph>
+  )
+}
+
+export function IconMoon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z" />
+    </Glyph>
+  )
+}
+
+export function IconEdit(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M10.5 2.5l3 3L5 14H2v-3z" />
+      <path d="M9 4l3 3" />
+    </Glyph>
+  )
+}
+
+export function IconBack(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13 8H3" />
+      <path d="M6.5 4.5L3 8l3.5 3.5" />
+    </Glyph>
+  )
+}
+
+export function IconSave(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 2.5h9l2 2v9h-11z" />
+      <path d="M5 2.5v4h6v-4" />
+      <path d="M5 13V9.5h6V13" />
+    </Glyph>
+  )
+}
+
+export function IconUndo(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M5 4.5L2 7.5l3 3" />
+      <path d="M2 7.5h6.5a3.5 3.5 0 0 1 0 7H6" />
+    </Glyph>
+  )
+}
+
+export function IconRedo(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M11 4.5l3 3-3 3" />
+      <path d="M14 7.5H7.5a3.5 3.5 0 0 0 0 7H10" />
+    </Glyph>
+  )
+}
+
+export function IconGrid(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 6h12M2 10h12M6 2v12M10 2v12" />
+    </Glyph>
+  )
+}
+
+export function IconZoomIn(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="M10.5 10.5L14 14" />
+      <path d="M7 5v4M5 7h4" />
+    </Glyph>
+  )
+}
+
+export function IconZoomOut(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="M10.5 10.5L14 14" />
+      <path d="M5 7h4" />
+    </Glyph>
+  )
+}
+
+export function IconFit(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 5.5V2h3.5M14 5.5V2h-3.5M2 10.5V14h3.5M14 10.5V14h-3.5" />
+    </Glyph>
+  )
+}
+
+export function IconTrash(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 4.5h11" />
+      <path d="M5.5 4.5V2.5h5v2" />
+      <path d="M4 4.5l.7 9h6.6l.7-9" />
+    </Glyph>
+  )
+}
+
+export function IconText(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 3h10" />
+      <path d="M8 3v10" />
+      <path d="M5.5 13h5" />
+    </Glyph>
+  )
+}
+
+export function IconClose(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+    </Glyph>
+  )
+}
+
+export function IconWarning(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 2.5l6 10.5H2z" />
+      <path d="M8 6.5v3.5" />
+      <circle cx="8" cy="11.4" r="0.6" fill="currentColor" stroke="none" />
+    </Glyph>
+  )
+}
+
+export function IconError(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" />
+    </Glyph>
+  )
+}
+
+export function IconInfo(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 7.2v4" />
+      <circle cx="8" cy="5" r="0.6" fill="currentColor" stroke="none" />
+    </Glyph>
+  )
+}
+
+export function IconSliders(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 5h12M2 11h12" />
+      <circle cx="6" cy="5" r="1.6" />
+      <circle cx="10.5" cy="11" r="1.6" />
+    </Glyph>
+  )
+}
+
+export function IconPulse(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M1.5 8h3l1.5-4 2.5 8 1.5-4h4" />
+    </Glyph>
+  )
+}
+
+export function IconSwap(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 5.5h8l-2.5-2.5M13 10.5H5l2.5 2.5" />
+    </Glyph>
+  )
+}
+
+export function IconSearch(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="M10.5 10.5L14 14" />
+    </Glyph>
+  )
+}
+
+export function IconRefresh(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13 8a5 5 0 1 1-1.6-3.7" />
+      <path d="M13 2.5V5h-2.5" />
+    </Glyph>
+  )
+}
+
+export function IconCheck(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 8.5l3 3 7-7" />
+    </Glyph>
+  )
+}
+
+export function IconRefs(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 8h11" />
+      <circle cx="4" cy="8" r="1.5" />
+      <circle cx="12" cy="8" r="1.5" />
+    </Glyph>
+  )
+}
+
+export function IconLock(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </Glyph>
+  )
+}
+
+export function IconLayers(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 1.8l6 3-6 3-6-3z" />
+      <path d="M2 8.2l6 3 6-3" />
+      <path d="M2 11.4l6 3 6-3" />
+    </Glyph>
+  )
+}

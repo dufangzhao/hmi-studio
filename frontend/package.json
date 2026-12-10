@@ -1,0 +1,28 @@
+{
+  "name": "hmi-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:server": "vite build --outDir ../backend/Hmi.Server/wwwroot --emptyOutDir",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@antv/x6": "^3.1.8",
+    "@antv/x6-react-shape": "^3.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tslib": "1.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.0"
+  }
+}

@@ -1,0 +1,146 @@
+import type { SubscribeScreenFrame, WsServerFrame } from '../contracts'
+
+export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+
+type FrameListener = (frame: WsServerFrame) => void
+type StatusListener = (status: ConnectionStatus) => void
+type ScreenListener = (screenId: string) => void
+
+function parseFrame(data: unknown): WsServerFrame | undefined {
+  if (typeof data !== 'string') return undefined
+  let frame
+  try {
+    frame = JSON.parse(data)
+  } catch {
+    return undefined
+  }
+  if (!frame || typeof frame.tsMs !== 'number') return undefined
+  switch (frame.type) {
+    case 'tag_snapshot':
+      return frame.payload?.values && typeof frame.payload.values === 'object' ? frame : undefined
+    case 'tag_delta':
+      return Array.isArray(frame.payload?.changes) ? frame : undefined
+    case 'topology_state':
+      return typeof frame.payload?.screenId === 'string' ? frame : undefined
+    case 'project_reloaded':
+    case 'project_reload_error':
+      return frame.payload && typeof frame.payload === 'object' ? frame : undefined
+    default:
+      return undefined
+  }
+}
+
+export class WsClient {
+  private socket?: WebSocket
+  private retryTimer?: ReturnType<typeof setTimeout>
+  private reconnectAttempts = 0
+  private shouldConnect = false
+  private screenId?: string
+  private status: ConnectionStatus = 'disconnected'
+  private readonly frameListeners = new Set<FrameListener>()
+  private readonly statusListeners = new Set<StatusListener>()
+  private readonly screenListeners = new Set<ScreenListener>()
+
+  constructor(private readonly url?: string) {}
+
+  get connectionStatus(): ConnectionStatus {
+    return this.status
+  }
+
+  onFrame(listener: FrameListener): () => void {
+    this.frameListeners.add(listener)
+    return () => { this.frameListeners.delete(listener) }
+  }
+
+  onConnectionStatus(listener: StatusListener): () => void {
+    this.statusListeners.add(listener)
+    return () => { this.statusListeners.delete(listener) }
+  }
+
+  onScreenSubscription(listener: ScreenListener): () => void {
+    this.screenListeners.add(listener)
+    return () => { this.screenListeners.delete(listener) }
+  }
+
+  connect(): void {
+    if (this.shouldConnect) return
+    this.shouldConnect = true
+    this.open()
+  }
+
+  disconnect(): void {
+    this.shouldConnect = false
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    this.reconnectAttempts = 0
+    const socket = this.socket
+    this.socket = undefined
+    socket?.close()
+    this.setStatus('disconnected')
+  }
+
+  subscribeScreen(screenId: string): void {
+    this.screenId = screenId
+    this.screenListeners.forEach((listener) => listener(screenId))
+    this.sendSubscription()
+  }
+
+  private setStatus(status: ConnectionStatus): void {
+    if (this.status === status) return
+    this.status = status
+    this.statusListeners.forEach((listener) => listener(status))
+  }
+
+  private sendSubscription(): void {
+    if (this.screenId === undefined || this.socket?.readyState !== WebSocket.OPEN) return
+    const frame: SubscribeScreenFrame = { type: 'subscribe_screen', screenId: this.screenId }
+    this.socket.send(JSON.stringify(frame))
+  }
+
+  private retry(): void {
+    if (!this.shouldConnect) return
+    this.setStatus('reconnecting')
+    if (!this.shouldConnect) return
+    const delay = Math.min(30_000, 500 * 2 ** this.reconnectAttempts++)
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      this.open()
+    }, delay)
+  }
+
+  private open(): void {
+    this.setStatus(this.reconnectAttempts === 0 ? 'connecting' : 'reconnecting')
+    if (!this.shouldConnect) return
+    const url = this.url ?? `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`
+    let socket: WebSocket
+    try {
+      socket = new WebSocket(url)
+    } catch {
+      this.retry()
+      return
+    }
+    this.socket = socket
+    socket.onopen = () => {
+      if (this.socket !== socket) return
+      this.reconnectAttempts = 0
+      this.sendSubscription()
+      this.setStatus('connected')
+    }
+    socket.onmessage = ({ data }) => {
+      if (this.socket !== socket) return
+      const frame = parseFrame(data)
+      if (frame?.type === 'topology_state' && frame.payload.screenId !== this.screenId) return
+      if (frame) this.frameListeners.forEach((listener) => listener(frame))
+    }
+    socket.onerror = () => {
+      if (this.socket === socket) socket.close()
+    }
+    socket.onclose = () => {
+      if (this.socket !== socket) return
+      this.socket = undefined
+      this.retry()
+    }
+  }
+}
+
+export const wsClient = new WsClient()

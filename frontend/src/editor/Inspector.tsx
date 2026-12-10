@@ -1,0 +1,329 @@
+import { useMemo, useState } from 'react'
+import type { EdgeKind, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
+import type { NodePatch, EdgePatch } from '../canvas/HmiCanvas'
+import type { WidgetSwapResult } from '../core/swapWidget'
+import { widgetDefaults } from '../core/widgetRegistry'
+import type { ScreenMetaDraft } from '../app/screenMeta'
+import type { Notify } from '../app/toast'
+import { IconLock, IconLayers, IconSwap } from '../app/icons'
+import { PropsForm } from './PropsForm'
+import { TagBindingPanel } from './TagBindingPanel'
+import { SwapWidgetDialog } from './SwapWidgetDialog'
+
+const EDGE_KINDS: { value: EdgeKind; label: string }[] = [
+  { value: 'bus', label: 'bus · 母线联络 4px 实线' },
+  { value: 'cable', label: 'cable · 一次电缆 2.2px 实线' },
+  { value: 'dashed', label: 'dashed · 备用/联络 2px 虚线' },
+  { value: 'signal', label: 'signal · 测控信号 1.5px 点线' },
+]
+
+const THEME_CHOICES = [
+  { value: '', label: '跟随工程默认主题' },
+  { value: 'engineering-light', label: 'engineering-light · 浅蓝工程' },
+  { value: 'control-dark', label: 'control-dark · 暗色中控' },
+]
+
+export interface InspectorProps {
+  screen: ScreenJson
+  revision: number
+  edges: readonly ScreenEdge[]
+  node: ScreenNode | null
+  edge: ScreenEdge | null
+  manifest: WidgetManifest | null
+  tags: readonly TagDefinition[]
+  tagsMap: ReadonlyMap<string, TagDefinition>
+  meta: ScreenMetaDraft
+  onUpdateNode: (patch: NodePatch) => void
+  onUpdateEdge: (patch: EdgePatch) => void
+  onBind: (slotKey: string, tagId: string | null) => void
+  onSwap: (widgetId: string) => WidgetSwapResult | undefined
+  onMetaChange: (patch: ScreenMetaDraft) => void
+  onNotify: Notify
+}
+
+export function Inspector(props: InspectorProps) {
+  const { node, edge, manifest } = props
+  if (node && manifest) return <NodeInspector key={node.id} {...props} node={node} manifest={manifest} />
+  if (edge) return <EdgeInspector {...props} edge={edge} />
+  return <ScreenInspector {...props} />
+}
+
+function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: WidgetManifest }) {
+  const { node, manifest, onUpdateNode, onBind, onSwap, onNotify, tags } = props
+  const [swapping, setSwapping] = useState(false)
+  const merged = useMemo(() => ({ ...widgetDefaults(manifest), ...node.props }), [manifest, node.props])
+  const locked = node.locked === true
+
+  function swap(widgetId: string) {
+    const result = onSwap(widgetId)
+    setSwapping(false)
+    if (!result) {
+      onNotify('替换失败：画布未处于编辑态或目标控件未注册。', 'error')
+      return
+    }
+    const dropped = result.droppedEdgeIds.length
+    if (result.warnings.length === 0) {
+      onNotify(`已替换为 ${widgetId}，绑定与连线全部保留。`, 'success')
+      return
+    }
+    onNotify(
+      `已替换为 ${widgetId}：保留 ${result.keptEdgeIds.length} 条连线，丢弃 ${dropped} 条连线。`,
+      'warn',
+      result.warnings.join('；'),
+    )
+  }
+
+  return (
+    <div className="hmi-inspector">
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">{manifest.name}</span>
+          <span className="hmi-badge tabular-nums">{manifest.category}</span>
+        </header>
+        <div className="hmi-inspector__id tabular-nums" title="节点 ID">{node.id}</div>
+        <div className="hmi-muted tabular-nums">{manifest.id}</div>
+        <button
+          type="button"
+          className="hmi-btn hmi-btn--outline hmi-btn--block"
+          onClick={() => setSwapping(true)}
+          disabled={locked}
+          title={locked ? '节点已锁定，请先解锁' : '替换为其它控件'}
+        >
+          <IconSwap size={14} />
+          <span>替换控件</span>
+        </button>
+      </section>
+
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">几何与层</span>
+          <span className="hmi-muted">{locked ? '已锁定' : '可编辑'}</span>
+        </header>
+        <div className="hmi-grid2">
+          <NumberField label="X" value={node.x} step={1} onChange={(x) => onUpdateNode({ x })} />
+          <NumberField label="Y" value={node.y} step={1} onChange={(y) => onUpdateNode({ y })} />
+          <NumberField label="W" value={node.width} step={1} min={1} onChange={(width) => onUpdateNode({ width })} />
+          <NumberField label="H" value={node.height} step={1} min={1} onChange={(height) => onUpdateNode({ height })} />
+        </div>
+        <div className="hmi-grid2">
+          <NumberField
+            label="旋转°"
+            value={node.rotation ?? 0}
+            step={15}
+            disabled={!manifest.rotatable}
+            onChange={(rotation) => onUpdateNode({ rotation })}
+          />
+          <NumberField
+            label="Z 层"
+            value={node.zIndex ?? 0}
+            step={1}
+            onChange={(zIndex) => onUpdateNode({ zIndex })}
+          />
+        </div>
+        <button
+          type="button"
+          className="hmi-btn hmi-btn--ghost hmi-btn--block"
+          data-active={locked}
+          onClick={() => onUpdateNode({ locked: !locked })}
+          title="锁定后不可拖动、缩放或删除"
+        >
+          <IconLock size={14} />
+          <span>{locked ? '已锁定（点击解锁）' : '锁定节点'}</span>
+        </button>
+      </section>
+
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">动态属性</span>
+          <span className="hmi-muted">{Object.keys(manifest.propsSchema).length}</span>
+        </header>
+        <PropsForm
+          schema={manifest.propsSchema}
+          props={merged}
+          onChange={(name, value) => {
+            // 只落用户改动的键，不把默认值整体物化进 JSON，保持磁盘 diff 最小。
+            const props = { ...node.props }
+            if (value === undefined) delete props[name]
+            else props[name] = value
+            onUpdateNode({ props })
+          }}
+        />
+      </section>
+
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">Tag 绑定</span>
+          <span className="hmi-muted tabular-nums">{Object.keys(node.tagBindings).length}</span>
+        </header>
+        <TagBindingPanel node={node} manifest={manifest} tags={tags} onBind={onBind} onNotify={onNotify} />
+      </section>
+
+      {swapping
+        ? (
+          <SwapWidgetDialog
+            node={node}
+            current={manifest}
+            edges={props.edges}
+            tagsMap={props.tagsMap}
+            onCancel={() => setSwapping(false)}
+            onConfirm={swap}
+          />
+        )
+        : null}
+    </div>
+  )
+}
+
+function EdgeInspector(props: InspectorProps & { edge: ScreenEdge }) {
+  const { edge, onUpdateEdge, onNotify } = props
+  return (
+    <div className="hmi-inspector">
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">连线</span>
+          <span className="hmi-badge">{edge.kind}</span>
+        </header>
+        <div className="hmi-inspector__id tabular-nums">{edge.id}</div>
+        <div className="hmi-muted tabular-nums">
+          {edge.source.nodeId}:{edge.source.portId} → {edge.target.nodeId}:{edge.target.portId}
+        </div>
+      </section>
+
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head"><span className="hmi-section-title">线型</span></header>
+        <label className="hmi-form__row">
+          <span className="hmi-form__label">kind</span>
+          <select
+            className="hmi-input"
+            value={edge.kind}
+            onChange={(event) => onUpdateEdge({ kind: event.target.value as EdgeKind })}
+          >
+            {EDGE_KINDS.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
+          </select>
+        </label>
+        <label className="hmi-form__row">
+          <span className="hmi-form__label">voltageLevel</span>
+          <input
+            className="hmi-input tabular-nums"
+            value={edge.voltageLevel ?? ''}
+            placeholder="如 35kV / 400V"
+            onChange={(event) => onUpdateEdge({ voltageLevel: event.target.value || undefined })}
+          />
+        </label>
+        <label className="hmi-form__row">
+          <span className="hmi-form__label">label</span>
+          <input
+            className="hmi-input"
+            value={edge.label ?? ''}
+            placeholder="线中段胶囊标签"
+            onChange={(event) => onUpdateEdge({ label: event.target.value || undefined })}
+          />
+        </label>
+      </section>
+
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">拐点</span>
+          <span className="hmi-muted tabular-nums">{edge.vertices?.length ?? 0} 个</span>
+        </header>
+        <p className="hmi-form__hint">编辑态可直接拖动拐点手柄，双击手柄删除，线上单击加点。</p>
+        <button
+          type="button"
+          className="hmi-btn hmi-btn--ghost hmi-btn--block"
+          onClick={() => {
+            onUpdateEdge({ vertices: [] })
+            onNotify('已重置为正交自动路由', 'info')
+          }}
+        >
+          重置为自动正交
+        </button>
+      </section>
+    </div>
+  )
+}
+
+function ScreenInspector(props: InspectorProps) {
+  const { screen, meta, onMetaChange } = props
+  const title = meta.title ?? screen.title
+  const width = meta.width ?? screen.canvas.width
+  const height = meta.height ?? screen.canvas.height
+  const gridSize = meta.gridSize ?? screen.canvas.gridSize
+  const themeOverride = meta.themeOverride !== undefined ? meta.themeOverride : screen.themeOverride ?? null
+
+  return (
+    <div className="hmi-inspector">
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">画面设置</span>
+          <span className="hmi-badge tabular-nums">rev {props.revision}</span>
+        </header>
+        <p className="hmi-muted">未选中节点或连线时显示画面级设置。</p>
+        <label className="hmi-form__row">
+          <span className="hmi-form__label">标题</span>
+          <input
+            className="hmi-input"
+            value={title}
+            onChange={(event) => onMetaChange({ title: event.target.value })}
+          />
+        </label>
+        <div className="hmi-grid2">
+          <NumberField label="画布宽" value={width} step={10} min={320} onChange={(value) => onMetaChange({ width: value })} />
+          <NumberField label="画布高" value={height} step={10} min={240} onChange={(value) => onMetaChange({ height: value })} />
+        </div>
+        <NumberField label="网格" value={gridSize} step={1} min={2} onChange={(value) => onMetaChange({ gridSize: value })} />
+        <label className="hmi-form__row">
+          <span className="hmi-form__label">themeOverride</span>
+          <select
+            className="hmi-input"
+            value={themeOverride ?? ''}
+            onChange={(event) => onMetaChange({ themeOverride: event.target.value || null })}
+          >
+            {THEME_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+          </select>
+        </label>
+        <p className="hmi-form__hint">
+          画布尺寸与网格在保存并重新加载后生效，避免打断编辑事务与 Undo 栈。
+        </p>
+      </section>
+
+      <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head">
+          <span className="hmi-section-title">画面统计</span>
+          <IconLayers size={14} />
+        </header>
+        <dl className="hmi-kv">
+          <dt>节点</dt><dd className="tabular-nums">{screen.nodes.length}</dd>
+          <dt>连线</dt><dd className="tabular-nums">{screen.edges.length}</dd>
+          <dt>画面 ID</dt><dd className="tabular-nums">{screen.id}</dd>
+        </dl>
+      </section>
+    </div>
+  )
+}
+
+function NumberField({ label, value, step, min, disabled, onChange }: {
+  label: string
+  value: number
+  step: number
+  min?: number
+  disabled?: boolean
+  onChange: (value: number) => void
+}) {
+  return (
+    <label className="hmi-numfield">
+      <span className="hmi-numfield__label">{label}</span>
+      <input
+        className="hmi-input hmi-input--num tabular-nums"
+        type="number"
+        step={step}
+        min={min}
+        disabled={disabled}
+        value={Number.isFinite(value) ? String(value) : '0'}
+        onChange={(event) => {
+          const parsed = Number(event.target.value)
+          if (Number.isFinite(parsed)) onChange(parsed)
+        }}
+      />
+    </label>
+  )
+}
