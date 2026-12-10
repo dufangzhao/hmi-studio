@@ -20,7 +20,7 @@ import {
 } from './serialization'
 import type { CanvasMode, HmiEdgeCell, HmiNodeCell } from './serialization'
 import { createFaceplateActivation } from './faceplateActivation'
-import { viewportOptions } from './viewportOptions'
+import { CANVAS_MAX_SCALE, CANVAS_MIN_SCALE, bindMiddleMousePan, viewportOptions } from './viewportOptions'
 import './canvas.css'
 
 export interface CanvasEditorState {
@@ -265,7 +265,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     const graph = new Graph({
       container,
       grid: { size: screen.canvas.gridSize, visible: editing },
-      ...viewportOptions(embed),
+      ...viewportOptions(embed, mode),
       interacting: editing
         ? {
             nodeMovable: ({ cell }) => cell.isNode() && !locked(cell),
@@ -303,6 +303,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     }
     runtimeByGraph.set(graph, runtime)
     const inputListeners = new AbortController()
+    if (!embed) bindMiddleMousePan(container, graph, inputListeners.signal)
     if (!editing) {
       const { faceplate } = runtime
       const signal = inputListeners.signal
@@ -374,8 +375,9 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     if (editing) {
       graph.use(new Snapline({ enabled: true }))
       graph.use(new Selection({
-        enabled: true, multiple: true, rubberband: true, showNodeSelectionBox: true,
-        movable: false, pointerEvents: 'none',
+        enabled: true, multiple: true, rubberband: true,
+        eventTypes: ['leftMouseDown'], modifiers: null,
+        showNodeSelectionBox: true, movable: false, pointerEvents: 'none',
       }))
       graph.use(new Transform({
         resizing: { enabled: (node) => !locked(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.resizable },
@@ -513,8 +515,8 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     undo() { if (active.current?.editing) active.current.graph.undo() },
     redo() { if (active.current?.editing) active.current.graph.redo() },
     zoomToFit() { if (active.current) fit(active.current.graph) },
-    zoomIn() { active.current?.graph.zoom(0.1) },
-    zoomOut() { active.current?.graph.zoom(-0.1) },
+    zoomIn() { active.current?.graph.zoom(0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
+    zoomOut() { active.current?.graph.zoom(-0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
     toggleGrid() {
       const session = active.current
       if (!session?.editing) return false

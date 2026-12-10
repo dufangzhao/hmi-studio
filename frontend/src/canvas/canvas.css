@@ -30,9 +30,23 @@
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--hmi-accent) 28%, transparent));
 }
 
+.hmi-x6-surface.hmi-canvas-panning,
+.hmi-x6-surface.hmi-canvas-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-selection-rubberband {
+  border: 1.5px solid var(--hmi-accent);
+  background: color-mix(in srgb, var(--hmi-accent) 16%, transparent);
+  opacity: 1;
+}
+
 .hmi-canvas .hmi-x6-surface .x6-widget-selection-box,
+.hmi-canvas .hmi-x6-surface .x6-widget-selection-inner,
 .hmi-canvas .hmi-x6-surface .x6-widget-transform {
   border-color: var(--hmi-accent);
+  box-shadow: none;
 }
 
 .hmi-canvas .hmi-x6-surface .x6-widget-transform > div {
