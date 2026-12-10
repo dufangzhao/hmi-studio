@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "1.0",
+  "id": "dec-12mw-demo",
+  "name": "12MW海上风电机组型式试验站（原型）",
+  "defaultScreen": "main-power",
+  "defaultTheme": "engineering-light",
+  "dataSourceMode": "simulator",
+  "screens": [
+    {
+      "id": "main-power",
+      "title": "电力系统",
+      "file": "screens/main-power.json"
+    },
+    {
+      "id": "lv-switchgear",
+      "title": "低压开关柜",
+      "file": "screens/lv-switchgear.json"
+    }
+  ]
+}

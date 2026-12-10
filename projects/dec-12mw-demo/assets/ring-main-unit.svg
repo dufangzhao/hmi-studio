@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 130" width="180" height="130" role="img" aria-label="35kV ring main unit with three load break switch bays">
+  <title>35kV 环网柜（三单元负荷开关柜）</title>
+  <g stroke="#46586B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- 基础 -->
+    <rect x="10" y="118" width="160" height="8" rx="2" fill="#C3CFDB" stroke-width="1.6"/>
+    <!-- 柜体 -->
+    <rect x="16" y="12" width="148" height="106" rx="3" fill="#E8EEF4"/>
+    <!-- 柜顶母线室 -->
+    <rect x="24" y="18" width="132" height="9" rx="1.5" fill="#8A9AAE" stroke="none"/>
+    <!-- 三个间隔分隔线 -->
+    <g stroke-width="1.2" stroke="#94A3B8">
+      <line x1="65" y1="27" x2="65" y2="118"/>
+      <line x1="115" y1="27" x2="115" y2="118"/>
+    </g>
+    <!-- 间隔 1 负荷开关 -->
+    <line x1="40" y1="27" x2="40" y2="43" stroke-width="1.8"/>
+    <circle cx="40" cy="52" r="9" fill="#FFFFFF" stroke-width="1.8"/>
+    <line x1="40" y1="61" x2="40" y2="80" stroke-width="1.8"/>
+    <line x1="40" y1="60" x2="33" y2="46" stroke-width="2.2"/>
+    <circle cx="40" cy="60" r="2" fill="#46586B" stroke="none"/>
+    <!-- 间隔 2 负荷开关 + 熔断器 -->
+    <line x1="90" y1="27" x2="90" y2="43" stroke-width="1.8"/>
+    <circle cx="90" cy="52" r="9" fill="#FFFFFF" stroke-width="1.8"/>
+    <line x1="90" y1="61" x2="90" y2="70" stroke-width="1.8"/>
+    <line x1="90" y1="60" x2="83" y2="46" stroke-width="2.2"/>
+    <circle cx="90" cy="60" r="2" fill="#46586B" stroke="none"/>
+    <rect x="84" y="70" width="12" height="20" rx="1.5" fill="#FFFFFF" stroke-width="1.5"/>
+    <line x1="90" y1="74" x2="90" y2="86" stroke-width="1.5" stroke="#94A3B8"/>
+    <line x1="90" y1="90" x2="90" y2="106" stroke-width="1.8"/>
+    <!-- 间隔 3 负荷开关 + 接地 -->
+    <line x1="140" y1="27" x2="140" y2="43" stroke-width="1.8"/>
+    <circle cx="140" cy="52" r="9" fill="#FFFFFF" stroke-width="1.8"/>
+    <line x1="140" y1="61" x2="140" y2="78" stroke-width="1.8"/>
+    <line x1="140" y1="60" x2="133" y2="46" stroke-width="2.2"/>
+    <circle cx="140" cy="60" r="2" fill="#46586B" stroke="none"/>
+    <g stroke-width="1.8">
+      <line x1="132" y1="82" x2="148" y2="82"/>
+      <line x1="135" y1="87" x2="145" y2="87"/>
+      <line x1="138" y1="92" x2="142" y2="92"/>
+    </g>
+    <!-- 操作面板与把手 -->
+    <g stroke-width="1.4" fill="#FFFFFF">
+      <rect x="28" y="96" width="24" height="14" rx="2" stroke="#94A3B8"/>
+      <rect x="78" y="96" width="24" height="14" rx="2" stroke="#94A3B8"/>
+      <rect x="128" y="96" width="24" height="14" rx="2" stroke="#94A3B8"/>
+    </g>
+    <g fill="#46586B" stroke="none">
+      <circle cx="34" cy="103" r="2"/>
+      <circle cx="84" cy="103" r="2"/>
+      <circle cx="134" cy="103" r="2"/>
+    </g>
+    <!-- 带电指示 -->
+    <g stroke="none" fill="#15803D">
+      <circle cx="46" cy="103" r="2.2"/>
+      <circle cx="96" cy="103" r="2.2"/>
+      <circle cx="146" cy="103" r="2.2"/>
+    </g>
+    <!-- 进出线 -->
+    <g stroke-width="2">
+      <line x1="40" y1="110" x2="40" y2="118"/>
+      <line x1="90" y1="110" x2="90" y2="118"/>
+      <line x1="140" y1="110" x2="140" y2="118"/>
+    </g>
+  </g>
+</svg>

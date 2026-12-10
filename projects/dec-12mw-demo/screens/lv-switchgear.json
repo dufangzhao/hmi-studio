@@ -1,0 +1,2593 @@
+{
+  "schemaVersion": "1.0",
+  "id": "lv-switchgear",
+  "title": "低压开关柜",
+  "revision": 1,
+  "canvas": {
+    "width": 1920,
+    "height": 960,
+    "gridSize": 10,
+    "backgroundToken": "--hmi-bg-canvas"
+  },
+  "themeOverride": null,
+  "nodes": [
+    {
+      "id": "lv-title",
+      "widgetId": "text-label",
+      "x": 40,
+      "y": 24,
+      "width": 600,
+      "height": 32,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "低压配电系统 · 400V",
+        "fontSize": 20,
+        "fontWeight": "bold",
+        "align": "left",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-src",
+      "widgetId": "power-source",
+      "x": 60,
+      "y": 90,
+      "width": 64,
+      "height": 48,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "400V 进线电源",
+        "voltageLevel": "400V"
+      },
+      "tagBindings": {
+        "active": "LV.400V.active"
+      }
+    },
+    {
+      "id": "lv-1db",
+      "widgetId": "busbar",
+      "x": 40,
+      "y": 170,
+      "width": 980,
+      "height": 24,
+      "rotation": 0,
+      "zIndex": 10,
+      "locked": false,
+      "props": {
+        "label": "1DB",
+        "voltageLevel": "400V",
+        "portCount": 2,
+        "portSide": "bottom",
+        "orientation": "horizontal",
+        "portOffsets": [
+          0.053061224489795916,
+          0.17551020408163265
+        ],
+        "portSides": [
+          "top",
+          "bottom"
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-1db-u",
+      "widgetId": "numeric-box",
+      "x": 200,
+      "y": 110,
+      "width": 150,
+      "height": 32,
+      "rotation": 0,
+      "zIndex": 30,
+      "locked": false,
+      "props": {
+        "label": "母线电压",
+        "unit": "V",
+        "decimals": 1,
+        "align": "center",
+        "compact": false
+      },
+      "tagBindings": {
+        "value": "1DB.U"
+      }
+    },
+    {
+      "id": "lv-1db-i",
+      "widgetId": "numeric-box",
+      "x": 370,
+      "y": 110,
+      "width": 150,
+      "height": 32,
+      "rotation": 0,
+      "zIndex": 30,
+      "locked": false,
+      "props": {
+        "label": "进线电流",
+        "unit": "A",
+        "decimals": 1,
+        "align": "center",
+        "compact": false
+      },
+      "tagBindings": {
+        "value": "1DB.I"
+      }
+    },
+    {
+      "id": "lv-1db-p",
+      "widgetId": "numeric-box",
+      "x": 540,
+      "y": 110,
+      "width": 150,
+      "height": 32,
+      "rotation": 0,
+      "zIndex": 30,
+      "locked": false,
+      "props": {
+        "label": "有功功率",
+        "unit": "kW",
+        "decimals": 1,
+        "align": "center",
+        "compact": false
+      },
+      "tagBindings": {
+        "value": "1DB.P"
+      }
+    },
+    {
+      "id": "lv-1db-c",
+      "widgetId": "numeric-box",
+      "x": 710,
+      "y": 110,
+      "width": 150,
+      "height": 32,
+      "rotation": 0,
+      "zIndex": 30,
+      "locked": false,
+      "props": {
+        "label": "功率因数",
+        "unit": "",
+        "decimals": 2,
+        "align": "center",
+        "compact": false
+      },
+      "tagBindings": {
+        "value": "1DB.CosPhi"
+      }
+    },
+    {
+      "id": "lv-lbl-1db",
+      "widgetId": "text-label",
+      "x": 1060,
+      "y": 160,
+      "width": 320,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "1DB · 400V 进线",
+        "fontSize": 12,
+        "fontWeight": "bold",
+        "align": "left",
+        "variant": "badge"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-lbl-in",
+      "widgetId": "text-label",
+      "x": 1060,
+      "y": 200,
+      "width": 460,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "总进线：1D.1QK 隔离开关 + 1D.1QF 断路器",
+        "fontSize": 11,
+        "fontWeight": "medium",
+        "align": "left",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-qk",
+      "widgetId": "disconnector-qs",
+      "x": 184,
+      "y": 230,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "1D.1QK",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "1D.1QK.status",
+        "cmdClose": "1D.1QK.cmdClose",
+        "cmdOpen": "1D.1QK.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-qf",
+      "widgetId": "breaker-qf",
+      "x": 184,
+      "y": 330,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "1D.1QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "1D.1QF.status",
+        "cmdClose": "1D.1QF.cmdClose",
+        "cmdOpen": "1D.1QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2db",
+      "widgetId": "busbar",
+      "x": 40,
+      "y": 450,
+      "width": 980,
+      "height": 24,
+      "rotation": 0,
+      "zIndex": 10,
+      "locked": false,
+      "props": {
+        "label": "2DB",
+        "voltageLevel": "400V",
+        "portCount": 8,
+        "portSide": "bottom",
+        "orientation": "horizontal",
+        "portOffsets": [
+          0.018367346938775512,
+          0.17551020408163265,
+          0.2653061224489796,
+          0.3877551020408163,
+          0.5102040816326531,
+          0.6326530612244898,
+          0.7551020408163265,
+          0.8775510204081632
+        ],
+        "portSides": [
+          "bottom",
+          "top",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom"
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-2D-1QF",
+      "widgetId": "breaker-qf",
+      "x": 272,
+      "y": 520,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "2D.1QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "2D.1QF.status",
+        "cmdClose": "2D.1QF.cmdClose",
+        "cmdOpen": "2D.1QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2D-1QF-lbl",
+      "widgetId": "text-label",
+      "x": 256,
+      "y": 600,
+      "width": 88,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2D.1 照明",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-2D-2QF",
+      "widgetId": "breaker-qf",
+      "x": 392,
+      "y": 520,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "2D.2QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "2D.2QF.status",
+        "cmdClose": "2D.2QF.cmdClose",
+        "cmdOpen": "2D.2QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2D-2QF-lbl",
+      "widgetId": "text-label",
+      "x": 376,
+      "y": 600,
+      "width": 88,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2D.2 检修电源",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-2D-3QF",
+      "widgetId": "breaker-qf",
+      "x": 512,
+      "y": 520,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "2D.3QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "2D.3QF.status",
+        "cmdClose": "2D.3QF.cmdClose",
+        "cmdOpen": "2D.3QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2D-3QF-lbl",
+      "widgetId": "text-label",
+      "x": 496,
+      "y": 600,
+      "width": 88,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2D.3 UPS",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-2D-4QF",
+      "widgetId": "breaker-qf",
+      "x": 632,
+      "y": 520,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "2D.4QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "2D.4QF.status",
+        "cmdClose": "2D.4QF.cmdClose",
+        "cmdOpen": "2D.4QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2D-4QF-lbl",
+      "widgetId": "text-label",
+      "x": 616,
+      "y": 600,
+      "width": 88,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2D.4 控制电源",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-2D-5QF",
+      "widgetId": "breaker-qf",
+      "x": 752,
+      "y": 520,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "2D.5QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "2D.5QF.status",
+        "cmdClose": "2D.5QF.cmdClose",
+        "cmdOpen": "2D.5QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2D-5QF-lbl",
+      "widgetId": "text-label",
+      "x": 736,
+      "y": 600,
+      "width": 88,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2D.5 加热器",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-2D-6QF",
+      "widgetId": "breaker-qf",
+      "x": 872,
+      "y": 520,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "2D.6QF",
+        "showLabel": true,
+        "labelPosition": "left",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "2D.6QF.status",
+        "cmdClose": "2D.6QF.cmdClose",
+        "cmdOpen": "2D.6QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-2D-6QF-lbl",
+      "widgetId": "text-label",
+      "x": 856,
+      "y": 600,
+      "width": 88,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2D.6 备用",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-lbl-2db",
+      "widgetId": "text-label",
+      "x": 1060,
+      "y": 450,
+      "width": 320,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "2DB · 400V 馈线",
+        "fontSize": 12,
+        "fontWeight": "bold",
+        "align": "left",
+        "variant": "badge"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3db-in",
+      "widgetId": "breaker-qf",
+      "x": 30,
+      "y": 596,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3DB.1QF",
+        "showLabel": true,
+        "labelPosition": "right",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3DB.1QF.status",
+        "cmdClose": "3DB.1QF.cmdClose",
+        "cmdOpen": "3DB.1QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3db",
+      "widgetId": "busbar",
+      "x": 30,
+      "y": 676,
+      "width": 1850,
+      "height": 24,
+      "rotation": 0,
+      "zIndex": 10,
+      "locked": false,
+      "props": {
+        "label": "3DB",
+        "voltageLevel": "400V",
+        "portCount": 20,
+        "portSide": "bottom",
+        "orientation": "horizontal",
+        "portOffsets": [
+          0.015135135135135135,
+          0.05405405405405406,
+          0.10162162162162162,
+          0.1491891891891892,
+          0.19675675675675675,
+          0.24432432432432433,
+          0.2918918918918919,
+          0.33945945945945943,
+          0.387027027027027,
+          0.4345945945945946,
+          0.4821621621621622,
+          0.5297297297297298,
+          0.5772972972972973,
+          0.6248648648648648,
+          0.6724324324324324,
+          0.72,
+          0.7675675675675676,
+          0.8151351351351351,
+          0.8627027027027027,
+          0.9102702702702703,
+          0.9578378378378378
+        ],
+        "portSides": [
+          "top",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom",
+          "bottom"
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-1QF",
+      "widgetId": "breaker-qf",
+      "x": 102,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.1QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.1QF.status",
+        "cmdClose": "3D.1QF.cmdClose",
+        "cmdOpen": "3D.1QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-1KM",
+      "widgetId": "contactor-km",
+      "x": 102,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.1KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.1KM.status",
+        "cmdClose": "3D.1KM.cmdClose",
+        "cmdOpen": "3D.1KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan1",
+      "widgetId": "text-label",
+      "x": 90,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机1",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-2QF",
+      "widgetId": "breaker-qf",
+      "x": 190,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.2QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.2QF.status",
+        "cmdClose": "3D.2QF.cmdClose",
+        "cmdOpen": "3D.2QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-2KM",
+      "widgetId": "contactor-km",
+      "x": 190,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.2KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.2KM.status",
+        "cmdClose": "3D.2KM.cmdClose",
+        "cmdOpen": "3D.2KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan2",
+      "widgetId": "text-label",
+      "x": 178,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机2",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-3QF",
+      "widgetId": "breaker-qf",
+      "x": 278,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.3QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.3QF.status",
+        "cmdClose": "3D.3QF.cmdClose",
+        "cmdOpen": "3D.3QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-3KM",
+      "widgetId": "contactor-km",
+      "x": 278,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.3KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.3KM.status",
+        "cmdClose": "3D.3KM.cmdClose",
+        "cmdOpen": "3D.3KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan3",
+      "widgetId": "text-label",
+      "x": 266,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机3",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-4QF",
+      "widgetId": "breaker-qf",
+      "x": 366,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.4QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.4QF.status",
+        "cmdClose": "3D.4QF.cmdClose",
+        "cmdOpen": "3D.4QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-4KM",
+      "widgetId": "contactor-km",
+      "x": 366,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.4KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.4KM.status",
+        "cmdClose": "3D.4KM.cmdClose",
+        "cmdOpen": "3D.4KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan4",
+      "widgetId": "text-label",
+      "x": 354,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机4",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-5QF",
+      "widgetId": "breaker-qf",
+      "x": 454,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.5QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.5QF.status",
+        "cmdClose": "3D.5QF.cmdClose",
+        "cmdOpen": "3D.5QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-5KM",
+      "widgetId": "contactor-km",
+      "x": 454,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.5KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.5KM.status",
+        "cmdClose": "3D.5KM.cmdClose",
+        "cmdOpen": "3D.5KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan5",
+      "widgetId": "text-label",
+      "x": 442,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机5",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-6QF",
+      "widgetId": "breaker-qf",
+      "x": 542,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.6QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.6QF.status",
+        "cmdClose": "3D.6QF.cmdClose",
+        "cmdOpen": "3D.6QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-6KM",
+      "widgetId": "contactor-km",
+      "x": 542,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.6KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.6KM.status",
+        "cmdClose": "3D.6KM.cmdClose",
+        "cmdOpen": "3D.6KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan6",
+      "widgetId": "text-label",
+      "x": 530,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机6",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-7QF",
+      "widgetId": "breaker-qf",
+      "x": 630,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.7QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.7QF.status",
+        "cmdClose": "3D.7QF.cmdClose",
+        "cmdOpen": "3D.7QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-7KM",
+      "widgetId": "contactor-km",
+      "x": 630,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.7KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.7KM.status",
+        "cmdClose": "3D.7KM.cmdClose",
+        "cmdOpen": "3D.7KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan7",
+      "widgetId": "text-label",
+      "x": 618,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机7",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-8QF",
+      "widgetId": "breaker-qf",
+      "x": 718,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.8QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.8QF.status",
+        "cmdClose": "3D.8QF.cmdClose",
+        "cmdOpen": "3D.8QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-8KM",
+      "widgetId": "contactor-km",
+      "x": 718,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.8KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.8KM.status",
+        "cmdClose": "3D.8KM.cmdClose",
+        "cmdOpen": "3D.8KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan8",
+      "widgetId": "text-label",
+      "x": 706,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机8",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-9QF",
+      "widgetId": "breaker-qf",
+      "x": 806,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.9QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.9QF.status",
+        "cmdClose": "3D.9QF.cmdClose",
+        "cmdOpen": "3D.9QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-9KM",
+      "widgetId": "contactor-km",
+      "x": 806,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.9KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.9KM.status",
+        "cmdClose": "3D.9KM.cmdClose",
+        "cmdOpen": "3D.9KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan9",
+      "widgetId": "text-label",
+      "x": 794,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机9",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-10QF",
+      "widgetId": "breaker-qf",
+      "x": 894,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.10QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.10QF.status",
+        "cmdClose": "3D.10QF.cmdClose",
+        "cmdOpen": "3D.10QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-10KM",
+      "widgetId": "contactor-km",
+      "x": 894,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.10KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.10KM.status",
+        "cmdClose": "3D.10KM.cmdClose",
+        "cmdOpen": "3D.10KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan10",
+      "widgetId": "text-label",
+      "x": 882,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机10",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-11QF",
+      "widgetId": "breaker-qf",
+      "x": 982,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.11QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.11QF.status",
+        "cmdClose": "3D.11QF.cmdClose",
+        "cmdOpen": "3D.11QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-11KM",
+      "widgetId": "contactor-km",
+      "x": 982,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.11KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.11KM.status",
+        "cmdClose": "3D.11KM.cmdClose",
+        "cmdOpen": "3D.11KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan11",
+      "widgetId": "text-label",
+      "x": 970,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机11",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-12QF",
+      "widgetId": "breaker-qf",
+      "x": 1070,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.12QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.12QF.status",
+        "cmdClose": "3D.12QF.cmdClose",
+        "cmdOpen": "3D.12QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-12KM",
+      "widgetId": "contactor-km",
+      "x": 1070,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.12KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.12KM.status",
+        "cmdClose": "3D.12KM.cmdClose",
+        "cmdOpen": "3D.12KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan12",
+      "widgetId": "text-label",
+      "x": 1058,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机12",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-13QF",
+      "widgetId": "breaker-qf",
+      "x": 1158,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.13QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.13QF.status",
+        "cmdClose": "3D.13QF.cmdClose",
+        "cmdOpen": "3D.13QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-13KM",
+      "widgetId": "contactor-km",
+      "x": 1158,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.13KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.13KM.status",
+        "cmdClose": "3D.13KM.cmdClose",
+        "cmdOpen": "3D.13KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan13",
+      "widgetId": "text-label",
+      "x": 1146,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机13",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-14QF",
+      "widgetId": "breaker-qf",
+      "x": 1246,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.14QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.14QF.status",
+        "cmdClose": "3D.14QF.cmdClose",
+        "cmdOpen": "3D.14QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-14KM",
+      "widgetId": "contactor-km",
+      "x": 1246,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.14KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.14KM.status",
+        "cmdClose": "3D.14KM.cmdClose",
+        "cmdOpen": "3D.14KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan14",
+      "widgetId": "text-label",
+      "x": 1234,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机14",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-15QF",
+      "widgetId": "breaker-qf",
+      "x": 1334,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.15QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.15QF.status",
+        "cmdClose": "3D.15QF.cmdClose",
+        "cmdOpen": "3D.15QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-15KM",
+      "widgetId": "contactor-km",
+      "x": 1334,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.15KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.15KM.status",
+        "cmdClose": "3D.15KM.cmdClose",
+        "cmdOpen": "3D.15KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan15",
+      "widgetId": "text-label",
+      "x": 1322,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机15",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-16QF",
+      "widgetId": "breaker-qf",
+      "x": 1422,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.16QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.16QF.status",
+        "cmdClose": "3D.16QF.cmdClose",
+        "cmdOpen": "3D.16QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-16KM",
+      "widgetId": "contactor-km",
+      "x": 1422,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.16KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.16KM.status",
+        "cmdClose": "3D.16KM.cmdClose",
+        "cmdOpen": "3D.16KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan16",
+      "widgetId": "text-label",
+      "x": 1410,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机16",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-17QF",
+      "widgetId": "breaker-qf",
+      "x": 1510,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.17QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.17QF.status",
+        "cmdClose": "3D.17QF.cmdClose",
+        "cmdOpen": "3D.17QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-17KM",
+      "widgetId": "contactor-km",
+      "x": 1510,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.17KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.17KM.status",
+        "cmdClose": "3D.17KM.cmdClose",
+        "cmdOpen": "3D.17KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan17",
+      "widgetId": "text-label",
+      "x": 1498,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机17",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-18QF",
+      "widgetId": "breaker-qf",
+      "x": 1598,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.18QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.18QF.status",
+        "cmdClose": "3D.18QF.cmdClose",
+        "cmdOpen": "3D.18QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-18KM",
+      "widgetId": "contactor-km",
+      "x": 1598,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.18KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.18KM.status",
+        "cmdClose": "3D.18KM.cmdClose",
+        "cmdOpen": "3D.18KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan18",
+      "widgetId": "text-label",
+      "x": 1586,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机18",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-19QF",
+      "widgetId": "breaker-qf",
+      "x": 1686,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.19QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.19QF.status",
+        "cmdClose": "3D.19QF.cmdClose",
+        "cmdOpen": "3D.19QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-19KM",
+      "widgetId": "contactor-km",
+      "x": 1686,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.19KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.19KM.status",
+        "cmdClose": "3D.19KM.cmdClose",
+        "cmdOpen": "3D.19KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan19",
+      "widgetId": "text-label",
+      "x": 1674,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机19",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-3D-20QF",
+      "widgetId": "breaker-qf",
+      "x": 1774,
+      "y": 748,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.20QF",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.20QF.status",
+        "cmdClose": "3D.20QF.cmdClose",
+        "cmdOpen": "3D.20QF.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-3D-20KM",
+      "widgetId": "contactor-km",
+      "x": 1774,
+      "y": 846,
+      "width": 56,
+      "height": 72,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "label": "3D.20KM",
+        "showLabel": true,
+        "labelPosition": "top",
+        "interlockText": "禁止并网"
+      },
+      "tagBindings": {
+        "status": "3D.20KM.status",
+        "cmdClose": "3D.20KM.cmdClose",
+        "cmdOpen": "3D.20KM.cmdOpen"
+      }
+    },
+    {
+      "id": "lv-fan20",
+      "widgetId": "text-label",
+      "x": 1762,
+      "y": 926,
+      "width": 80,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "风机20",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "lv-lbl-3db",
+      "widgetId": "text-label",
+      "x": 1400,
+      "y": 640,
+      "width": 400,
+      "height": 26,
+      "rotation": 0,
+      "zIndex": 40,
+      "locked": false,
+      "props": {
+        "text": "3DB · 风机馈线 ×20",
+        "fontSize": 12,
+        "fontWeight": "bold",
+        "align": "left",
+        "variant": "badge"
+      },
+      "tagBindings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "lv-e-src",
+      "source": {
+        "nodeId": "lv-src",
+        "portId": "out"
+      },
+      "target": {
+        "nodeId": "lv-1db",
+        "portId": "p1"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-qk",
+      "source": {
+        "nodeId": "lv-1db",
+        "portId": "p2"
+      },
+      "target": {
+        "nodeId": "lv-qk",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-qf",
+      "source": {
+        "nodeId": "lv-qk",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-qf",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-2db",
+      "source": {
+        "nodeId": "lv-qf",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-2db",
+        "portId": "p2"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-0",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p3"
+      },
+      "target": {
+        "nodeId": "lv-2D-1QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-1",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p4"
+      },
+      "target": {
+        "nodeId": "lv-2D-2QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-2",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p5"
+      },
+      "target": {
+        "nodeId": "lv-2D-3QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-3",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p6"
+      },
+      "target": {
+        "nodeId": "lv-2D-4QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-4",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p7"
+      },
+      "target": {
+        "nodeId": "lv-2D-5QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-5",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p8"
+      },
+      "target": {
+        "nodeId": "lv-2D-6QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-1-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p2"
+      },
+      "target": {
+        "nodeId": "lv-3D-1QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-1-qf",
+      "source": {
+        "nodeId": "lv-3D-1QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-1KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-2-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p3"
+      },
+      "target": {
+        "nodeId": "lv-3D-2QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-2-qf",
+      "source": {
+        "nodeId": "lv-3D-2QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-2KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-3-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p4"
+      },
+      "target": {
+        "nodeId": "lv-3D-3QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-3-qf",
+      "source": {
+        "nodeId": "lv-3D-3QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-3KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-4-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p5"
+      },
+      "target": {
+        "nodeId": "lv-3D-4QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-4-qf",
+      "source": {
+        "nodeId": "lv-3D-4QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-4KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-5-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p6"
+      },
+      "target": {
+        "nodeId": "lv-3D-5QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-5-qf",
+      "source": {
+        "nodeId": "lv-3D-5QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-5KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-6-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p7"
+      },
+      "target": {
+        "nodeId": "lv-3D-6QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-6-qf",
+      "source": {
+        "nodeId": "lv-3D-6QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-6KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-7-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p8"
+      },
+      "target": {
+        "nodeId": "lv-3D-7QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-7-qf",
+      "source": {
+        "nodeId": "lv-3D-7QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-7KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-8-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p9"
+      },
+      "target": {
+        "nodeId": "lv-3D-8QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-8-qf",
+      "source": {
+        "nodeId": "lv-3D-8QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-8KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-9-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p10"
+      },
+      "target": {
+        "nodeId": "lv-3D-9QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-9-qf",
+      "source": {
+        "nodeId": "lv-3D-9QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-9KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-10-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p11"
+      },
+      "target": {
+        "nodeId": "lv-3D-10QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-10-qf",
+      "source": {
+        "nodeId": "lv-3D-10QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-10KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-11-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p12"
+      },
+      "target": {
+        "nodeId": "lv-3D-11QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-11-qf",
+      "source": {
+        "nodeId": "lv-3D-11QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-11KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-12-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p13"
+      },
+      "target": {
+        "nodeId": "lv-3D-12QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-12-qf",
+      "source": {
+        "nodeId": "lv-3D-12QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-12KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-13-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p14"
+      },
+      "target": {
+        "nodeId": "lv-3D-13QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-13-qf",
+      "source": {
+        "nodeId": "lv-3D-13QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-13KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-14-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p15"
+      },
+      "target": {
+        "nodeId": "lv-3D-14QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-14-qf",
+      "source": {
+        "nodeId": "lv-3D-14QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-14KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-15-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p16"
+      },
+      "target": {
+        "nodeId": "lv-3D-15QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-15-qf",
+      "source": {
+        "nodeId": "lv-3D-15QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-15KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-16-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p17"
+      },
+      "target": {
+        "nodeId": "lv-3D-16QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-16-qf",
+      "source": {
+        "nodeId": "lv-3D-16QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-16KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-17-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p18"
+      },
+      "target": {
+        "nodeId": "lv-3D-17QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-17-qf",
+      "source": {
+        "nodeId": "lv-3D-17QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-17KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-18-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p19"
+      },
+      "target": {
+        "nodeId": "lv-3D-18QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-18-qf",
+      "source": {
+        "nodeId": "lv-3D-18QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-18KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-19-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p20"
+      },
+      "target": {
+        "nodeId": "lv-3D-19QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-19-qf",
+      "source": {
+        "nodeId": "lv-3D-19QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-19KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-20-bus",
+      "source": {
+        "nodeId": "lv-3db",
+        "portId": "p21"
+      },
+      "target": {
+        "nodeId": "lv-3D-20QF",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-20-qf",
+      "source": {
+        "nodeId": "lv-3D-20QF",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3D-20KM",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-3db",
+      "source": {
+        "nodeId": "lv-2db",
+        "portId": "p1"
+      },
+      "target": {
+        "nodeId": "lv-3db-in",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    },
+    {
+      "id": "lv-e-3db-bus",
+      "source": {
+        "nodeId": "lv-3db-in",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "lv-3db",
+        "portId": "p1"
+      },
+      "kind": "cable",
+      "voltageLevel": "400V"
+    }
+  ]
+}
