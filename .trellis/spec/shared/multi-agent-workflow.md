@@ -3,7 +3,7 @@
 > 本文档是本 HMI 仓库多智能体协同开发的**唯一权威规范**（一处维护、多处引用），复刻自 `internal-knowledge-platform` 协同协议并按 HMI 项目特点适配。所有参与开发、设计、审查与收口的 Agent 动手前均须阅读本文档及改动所属层的 `.trellis/spec/<layer>/index.md`。
 > 协作风格与工程尺度同时遵循本项目共同约定：[需求导向、适度工程、精炼表达](../guides/index.md#共同约定需求导向适度工程精炼表达)。
 >
-> **当前阶段提示（2026-12-08）**：本项目处于架构方案讨论与定型初期，已初始化 Git 仓库（`main` 分支）并完成治理基线提交，业务代码目录与最终技术栈尚未锁定。架构拍板并建立目录后，须同步回填[第四节](#四本项目目录边界规范索引与实测门禁)中的真实目录路径、分层 Spec 索引与实测门禁命令。
+> **项目基线（2026-12-10）**：Phase 1 画布底座与 Phase 2 SQLite、鉴权和 AI 共编均已通过对应独立门禁。业务路径、分层规范和验收命令见[第四节](#四本项目目录边界规范索引与实测门禁)。
 
 ---
 
@@ -148,13 +148,14 @@
 | `.trellis/`、`AGENTS.md` | Trellis 工作流、协同规范、分层 Spec、任务与派单脚本 | `.trellis/workflow.md`<br>`.trellis/spec/shared/index.md` | 勿编辑 `AGENTS.md` 中 `TRELLIS:START..END` 托管块 |
 | `.codex/`、`.agents/` | Trellis 生成的 Codex 配置/Hook 与通用 Skills | `.trellis/workflow.md` | 保留 `[agents] max_depth = 1` 防止原生递归派生；勿在此硬编码过时 `model` 覆盖 T3 派单 |
 
-### 2. Phase 1 业务目录与落地波次
+### 2. Phase 1–2 业务目录与职责
 
 | 仓库路径 | 职责范围 | Spec 入口 | 落地波次 |
 |---|---|---|---|
 | `schemas/` | 工程、点表、画面与控件清单 JSON Schema，供前后端及 CLI 对齐 | [共享规范](./index.md) | Wave 0 已建四份 Schema，控件 bundle 由 Wave 2 生成 |
-| `backend/` | C# / ASP.NET Core `.NET 10` 服务、CLI、拓扑、仿真、受控写入、只增 JSONL 审计与测试 | [后端规范](../backend/index.md) | Wave 1 建立。SQLite 历史与常驻报警留到 Phase 2，Modbus 和 S7 驱动留到 Phase 3 |
-| `frontend/` | React / TypeScript / Vite 与 AntV X6 v3，提供画布编辑、主题、控件与 Faceplate | [前端规范](../frontend/index.md) | Wave 1 建立画布底座和生成脚本，Wave 2 落地控件及编辑界面 |
+| `backend/` | C# / ASP.NET Core `.NET 10` 服务、CLI、拓扑、仿真、受控写入、SQLite WAL 历史与只增审计、常驻报警、RBAC | [后端规范](../backend/index.md) | Phase 1 提供服务底座，Phase 2 落地数据库、报警与鉴权 |
+| `backend/Hmi.Ai/` | OpenAI 兼容代理和配置，依赖 `Hmi.Core`，提供查询、校验和提案工具 | [后端规范](../backend/index.md#phase-2-storage-authorization-and-authoring) | Phase 2 Wave 2 |
+| `frontend/` | React / TypeScript / Vite 与 AntV X6 v3，提供画布编辑、控件与 Faceplate、趋势、报警、审计和 AI 共编 | [前端规范](../frontend/index.md) | Phase 1 落地画布与控件，Phase 2 Wave 2–3 接入运行面板和 AI |
 | `projects/` | `dec-12mw-demo` 的工程、点表、画面与独立设备图资产。AI 与浏览器共编同一份工程文件 | [共享规范](./index.md) | Wave 2 建立 |
 | `docs/` | 由控件清单生成的 `widget-reference.md` | [共享规范](./index.md) | Wave 2 建立 |
 | `skills/` | 外部 Agent 的 `hmi-authoring` Skill，按 Schema 和 CLI 校验工程 | [共享规范](./index.md) | Wave 2 建立 |
@@ -198,11 +199,12 @@ python3 -c "import json,glob; files=sorted(glob.glob('schemas/*.schema.json')); 
 python3 -c "import json,glob; from jsonschema import Draft202012Validator; [Draft202012Validator.check_schema(json.load(open(f,encoding='utf-8'))) for f in sorted(glob.glob('schemas/*.schema.json'))]"
 ```
 
-#### Wave 1/2 · 业务门禁（随目录落地执行）
+#### Phase 1–2 业务门禁
 
-Microsoft PowerShell 5.1 与 Linux 均从仓库根目录逐条执行以下命令。前四条在 Wave 1 执行，Wave 2 增加控件生成物与示例工程校验并复跑前四条。
+Microsoft PowerShell 5.1 与 Linux 均从仓库根目录逐条执行构建、测试及示例工程校验。需要核对点位引用时使用最后一条。
 
 ```text
+dotnet build backend/HmiPlatform.sln -c Release --nologo
 dotnet test backend/HmiPlatform.sln -c Release --nologo
 pnpm --dir frontend exec tsc --noEmit
 pnpm --dir frontend test -- --run
@@ -213,6 +215,8 @@ dotnet run --project backend/Hmi.Cli -- refs projects/dec-12mw-demo 3AH.1QF.stat
 ```
 
 Phase 1 的实际入口验收使用示例工程和模拟数据，经浏览器验证热重载、编辑写回与冲突、拓扑着色及受控操作。业务命令与仿真联调在对应波次验收，现场设备门禁随真实协议驱动交付。
+
+Phase 2 独立终验使用隔离工程、真实 `Hmi.Server`、SQLite WAL、无头 Chromium 和本地 OpenAI 兼容桩。走查 RBAC、只增审计、报警确认与重启恢复、离线趋势、AI 提案版本、单次撤销、保存审计、账号切换和生产模式限制。保留工作区与历史样本哈希，并在报告中标明模拟器、模型桩和现场联调的覆盖范围。
 
 ---
 

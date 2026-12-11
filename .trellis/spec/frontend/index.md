@@ -12,11 +12,13 @@
 | `frontend/scripts/gen-widget-ref.mjs` | Single-source generator scanning `src/widgets/*/manifest.json` → `docs/widget-reference.md` + `schemas/widget-manifests.bundle.json` (deterministic, supports `--check`). |
 | `frontend/src/contracts/` | TypeScript types strictly mirroring `schemas/*.schema.json` and backend REST/WS envelopes. |
 | `frontend/src/core/` | Theme CSS token injector (`engineering-light`, `control-dark`), `import.meta.glob` widget/faceplate registry, quality/interlock helpers, pure `computeWidgetSwap()`. |
-| `frontend/src/services/` | REST client (`apiClient.ts` with `If-Match`/`409 ScreenConflictError`), native WS client (`wsClient.ts`), fine-grained `RealtimeStore` (`useSyncExternalStore`). |
-| `frontend/src/canvas/` | AntV X6 v3 adapter (`HmiCanvas.tsx`), bidirectional `ScreenJson ↔ X6` serialization, `viewportOptions`, `faceplateActivation` drag guard + dedupe. |
+| `frontend/src/services/` | REST client with ETag and cancellation, `AuthStore`, native WebSocket client, `RealtimeStore` and browser alarm audio. |
+| `frontend/src/canvas/` | AntV X6 v3 adapter, bidirectional `ScreenJson ↔ X6` serialization, viewport and pointer guards, `applyScreenSnapshot` and `ScreenHistory` for atomic AI changes. |
 | `frontend/src/widgets/` | Decoupled widget library (`1 folder = 1 widget`: `manifest.json` + default-export `index.tsx`; shared internals live in `_shared/` without `manifest.json`). |
 | `frontend/src/faceplates/` | Reusable modal control dialogs (`faceplates/<id>/index.tsx`, e.g., `switch-control`). |
 | `frontend/src/editor/` | Edit-mode 3-pane UI (`EditorShell`, `EditorToolbar`, `WidgetLibrary`, `Inspector`, `PropsForm`, `TagBindingPanel`, `SwapWidgetDialog`). |
+| `frontend/src/panels/` | Login and user management, alarm and audit drawers, and a locally bundled lazy ECharts trend dialog. |
+| `frontend/src/ai/` | Docked AI assistant, editor tab, masked settings, model connection test, proposal diff and version validation. |
 | `frontend/src/app/` | Main shell (`App.tsx`), `useProjectSession`, `screenSync`, `TopBar`, `banners`, `SimulatorDrawer`, `FaceplateHost`, `embedBridge`. |
 
 ---
@@ -39,6 +41,16 @@
    - Observe the outer CSS-flex wrapper (`host.current`), never the inner X6 container mutated by `graph.resize()`.
    - Run-mode widgets should rely on `.hmi-widget-host[data-faceplate]` or the shared `faceplateActivation` guard so fast pan drags (`> 5px`) never trigger Faceplate modals and normal clicks fire once.
 7. **Widget manifest sync**: After adding or editing any `src/widgets/*/manifest.json`, run `node frontend/scripts/gen-widget-ref.mjs` and verify `node frontend/scripts/gen-widget-ref.mjs --check` exits `0`.
+8. **Login sessions and transport events**:
+   - A successful login publishes a new `AuthStore.sessionVersion` before the follow-up `GET /api/auth/me`, including a fresh login as the same user. The app closes the prior AI scope and replaces the authenticated WebSocket for a loaded project at that point.
+   - `WsClient.disconnect()` detaches the previous socket before closing it. Only the active socket can dispatch frames or a session-expired notification. A current `1008` still closes protected editor and AI surfaces.
+   - In `apiClient.ts`, capture the cookie version when dispatching a request. A successful login or logout advances that version. Treat a protected `401` from a previous cookie version as `AbortError` and emit the normal expiry notification for a current protected `401`.
+   - Regression coverage belongs at the transport and app boundaries. Hold the new `/me` response, deliver the former socket's `1008`, and confirm that the new user remains signed in. Deliver `1008` on the replacement socket to verify real expiry. For HTTP, deliver a former-session `401` across a successful login and verify that only a current `401` emits the expiry notification.
+9. **AI previews and application**:
+   - Expose AI in regular `dev` mode for engineers and administrators. Render model output as text. A configured endpoint and model are enough to chat with a provider that accepts keyless requests. Cancel requests and clear conversation, settings and pending proposals on session changes.
+   - Record screen content and the disk ETag when sending a turn. Recheck the content signature, screen, relevant ETag and validation errors both when rendering the card and when applying it, including a deferred run-to-edit application. A stale tag proposal keeps its original `baseEtag` and cannot use a newer ETag to write.
+   - Apply screen changes to the draft in one X6 History transaction. Update surviving edges in place, keep surviving selections, and undo or redo metadata with cells. Saving a draft containing an unsaved AI transaction preserves the `ai.apply` audit marker. A completed save advances the checkpoint through the transaction included in that save.
+   - Cover these contracts through the [App entry tests](../../../frontend/src/app/App.ai.test.tsx) and [real X6 transaction tests](../../../frontend/src/canvas/applyScreenSnapshot.test.ts). Backend API and storage details are in the [Phase 2 backend contracts](../backend/index.md#phase-2-storage-authorization-and-authoring).
 
 ---
 

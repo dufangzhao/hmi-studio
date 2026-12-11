@@ -10,11 +10,12 @@
 | Project | Responsibility |
 | :--- | :--- |
 | `backend/Hmi.Core/` | Domain models (`camelCase` JSON), embedded Draft 2020-12 `schemas/*.schema.json` validator, `ProjectLoader`, `WidgetRules`, two-pass port-level BFS `TopologySolver`, `ProjectValidator` (`HMI001`–`HMI014`), `TagRefFinder`, `ProjectPaths`. |
-| `backend/Hmi.Storage/` | Async storage abstractions (`IHistorianStore`, `IAuditSink`, `IAlarmStore`) + Phase 1 append-only `JsonlAuditSink` (Phase 2 adds SQLite WAL + PostgreSQL/TimescaleDB). |
-| `backend/Hmi.Runtime/` | Thread-safe `InMemoryTagStore`, `SimulatorDriver` (with `<prefix>.cmdClose`/`cmdOpen` → `<prefix>.status` feedback linkage & rollback snapshot), `CommandGateway`. |
-| `backend/Hmi.Server/` | ASP.NET Core minimal API host (default `http://127.0.0.1:5179`), `ProjectSession`, native `/ws` `RealtimeSocket` (100ms delta batching), `FileSystemWatcher` (150ms debounce + self-write hash echo suppression), SPA `wwwroot/` hosting. |
+| `backend/Hmi.Storage/` | Async historian, audit, alarm and user repositories backed by SQLite WAL in the server. Retains the Phase 1 `JsonlAuditSink` implementation. |
+| `backend/Hmi.Runtime/` | Thread-safe `InMemoryTagStore`, simulator feedback and rollback, `CommandGateway`, `HistorianCollector` for interval/change sampling and retention, and the hosted `AlarmEngine` state machine. |
+| `backend/Hmi.Server/` | ASP.NET Core minimal API host (default `http://127.0.0.1:5179`), session authentication and role gates, `ProjectSession`, WebSocket telemetry and alarm events, file hot reload, SPA hosting and AI endpoint wiring. |
+| `backend/Hmi.Ai/` | References `Hmi.Core` only. Handles OpenAI-compatible configuration, conversation and eight editor tools for read, validate and propose operations. |
 | `backend/Hmi.Cli/` | `hmi check <projectDir> [--json] [--manifests <path>]` and `hmi refs <projectDir> <tagId> [--json]`. |
-| `backend/tests/Hmi.Core.Tests/` | xUnit unit & real Kestrel HTTP/WS integration tests (83 tests). |
+| `backend/tests/Hmi.Core.Tests/` | xUnit unit and real Kestrel HTTP/WebSocket integration tests, including SQLite persistence, role gates, hosted telemetry and the AI proxy. |
 
 ---
 
@@ -25,7 +26,7 @@
    - Always validate duplicate `port.Id` (`HMI003`) and static `conduction.pairs` against electrical ports (`HMI001`). Even if bypassed directly, any unresolved or duplicate electrical conduction port must connect resolved electrical ports via an `uncertain` edge so downstream feeders report `unknown` rather than falsely claiming `deenergized`.
    - `topology_state.ports` keys use URI-encoded `nodeId` + `:` + URI-encoded `portId` (`TopologySolver.PortKey`).
 2. **Command write security & audit integrity (`CommandGateway`)**:
-   - `POST /api/commands/write` is the sole control write path. Enforce: tag exists, `access != "ro"`, `confirmed == true`, value compatible with `dataType`.
+   - `POST /api/commands/write` is the sole control write path. Require `operator` or higher and use the authenticated server principal for audit. Validate tag existence, write access, confirmation and value compatibility.
    - When `screenId` or `nodeId` is provided, verify both are present, node exists on that screen, `tagId` is currently bound to a `write` slot on that node, and any explicit `interlockTag` matches the node's current `interlock` binding (including rejecting explicit stale `interlockTag` when the node no longer has an `interlock` binding) → reject with `409 STALE_NODE_BINDING` (`result: "rejected_stale_binding"`).
    - Interlock tag value `!= false` or unreliable quality (`bad`/`uncertain`) → reject with `409 BLOCKED_INTERLOCK`.
    - Every attempt (allowed or rejected) must append to `IAuditSink`. If `audit.AppendAsync` throws after `SimulatorDriver.Write`, roll back affected simulated tags inside the session lock and return `500 AUDIT_WRITE_FAILED` (`result: "audit_error"`) carrying the same `requestId`.
@@ -43,6 +44,53 @@
 ## Quality Check Commands (Windows PowerShell 5.1)
 
 ```powershell
+dotnet build backend/HmiPlatform.sln -c Release --nologo; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 dotnet test backend/HmiPlatform.sln -c Release --nologo; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 dotnet run --project backend/Hmi.Cli -- check projects/dec-12mw-demo --manifests schemas/widget-manifests.bundle.json; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
+
+## Phase 2 storage, authorization and authoring
+
+### Scope
+
+The server runs history sampling and alarm evaluation independently of browser connections. SQLite uses WAL for `tag_history`, `audit_logs`, `alarm_events`, `users` and `user_sessions`. Audit triggers reject `UPDATE` and `DELETE`, and simulator writes roll back when the audit append fails.
+
+### API signatures
+
+| Entry point | Contract |
+|---|---|
+| `GET /api/history/{tagId}` or `GET /api/history?tagId=…` | `from` and `to` use Unix milliseconds. `maxPoints` accepts 4–10,000. Returns chronological points and the alarm configuration. Use the query form for dot-segment IDs. |
+| `GET /api/audit`, `GET /api/alarms`, `POST /api/alarms/{id}/ack`, `POST /api/alarms/ack-all` | Audit reads and alarm acknowledgement require `operator` or higher. Alarm read access follows the project read policy. |
+| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `/api/users` | Browser sessions use the `HttpOnly` `hmi_session` cookie. User management requires `admin`. |
+| `PUT /api/screens/{id}`, `PUT /api/tags`, simulator and `/api/ai/*` endpoints | Require `dev` and `engineer` or higher. Authoring saves use `If-Match`. An accepted save with `X-Hmi-Action: ai.apply` records that action under the authenticated principal. |
+
+### Configuration and events
+
+- `HMI_DB_PATH` overrides the default `<project>/.hmi-runtime/hmi.db`. Production startup checks administrator credentials. In production, `HMI_REQUIRE_AUTH_FOR_READ=true` protects project reads and the WebSocket handshake.
+- `HMI_AI_CONFIG_PATH` selects the AI configuration file. Projects under `projects/` use workspace-level `.hmi-runtime/ai-config.json` by default. Keep configuration outside portable projects. Responses expose a masked credential view, and endpoint changes require an explicitly supplied key if the new endpoint requires one.
+- `/ws` initializes with `alarm_snapshot` and sends `alarm_event` updates. Alarm states are `active_unack`, `active_ack`, `returned_unack` and `cleared`. Acknowledge transitions and their audit entries share a transaction. Protected sockets are closed with `1008` on session expiry or revocation.
+- `POST /api/ai/chat` accepts an active screen and an optional editor draft. Screen proposals return `baseEtag` and `fromDraft`. Tag proposals return `baseEtag` from the catalog used to compute the diff. Tools validate and return proposals for a separate user application step.
+
+### Validation and errors
+
+| Condition | Result |
+|---|---|
+| Protected request without a valid session | `401` |
+| Valid session below the required role or an authoring/simulator call outside dev | `403`; `/api/ai/*` is blocked in production before authentication |
+| History bounds or `maxPoints` invalid | `400 INVALID_HISTORY_QUERY` |
+| Point catalog validation or saved-screen reference check fails | `400 INVALID_TAGS` |
+| Tag ETag absent or differs from disk, or the disk file is locked | `409 REVISION_CONFLICT` |
+
+### Representative cases
+
+- At normal load, historian reads preserve the first and last sample and retain extrema when reducing oversized series.
+- Acknowledgement survives a restart of the same active alarm. A rejected viewer command and an accepted operator command each append an audit record.
+- A valid tag proposal commits under its original ETag. A newer disk version causes the older proposal to be rejected.
+
+### Regression checks
+
+Use [persistence tests](../../../backend/tests/Hmi.Core.Tests/PersistenceTests.cs) for WAL and append-only audit, [telemetry runtime tests](../../../backend/tests/Hmi.Core.Tests/TelemetryRuntimeTests.cs) for sampling and alarm states, [API tests](../../../backend/tests/Hmi.Core.Tests/Phase2ApiTests.cs) for roles and conflicts, and [AI tests](../../../backend/tests/Hmi.Core.Tests/AiTests.cs) for proposal versions and provider behavior. Browser acceptance uses a disposable project, SQLite data and a loopback model stub.
+
+### Proposal version example
+
+A proposal based on `v1` must send `If-Match: "v1"`. If a hot reload reports `v2`, mark the `v1` card stale and obtain a new proposal for `v2`.
