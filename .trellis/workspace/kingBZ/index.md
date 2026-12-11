@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 1
-- **Last Active**: 2026-12-09
+- **Total Sessions**: 2
+- **Last Active**: 2026-12-10
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~52 | Active |
+| `journal-1.md` | ~87 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 2 | 2026-12-10 | HMI Phase 2 验收、本地交付与仿真预览 | `fa4d304`, `c81f5ab`, `c4e1bed` | `main` |
 | 1 | 2026-12-09 | Phase 1 AI-Native Web HMI Core Prototype | `235d778`, `7a79809`, `01b9652`, `1999a10`, `dbf2fad` | `main` |
 <!-- @@@/auto:session-history -->
 

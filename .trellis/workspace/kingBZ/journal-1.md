@@ -50,3 +50,38 @@ Completed Phase 1 AI-native Web HMI core prototype, independent Gates G1-R3 and 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: HMI Phase 2 验收、本地交付与仿真预览
+
+**Date**: 2026-12-10
+**Task**: HMI Phase 2 验收、本地交付与仿真预览
+**Branch**: `main`
+
+### Summary
+
+Phase 2 实现 SQLite WAL 历史与只增审计、常驻报警、RBAC、趋势面板和内嵌 AI 共编。G-P2-3-R4 独立终验 APPROVE，后端 153 项、前端 285 项测试通过。浏览器验收使用 Kestrel、模拟器与本地模型桩。当前版本已在本机启动仿真预览。示例画面的既有修改保留在工作区。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fa4d304` | (see git log) |
+| `c81f5ab` | (see git log) |
+| `c4e1bed` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
