@@ -273,3 +273,86 @@ export function IconLayers(props: IconProps) {
     </Glyph>
   )
 }
+
+export function IconBell(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4 6.5a4 4 0 0 1 8 0c0 2.6.7 4 1.5 5H2.5c.8-1 1.5-2.4 1.5-5Z" />
+      <path d="M6.3 13a1.8 1.8 0 0 0 3.4 0" />
+    </Glyph>
+  )
+}
+
+export function IconMute(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 6.2h2.2L8.5 3.6v8.8L5.2 9.8H3z" />
+      <path d="M11 6l3 4M14 6l-3 4" />
+    </Glyph>
+  )
+}
+
+export function IconSound(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 6.2h2.2L8.5 3.6v8.8L5.2 9.8H3z" />
+      <path d="M10.8 5.6a3.4 3.4 0 0 1 0 4.8" />
+      <path d="M12.6 3.9a6 6 0 0 1 0 8.2" />
+    </Glyph>
+  )
+}
+
+export function IconUser(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="8" cy="5.4" r="2.6" />
+      <path d="M3 13.2c.6-2.4 2.6-3.8 5-3.8s4.4 1.4 5 3.8" />
+    </Glyph>
+  )
+}
+
+export function IconAudit(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
+      <path d="M5 5.8h6M5 8h6M5 10.2h3.6" />
+    </Glyph>
+  )
+}
+
+export function IconDownload(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 2.5v7.2" />
+      <path d="M5 7.2l3 3 3-3" />
+      <path d="M2.8 12.8h10.4" />
+    </Glyph>
+  )
+}
+
+export function IconFilter(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.4 3.2h11.2L9.4 8.6v4.2L6.6 11V8.6z" />
+    </Glyph>
+  )
+}
+
+export function IconChevron(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M6 3.5L10.5 8 6 12.5" />
+    </Glyph>
+  )
+}
+
+/** AI 助手：对话气泡 + 内嵌火花，保持与其它图标一致的 1.5px 描边风格。 */
+export function IconSparkle(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13.5 2v3M12 3.5h3" />
+      <path d="M2.5 4.5h7a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5H6L3 14v-2.5H2.5A1.5 1.5 0 0 1 1 10V6a1.5 1.5 0 0 1 1.5-1.5Z" />
+      <path d="M4.5 7.5h3.5M4.5 9.5h2" />
+    </Glyph>
+  )
+}

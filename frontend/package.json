@@ -13,6 +13,7 @@
   "dependencies": {
     "@antv/x6": "^3.1.8",
     "@antv/x6-react-shape": "^3.0.1",
+    "echarts": "^6.1.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tslib": "1.11.1"

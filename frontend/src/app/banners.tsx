@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { DiagnosticItem } from '../contracts'
 import { IconClose, IconError, IconWarning } from './icons'
 import type { ReloadHint } from './screenSync'
 import type { ProjectReloadError } from './useProjectSession'
 
 export function ScreenOverlays({ conflict, pendingReload, reloadError, saving, onReload, onForce, onKeep,
-  onDismissError }: {
+  onDismissError, leading }: {
   conflict: ConflictSummary | null
   pendingReload: ReloadHint | null
   reloadError: ProjectReloadError | null
@@ -14,10 +15,13 @@ export function ScreenOverlays({ conflict, pendingReload, reloadError, saving, o
   onForce: () => void
   onKeep: () => void
   onDismissError: () => void
+  /** 置顶槽位：高优先级报警浮条复用同一个 `.hmi-overlay-stack`，避免嵌套定位。 */
+  leading?: ReactNode
 }) {
-  if (!conflict && !pendingReload && !reloadError) return null
+  if (!conflict && !pendingReload && !reloadError && !leading) return null
   return (
     <div className="hmi-overlay-stack">
+      {leading}
       {conflict
         ? <ConflictBar {...{ conflict, saving, onReload, onForce }} />
         : pendingReload && <PendingReloadBar revision={pendingReload.revision} {...{ saving, onReload, onKeep }} />}

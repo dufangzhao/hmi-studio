@@ -1,7 +1,11 @@
 import { ScreenConflictError } from '../contracts'
 import type {
-  CommandWriteRequest, CommandWriteResponse, DiagnosticsReport, ProjectResponse, ScreenConflict,
-  ScreenJson, ScreenVersion, SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsResponse, WidgetBundle,
+  AckAllResponse, AiChatRequest, AiChatResponse, AiConfigUpdate, AiConfigView, AiConnectionResult,
+  AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
+  CommandWriteResponse, CreateUserRequest, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
+  LoginResponse, ProjectResponse, ScreenConflict, ScreenJson, ScreenVersion, SimulatorDriftResponse,
+  SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsResponse, TagsVersion, UpdateUserRequest,
+  UserSummary, WidgetBundle,
 } from '../contracts'
 
 export class HmiApiError extends Error {
@@ -9,16 +13,60 @@ export class HmiApiError extends Error {
     super(`HMI API 请求失败（${status}）`)
     this.name = 'HmiApiError'
   }
+
+  /** 后端结构化错误码（如 `LAST_ACTIVE_ADMIN` / `USERNAME_EXISTS` / `AUTH_REQUIRED`）。 */
+  get code(): string | null {
+    const detail = this.detail as { code?: unknown } | undefined
+    return typeof detail?.code === 'string' ? detail.code : null
+  }
+
+  get isAuthFailure(): boolean {
+    return this.status === 401 || this.status === 403
+  }
+}
+
+const unauthorizedListeners = new Set<() => void>()
+let cookieVersion = 0
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener)
+  return () => { unauthorizedListeners.delete(listener) }
+}
+
+/**
+ * 所有请求统一携带 `HttpOnly` 会话 Cookie `hmi_session`。
+ *
+ * 前端**绝不**把会话 Token 写进 `localStorage`：浏览器只依赖 Cookie 自动携带，
+ * `credentials: 'same-origin'` 保证同源请求带上 Cookie，且跨源时不会误发。
+ */
+async function request(input: string, init: RequestInit = {}): Promise<Response> {
+  const sentWithCookieVersion = cookieVersion
+  const response = await fetch(input, { credentials: 'same-origin', ...init })
+  init.signal?.throwIfAborted()
+  // A successful login or logout has changed the browser's session cookie.
+  if (response.ok && (input === '/api/auth/login' || input === '/api/auth/logout')) cookieVersion += 1
+  if (response.status === 401 && input !== '/api/auth/login' && input !== '/api/auth/me') {
+    if (sentWithCookieVersion !== cookieVersion) {
+      throw new DOMException('The request belongs to a previous login session.', 'AbortError')
+    }
+    unauthorizedListeners.forEach((listener) => listener())
+  }
+  return response
 }
 
 async function json<T>(response: Response): Promise<T> {
   if (!response.ok) {
     throw new HmiApiError(response.status, await response.json().catch(() => undefined))
   }
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 
-function jsonBody(method: 'POST' | 'PUT', body: unknown, headers?: Record<string, string>): RequestInit {
+function jsonBody(
+  method: 'POST' | 'PUT' | 'PATCH',
+  body: unknown,
+  headers?: Record<string, string>,
+): RequestInit {
   return {
     method,
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -30,21 +78,54 @@ function screenUrl(screenId: string): string {
   return `/api/screens/${encodeURIComponent(screenId)}`
 }
 
+function queryString(params: Readonly<Record<string, string | number | boolean | undefined | null>>): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue
+    search.set(key, String(value))
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
 export async function getProject(): Promise<ProjectResponse> {
-  return json(await fetch('/api/project'))
+  return json(await request('/api/project'))
 }
 
 export async function getWidgets(): Promise<WidgetBundle> {
-  return json(await fetch('/api/widgets'))
+  return json(await request('/api/widgets'))
 }
 
 export async function getTags(group?: string): Promise<TagsResponse> {
   const query = group === undefined ? '' : `?group=${encodeURIComponent(group)}`
-  return json(await fetch(`/api/tags${query}`))
+  return json(await request(`/api/tags${query}`))
+}
+
+/** 点表响应缺少 `ETag`：无法安全做乐观锁保存，调用方需显式降级。 */
+export class MissingTagsEtagError extends Error {
+  constructor() {
+    super('点表响应缺少 ETag。')
+    this.name = 'MissingTagsEtagError'
+  }
+}
+
+/**
+ * 读取点表并保留响应头 `ETag`，供 `PUT /api/tags` 的 `If-Match` 乐观锁使用。
+ *
+ * 与 `getTags` 共用同一端点，只是额外暴露版本标识；`ETag` 缺失时抛
+ * `MissingTagsEtagError`（而不是返回空串），避免后续保存用错误凭据覆盖磁盘。
+ */
+export async function getTagsVersion(group?: string): Promise<TagsVersion> {
+  const query = group === undefined ? '' : `?group=${encodeURIComponent(group)}`
+  const response = await request(`/api/tags${query}`)
+  const tags = await json<TagsResponse>(response)
+  const etag = response.headers.get('ETag')
+  if (!etag) throw new MissingTagsEtagError()
+  return { tags, etag }
 }
 
 export async function getTagRefs(tagId: string): Promise<TagRefsResponse> {
-  return json(await fetch(`/api/tags/${encodeURIComponent(tagId)}/refs`))
+  return json(await request(`/api/tags/${encodeURIComponent(tagId)}/refs`))
 }
 
 async function readScreenVersion(response: Response): Promise<ScreenVersion> {
@@ -55,18 +136,20 @@ async function readScreenVersion(response: Response): Promise<ScreenVersion> {
 }
 
 export async function getScreen(screenId: string): Promise<ScreenVersion> {
-  return readScreenVersion(await fetch(screenUrl(screenId), { cache: 'no-cache' }))
+  return readScreenVersion(await request(screenUrl(screenId), { cache: 'no-cache' }))
 }
 
 export async function saveScreen(
   screen: ScreenJson,
   etag: string,
-  options: { force?: boolean; expectedRevision?: number } = {},
+  options: { force?: boolean; expectedRevision?: number; action?: string } = {},
 ): Promise<ScreenVersion> {
-  const { force = false, expectedRevision = screen.revision } = options
-  const response = await fetch(
+  const { force = false, expectedRevision = screen.revision, action } = options
+  const headers: Record<string, string> = { 'If-Match': etag }
+  if (action) headers['X-Hmi-Action'] = action
+  const response = await request(
     `${screenUrl(screen.id)}${force ? '?force=true' : ''}`,
-    jsonBody('PUT', { ...screen, revision: expectedRevision }, { 'If-Match': etag }),
+    jsonBody('PUT', { ...screen, revision: expectedRevision }, headers),
   )
   if (response.status === 409) {
     const conflict: ScreenConflict = await response.json()
@@ -76,11 +159,11 @@ export async function saveScreen(
 }
 
 export async function getDiagnostics(): Promise<DiagnosticsReport> {
-  return json(await fetch('/api/diagnostics'))
+  return json(await request('/api/diagnostics'))
 }
 
-export async function writeCommand(request: CommandWriteRequest): Promise<CommandWriteResponse> {
-  const response = await fetch('/api/commands/write', jsonBody('POST', request))
+export async function writeCommand(request_: CommandWriteRequest): Promise<CommandWriteResponse> {
+  const response = await request('/api/commands/write', jsonBody('POST', request_))
   if (response.ok) return json(response)
   const detail = await response.json().catch(() => undefined)
   if (detail?.ok === false && (detail.requestId === undefined || typeof detail.requestId === 'string')) {
@@ -90,15 +173,116 @@ export async function writeCommand(request: CommandWriteRequest): Promise<Comman
       case 'rejected_stale_binding':
       case 'driver_error':
       case 'audit_error':
+      case 'rejected_auth':
         return detail
     }
   }
   throw new HmiApiError(response.status, detail)
 }
 
-export async function setSimulatorTag(request: SimulatorSetRequest): Promise<TagRuntimeValue> {
-  const result = await json<{ value: TagRuntimeValue }>(await fetch('/api/simulator/set', jsonBody('POST', request)))
+export async function setSimulatorTag(request_: SimulatorSetRequest): Promise<TagRuntimeValue> {
+  const result = await json<{ value: TagRuntimeValue }>(
+    await request('/api/simulator/set', jsonBody('POST', request_)),
+  )
   return result.value
+}
+
+/** 读取当前仿真微波动开关状态（`dev` + `simulator` + `engineer/admin`）。 */
+export async function getSimulatorDrift(): Promise<SimulatorDriftResponse> {
+  return json(await request('/api/simulator/drift'))
+}
+
+/** 演示遥测微波动开关（`dev` + `simulator` + `engineer/admin`）。 */
+export async function setSimulatorDrift(enabled: boolean): Promise<SimulatorDriftResponse> {
+  return json(await request('/api/simulator/drift', jsonBody('POST', { enabled })))
+}
+
+/* ---------- 认证与用户管理 ---------- */
+
+export async function login(request_: LoginRequest): Promise<LoginResponse> {
+  return json(await request('/api/auth/login', jsonBody('POST', request_)))
+}
+
+export async function logout(): Promise<void> {
+  await json(await request('/api/auth/logout', { method: 'POST' }))
+}
+
+export async function getMe(): Promise<AuthMeResponse> {
+  return json(await request('/api/auth/me'))
+}
+
+export async function listUsers(): Promise<UserSummary[]> {
+  return json(await request('/api/users'))
+}
+
+export async function createUser(request_: CreateUserRequest): Promise<UserSummary> {
+  return json(await request('/api/users', jsonBody('POST', request_)))
+}
+
+export async function updateUser(id: number, patch: UpdateUserRequest): Promise<UserSummary> {
+  return json(await request(`/api/users/${encodeURIComponent(String(id))}`, jsonBody('PATCH', patch)))
+}
+
+/* ---------- 历史趋势 ---------- */
+
+/**
+ * 统一走查询参数 `tagId` 入口，兼容 `.` / `..` 等任意合法点位 ID
+ * （路径式入口会被 URL 规范化吃掉点段）。
+ */
+export async function getHistory(query: HistoryQuery): Promise<HistoryResponse> {
+  return json(await request(`/api/history${queryString({
+    tagId: query.tagId,
+    from: query.fromMs,
+    to: query.toMs,
+    maxPoints: query.maxPoints,
+  })}`))
+}
+
+/* ---------- 审计 ---------- */
+
+export async function queryAudit(query: AuditQuery = {}): Promise<AuditQueryResponse> {
+  return json(await request(`/api/audit${queryString({
+    from: query.fromMs,
+    to: query.toMs,
+    actor: query.actor,
+    tagId: query.tagId,
+    action: query.action,
+    result: query.result,
+    limit: query.limit,
+    offset: query.offset,
+  })}`))
+}
+
+/* ---------- 报警 ---------- */
+
+export async function listAlarms(query: AlarmQuery = {}): Promise<AlarmListResponse> {
+  return json(await request(`/api/alarms${queryString({
+    scope: query.scope,
+    priority: query.priority,
+    tagId: query.tagId,
+    limit: query.limit,
+  })}`))
+}
+
+export async function ackAlarm(id: number): Promise<{ alarm: import('../contracts').AlarmEvent }> {
+  return json(await request(`/api/alarms/${encodeURIComponent(String(id))}/ack`, { method: 'POST' }))
+}
+
+export async function ackAllAlarms(): Promise<AckAllResponse> {
+  return json(await request('/api/alarms/ack-all', { method: 'POST' }))
+}
+
+/* ---------- 点表 ---------- */
+
+/**
+ * `PUT /api/tags`：带 `If-Match` 乐观锁与 `.bak` 安全落盘。
+ * 冲突以 `HmiApiError(409)` + `REVISION_CONFLICT` 结构化返回，由调用方决定是否重载。
+ */
+export async function saveTags(tags: unknown, etag: string, action?: string, signal?: AbortSignal): Promise<void> {
+  const headers: Record<string, string> = { 'If-Match': etag }
+  if (action) headers['X-Hmi-Action'] = action
+  const response = await request('/api/tags', { ...jsonBody('PUT', tags, headers), signal })
+  if (!response.ok) throw new HmiApiError(response.status, await response.json().catch(() => undefined))
 }
 
 export function getAssetUrl(path: string): string {
@@ -109,7 +293,44 @@ export function getAssetUrl(path: string): string {
   return `/api/assets/${segments.map(encodeURIComponent).join('/')}`
 }
 
+/* ---------- Phase 2B · AI 助手（`dev` + `engineer/admin`，`production` 一律 403） ---------- */
+
+/** 读取脱敏后的模型配置；明文 `apiKey` 永不回传浏览器。 */
+export async function getAiConfig(signal?: AbortSignal): Promise<AiConfigView> {
+  return json(await request('/api/ai/config', { signal }))
+}
+
+/** 保存模型配置；留空 `apiKey` 由后端保留原密钥，`clearApiKey` 显式清除。 */
+export async function saveAiConfig(update: AiConfigUpdate, signal?: AbortSignal): Promise<AiConfigView> {
+  return json(await request('/api/ai/config', { ...jsonBody('PUT', update), signal }))
+}
+
+/**
+ * 连通性测试。
+ *
+ * 传 `update` 时以后端合并「已存配置 + 本次输入」的临时结果发起测试，**不落盘**；
+ * 不传时用已保存配置。后端保证只返回状态与延迟，绝不回显密钥。
+ */
+export async function testAiConnection(update?: AiConfigUpdate, signal?: AbortSignal): Promise<AiConnectionResult> {
+  return json(await request('/api/ai/test', update === undefined
+    ? { method: 'POST', signal }
+    : { ...jsonBody('POST', update), signal }))
+}
+
+/**
+ * 发起一轮受控 Tool Calling 对话。
+ *
+ * `signal` 用于用户点「取消」或权限收紧时中止在途请求：`fetch` 会抛出
+ * `AbortError`，调用方据此静默收尾而不是当作接口失败提示。
+ */
+export async function chatWithAi(request_: AiChatRequest, signal?: AbortSignal): Promise<AiChatResponse> {
+  return json(await request('/api/ai/chat', { ...jsonBody('POST', request_), ...(signal ? { signal } : {}) }))
+}
+
 export const apiClient = {
-  getProject, getWidgets, getTags, getTagRefs, getScreen, saveScreen, getDiagnostics,
-  writeCommand, setSimulatorTag, getAssetUrl,
+  getProject, getWidgets, getTags, getTagsVersion, getTagRefs, getScreen, saveScreen, getDiagnostics,
+  writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
+  login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
+  getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags,
+  getAiConfig, saveAiConfig, testAiConnection, chatWithAi,
 }

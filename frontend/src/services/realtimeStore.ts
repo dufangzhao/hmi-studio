@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import type { TagRuntimeValue, TopologyState, WsServerFrame } from '../contracts'
+import type { AlarmEvent, TagRuntimeValue, TopologyState, WsServerFrame } from '../contracts'
 import type { ConnectionStatus, WsClient } from './wsClient'
 
 type Listener = () => void
@@ -18,17 +18,33 @@ function sameValue(left: TagRuntimeValue | undefined, right: TagRuntimeValue): b
   return left?.value === right.value && left.quality === right.quality && left.tsMs === right.tsMs
 }
 
+/** 报警按 `id` 去重：`alarm_event` 是增改语义，同一条状态迁移只保留最新一份。 */
+function sameAlarm(left: AlarmEvent, right: AlarmEvent): boolean {
+  return left.state === right.state && left.ackedAtMs === right.ackedAtMs &&
+    left.returnedAtMs === right.returnedAtMs && left.message === right.message &&
+    left.priority === right.priority && left.triggerValue === right.triggerValue
+}
+
+const EMPTY_ALARMS: readonly AlarmEvent[] = Object.freeze([])
+
 export class RealtimeStore {
   private readonly tags = new Map<string, TagRuntimeValue>()
   private readonly topology = new Map<string, TopologyState>()
   private readonly tagListeners = new Map<string, Set<Listener>>()
   private readonly topologyListeners = new Map<string, Set<Listener>>()
   private readonly connectionListeners = new Set<Listener>()
+  private readonly alarmListeners = new Set<Listener>()
+  private alarms: readonly AlarmEvent[] = EMPTY_ALARMS
   private status: ConnectionStatus = 'disconnected'
 
   getTag(tagId: string): TagRuntimeValue | undefined { return this.tags.get(tagId) }
   getTopology(screenId: string): TopologyState | undefined { return this.topology.get(screenId) }
   getConnectionStatus = (): ConnectionStatus => this.status
+  /** 当前活动报警表（`state !== 'cleared'`），引用稳定，仅在真正变化时更换。 */
+  getAlarms = (): readonly AlarmEvent[] => this.alarms
+  getAlarm(id: number): AlarmEvent | undefined {
+    return this.alarms.find((alarm) => alarm.id === id)
+  }
 
   subscribeTags(tagIds: Iterable<string>, listener: Listener): () => void {
     const disposers = Array.from(new Set(tagIds), (id) => subscribeKey(this.tagListeners, id, listener))
@@ -44,6 +60,11 @@ export class RealtimeStore {
     return () => { this.connectionListeners.delete(listener) }
   }
 
+  subscribeAlarms = (listener: Listener): (() => void) => {
+    this.alarmListeners.add(listener)
+    return () => { this.alarmListeners.delete(listener) }
+  }
+
   applyFrame = (frame: WsServerFrame): void => {
     switch (frame.type) {
       case 'tag_snapshot':
@@ -55,6 +76,12 @@ export class RealtimeStore {
       case 'topology_state':
         this.topology.set(frame.payload.screenId, frame.payload)
         this.topologyListeners.get(frame.payload.screenId)?.forEach((listener) => listener())
+        break
+      case 'alarm_snapshot':
+        this.replaceAlarms(frame.payload.alarms)
+        break
+      case 'alarm_event':
+        this.upsertAlarm(frame.payload.event, frame.payload.alarm)
         break
     }
   }
@@ -84,6 +111,36 @@ export class RealtimeStore {
       screen()
       this.setConnectionStatus('disconnected')
     }
+  }
+
+  /** `alarm_snapshot` 是整体替换语义：服务端权威快照覆盖本地活动报警表。 */
+  private replaceAlarms(next: readonly AlarmEvent[]): void {
+    const active = next.filter((alarm) => alarm.state !== 'cleared')
+    const same = active.length === this.alarms.length &&
+      active.every((alarm, index) => sameAlarm(alarm, this.alarms[index]))
+    if (same) return
+    this.alarms = active.length === 0 ? EMPTY_ALARMS : active
+    this.alarmListeners.forEach((listener) => listener())
+  }
+
+  /** `alarm_event`：`raised`/`updated` 按 `id` 增改，`cleared` 从活动表移除。 */
+  private upsertAlarm(kind: 'raised' | 'updated' | 'cleared', alarm: AlarmEvent): void {
+    const existing = this.alarms.findIndex((item) => item.id === alarm.id)
+    const cleared = kind === 'cleared' || alarm.state === 'cleared'
+    if (cleared) {
+      if (existing < 0) return
+      this.alarms = this.alarms.filter((item) => item.id !== alarm.id)
+      if (this.alarms.length === 0) this.alarms = EMPTY_ALARMS
+      this.alarmListeners.forEach((listener) => listener())
+      return
+    }
+    if (existing >= 0) {
+      if (sameAlarm(this.alarms[existing], alarm)) return
+      this.alarms = this.alarms.map((item) => item.id === alarm.id ? alarm : item)
+    } else {
+      this.alarms = [...this.alarms, alarm]
+    }
+    this.alarmListeners.forEach((listener) => listener())
   }
 
   private applyTags(values: readonly TagRuntimeValue[], replace: boolean): void {
@@ -130,4 +187,9 @@ export function useTagValues(
 
 export function useConnectionStatus(store = realtimeStore): ConnectionStatus {
   return useSyncExternalStore(store.subscribeConnection, store.getConnectionStatus, store.getConnectionStatus)
+}
+
+/** 订阅当前活动报警表（已按 `id` 去重，`cleared` 自动移除）。 */
+export function useActiveAlarms(store = realtimeStore): readonly AlarmEvent[] {
+  return useSyncExternalStore(store.subscribeAlarms, store.getAlarms, store.getAlarms)
 }

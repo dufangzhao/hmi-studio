@@ -5,6 +5,10 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 're
 type FrameListener = (frame: WsServerFrame) => void
 type StatusListener = (status: ConnectionStatus) => void
 type ScreenListener = (screenId: string) => void
+type SessionExpiredListener = () => void
+
+/** 服务端以 `1008` (Policy Violation) 关闭：会话被吊销或已到期。 */
+export const SESSION_EXPIRED_CLOSE_CODE = 1008
 
 function parseFrame(data: unknown): WsServerFrame | undefined {
   if (typeof data !== 'string') return undefined
@@ -25,6 +29,10 @@ function parseFrame(data: unknown): WsServerFrame | undefined {
     case 'project_reloaded':
     case 'project_reload_error':
       return frame.payload && typeof frame.payload === 'object' ? frame : undefined
+    case 'alarm_snapshot':
+      return Array.isArray(frame.payload?.alarms) ? frame : undefined
+    case 'alarm_event':
+      return frame.payload?.alarm && typeof frame.payload.alarm === 'object' ? frame : undefined
     default:
       return undefined
   }
@@ -40,6 +48,7 @@ export class WsClient {
   private readonly frameListeners = new Set<FrameListener>()
   private readonly statusListeners = new Set<StatusListener>()
   private readonly screenListeners = new Set<ScreenListener>()
+  private readonly sessionExpiredListeners = new Set<SessionExpiredListener>()
 
   constructor(private readonly url?: string) {}
 
@@ -60,6 +69,15 @@ export class WsClient {
   onScreenSubscription(listener: ScreenListener): () => void {
     this.screenListeners.add(listener)
     return () => { this.screenListeners.delete(listener) }
+  }
+
+  /**
+   * 会话失效（`1008`）通知：由壳层重新拉取 `/api/auth/me` 并弹出登录框。
+   * 这类关闭**不重连**，避免用已吊销的 Cookie 无意义地反复重试。
+   */
+  onSessionExpired(listener: SessionExpiredListener): () => void {
+    this.sessionExpiredListeners.add(listener)
+    return () => { this.sessionExpiredListeners.delete(listener) }
   }
 
   connect(): void {
@@ -135,9 +153,20 @@ export class WsClient {
     socket.onerror = () => {
       if (this.socket === socket) socket.close()
     }
-    socket.onclose = () => {
+    socket.onclose = (event?: CloseEvent) => {
       if (this.socket !== socket) return
       this.socket = undefined
+      // 部分测试替身/旧浏览器不传 `CloseEvent`：缺省按普通断开处理，避免读 `code` 抛错。
+      if (event?.code === SESSION_EXPIRED_CLOSE_CODE) {
+        // 会话失效：停止重连并交由壳层刷新登录态。
+        this.shouldConnect = false
+        this.reconnectAttempts = 0
+        clearTimeout(this.retryTimer)
+        this.retryTimer = undefined
+        this.setStatus('disconnected')
+        this.sessionExpiredListeners.forEach((listener) => listener())
+        return
+      }
       this.retry()
     }
   }

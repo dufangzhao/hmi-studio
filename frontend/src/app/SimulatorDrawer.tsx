@@ -3,6 +3,7 @@ import type { TagDefinition, TagQuality, TagRuntimeValue } from '../contracts'
 import { apiClient } from '../services/apiClient'
 import { formatTagValue } from '../core/quality'
 import { IconClose, IconSearch } from './icons'
+import '../panels/panels.css'
 
 const QUALITY_OPTIONS: { quality: TagQuality; label: string; hint: string }[] = [
   { quality: 'good', label: '好', hint: 'good 质量：正常显示并参与拓扑着色' },
@@ -14,11 +15,14 @@ const QUALITY_OPTIONS: { quality: TagQuality; label: string; hint: string }[] = 
 interface SimulatorDrawerProps {
   tags: readonly TagDefinition[]
   values: Readonly<Record<string, TagRuntimeValue | undefined>>
+  drift: boolean
+  driftPending: boolean
+  onDriftChange: (enabled: boolean) => void
   onClose: () => void
   onNotify: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
 }
 
-export function SimulatorDrawer({ tags, values, onClose, onNotify }: SimulatorDrawerProps) {
+export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChange, onClose, onNotify }: SimulatorDrawerProps) {
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<string>('__all__')
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
@@ -63,6 +67,27 @@ export function SimulatorDrawer({ tags, values, onClose, onNotify }: SimulatorDr
           <IconClose size={14} />
         </button>
       </header>
+
+      <div className="hmi-drift">
+        <span className="hmi-drift__label">
+          <strong>模拟遥测微波动</strong>
+          <span>每秒在初值 ±1.5% 内平滑正弦微调，仅影响模拟量，不改变开关与联锁</span>
+        </span>
+        <button
+          type="button"
+          className="hmi-switch hmi-switch--compact hmi-drift__toggle"
+          data-on={drift}
+          disabled={driftPending}
+          aria-pressed={drift}
+          title={drift ? '关闭演示微波动' : '开启演示微波动以生成动态曲线'}
+          onClick={() => onDriftChange(!drift)}
+        >
+          <span className="hmi-switch__track"><span className="hmi-switch__knob" /></span>
+          <span className="hmi-sim-row__state tabular-nums">
+            {driftPending ? '切换中…' : drift ? 'ON' : 'OFF'}
+          </span>
+        </button>
+      </div>
 
       <div className="hmi-drawer__filters">
         <label className="hmi-search">

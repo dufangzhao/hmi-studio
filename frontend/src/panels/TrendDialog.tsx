@@ -1,0 +1,449 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LineChart } from 'echarts/charts'
+import { DataZoomComponent, GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
+import * as echarts from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import type { ECharts } from 'echarts/core'
+import type { HistoryPoint, TagAlarm } from '../contracts'
+import { apiClient, HmiApiError } from '../services/apiClient'
+import { useTagValues } from '../services/realtimeStore'
+import { formatTagValue, isQualityReliable } from '../core/quality'
+import { IconClose, IconDownload, IconRefresh } from '../app/icons'
+import { TREND_WINDOWS, trendWindow } from './format'
+import type { TrendWindowId } from './format'
+import './panels.css'
+
+/**
+ * 按需引入，只为趋势图付体积：
+ * `echarts/core` + LineChart + Grid/Tooltip/DataZoom/MarkLine + CanvasRenderer。
+ * 不含地图、3D、GL、SVG 渲染器，也不加载任何 CDN。
+ */
+echarts.use([LineChart, GridComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer])
+
+/** 与后端 `IHistorianStore.MaxPoints` 对齐：`4..10000`。 */
+const MAX_POINTS = 800
+const LIMIT_KEYS = ['hh', 'h', 'l', 'll'] as const
+
+export interface TrendTarget {
+  tagId: string
+  /** 画布节点 ID：仅用于调试与宿主通信，不参与查询。 */
+  nodeId?: string
+  /** 控件标签，作为弹窗标题的友好名。 */
+  label?: string
+}
+
+export interface TrendDialogProps {
+  target: TrendTarget | null
+  onClose: () => void
+  onNotify?: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
+}
+
+export interface Series {
+  points: HistoryPoint[]
+  name: string
+  unit: string | null
+  alarm: TagAlarm | null
+}
+
+/** CSV 导出只需要这三项，测试与调用方都可构造纯数据对象。 */
+export type CsvSeries = Pick<Series, 'name' | 'unit' | 'points'>
+
+export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
+  const tagId = target?.tagId
+  const open = Boolean(tagId)
+  const [windowId, setWindowId] = useState<TrendWindowId>('1h')
+  const [result, setResult] = useState<(Series & { tagId: string }) | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [nonce, setNonce] = useState(0)
+  const host = useRef<HTMLDivElement>(null)
+  const chart = useRef<ECharts | undefined>(undefined)
+
+  const bindings = useMemo((): Readonly<Record<string, string>> => tagId ? { value: tagId } : {}, [tagId])
+  const current = useTagValues(bindings).value
+  const series = result?.tagId === tagId ? result : null
+
+  const refresh = useCallback(() => setNonce((value) => value + 1), [])
+
+  useEffect(() => {
+    if (!tagId) return
+    let cancelled = false
+    const toMs = Date.now()
+    const fromMs = toMs - trendWindow(windowId).spanMs
+    setLoading(true)
+    setError(null)
+    void (async () => {
+      try {
+        const response = await apiClient.getHistory({
+          tagId, fromMs, toMs, maxPoints: MAX_POINTS,
+        })
+        if (cancelled) return
+        setResult({
+          tagId,
+          points: response.points,
+          name: response.name || tagId,
+          unit: response.unit,
+          alarm: response.alarm,
+        })
+      } catch (cause) {
+        if (cancelled) return
+        setResult(null)
+        setError(describeHistoryError(cause))
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [tagId, windowId, nonce])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, onClose])
+
+  // ECharts 实例随弹窗生命周期创建/销毁，主题切换时用 `--hmi-*` Token 重绘。
+  useEffect(() => {
+    if (!tagId) return
+    const element = host.current
+    if (!element) return
+    const instance = echarts.init(element, undefined, { renderer: 'canvas' })
+    chart.current = instance
+    const observer = new ResizeObserver(() => instance.resize())
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      instance.dispose()
+      chart.current = undefined
+    }
+  }, [tagId])
+
+  const option = useMemo(() => (series ? buildOption(series) : null), [series])
+
+  useEffect(() => {
+    const instance = chart.current
+    if (!instance) return
+    if (!option) {
+      instance.clear()
+      return
+    }
+    instance.setOption(option, { notMerge: true })
+  }, [option, tagId])
+
+  // 主题切换只改 `documentElement` 的 CSS 变量：重新读 Token 再 setOption 一次。
+  useEffect(() => {
+    if (!series) return
+    const observer = new MutationObserver(() => {
+      const instance = chart.current
+      if (instance) instance.setOption(buildOption(series), { notMerge: true })
+    })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hmi-theme', 'style'] })
+    return () => observer.disconnect()
+  }, [series])
+
+  if (!target) return null
+
+  const title = series?.name ?? target.label ?? target.tagId
+  const reliable = current !== undefined && isQualityReliable(current.quality)
+  const hasData = (series?.points.length ?? 0) > 0
+
+  return (
+    <div
+      className="hmi-modal-backdrop" role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
+    >
+      <div className="hmi-dialog hmi-trend" role="dialog" aria-modal="true" aria-labelledby="hmi-trend-title">
+        <header className="hmi-dialog__head hmi-trend__head">
+          <div className="hmi-trend__ident">
+            <span className="hmi-dialog__title" id="hmi-trend-title">{title}</span>
+            <span className="hmi-trend__tagid tabular-nums" title={target.tagId}>{target.tagId}</span>
+          </div>
+          <span className="hmi-trend__live tabular-nums" data-quality={current?.quality ?? 'bad'}>
+            <span className="hmi-trend__live-value">
+              {formatTagValue(current, { unit: series?.unit ?? undefined })}
+            </span>
+            <span className="hmi-badge hmi-badge--micro" data-quality={current?.quality ?? 'bad'}>
+              {reliable ? current?.quality : 'no data'}
+            </span>
+          </span>
+          <button type="button" className="hmi-icon-btn" aria-label="刷新趋势数据" onClick={refresh}>
+            <IconRefresh size={14} />
+          </button>
+          <button type="button" className="hmi-icon-btn" aria-label="关闭趋势弹窗" onClick={onClose}>
+            <IconClose size={14} />
+          </button>
+        </header>
+
+        <div className="hmi-trend__toolbar">
+          <div className="hmi-chip-row" role="group" aria-label="时间窗">
+            {TREND_WINDOWS.map((window) => (
+              <button
+                key={window.id} type="button" className="hmi-chip"
+                data-active={windowId === window.id}
+                onClick={() => setWindowId(window.id)}
+              >
+                {window.label}
+              </button>
+            ))}
+          </div>
+          <span className="hmi-trend__spacer" />
+          <span className="hmi-muted tabular-nums hmi-trend__count">
+            {loading ? '加载中…' : hasData ? `${series?.points.length ?? 0} 点` : '无数据'}
+          </span>
+          <button
+            type="button" className="hmi-btn hmi-btn--tiny"
+            disabled={!hasData} onClick={() => exportCsv(target.tagId, series, onNotify)}
+          >
+            <IconDownload size={12} />
+            导出 CSV
+          </button>
+        </div>
+
+        <div className="hmi-trend__body">
+          {error ? <p className="hmi-alert hmi-alert--error hmi-alert--inline" role="alert">{error}</p> : null}
+          {!error && !loading && !hasData
+            ? (
+              <div className="hmi-trend__empty">
+                <strong>该时间窗内没有历史数据</strong>
+                <span className="hmi-muted">
+                  确认点位已在 `tags.json` 开启 `history.enabled`，并在仿真面板打开「演示微波动」后等待采样。
+                </span>
+              </div>
+            )
+            : null}
+          <div
+            ref={host} className="hmi-trend__chart" data-empty={!hasData}
+            role="img" aria-label={`${title} 历史趋势`}
+          />
+        </div>
+
+        <footer className="hmi-dialog__foot">
+          <span className="hmi-muted">滚轮缩放 · 拖动下方滑块平移 · 虚线为报警限值</span>
+          <button type="button" className="hmi-btn" onClick={onClose}>关闭</button>
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+function cssToken(name: string, fallback: string): string {
+  if (typeof getComputedStyle !== 'function') return fallback
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
+function buildOption(series: Series): echarts.EChartsCoreOption {
+  const text = cssToken('--hmi-text-primary', '#0F172A')
+  const muted = cssToken('--hmi-text-muted', '#475569')
+  const border = cssToken('--hmi-border', '#C6D4E1')
+  const surface = cssToken('--hmi-surface', '#FFFFFF')
+  const accent = cssToken('--hmi-accent', '#1D6FA5')
+  const alarmHigh = cssToken('--hmi-alarm-high', '#B91C1C')
+  const alarmWarn = cssToken('--hmi-alarm-warn', '#C2410C')
+  const unknown = cssToken('--hmi-unknown', '#B45309')
+  const data = series.points.map((point) => [point.tsMs, numeric(point.value), point.quality] as const)
+  const bounds = computeTrendYBounds(series.points, series.alarm)
+
+  return {
+    animation: false,
+    backgroundColor: 'transparent',
+    grid: { left: 56, right: 18, top: 18, bottom: 56 },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: surface,
+      borderColor: border,
+      textStyle: { color: text, fontSize: 11 },
+      axisPointer: { type: 'line', lineStyle: { color: accent, width: 1 } },
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [params]
+        const first = list[0] as { dataIndex?: number } | undefined
+        if (!first || first.dataIndex === undefined) return ''
+        const point = series.points[first.dataIndex]
+        if (!point) return ''
+        const stamp = new Date(point.tsMs).toLocaleString('en-GB', { hour12: false })
+        return formatTrendTooltip(stamp, series, point, muted)
+      },
+    },
+    xAxis: {
+      type: 'time',
+      axisLine: { lineStyle: { color: border } },
+      axisLabel: { color: muted, fontSize: 10, hideOverlap: true },
+      splitLine: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      ...bounds,
+      name: series.unit ?? '',
+      nameTextStyle: { color: muted, fontSize: 10 },
+      axisLine: { show: false },
+      axisLabel: { color: muted, fontSize: 10 },
+      splitLine: { lineStyle: { color: border, type: 'dashed', opacity: 0.6 } },
+    },
+    dataZoom: [
+      { type: 'inside', throttle: 60 },
+      { type: 'slider', height: 20, bottom: 14, borderColor: border, textStyle: { color: muted, fontSize: 9 } },
+    ],
+    series: [
+      {
+        name: series.name,
+        type: 'line',
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 1.6, color: accent },
+        itemStyle: { color: accent },
+        areaStyle: { color: accent, opacity: 0.06 },
+        // 质量异常点用琥珀色标出，避免把 bad 数据当成可信曲线读数。
+        markLine: alarmMarkLines(series.alarm, alarmHigh, alarmWarn),
+        data: data.map(([tsMs, value, quality]) => ({
+          value: [tsMs, value],
+          itemStyle: isQualityReliable(quality) ? undefined : { color: unknown },
+        })),
+      },
+    ],
+  } as echarts.EChartsCoreOption
+}
+
+function alarmMarkLines(
+  alarm: TagAlarm | null,
+  alarmHigh: string,
+  alarmWarn: string,
+): Record<string, unknown> | undefined {
+  if (!alarm) return undefined
+  const lines: { name: string; yAxis: number; color: string }[] = []
+  for (const key of LIMIT_KEYS) {
+    const limit = alarm[key]
+    if (typeof limit !== 'number' || !Number.isFinite(limit)) continue
+    lines.push({ name: key.toUpperCase(), yAxis: limit, color: key.length === 2 ? alarmHigh : alarmWarn })
+  }
+  if (lines.length === 0) return undefined
+  return {
+    silent: true,
+    symbol: 'none',
+    data: lines.map((line) => ({
+      name: line.name,
+      yAxis: line.yAxis,
+      lineStyle: { color: line.color, type: 'dashed', width: 1 },
+      label: { formatter: `${line.name} ${line.yAxis}`, color: line.color, fontSize: 9, position: 'insideEndTop' },
+    })),
+  }
+}
+
+export function computeTrendYBounds(
+  points: readonly HistoryPoint[],
+  alarm: TagAlarm | null,
+): { min: number; max: number } | undefined {
+  const limits = LIMIT_KEYS.map((key) => alarm?.[key])
+    .filter((limit): limit is number => typeof limit === 'number' && Number.isFinite(limit))
+  if (limits.length === 0) return undefined
+  let min = Math.min(...limits)
+  let max = Math.max(...limits)
+  for (const point of points) {
+    const value = numeric(point.value)
+    if (value === null) continue
+    min = Math.min(min, value)
+    max = Math.max(max, value)
+  }
+  const padding = min === max ? Math.max(Math.abs(min) * 0.08, 1) : max * 0.08 - min * 0.08
+  return { min: Math.max(-Number.MAX_VALUE, min - padding), max: Math.min(Number.MAX_VALUE, max + padding) }
+}
+
+/** 只保留有限数值；`bool` / `string` 点位在趋势图里没有可比曲线，直接断开。 */
+function numeric(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'boolean') return value ? 1 : 0
+  return null
+}
+
+function formatNumber(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (value === null || value === undefined) return '----'
+  return String(value)
+}
+
+function escapeHtml(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+}
+
+export function formatTrendTooltip(
+  stamp: string,
+  series: Pick<Series, 'name' | 'unit'>,
+  point: Pick<HistoryPoint, 'value' | 'quality'>,
+  muted: string,
+): string {
+  const unit = series.unit ? ` ${escapeHtml(series.unit)}` : ''
+  return `${escapeHtml(stamp)}<br/>${escapeHtml(series.name)}: <b>${escapeHtml(formatNumber(point.value))}${unit}</b>` +
+    `<br/><span style="color:${escapeHtml(muted)}">质量 ${escapeHtml(point.quality)}</span>`
+}
+
+/** 纯前端 Blob 下载，零后端往返、零外链。 */
+export function buildCsv(tagId: string, series: CsvSeries | null): string {
+  const header = ['tsMs', 'timeIso', 'tagId', 'name', 'value', 'unit', 'quality'].join(',')
+  if (!series) return `${header}\n`
+  const rows = series.points.map((point) => [
+    String(point.tsMs),
+    new Date(point.tsMs).toISOString(),
+    quoteText(tagId),
+    quoteText(series.name),
+    csvValue(point.value),
+    quoteText(series.unit ?? ''),
+    quoteText(point.quality),
+  ].join(','))
+  return `${header}\n${rows.join('\n')}\n`
+}
+
+function csvValue(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
+  return quoteText(String(value))
+}
+
+function quoteText(text: string): string {
+  const safe = /^\s*[=+@-]/u.test(text) ? `'${text}` : text
+  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
+}
+
+export function downloadCsv(tagId: string, series: CsvSeries | null): void {
+  const blob = new Blob(['\ufeff', buildCsv(tagId, series)], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `trend-${tagId.replaceAll(/[^\w.-]+/g, '_')}-${Date.now()}.csv`
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  // 给浏览器一点时间开始下载再回收 URL。
+  setTimeout(() => URL.revokeObjectURL(url), 1_000)
+}
+
+function exportCsv(
+  tagId: string,
+  series: Series | null,
+  onNotify?: TrendDialogProps['onNotify'],
+): void {
+  try {
+    downloadCsv(tagId, series)
+    onNotify?.(`已导出 ${series?.points.length ?? 0} 条趋势数据`, 'success')
+  } catch (cause) {
+    onNotify?.(`导出失败：${cause instanceof Error ? cause.message : String(cause)}`, 'error')
+  }
+}
+
+function describeHistoryError(cause: unknown): string {
+  if (cause instanceof HmiApiError) {
+    if (cause.status === 400) return '历史查询参数不合法（400）：检查时间窗与 maxPoints 范围 4–10000。'
+    if (cause.status === 404) return '点位不存在或已被删除（404）。'
+    if (cause.status === 401) return '登录已失效，请重新登录（401）。'
+    return `读取历史数据失败（HTTP ${cause.status}）。`
+  }
+  if (cause instanceof Error) return `读取历史数据失败：${cause.message}`
+  return '读取历史数据失败。'
+}

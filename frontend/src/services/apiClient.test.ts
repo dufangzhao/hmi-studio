@@ -23,7 +23,7 @@ it('reads and saves a bare screen with the revision in its body and the hash in 
   expect(await getScreen(screen.id)).toEqual({ screen, etag: '"hash-2"' })
   expect(await saveScreen(screen, '"hash-2"', { force: true })).toEqual({ screen: updated, etag: '"hash-3"' })
   expect(fetch).toHaveBeenNthCalledWith(2, '/api/screens/screen?force=true', {
-    method: 'PUT', body: JSON.stringify(screen),
+    method: 'PUT', body: JSON.stringify(screen), credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'If-Match': '"hash-2"' },
   })
 })
@@ -69,7 +69,7 @@ it('encodes dotted tag IDs and asset path segments, and unwraps the simulator re
     .mockResolvedValueOnce(response({ value }))
   vi.stubGlobal('fetch', fetch)
   await getTagRefs('3AH.1QF.status')
-  expect(fetch).toHaveBeenCalledWith('/api/tags/3AH.1QF.status/refs')
+  expect(fetch).toHaveBeenCalledWith('/api/tags/3AH.1QF.status/refs', { credentials: 'same-origin' })
   expect(getAssetUrl('assets/a folder/device#.png')).toBe('/api/assets/a%20folder/device%23.png')
   expect(await setSimulatorTag({ tagId: value.id, value: true, quality: 'simulated' })).toEqual(value)
 })

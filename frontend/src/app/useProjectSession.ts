@@ -3,7 +3,7 @@ import { ScreenConflictError } from '../contracts'
 import type {
   DiagnosticItem, ProjectResponse, ScreenJson, ScreenVersion, TagDefinition, TagsResponse,
 } from '../contracts'
-import { apiClient } from '../services/apiClient'
+import { apiClient, HmiApiError, MissingTagsEtagError } from '../services/apiClient'
 import { realtimeStore } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
 import { createScreenSync } from './screenSync'
@@ -15,14 +15,36 @@ export interface ProjectReloadError {
   diagnostics: DiagnosticItem[]
 }
 
+/**
+ * 读取点表 + `ETag`。
+ *
+ * `ETag` 缺失时仍返回点表本体（只读展示不受影响），`etag` 退化为 `null`：
+ * 点表提案应用会在缺少凭据时明确拒绝，而不是拿空值去做 `If-Match`。
+ */
+async function loadTagsVersion(): Promise<{ tags: TagsResponse; etag: string | null }> {
+  try {
+    return await apiClient.getTagsVersion()
+  } catch (cause) {
+    if (cause instanceof MissingTagsEtagError) return { tags: await apiClient.getTags(), etag: null }
+    throw cause
+  }
+}
+
 export interface ProjectSession {
   loading: boolean
   error: string | null
+  authRequired: boolean
   switching: boolean
   project: ProjectResponse | null
   tags: TagsResponse | null
+  /** Latest known tag catalog version from a GET or reload notification. */
+  tagsEtag: string | null
+  readTagsEtag: () => string | null
   tagsMap: ReadonlyMap<string, TagDefinition>
   screen: ScreenJson | null
+  /** Latest known disk version, even when the working draft was kept during a reload. */
+  observedScreenEtag: string | null
+  readScreenVersions: () => { screenId: string | null; etag: string | null; observedEtag: string | null }
   revision: number | null
   retainedDraft: boolean
   activeScreenId: string | null
@@ -35,7 +57,7 @@ export interface ProjectSession {
   switchScreen: (screenId: string) => Promise<boolean>
   reloadScreen: () => Promise<boolean>
   refreshTags: () => Promise<void>
-  refreshProject: () => Promise<void>
+  refreshProject: () => Promise<'ok' | 'unauthorized' | 'error'>
   beginSave: (saveStartSeq: number) => { etag: string; revision: number } | undefined
   endSave: (version?: ScreenVersion) => boolean
   dismissPendingReload: () => void
@@ -51,8 +73,14 @@ interface SessionOptions {
 export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen }: SessionOptions): ProjectSession {
   const [project, setProject] = useState<ProjectResponse | null>(null)
   const [tags, setTags] = useState<TagsResponse | null>(null)
+  const [tagsEtag, setTagsEtag] = useState<string | null>(null)
+  const tagsEtagRef = useRef<string | null>(null)
   const [baseline, setBaseline] = useState<ScreenBaseline | null>(null)
+  const baselineRef = useRef<ScreenBaseline | null>(null)
+  const [observedScreenEtag, setObservedScreenEtag] = useState<string | null>(null)
+  const observedScreenEtagRef = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [authRequired, setAuthRequired] = useState(false)
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
   const [pendingReload, setPendingReload] = useState<ReloadHint | null>(null)
@@ -60,6 +88,20 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   const [reconnectUnverified, setReconnectUnverified] = useState(false)
   const [autoSyncCount, setAutoSyncCount] = useState(0)
   const [attempt, setAttempt] = useState(0)
+  const observeTagsEtag = useCallback((etag: string | null) => {
+    tagsEtagRef.current = etag
+    setTagsEtag(etag)
+  }, [])
+  const readTagsEtag = useCallback(() => tagsEtagRef.current, [])
+  const observeScreenEtag = useCallback((etag: string | null) => {
+    observedScreenEtagRef.current = etag
+    setObservedScreenEtag(etag)
+  }, [])
+  const readScreenVersions = useCallback(() => ({
+    screenId: baselineRef.current?.screen.id ?? null,
+    etag: baselineRef.current?.etag ?? null,
+    observedEtag: observedScreenEtagRef.current,
+  }), [])
 
   const syncRef = useRef<ReturnType<typeof createScreenSync>>()
   if (!syncRef.current) {
@@ -67,10 +109,15 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       getScreen: apiClient.getScreen,
       readEdits,
       setBaseline(next, replaceDraft) {
+        baselineRef.current = next
+        observeScreenEtag(next.etag)
         if (replaceDraft) onAdoptScreen(next.screen)
         setBaseline(next)
       },
-      setPendingReload,
+      setPendingReload(hint) {
+        if (hint) observeScreenEtag(hint.etag)
+        setPendingReload(hint)
+      },
       onAutoSync: () => setAutoSyncCount((count) => count + 1),
       setReconnectUnverified,
     })
@@ -82,22 +129,42 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   const refreshTags = useCallback(async () => {
     const request = ++tagsRefresh.current
     try {
-      const next = await apiClient.getTags()
-      if (request === tagsRefresh.current) setTags(next)
+      // 必须走带 `ETag` 的版本入口：点表提案应用依赖最新乐观锁凭据。
+      const next = await loadTagsVersion()
+      if (request === tagsRefresh.current) {
+        setTags(next.tags)
+        observeTagsEtag(next.etag)
+      }
     } catch {
       /* 静默刷新：失败时保留上一份点表，避免打断操作员。 */
     }
-  }, [])
+  }, [observeTagsEtag])
 
-  const refreshProject = useCallback(async () => {
+  const refreshProject = useCallback(async (): Promise<'ok' | 'unauthorized' | 'error'> => {
     const request = ++projectRefresh.current
     try {
       const next = await apiClient.getProject()
-      if (request === projectRefresh.current) setProject(next)
-    } catch {
-      /* 同上。 */
+      if (request === projectRefresh.current) {
+        setProject(next)
+        setAuthRequired(false)
+      }
+      return 'ok'
+    } catch (cause) {
+      if (request === projectRefresh.current && cause instanceof HmiApiError && cause.status === 401) {
+        setProject(null)
+        setTags(null)
+        observeTagsEtag(null)
+        baselineRef.current = null
+        setBaseline(null)
+        observeScreenEtag(null)
+        setError(null)
+        setAuthRequired(true)
+        wsClient.disconnect()
+        return 'unauthorized'
+      }
+      return 'error'
     }
-  }, [])
+  }, [observeScreenEtag, observeTagsEtag])
 
   useEffect(() => {
     let cancelled = false
@@ -113,9 +180,9 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       void refreshTags()
     })
     const unbind = realtimeStore.bind(wsClient)
-    wsClient.connect()
     setLoading(true)
     setError(null)
+    setAuthRequired(false)
 
     void (async () => {
       try {
@@ -125,19 +192,26 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
         const initialId = requestedScreenId && screens.some(({ id }) => id === requestedScreenId)
           ? requestedScreenId
           : projectResponse.project.defaultScreen
-        const [tagsResponse, version] = await Promise.all([
-          apiClient.getTags(),
+        const [tagsVersion, version] = await Promise.all([
+          loadTagsVersion(),
           apiClient.getScreen(initialId),
         ])
         if (cancelled) return
         setProject(projectResponse)
-        setTags(tagsResponse)
+        setTags(tagsVersion.tags)
+        observeTagsEtag(tagsVersion.etag)
         sync.adoptScreen(version)
         wsClient.subscribeScreen(initialId)
         initialized = true
-        needsReconnectSync = wsClient.connectionStatus === 'reconnecting'
+        wsClient.connect()
       } catch (cause) {
-        if (!cancelled) setError(describeError(cause))
+        if (cancelled) return
+        if (cause instanceof HmiApiError && cause.status === 401) {
+          setAuthRequired(true)
+          wsClient.disconnect()
+        } else {
+          setError(describeError(cause))
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -152,7 +226,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       unbind()
       wsClient.disconnect()
     }
-  }, [requestedScreenId, attempt, refreshProject, refreshTags, sync])
+  }, [requestedScreenId, attempt, observeTagsEtag, refreshProject, refreshTags, sync])
 
   const reloadScreen = useCallback(async () => {
     const screenId = sync.activeScreenId()
@@ -191,15 +265,19 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     setReloadError(null)
     const payload = frame.payload
     if (payload.scope === 'screen') {
+      if (payload.screenId === baselineRef.current?.screen.id && typeof payload.etag === 'string') {
+        observeScreenEtag(payload.etag)
+      }
       void sync.onReload(payload)
       return
     }
     if (payload.scope === 'tags') {
+      if (typeof payload.etag === 'string') observeTagsEtag(payload.etag)
       void refreshTags()
       return
     }
     if (payload.scope === 'project') void refreshProject()
-  }), [refreshProject, refreshTags, sync])
+  }), [observeScreenEtag, observeTagsEtag, refreshProject, refreshTags, sync])
 
   const tagsMap = useMemo(
     () => new Map((tags?.tags ?? []).map((tag) => [tag.id, tag])),
@@ -207,8 +285,10 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   )
 
   return {
-    loading, error, switching, project, tags, tagsMap,
+    loading, error, authRequired, switching, project, tags, tagsEtag, readTagsEtag, tagsMap,
     screen: baseline?.screen ?? null,
+    observedScreenEtag,
+    readScreenVersions,
     revision: baseline?.revision ?? null,
     retainedDraft: baseline?.retainedDraft ?? false,
     activeScreenId: baseline?.screen.id ?? null,

@@ -1,5 +1,5 @@
 import {
-  Graph, History, Keyboard, Selection, Snapline, Transform, edgeToolPresets,
+  Graph, Keyboard, Selection, Snapline, Transform, edgeToolPresets,
 } from '@antv/x6'
 import type { Edge, Node } from '@antv/x6'
 import { register } from '@antv/x6-react-shape'
@@ -18,6 +18,13 @@ import {
   HMI_NODE_SHAPE, createNodePorts, edgeLineAttrs, edgePresentation, nodeFromX6Cell, nodeToX6Cell,
   screenToX6Cells, topologyColor, topologyPortKey, x6ToScreenJson,
 } from './serialization'
+import { applyScreenSnapshot } from './applyScreenSnapshot'
+import type { SnapshotApplyResult } from './applyScreenSnapshot'
+import { ScreenHistory } from './screenHistory'
+import type { ScreenMetaChange } from './screenHistory'
+import type { ScreenMetaDraft } from '../app/screenMeta'
+import { stableJson } from '../core/stableJson'
+import { trendFaceplateId } from './trendActivation'
 import type { CanvasMode, HmiEdgeCell, HmiNodeCell } from './serialization'
 import { createFaceplateActivation } from './faceplateActivation'
 import { CANVAS_MAX_SCALE, CANVAS_MIN_SCALE, bindMiddleMousePan, viewportOptions } from './viewportOptions'
@@ -36,6 +43,15 @@ export type EdgePatch = Partial<Pick<ScreenEdge, 'kind' | 'label' | 'voltageLeve
 
 export interface HmiCanvasHandle {
   exportScreen(): ScreenJson
+  /**
+   * AI 提案单事务应用：整批增删改在**一个** `ai-apply` 批内完成，
+   * 一次 `Ctrl+Z` 即完整回退到应用前状态，`Ctrl+Y` 完整重做。
+   *
+   * 返回 `undefined` 表示当前不在编辑态（运行态画布没有撤销栈，拒绝写入）。
+   */
+  applyScreenSnapshot(next: ScreenJson, meta: ScreenMetaChange): SnapshotApplyResult | undefined
+  getUnsavedAiTxId(): number
+  markAiChangesSaved(txId: number): void
   addNode(widgetId: string, pos?: Point): string | undefined
   deleteSelected(): void
   updateNode(nodeId: string, patch: NodePatch): void
@@ -59,6 +75,7 @@ export interface HmiCanvasProps {
   store?: RealtimeStore
   onOpenFaceplate?: (faceplateId: string, nodeId: string) => void
   onDraftMutation?: (baseline: ScreenJson) => void
+  onHistoryMetaChange?: (meta: ScreenMetaDraft, baseline: ScreenJson) => void
   onEditorStateChange?: (state: CanvasEditorState, draft: ScreenJson, baseline: ScreenJson) => void
   className?: string
 }
@@ -121,7 +138,10 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   }), [graph, node, runtime.mode])
   const selected = useSyncExternalStore(selector.subscribe, selector.snapshot, selector.snapshot)
   const faceplate = manifest && (data.faceplateOverride ?? manifest.faceplate)
-  const faceplateId = runtime.mode === 'run' ? faceplate : null
+  // 运行态下绑定了 `value` 点位的 numeric-box 复用同一条 faceplate 激活通道打开趋势图：
+  // 不改 `manifest.json`（保持 gen-widget-ref 零漂移），也不影响编辑态点击只选中节点。
+  const trendId = trendFaceplateId(runtime.mode, data, faceplate)
+  const faceplateId = runtime.mode === 'run' ? (trendId ?? faceplate) : null
   const props = useMemo(() => ({
     ...(manifest ? widgetDefaults(manifest) : {}),
     ...data.props,
@@ -242,6 +262,8 @@ function fit(graph: Graph): void {
 
 interface ActiveCanvas {
   graph: Graph
+  history?: ScreenHistory
+  publish: () => void
   screen: ScreenJson
   editing: boolean
   gridVisible: boolean
@@ -333,12 +355,9 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       type: 'dot',
       args: { color: getComputedStyle(container).getPropertyValue('--hmi-grid-dot').trim(), thickness: 1 },
     })
-    const session: ActiveCanvas = { graph, screen, editing, gridVisible: editing, drawGrid }
-    active.current = session
-
     const topology = () => store.getTopology(screen.id)
     graph.fromJSON(screenToX6Cells(screen, widgetManifests, mode, topology()))
-    const initial = JSON.stringify(snapshot(screen, graph))
+    const initial = stableJson(snapshot(screen, graph))
     let previousDraft: string | undefined
     let state: CanvasEditorState | undefined
     let disposed = false
@@ -353,7 +372,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         const selected = editing ? graph.getSelectedCells() : []
         const edge = selected.find((cell) => cell.isEdge())
         const draft = editing ? snapshot(screen, graph) : screen
-        const serialized = editing ? JSON.stringify(draft) : initial
+        const serialized = editing ? stableJson(draft) : initial
         const next = {
           selectedNodeId: selected.find((cell) => cell.isNode())?.id ?? null,
           selectedEdgeId: edge ? screenEdgeId(edge) : null,
@@ -370,6 +389,8 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         }
       })
     }
+    const session: ActiveCanvas = { graph, screen, editing, gridVisible: editing, drawGrid, publish }
+    active.current = session
     const colorSubscription = editing ? undefined : store.subscribeTopology(screen.id, () => refreshTopology(graph, topology()))
     let themeObserver: MutationObserver | undefined
     if (editing) {
@@ -383,13 +404,9 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         resizing: { enabled: (node) => !locked(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.resizable },
         rotating: { enabled: (node) => !locked(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.rotatable },
       }))
-      graph.use(new History({
-        enabled: true,
-        beforeAddCommand: (_event, args) => !(args && 'options' in args && args.options?.presentationOnly),
-      }))
+      session.history = new ScreenHistory((meta) => latest.current.onHistoryMetaChange?.(meta, screen))
+      graph.use(session.history)
       graph.use(new Keyboard({ enabled: true }))
-      graph.bindKey(['mod+z'], () => { graph.undo(); return false })
-      graph.bindKey(['mod+y', 'mod+shift+z'], () => { graph.redo(); return false })
       graph.bindKey(['del', 'backspace'], () => { deleteSelection(graph); return false })
       graph.on('selection:changed', ({ added, removed }) => {
         removed.forEach((cell) => { if (cell.isEdge()) showEdgeEditing(cell, false) })
@@ -445,6 +462,22 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     exportScreen() {
       const session = active.current
       return session ? snapshot(session.screen, session.graph) : structuredClone(latest.current.screen)
+    },
+    applyScreenSnapshot(next, meta) {
+      const session = active.current
+      if (!session?.history) return undefined
+      const metaChanged = stableJson(meta.prevMeta) !== stableJson(meta.nextMeta)
+      return applyScreenSnapshot(session.graph, next, widgetManifests, (changed) => {
+        if (!changed && !metaChanged) return
+        session.history?.recordAiApply(meta, metaChanged)
+        if (metaChanged) latest.current.onHistoryMetaChange?.(meta.nextMeta, session.screen)
+      })
+    },
+    getUnsavedAiTxId() { return active.current?.history?.getUnsavedAiTxId() ?? 0 },
+    markAiChangesSaved(txId) {
+      const session = active.current
+      session?.history?.markAiChangesSaved(txId)
+      session?.publish()
     },
     addNode(widgetId, pos) {
       const session = active.current

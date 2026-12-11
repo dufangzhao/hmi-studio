@@ -1,7 +1,323 @@
 import type { ProjectJson } from './project'
 import type { ScreenJson, TopologyState } from './screen'
-import type { TagQuality, TagRuntimeValue, TagsJson, TagValue } from './tags'
+import type { TagAlarm, TagQuality, TagRuntimeValue, TagsJson, TagValue } from './tags'
 import type { WidgetManifest } from './widget'
+
+/* ---------- Phase 2A · 认证与 RBAC ---------- */
+
+export type HmiRole = 'viewer' | 'operator' | 'engineer' | 'admin'
+
+/** 角色等级：与后端 `HmiRoles.Rank` 严格一致，禁止本地自行发明权限。 */
+export const ROLE_RANK: Readonly<Record<HmiRole, number>> = {
+  viewer: 1, operator: 2, engineer: 3, admin: 4,
+}
+
+export function roleAllows(role: HmiRole | null | undefined, minimum: HmiRole): boolean {
+  return role !== null && role !== undefined && ROLE_RANK[role] >= ROLE_RANK[minimum]
+}
+
+export interface AuthUser {
+  id: number
+  username: string
+  role: HmiRole
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean
+  user: AuthUser | null
+  /** 仅 `dev` 模式出现：4 个演示角色名，供登录框一键填充。 */
+  devQuickAccounts?: HmiRole[]
+}
+
+export interface LoginRequest {
+  username: string
+  password: string
+}
+
+export interface LoginResponse {
+  user: AuthUser
+  /** 仅显式请求 `X-Hmi-Return-Token: 1` 时返回；浏览器端一律依赖 HttpOnly Cookie。 */
+  token?: string | null
+}
+
+export interface UserSummary extends AuthUser {
+  isActive: boolean
+  createdAtMs: number
+}
+
+export interface CreateUserRequest {
+  username: string
+  password: string
+  role: HmiRole
+}
+
+export interface UpdateUserRequest {
+  role?: HmiRole
+  isActive?: boolean
+  password?: string
+}
+
+/* ---------- Phase 2A · 历史趋势 ---------- */
+
+export interface HistoryPoint {
+  tsMs: number
+  value: unknown
+  quality: TagQuality
+}
+
+export interface HistoryResponse {
+  tagId: string
+  name: string
+  unit: string | null
+  fromMs: number
+  toMs: number
+  alarm: TagAlarm | null
+  points: HistoryPoint[]
+}
+
+export interface HistoryQuery {
+  tagId: string
+  fromMs: number
+  toMs: number
+  maxPoints?: number
+}
+
+/* ---------- Phase 2A · 审计 ---------- */
+
+export type AuditResult = 'ok' | 'blocked_interlock' | 'rejected_auth' | 'rejected_stale_binding' |
+  'rejected_validation' | 'driver_error' | 'audit_error'
+
+export type AuditAction =
+  | 'command.write' | 'alarm.ack' | 'auth.login' | 'auth.logout'
+  | 'screen.save' | 'tags.save' | 'ai.apply' | (string & {})
+
+export interface AuditEntry {
+  tsMs: number
+  actor: string
+  role: string
+  clientIp: string
+  action: AuditAction
+  tagId: string
+  requestId: string
+  result: AuditResult | string
+  oldValue: unknown
+  newValue: unknown
+  interlockValue?: unknown
+  screenId?: string | null
+  nodeId?: string | null
+  reason?: string | null
+  code?: string | null
+  interlockTag?: string | null
+  interlockQuality?: string | null
+}
+
+export interface AuditQuery {
+  fromMs?: number
+  toMs?: number
+  actor?: string
+  tagId?: string
+  action?: string
+  result?: string
+  limit?: number
+  offset?: number
+}
+
+export interface AuditQueryResponse {
+  items: AuditEntry[]
+  total: number
+}
+
+/* ---------- Phase 2A · 报警 ---------- */
+
+export type AlarmPriority = 'low' | 'medium' | 'high' | 'critical'
+export type AlarmState = 'active_unack' | 'active_ack' | 'returned_unack' | 'cleared'
+export type AlarmEventKind = 'raised' | 'updated' | 'cleared'
+export type AlarmScope = 'active' | 'history'
+
+export interface AlarmEvent {
+  id: number
+  tagId: string
+  ruleType: string
+  priority: AlarmPriority
+  state: AlarmState
+  raisedAtMs: number
+  triggerValue: unknown
+  message: string | null
+  threshold?: number | null
+  ackedAtMs?: number | null
+  ackedBy?: string | null
+  returnedAtMs?: number | null
+}
+
+export interface AlarmSnapshotPayload {
+  alarms: AlarmEvent[]
+}
+
+export interface AlarmEventPayload {
+  event: AlarmEventKind
+  alarm: AlarmEvent
+}
+
+export interface AlarmQuery {
+  scope?: AlarmScope
+  priority?: AlarmPriority
+  tagId?: string
+  limit?: number
+}
+
+export interface AlarmListResponse {
+  alarms: AlarmEvent[]
+}
+
+export interface AckAllResponse {
+  count: number
+  alarms: AlarmEvent[]
+}
+
+/** 未确认（`active_unack` / `returned_unack`）才计入徽标与横幅。 */
+export function isAlarmUnacknowledged(alarm: AlarmEvent): boolean {
+  return alarm.state === 'active_unack' || alarm.state === 'returned_unack'
+}
+
+/** `critical` / `high` 视为高优先级：触发横幅与告警音。 */
+export function isAlarmHighPriority(alarm: AlarmEvent): boolean {
+  return alarm.priority === 'critical' || alarm.priority === 'high'
+}
+
+/* ---------- Phase 2A · 模拟器微波动 ---------- */
+
+export interface SimulatorDriftResponse {
+  enabled: boolean
+}
+
+/* ---------- Phase 2B · AI 助手（严格对齐 Hmi.Ai 契约） ---------- */
+
+/**
+ * `PUT /api/ai/config` 请求体。
+ *
+ * 留空 `apiKey` 时后端保留原密钥；`baseUrl` 指向不同端点时**不会**复用旧密钥
+ * （防止旧密钥被发往第三方主机），因此改 `baseUrl` 必须同时提供新 `apiKey`。
+ */
+export interface AiConfigUpdate {
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  temperature?: number
+  maxToolSteps?: number
+  timeoutSec?: number
+  clearApiKey?: boolean
+}
+
+/** `GET/PUT /api/ai/config` 脱敏视图：明文密钥永不离开服务端。 */
+export interface AiConfigView {
+  configured: boolean
+  baseUrl: string | null
+  model: string | null
+  temperature: number
+  maxToolSteps: number
+  timeoutSec: number
+  hasApiKey: boolean
+  apiKeyMasked: string | null
+}
+
+/** `POST /api/ai/test` 连通性结果。 */
+export interface AiConnectionResult {
+  ok: boolean
+  statusCode: number | null
+  latencyMs: number
+  model: string | null
+  message: string
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+/** `POST /api/ai/chat` 请求体。`currentDraftScreen` 仅编辑态携带，避免运行态把脏草稿发上云。 */
+export interface AiChatRequest {
+  messages: AiChatMessage[]
+  screenId: string
+  selectedNodeId?: string | null
+  currentDraftScreen?: ScreenJson | null
+}
+
+/** 受控工具调用轨迹（后端已脱敏）。 */
+export interface ToolCallTrace {
+  name: string
+  ok: boolean
+  summary: string
+}
+
+export interface ScreenDiff {
+  addedNodes: string[]
+  modifiedNodes: string[]
+  removedNodes: string[]
+  addedEdges: string[]
+  modifiedEdges: string[]
+  removedEdges: string[]
+}
+
+export interface ScreenProposal {
+  summary: string
+  screenId: string
+  baseEtag: string
+  fromDraft: boolean
+  valid: boolean
+  diagnostics: DiagnosticItem[]
+  diff: ScreenDiff
+  screen: ScreenJson
+}
+
+export interface TagsDiff {
+  addedTags: string[]
+  modifiedTags: string[]
+  removedTags: string[]
+}
+
+export interface TagsProposal {
+  summary: string
+  baseEtag: string
+  valid: boolean
+  diagnostics: DiagnosticItem[]
+  diff: TagsDiff
+  /** 合并后的完整点表文件（`schemaVersion` + `devices` + `tags`）。 */
+  tagsCatalog: TagsJson
+}
+
+export interface AiChatResponse {
+  reply: string
+  toolCalls: ToolCallTrace[]
+  screenProposal: ScreenProposal | null
+  tagsProposal: TagsProposal | null
+}
+
+/** `GET /api/tags` 的响应体 + `ETag`，供 `PUT /api/tags` 乐观锁使用。 */
+export interface TagsVersion {
+  tags: TagsResponse
+  etag: string
+}
+
+/** 提案诊断中是否存在阻断性 `error`。 */
+export function hasBlockingDiagnostics(diagnostics: readonly DiagnosticItem[] | undefined): boolean {
+  return (diagnostics ?? []).some((diagnostic) => diagnostic.severity === 'error')
+}
+
+/** 画面提案是否可安全应用到当前画布（同屏 + `valid` + 零 `error`）。 */
+export function canApplyScreenProposal(
+  proposal: ScreenProposal | null | undefined,
+  activeScreenId: string | null | undefined,
+): boolean {
+  if (!proposal || !proposal.valid || !activeScreenId) return false
+  if (proposal.screenId !== activeScreenId) return false
+  return !hasBlockingDiagnostics(proposal.diagnostics)
+}
+
+/** 点表提案是否可安全落盘（`valid` + 零 `error`）。 */
+export function canApplyTagsProposal(proposal: TagsProposal | null | undefined): boolean {
+  if (!proposal || !proposal.valid) return false
+  return !hasBlockingDiagnostics(proposal.diagnostics)
+}
 
 export interface ProjectResponse {
   project: ProjectJson
@@ -93,7 +409,8 @@ export type CommandWriteResponse = (
   | { ok: true; result: 'ok'; requestId: string }
   | {
       ok: false
-      result: 'blocked_interlock' | 'rejected_validation' | 'rejected_stale_binding' | 'driver_error' | 'audit_error'
+      result: 'blocked_interlock' | 'rejected_validation' | 'rejected_stale_binding' | 'rejected_auth' |
+        'driver_error' | 'audit_error'
       requestId?: string
     }
 ) & {
@@ -126,6 +443,8 @@ interface WsPayloads {
   topology_state: TopologyState
   project_reloaded: ProjectReloaded
   project_reload_error: { file: string; message: string; diagnostics: DiagnosticItem[] }
+  alarm_snapshot: AlarmSnapshotPayload
+  alarm_event: AlarmEventPayload
 }
 
 export type WsServerFrame = {

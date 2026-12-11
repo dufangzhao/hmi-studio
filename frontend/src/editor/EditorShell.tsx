@@ -4,9 +4,13 @@ import type { Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, WidgetMa
 import type { WidgetSwapResult } from '../core/swapWidget'
 import type { ScreenMetaDraft } from '../app/screenMeta'
 import type { Notify } from '../app/toast'
+import { IconSliders, IconSparkle } from '../app/icons'
 import { EditorToolbar } from './EditorToolbar'
 import { Inspector } from './Inspector'
 import { WidgetLibrary, readDraggedWidget } from './WidgetLibrary'
+
+/** 编辑态右侧栏分段：属性检查器 / AI 助手，二者共用同一栏位避免双侧栏挤压画布。 */
+export type EditorRightPanel = 'props' | 'ai'
 
 export interface EditorShellProps {
   screen: ScreenJson
@@ -28,6 +32,12 @@ export interface EditorShellProps {
   canvasHost: RefObject<HTMLDivElement>
   /** 画布节点：由壳层注入，保持 `HmiCanvas` 在中间栏内独立生命周期。 */
   children?: ReactNode
+  /** `aiAvailable` 为假时不渲染 Tab 栏，右侧栏保持纯属性检查器。 */
+  aiAvailable?: boolean
+  rightPanel?: EditorRightPanel
+  onRightPanelChange?: (panel: EditorRightPanel) => void
+  /** 「AI 助手」Tab 的内容；仅在 `rightPanel === 'ai'` 且 `aiAvailable` 时挂载。 */
+  aiPanel?: ReactNode
   onAddWidget: (widgetId: string) => void
   onDropWidget: (widgetId: string, client: Point) => void
   onSave: () => void
@@ -50,8 +60,11 @@ export interface EditorShellProps {
 }
 
 export function EditorShell(props: EditorShellProps) {
+  const aiAvailable = props.aiAvailable === true
+  // 权限收紧时（`aiAvailable` 变假）立即回落到属性页，避免残留无权内容。
+  const panel: EditorRightPanel = aiAvailable && props.rightPanel === 'ai' ? 'ai' : 'props'
   return (
-    <div className="hmi-editor">
+    <div className="hmi-editor" data-panel={panel}>
       <WidgetLibrary onAdd={props.onAddWidget} />
       <div className="hmi-editor__center">
         <EditorToolbar
@@ -92,32 +105,72 @@ export function EditorShell(props: EditorShellProps) {
           {props.overlays}
         </div>
       </div>
-      <aside className="hmi-editor__right" aria-label="属性与绑定检查器">
-        <div className="hmi-editor__right-head">
-          <span className="hmi-panel-title">属性检查器</span>
-          <span className="hmi-muted tabular-nums">
-            {props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面'}
-          </span>
-        </div>
-        <div className="hmi-editor__right-body">
-          <Inspector
-            screen={props.screen}
-            revision={props.revision}
-            edges={props.edges}
-            node={props.selectedNode}
-            edge={props.selectedEdge}
-            manifest={props.selectedManifest}
-            tags={props.tags}
-            tagsMap={props.tagsMap}
-            meta={props.meta}
-            onUpdateNode={props.onUpdateNode}
-            onUpdateEdge={props.onUpdateEdge}
-            onBind={props.onBindTag}
-            onSwap={props.onSwapWidget}
-            onMetaChange={props.onMetaChange}
-            onNotify={props.onNotify}
-          />
-        </div>
+      <aside
+        className="hmi-editor__right"
+        data-panel={panel}
+        aria-label={aiAvailable ? '属性检查器与 AI 助手' : '属性与绑定检查器'}
+      >
+        {aiAvailable
+          ? (
+            <div className="hmi-editor__tabs" role="tablist" aria-label="右侧栏视图">
+              <button
+                type="button"
+                role="tab"
+                className="hmi-editor__tab"
+                data-active={panel === 'props'}
+                aria-selected={panel === 'props'}
+                onClick={() => props.onRightPanelChange?.('props')}
+              >
+                <IconSliders size={12} />
+                属性
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="hmi-editor__tab"
+                data-active={panel === 'ai'}
+                aria-selected={panel === 'ai'}
+                onClick={() => props.onRightPanelChange?.('ai')}
+              >
+                <IconSparkle size={12} />
+                AI 助手
+              </button>
+              <span className="hmi-editor__tab-meta">
+                {panel === 'ai' ? 'AI' : (props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面')}
+              </span>
+            </div>
+          )
+          : (
+            <div className="hmi-editor__right-head">
+              <span className="hmi-panel-title">属性检查器</span>
+              <span className="hmi-muted tabular-nums">
+                {props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面'}
+              </span>
+            </div>
+          )}
+        {panel === 'ai'
+          ? <div className="hmi-editor__right-body hmi-editor__right-body--ai">{props.aiPanel}</div>
+          : (
+            <div className="hmi-editor__right-body">
+              <Inspector
+                screen={props.screen}
+                revision={props.revision}
+                edges={props.edges}
+                node={props.selectedNode}
+                edge={props.selectedEdge}
+                manifest={props.selectedManifest}
+                tags={props.tags}
+                tagsMap={props.tagsMap}
+                meta={props.meta}
+                onUpdateNode={props.onUpdateNode}
+                onUpdateEdge={props.onUpdateEdge}
+                onBind={props.onBindTag}
+                onSwap={props.onSwapWidget}
+                onMetaChange={props.onMetaChange}
+                onNotify={props.onNotify}
+              />
+            </div>
+          )}
       </aside>
     </div>
   )

@@ -1,36 +1,70 @@
-import { useEffect, useMemo } from 'react'
+import { Suspense, lazy, useEffect, useMemo } from 'react'
 import type { FaceplateProps, ScreenJson, ScreenNode, WidgetManifest } from '../contracts'
 import { getFaceplate, getWidgetManifest } from '../core/widgetRegistry'
 import { apiClient } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
-import { IconClose, IconWarning } from './icons'
+import { IconClose, IconWarning } from '../app/icons'
+
+/**
+ * 趋势弹窗（含 ECharts）按需异步加载：首屏不付图表库体积，
+ * 只有真正打开趋势图时才拉取该 chunk。
+ */
+const TrendDialog = lazy(() => import('../panels/TrendDialog').then((module) => ({
+  default: module.TrendDialog,
+})))
 
 export interface OpenFaceplate {
   faceplateId: string
   nodeId: string
 }
 
+/** 趋势图不是 Faceplate 目录里的 React 组件，由 `FaceplateHost` 直接分流。 */
+export const TREND_FACEPLATE_ID = 'trend-chart'
+
 interface FaceplateHostProps {
   open: OpenFaceplate | null
   screen: ScreenJson
   readonly: boolean
   onClose: () => void
+  onNotify?: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
 }
 
-export function FaceplateHost({ open, screen, readonly, onClose }: FaceplateHostProps) {
+export function FaceplateHost({ open, screen, readonly, onClose, onNotify }: FaceplateHostProps) {
   const node = open ? screen.nodes.find(({ id }) => id === open.nodeId) : undefined
   const manifest = node ? getWidgetManifest(node.widgetId) : undefined
+  const tagId = node?.tagBindings.value
+  const nodeId = node?.id
+  const label = typeof node?.props.label === 'string' && node.props.label ? node.props.label : nodeId
+  const trendTarget = useMemo(() =>
+    typeof tagId === 'string' && tagId.length > 0 ? { tagId, nodeId, label } : null,
+  [tagId, nodeId, label])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || open.faceplateId === TREND_FACEPLATE_ID) return
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
   if (!open || !node || !manifest) return null
+
   // Faceplate 语义以画布传入的 id 为准；`faceplateOverride` 只决定控件自身点击时打开哪个。
   const faceplateId = open.faceplateId
+
+  // 只读嵌入态也允许查看趋势：纯读取，不下发任何控制指令，不污染顶部 UI。
+  if (faceplateId === TREND_FACEPLATE_ID) {
+    if (!trendTarget) return null
+    return (
+      <Suspense fallback={<div className="hmi-modal-backdrop" role="presentation"><p className="hmi-boot">加载趋势图…</p></div>}>
+        <TrendDialog
+          target={trendTarget}
+          onClose={onClose}
+          onNotify={onNotify}
+        />
+      </Suspense>
+    )
+  }
+
   const Component = getFaceplate(faceplateId)
 
   return (

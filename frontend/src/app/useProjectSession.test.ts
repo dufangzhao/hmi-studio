@@ -61,7 +61,9 @@ it('refreshes project, tags and the active screen once on reconnect after initia
   vi.stubGlobal('WebSocket', TestSocket)
   vi.stubGlobal('location', { protocol: 'http:', host: 'localhost' })
   const getProject = vi.spyOn(apiClient, 'getProject').mockResolvedValue(project)
-  const getTags = vi.spyOn(apiClient, 'getTags').mockResolvedValue({ devices: [], tags: [], values: {} })
+  // 会话必须走带 `ETag` 的版本入口，否则点表提案无法携带 `If-Match`。
+  const getTags = vi.spyOn(apiClient, 'getTagsVersion')
+    .mockResolvedValue({ tags: { devices: [], tags: [], values: {} }, etag: '"tags-1"' })
   const changed = { etag: '"def456"', screen: { ...initial.screen, revision: 2, title: 'Rebound' } }
   const getScreen = vi.spyOn(apiClient, 'getScreen').mockResolvedValueOnce(initial).mockResolvedValueOnce(changed)
   const onAdoptScreen = vi.fn()
