@@ -9,7 +9,7 @@ internal static class RealtimeSocket
 {
     private sealed record Subscription(string ScreenId);
 
-    public static async Task RunAsync(HttpContext context, ProjectSession session, CancellationToken stopping)
+    public static async Task RunAsync(HttpContext context, ProjectSession session, AuthService auth, CancellationToken stopping)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -17,9 +17,18 @@ internal static class RealtimeSocket
             return;
         }
 
-        using var socket = await context.WebSockets.AcceptWebSocketAsync();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
-        var token = lifetime.Token;
+        using var revoked = new CancellationTokenSource();
+        using var processing = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, revoked.Token);
+        var token = processing.Token;
+        var authenticated = context.Principal() is not null;
+        await using var watch = authenticated ? await auth.WatchSessionAsync(context, revoked, token) : null;
+        if (authenticated && (watch is null || revoked.IsCancellationRequested))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
         var queue = Channel.CreateBounded<RealtimeNotice>(new BoundedChannelOptions(128)
         {
             FullMode = BoundedChannelFullMode.Wait, SingleReader = true
@@ -27,16 +36,17 @@ internal static class RealtimeSocket
         var solver = new TopologySolver();
         string? screenId = null;
         byte[]? lastTopology = null;
-        session.Notice += Enqueue;
-        var snapshot = await session.CaptureAsync(includeValues: true);
-        var lastValues = snapshot.Values!;
-        var lastProject = snapshot.Project;
-
-        var receive = ReceiveAsync();
-        var ticks = TickAsync();
+        Task receive = Task.CompletedTask;
+        Task ticks = Task.CompletedTask;
         try
         {
+            var (snapshot, alarms) = await session.SubscribeAsync(Enqueue, token);
+            var lastValues = snapshot.Values!;
+            var lastProject = snapshot.Project;
+            receive = ReceiveAsync();
+            ticks = TickAsync();
             await SendAsync("tag_snapshot", new { values = lastValues });
+            await SendAsync("alarm_snapshot", new { alarms });
             await foreach (var notice in queue.Reader.ReadAllAsync(token))
             {
                 switch (notice.Type)
@@ -74,14 +84,20 @@ internal static class RealtimeSocket
         finally
         {
             session.Notice -= Enqueue;
-            await lifetime.CancelAsync();
-            await Task.WhenAll(receive, ticks);
-            if (socket.State == WebSocketState.CloseReceived)
+            if (socket.State == WebSocketState.CloseReceived ||
+                (revoked.IsCancellationRequested && socket.State == WebSocketState.Open))
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-                try { await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token); }
+                try
+                {
+                    await socket.CloseOutputAsync(revoked.IsCancellationRequested ? WebSocketCloseStatus.PolicyViolation :
+                        WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+                    if (revoked.IsCancellationRequested) await receive.WaitAsync(timeout.Token);
+                }
                 catch (Exception error) when (error is OperationCanceledException or WebSocketException) { }
             }
+            await lifetime.CancelAsync();
+            await Task.WhenAll(receive, ticks);
         }
 
         void Enqueue(RealtimeNotice notice)
@@ -107,13 +123,13 @@ internal static class RealtimeSocket
             var buffer = new byte[16 * 1024];
             try
             {
-                while (!token.IsCancellationRequested)
+                while (!lifetime.IsCancellationRequested)
                 {
                     var length = 0;
                     ValueWebSocketReceiveResult message;
                     do
                     {
-                        message = await socket.ReceiveAsync(buffer.AsMemory(length), token);
+                        message = await socket.ReceiveAsync(buffer.AsMemory(length), lifetime.Token);
                         if (message.MessageType == WebSocketMessageType.Close) return;
                         length += message.Count;
                         if (length == buffer.Length && !message.EndOfMessage) return;
@@ -157,6 +173,8 @@ internal static class RealtimeSocket
             {
                 type, tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), payload
             }, HmiJson.Options);
+            if (watch is not null) await watch.EnsureActiveAsync(token);
+            token.ThrowIfCancellationRequested();
             await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, token);
         }
     }

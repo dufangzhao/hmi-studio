@@ -28,13 +28,13 @@ public static class ProjectLoader
         [typeof(WidgetManifest)] = Schema("widget-manifest")
     };
 
-    public static ProjectLoad Load(string directory, string? manifestsPath = null)
+    public static ProjectLoad Load(string directory, string? manifestsPath = null, ProjectFile<TagCatalog>? lockedTags = null)
     {
         directory = Path.GetFullPath(directory);
         manifestsPath = Path.GetFullPath(manifestsPath ?? ProjectPaths.DefaultManifestsPath(directory));
         var diagnostics = new List<Diagnostic>();
         var project = Read<ProjectDefinition>("project.json");
-        var tags = Read<TagCatalog>("tags.json");
+        var tags = lockedTags ?? Read<TagCatalog>("tags.json");
         var widgetsFile = Path.GetRelativePath(directory, manifestsPath).Replace('\\', '/');
         var widgets = Try(() => Parse<WidgetBundle>(ReadBundle(manifestsPath), widgetsFile), widgetsFile);
         var screens = new Dictionary<string, ProjectFile<ScreenDefinition>>(StringComparer.Ordinal);

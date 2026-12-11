@@ -5,6 +5,7 @@ using Hmi.Core;
 using Hmi.Runtime;
 using Hmi.Server;
 using Hmi.Storage;
+using Hmi.Storage.Sqlite;
 
 var app = HmiApplication.Build(args);
 await app.RunAsync();
@@ -27,20 +28,42 @@ namespace Hmi.Server
             if (mode is not ("dev" or "production"))
                 throw new ArgumentException("HMI_MODE must be dev or production.");
             if (string.IsNullOrEmpty(config["urls"])) builder.WebHost.UseUrls("http://127.0.0.1:5179");
+            var load = ProjectLoader.Load(directory, manifests);
+            if (load.Snapshot is null || mode == "production" && !load.Report.Valid)
+                throw new ProjectFileException(load.Report.Diagnostics);
+            var requireReadAuth = mode == "production" &&
+                bool.TryParse(config["HMI_REQUIRE_AUTH_FOR_READ"], out var requireAuth) && requireAuth;
 
             builder.Services.ConfigureHttpJsonOptions(options =>
             {
                 options.SerializerOptions.PropertyNamingPolicy = HmiJson.Options.PropertyNamingPolicy;
                 options.SerializerOptions.DefaultIgnoreCondition = HmiJson.Options.DefaultIgnoreCondition;
             });
-            var audit = new JsonlAuditSink(config["HMI_AUDIT_PATH"]);
-            builder.Services.AddSingleton(services => new ProjectSession(directory, manifests, mode, audit,
+            builder.Services.AddSingleton(_ => new SqliteDatabase(directory, config["HMI_DB_PATH"]));
+            builder.Services.AddSingleton<SqliteAuditStore>();
+            builder.Services.AddSingleton<IAuditSink>(services => services.GetRequiredService<SqliteAuditStore>());
+            builder.Services.AddSingleton<IAuditReader>(services => services.GetRequiredService<SqliteAuditStore>());
+            builder.Services.AddSingleton<IHistorianStore, SqliteHistorianStore>();
+            builder.Services.AddSingleton<IAlarmStore, SqliteAlarmStore>();
+            builder.Services.AddSingleton<IUserStore, SqliteUserStore>();
+            builder.Services.AddSingleton<AuthService>();
+            builder.Services.AddHostedService(services => services.GetRequiredService<AuthService>());
+            builder.Services.AddSingleton(services => new ProjectSession(directory, manifests, mode, load,
+                services.GetRequiredService<IAuditSink>(), services.GetRequiredService<IHistorianStore>(),
+                services.GetRequiredService<IAlarmStore>(),
                 services.GetRequiredService<ILogger<ProjectSession>>()));
+            builder.Services.AddHostedService<AlarmHostedService>();
+            builder.Services.AddHostedService<HistorianHostedService>();
             if (mode == "dev") builder.Services.AddHostedService<ProjectWatcher>();
+            builder.Services.AddHmiAi(directory, config["HMI_AI_CONFIG_PATH"]);
 
             var app = builder.Build();
             var session = app.Services.GetRequiredService<ProjectSession>();
             app.UseWebSockets();
+            app.UseRouting();
+            app.Use((context, next) => AiEndpoints.ProtectModeAsync(context, next, mode));
+            app.Use((context, next) => HmiAccess.AuthorizeAsync(context, next,
+                context.RequestServices.GetRequiredService<AuthService>()));
             // Check the original URL before routing can hide a dot segment through normalization.
             app.Use(async (context, next) =>
             {
@@ -73,14 +96,19 @@ namespace Hmi.Server
             }
 
             var api = app.MapGroup("/api");
-            api.MapGet("/project", async () =>
+            var reads = api.MapGroup("");
+            if (requireReadAuth) reads.RequireRole(HmiRoles.Viewer);
+            api.MapAuth();
+            api.MapTelemetry(reads);
+            api.MapAi();
+            reads.MapGet("/project", async () =>
             {
                 var current = await session.CaptureAsync();
                 return Results.Ok(new { project = current.Project.Project.Json, mode, themes = Themes,
                     projectDirName = Path.GetFileName(directory) });
             });
-            api.MapGet("/widgets", async () => Results.Ok((await session.CaptureAsync()).Project.Widgets.Json));
-            api.MapGet("/tags", async (string? group) =>
+            reads.MapGet("/widgets", async () => Results.Ok((await session.CaptureAsync()).Project.Widgets.Json));
+            reads.MapGet("/tags", async (string? group, HttpContext context) =>
             {
                 var current = await session.CaptureAsync(includeValues: true);
                 var catalog = current.Project.Tags.Json;
@@ -91,9 +119,27 @@ namespace Hmi.Server
                 var ids = tags.Select(tag => tag.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
                 var values = current.Values!.Where(pair => ids.Contains(pair.Key))
                     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-                return Results.Ok(new { devices, tags, values });
+                context.Response.Headers.ETag = $"\"{current.Project.Tags.Etag}\"";
+                return Results.Ok(new { schemaVersion = catalog.GetProperty("schemaVersion"), devices, tags, values });
             });
-            api.MapGet("/tags/{id}/refs", async (string id, HttpRequest request) =>
+            api.MapPut("/tags", async (HttpRequest request) =>
+            {
+                using var body = new MemoryStream();
+                await request.Body.CopyToAsync(body, request.HttpContext.RequestAborted);
+                try
+                {
+                    return await session.SaveTagsAsync(body.ToArray(), request.Headers.IfMatch.ToString(),
+                        HmiAccess.SaveActor(request.HttpContext));
+                }
+                catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    app.Logger.LogError(error, "Unable to persist tag catalog.");
+                    return Results.Json(new { code = "TAGS_WRITE_FAILED", message = "Unable to save the tag catalog." },
+                        statusCode: 500);
+                }
+            }).RequireRole(HmiRoles.Engineer, devOnly: true);
+            reads.MapGet("/tags/{id}/refs", async (string id, HttpRequest request) =>
             {
                 const string prefix = "/api/tags/";
                 var raw = RawPath(request);
@@ -102,24 +148,28 @@ namespace Hmi.Server
                     ? Uri.UnescapeDataString(raw[prefix.Length..^5]) : id;
                 return Results.Ok(TagRefFinder.Find((await session.CaptureAsync()).Project, tagId));
             });
-            api.MapGet("/screens/{id}", async (string id) =>
+            reads.MapGet("/screens/{id}", async (string id) =>
                 (await session.CaptureAsync()).Project.Screens.TryGetValue(id, out var screen)
                     ? (IResult)new ScreenResponse(screen) : Results.NotFound());
             api.MapPut("/screens/{id}", async (string id, HttpRequest request) =>
             {
-                if (mode != "dev") return Results.StatusCode(403);
                 using var body = new MemoryStream();
                 await request.Body.CopyToAsync(body, request.HttpContext.RequestAborted);
                 var force = bool.TryParse(request.Query["force"], out var enabled) && enabled;
-                try { return await session.SaveAsync(id, body.ToArray(), request.Headers.IfMatch.ToString(), force); }
+                try
+                {
+                    return await session.SaveAsync(id, body.ToArray(), request.Headers.IfMatch.ToString(), force,
+                        HmiAccess.SaveActor(request.HttpContext));
+                }
+                catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
                     app.Logger.LogError(error, "Unable to persist screen {ScreenId}.", id);
                     return Results.Json(new { code = "SCREEN_WRITE_FAILED", message = "Unable to save the screen file." },
                         statusCode: 500);
                 }
-            });
-            api.MapGet("/diagnostics", async () => Results.Ok((await session.CaptureAsync()).Diagnostics));
+            }).RequireRole(HmiRoles.Engineer, devOnly: true);
+            reads.MapGet("/diagnostics", async () => Results.Ok((await session.CaptureAsync()).Diagnostics));
             api.MapPost("/commands/write", async (HttpContext context) =>
             {
                 WriteCommand request = new();
@@ -128,34 +178,34 @@ namespace Hmi.Server
                 catch (JsonException error) { invalid = error.Message; }
                 try
                 {
-                    var result = await session.WriteAsync(request, context.Connection.RemoteIpAddress?.ToString(), invalid);
+                    var result = await session.WriteAsync(request, HmiAccess.ClientIp(context), invalid, context.Principal());
                     var status = result.Result switch
                     {
                         "ok" => 200,
                         "blocked_interlock" or "rejected_stale_binding" => 409,
                         "rejected_validation" => 400,
+                        "rejected_auth" => context.Principal() is null ? 401 : 403,
                         _ => 503
                     };
                     return Results.Json(result, statusCode: status);
                 }
-                catch (AuditWriteException error)
-                {
-                    app.Logger.LogError(error, "Unable to append command audit for {RequestId}.", error.RequestId);
-                    return Results.Json(new { ok = false, code = "AUDIT_WRITE_FAILED", result = "audit_error",
-                        error.RequestId, message = error.Message }, statusCode: 500);
-                }
+                catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
             });
             api.MapPost("/simulator/set", async (HttpRequest request) =>
             {
-                if (mode != "dev" || (await session.CaptureAsync()).Project.Project.Data.DataSourceMode != "simulator")
-                    return Results.StatusCode(403);
                 try { return await session.SetAsync(await ReadAsync<SimulatorRequest>(request)); }
                 catch (JsonException)
                 {
                     return Results.BadRequest(new { code = "INVALID_SIMULATOR_VALUE", message = "Invalid simulator request body." });
                 }
-            });
-            api.MapGet("/assets/{**path}", (HttpRequest request) =>
+            }).RequireRole(HmiRoles.Engineer, devOnly: true);
+            api.MapGet("/simulator/drift", () => session.GetDriftAsync())
+                .RequireRole(HmiRoles.Engineer, devOnly: true);
+            api.MapPost("/simulator/drift", (DriftRequest request) => request.Enabled is { } enabled
+                ? session.SetDriftAsync(enabled)
+                : Task.FromResult(Results.BadRequest(new { code = "INVALID_SIMULATOR_VALUE", message = "Expected an enabled flag." })))
+                .RequireRole(HmiRoles.Engineer, devOnly: true);
+            reads.MapGet("/assets/{**path}", (HttpRequest request) =>
             {
                 var path = ProjectPaths.Asset(directory, RequestedAsset(request));
                 if (path is null || !File.Exists(path)) return Results.NotFound();
@@ -164,9 +214,17 @@ namespace Hmi.Server
                 request.HttpContext.Response.Headers.ContentSecurityPolicy = "sandbox";
                 return Results.File(path, contentType);
             });
-            app.MapGet("/ws", (HttpContext context) => RealtimeSocket.RunAsync(context, session,
+            var socket = app.MapGet("/ws", (HttpContext context, AuthService auth) => RealtimeSocket.RunAsync(context, session, auth,
                 app.Lifetime.ApplicationStopping));
+            if (requireReadAuth) socket.RequireRole(HmiRoles.Viewer);
             return app;
+        }
+
+        private static IResult AuditFailure(ILogger logger, AuditWriteException error)
+        {
+            logger.LogError(error, "Unable to append audit for {RequestId}.", error.RequestId);
+            return Results.Json(new { ok = false, code = "AUDIT_WRITE_FAILED", result = "audit_error",
+                error.RequestId, message = error.Message }, statusCode: 500);
         }
 
         private static async Task<T> ReadAsync<T>(HttpRequest request) where T : class =>
@@ -180,7 +238,7 @@ namespace Hmi.Server
             return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? path[prefix.Length..] : null;
         }
 
-        private static string RawPath(HttpRequest request) =>
+        internal static string RawPath(HttpRequest request) =>
             (request.HttpContext.Features.Get<IHttpRequestFeature>()?.RawTarget ?? request.Path.Value ?? "").Split('?', 2)[0];
 
         private static bool Reserved(PathString path) => path.StartsWithSegments("/api") || path.StartsWithSegments("/ws");

@@ -1,0 +1,675 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Hmi.Ai;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using static Hmi.Core.Tests.ApiTests;
+using static Hmi.Core.Tests.SampleProject;
+
+namespace Hmi.Core.Tests;
+
+public sealed class AiTests
+{
+    private const string Secret = "sk-test-wp2b1-secret";
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task AgentValidatesAndRepairsAgainstTheUnsavedDraftAndCreatesExactDiff()
+    {
+        using var fixture = new SampleProject();
+        var path = fixture.PathFor(ScreenFile);
+        var original = await File.ReadAllBytesAsync(path, Token);
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("https://ai.test/v1///", Secret, "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        var draft = Screen with
+        {
+            Title = "Unsaved title",
+            Nodes = [.. Screen.Nodes, Node("local-only", "power")]
+        };
+        var good = draft with
+        {
+            Nodes = [draft.Nodes[0], draft.Nodes[1] with { X = 90 }, draft.Nodes[2], Node("new-image", "equipment-image"),
+                draft.Nodes[4]],
+            Edges = [draft.Edges[0] with { Label = "Updated" }, draft.Edges[1],
+                Edge("new-feed", "bus", "p2", "new-image", "in")]
+        };
+        var invalid = good with { Nodes = [.. good.Nodes, Node("bad", "missing-widget")] };
+        var draftJson = Serialize(draft);
+        var goodJson = JsonNode.Parse(Serialize(good).GetRawText())!.AsObject();
+        // A JSON object's property order and equivalent numeric spelling do not modify a node.
+        var source = goodJson["nodes"]![0]!.AsObject();
+        source.Remove("x");
+        source["x"] = JsonNode.Parse("10.0");
+
+        using var handler = new ScriptedProvider(
+            request =>
+            {
+                Assert.Equal("https://ai.test/v1/chat/completions", request.Url.AbsoluteUri);
+                Assert.Equal("Bearer " + Secret, request.Authorization);
+                Assert.Equal("auto", request.Body.GetProperty("tool_choice").GetString());
+                Assert.Equal(0.2, request.Body.GetProperty("temperature").GetDouble());
+                var definitions = request.Body.GetProperty("tools").EnumerateArray().ToArray();
+                Assert.All(definitions, tool => Assert.Equal("function", tool.GetProperty("type").GetString()));
+                Assert.Equal(new[] { "get_project_overview", "get_screen", "list_widgets", "list_tags", "find_tag_refs",
+                    "validate_screen_draft", "propose_screen_patch", "propose_tags_patch" },
+                    definitions.Select(tool => tool.GetProperty("function").GetProperty("name").GetString()));
+                var messages = request.Body.GetProperty("messages");
+                var prompt = messages[0].GetProperty("content").GetString()!;
+                Assert.Equal("system", messages[0].GetProperty("role").GetString());
+                Assert.Contains("HMI Authoring Skill", prompt);
+                Assert.Contains("HMI 控件速查表", prompt);
+                Assert.Contains("validate_screen_draft", prompt);
+                Assert.Contains("0 errors", prompt);
+                Assert.Contains("\"screenId\":\"main\"", prompt);
+                Assert.Contains("\"selectedNodeId\":\"qf\"", prompt);
+                Assert.Contains("\"nodeCount\":5", prompt);
+                return Call("read", "get_screen", new { screenId = "main" });
+            },
+            request =>
+            {
+                var result = LastToolResult(request.Body, "read");
+                Assert.True(JsonElement.DeepEquals(draftJson, result.GetProperty("data")));
+                return Call("tags", "list_tags", new { group = "power", query = "STATUS", limit = 1 });
+            },
+            request =>
+            {
+                var result = LastToolResult(request.Body, "tags").GetProperty("data");
+                Assert.Equal(1, result.GetProperty("total").GetInt32());
+                Assert.Equal(Status, Assert.Single(result.GetProperty("tags").EnumerateArray()).GetProperty("id").GetString());
+                return Calls(RawCall("bad-json", "validate_screen_draft", "{broken arguments"));
+            },
+            request =>
+            {
+                var result = LastToolResult(request.Body, "bad-json");
+                Assert.False(result.GetProperty("ok").GetBoolean());
+                Assert.Equal("INVALID_TOOL_ARGUMENTS", result.GetProperty("data").GetProperty("code").GetString());
+                return Call("invalid", "validate_screen_draft", new { screen = invalid });
+            },
+            request =>
+            {
+                var result = LastToolResult(request.Body, "invalid").GetProperty("data");
+                Assert.False(result.GetProperty("valid").GetBoolean());
+                Assert.Equal(1, result.GetProperty("errorCount").GetInt32());
+                Assert.Equal("HMI004", Assert.Single(result.GetProperty("diagnostics").EnumerateArray()).GetProperty("code").GetString());
+                return Call("validate", "validate_screen_draft", new { screen = goodJson });
+            },
+            request =>
+            {
+                Assert.True(LastToolResult(request.Body, "validate").GetProperty("ok").GetBoolean());
+                return Call("propose", "propose_screen_patch", new { summary = "Adjust feed", screen = goodJson });
+            },
+            request =>
+            {
+                Assert.True(LastToolResult(request.Body, "propose").GetProperty("ok").GetBoolean());
+                return Reply("Draft ready. " + Secret);
+            });
+        using var http = new HttpClient(handler);
+        var agent = new HmiAgentService(new OpenAiChatClient(http));
+        var chat = await agent.ChatAsync(config, fixture.Snapshot(), new([new("user", "Edit this screen")],
+            "main", "qf", draftJson), Token);
+        Assert.Equal(7, handler.RequestCount);
+        Assert.Equal("Draft ready. ****", chat.Reply);
+        Assert.Equal(new[] { true, true, false, false, true, true }, chat.ToolCalls.Select(trace => trace.Ok));
+        var proposal = Assert.IsType<ScreenProposal>(chat.ScreenProposal);
+        Assert.True(proposal.Valid);
+        Assert.Empty(proposal.Diagnostics);
+        Assert.Equal("main", proposal.ScreenId);
+        Assert.Equal("Unsaved title", proposal.Screen.GetProperty("title").GetString());
+        Assert.Equal(new[] { "new-image" }, proposal.Diff.AddedNodes);
+        Assert.Equal(new[] { "qf" }, proposal.Diff.ModifiedNodes);
+        Assert.Equal(new[] { "image" }, proposal.Diff.RemovedNodes);
+        Assert.Equal(new[] { "new-feed" }, proposal.Diff.AddedEdges);
+        Assert.Equal(new[] { "up" }, proposal.Diff.ModifiedEdges);
+        Assert.Equal(new[] { "fanout" }, proposal.Diff.RemovedEdges);
+        Assert.Null(chat.TagsProposal);
+        Assert.Equal(original, await File.ReadAllBytesAsync(path, Token));
+    }
+
+    [Fact]
+    public async Task TagProposalsValidateUpsertsAndProtectSavedAndUnsavedBindings()
+    {
+        using var fixture = new SampleProject();
+        var snapshot = fixture.Snapshot();
+        var original = await File.ReadAllBytesAsync(fixture.PathFor("tags.json"), Token);
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        var newTag = new TagDefinition("voltage", "Voltage", "float64", "ro", "sim");
+        var renamed = snapshot.Tags.Data.Tags.Single(tag => tag.Id == Status) with { Name = "Switch feedback" };
+        var healthy = await Propose(new { summary = "Upsert meter tag", upsertTags = new[] { newTag, renamed } });
+        Assert.True(healthy.Valid);
+        Assert.Equal(new[] { "voltage" }, healthy.Diff.AddedTags);
+        Assert.Equal(new[] { Status }, healthy.Diff.ModifiedTags);
+        Assert.Empty(healthy.Diff.RemovedTags);
+        Assert.True(JsonElement.DeepEquals(snapshot.Tags.Json.GetProperty("devices"), healthy.TagsCatalog.GetProperty("devices")));
+
+        var invalid = await Propose(new { summary = "Bad tag", upsertTags = new[] { newTag with { Access = "invalid" } } });
+        Assert.False(invalid.Valid);
+        Assert.Contains(invalid.Diagnostics, diagnostic => diagnostic.Code == "HMI001");
+
+        var blocked = await Propose(new { summary = "Delete live binding", removeTagIds = new[] { Status } });
+        Assert.False(blocked.Valid);
+        Assert.Equal(new[] { Status }, blocked.Diff.RemovedTags);
+        Assert.Contains(blocked.Diagnostics, diagnostic => diagnostic.Code == "HMI006" && diagnostic.Message.Contains("main/qf/status"));
+
+        var newBinding = Screen with
+        {
+            Nodes = [.. Screen.Nodes, Node("draft-qf", "breaker", new Dictionary<string, string> { ["status"] = Interlock })]
+        };
+        var draftBlocked = await Propose(new { summary = "Delete draft binding", removeTagIds = new[] { Interlock } },
+            Serialize(newBinding));
+        Assert.False(draftBlocked.Valid);
+        Assert.Contains(draftBlocked.Diagnostics, diagnostic => diagnostic.Code == "HMI006" &&
+            diagnostic.Message.Contains("main/draft-qf/status"));
+        Assert.Equal(original, await File.ReadAllBytesAsync(fixture.PathFor("tags.json"), Token));
+
+        async Task<TagsProposal> Propose(object args, JsonElement? draft = null)
+        {
+            using var handler = new ScriptedProvider(
+                request =>
+                {
+                    Assert.Null(request.Authorization);
+                    return Call("propose", "propose_tags_patch", args);
+                },
+                request =>
+                {
+                    LastToolResult(request.Body, "propose");
+                    return Reply("Prepared.");
+                });
+            using var http = new HttpClient(handler);
+            var agent = new HmiAgentService(new OpenAiChatClient(http));
+            var response = await agent.ChatAsync(config, snapshot, new([new("user", "Update tag catalog")],
+                "main", CurrentDraftScreen: draft), Token);
+            var proposal = Assert.IsType<TagsProposal>(response.TagsProposal);
+            Assert.Equal(snapshot.Tags.Etag, proposal.BaseEtag);
+            Assert.Equal(proposal.Valid, Assert.Single(response.ToolCalls).Ok);
+            return proposal;
+        }
+    }
+
+    [Fact]
+    public async Task ToolBudgetCountsIndividualCallsAndRejectsUnknownTools()
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model", MaxToolSteps: 2), Token);
+        using var handler = new ScriptedProvider(
+            _ => Call("unknown", "unavailable", new { }),
+            request =>
+            {
+                var unknown = LastToolResult(request.Body, "unknown");
+                Assert.Equal("UNKNOWN_TOOL", unknown.GetProperty("data").GetProperty("code").GetString());
+                return Calls(RawCall("allowed", "propose_screen_patch", Serialize(new { summary = "Review", screen = Screen }).GetRawText()),
+                    RawCall("over-limit", "list_widgets", "{}"), RawCall("over-limit-2", "list_widgets", "{}"));
+            });
+        using var http = new HttpClient(handler);
+        var agent = new HmiAgentService(new OpenAiChatClient(http));
+        var result = await agent.ChatAsync(await store.ResolveAsync(null, Token), fixture.Snapshot(),
+            new([new("user", "Read repeatedly")], "main"), Token);
+        Assert.Equal(2, handler.RequestCount);
+        Assert.Collection(result.ToolCalls,
+            unknown => Assert.False(unknown.Ok),
+            proposal => Assert.True(proposal.Ok));
+        Assert.True(result.ScreenProposal?.Valid);
+        Assert.Contains("上限", result.Reply);
+    }
+
+    [Theory]
+    [InlineData("https://ai.test/v1", true)]
+    [InlineData("HTTPS://AI.TEST:443/v1///", true)]
+    [InlineData("https://other.test/v1", false)]
+    [InlineData("https://ai.test:444/v1", false)]
+    [InlineData("http://ai.test:443/v1", false)]
+    [InlineData("https://ai.test/V1", false)]
+    [InlineData("https://ai.test/v1/other", false)]
+    public async Task ConfigSaveRetainsKeyOnlyForTheSameNormalizedEndpoint(string baseUrl, bool retainsKey)
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("https://ai.test/v1", Secret, "initial"), Token);
+
+        var saved = await store.SaveAsync(new(baseUrl, ApiKey: " ", Model: "changed", Temperature: 0.4), Token);
+
+        Assert.Equal(retainsKey, saved.HasApiKey);
+        Assert.Equal("changed", saved.Model);
+        Assert.Equal(0.4, saved.Temperature);
+    }
+
+    [Theory]
+    [InlineData("projects")]
+    [InlineData("PrOjEcTs")]
+    [InlineData("projects/group")]
+    [InlineData("projects/a/projects/b")]
+    [InlineData("external")]
+    public async Task DefaultConfigPathKeepsKeysOutsideProjectDirectories(string relativeParent)
+    {
+        using var workspace = new SampleProject();
+        var parent = workspace.PathFor(relativeParent);
+        var project = Directory.CreateDirectory(Path.Combine(parent, "sample")).FullName;
+        using var store = new AiConfigStore(project + Path.DirectorySeparatorChar);
+        await store.SaveAsync(new("https://ai.test/v1", Secret, "initial"), Token);
+
+        var topSegment = relativeParent.Split('/')[0];
+        var isWorkspaceProject = topSegment.Equals("projects", StringComparison.OrdinalIgnoreCase);
+        var expected = isWorkspaceProject ? workspace.PathFor(".hmi-runtime/ai-config.json") :
+            Path.Combine(parent, ".hmi-runtime", "sample-ai-config.json");
+        Assert.True(File.Exists(expected));
+        Assert.Empty(Directory.EnumerateFiles(isWorkspaceProject ? workspace.PathFor(topSegment) : project, "*ai-config.json",
+            SearchOption.AllDirectories));
+
+        if (isWorkspaceProject) return;
+        var otherProject = Directory.CreateDirectory(Path.Combine(parent, "another-sample")).FullName;
+        using var otherStore = new AiConfigStore(otherProject);
+        Assert.False((await otherStore.GetMaskedView(Token)).Configured);
+        await otherStore.SaveAsync(new("https://ai.test/v1", Model: "other"), Token);
+        Assert.True(File.Exists(Path.Combine(parent, ".hmi-runtime", "another-sample-ai-config.json")));
+        Assert.Equal("initial", (await store.GetMaskedView(Token)).Model);
+    }
+
+    [Fact]
+    public async Task ConfigAndConnectionTestUseMaskedResponsesAndNeverPersistProbeOverrides()
+    {
+        using var fixture = new SampleProject();
+        await using var provider = await StartProviderAsync();
+        var configPath = fixture.PathFor("private/ai.json");
+        await using var app = await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", configPath);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        var empty = await GetConfig();
+        Assert.False(empty.GetProperty("configured").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("baseUrl").ValueKind);
+        Assert.Equal(0.2, empty.GetProperty("temperature").GetDouble());
+        Assert.Equal(8, empty.GetProperty("maxToolSteps").GetInt32());
+        Assert.Equal(60, empty.GetProperty("timeoutSec").GetInt32());
+        var address = new Uri(provider.Address, "/v1").AbsoluteUri;
+        var saved = await SaveConfig(new { baseUrl = address, model = "with-key", apiKey = Secret });
+        Assert.True(saved.GetProperty("configured").GetBoolean());
+        Assert.True(saved.GetProperty("hasApiKey").GetBoolean());
+        Assert.Equal("****", saved.GetProperty("apiKeyMasked").GetString());
+        Assert.True(JsonElement.DeepEquals(saved, await GetConfig()));
+        Assert.True((await SaveConfig(new { apiKey = "" })).GetProperty("hasApiKey").GetBoolean());
+        Assert.True((await SaveConfig(new { temperature = 0.4 })).GetProperty("hasApiKey").GetBoolean());
+        Assert.True(File.Exists(configPath));
+        Assert.False(File.Exists(fixture.PathFor(".hmi-runtime/ai-config.json")));
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(fixture.Root)!, ".hmi-runtime",
+            Path.GetFileName(fixture.Root) + "-ai-config.json")));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(configPath)!, "*.tmp"));
+
+        foreach (var bad in new object[]
+        {
+            new { baseUrl = "file:///etc/passwd" }, new { baseUrl = "ftp://host/path" },
+            new { baseUrl = "https://" }, new { baseUrl = "https://host\t/path" },
+            new { baseUrl = "https://host:99999" }, new { temperature = 2.1 },
+            new { maxToolSteps = 13 }, new { timeoutSec = 9 }, new { model = " " }
+        })
+        {
+            using var rejected = await client.PutAsJsonAsync("/api/ai/config", bad, Token);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.Equal("INVALID_AI_CONFIG", (await ReadJson(rejected)).GetProperty("code").GetString());
+        }
+
+        using (var probe = await client.PostAsync("/api/ai/test", null, Token))
+        {
+            var result = await CheckProbe(probe, true, 200);
+            Assert.Equal("with-key", result.GetProperty("model").GetString());
+        }
+        foreach (var (model, status) in new[] { ("reject", 429), ("non-json", 200) })
+        {
+            using var probe = await client.PostAsJsonAsync("/api/ai/test", new { model }, Token);
+            var result = await CheckProbe(probe, false, status);
+            Assert.Equal(model, result.GetProperty("model").GetString());
+        }
+        Assert.Equal("with-key", (await GetConfig()).GetProperty("model").GetString());
+
+        var cleared = await SaveConfig(new { model = "no-key", clearApiKey = true, apiKey = Secret });
+        Assert.False(cleared.GetProperty("hasApiKey").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("apiKeyMasked").ValueKind);
+        Assert.DoesNotContain(Secret, await File.ReadAllTextAsync(configPath, Token));
+        using (var probe = await client.PostAsync("/api/ai/test", null, Token))
+            await CheckProbe(probe, true, 200);
+
+        async Task<JsonElement> GetConfig()
+        {
+            using var response = await client.GetAsync("/api/ai/config", Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            return await CheckMasked(response);
+        }
+
+        async Task<JsonElement> SaveConfig(object value)
+        {
+            using var response = await client.PutAsJsonAsync("/api/ai/config", value, Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await CheckMasked(response);
+        }
+    }
+
+    [Fact]
+    public async Task ChangingProviderEndpointDoesNotForwardTheSavedKey()
+    {
+        using var fixture = new SampleProject();
+        await using var originalProvider = await StartProviderAsync();
+        var newProviderRequests = 0;
+        await using var newProvider = await StartProviderAsync(_ =>
+        {
+            Interlocked.Increment(ref newProviderRequests);
+            return new { role = "assistant", content = "OK" };
+        });
+        var configPath = fixture.PathFor("ai.json");
+        await using var app = await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", configPath);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        var originalUrl = new Uri(originalProvider.Address, "/v1").AbsoluteUri;
+        var newUrl = new Uri(newProvider.Address, "/v1").AbsoluteUri;
+
+        using var create = await client.PutAsJsonAsync("/api/ai/config",
+            new { baseUrl = originalUrl, model = "with-key", apiKey = Secret }, Token);
+        Assert.Equal(HttpStatusCode.OK, create.StatusCode);
+        using var edit = await client.PutAsJsonAsync("/api/ai/config", new { model = "updated", temperature = 0.4 }, Token);
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        var saved = await CheckMasked(edit);
+        Assert.True(saved.GetProperty("hasApiKey").GetBoolean());
+        Assert.Equal("updated", saved.GetProperty("model").GetString());
+        Assert.Equal(0.4, saved.GetProperty("temperature").GetDouble());
+
+        // The local provider returns 401 if the no-key request carries Authorization.
+        var switchEndpoint = new { baseUrl = newUrl, model = "no-key" };
+        using var temporaryProbe = await client.PostAsJsonAsync("/api/ai/test", switchEndpoint, Token);
+        await CheckProbe(temporaryProbe, true, 200);
+        Assert.Equal(1, Volatile.Read(ref newProviderRequests));
+        using var get = await client.GetAsync("/api/ai/config", Token);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.True(JsonElement.DeepEquals(saved, await CheckMasked(get)));
+        using var originalProbe = await client.PostAsync("/api/ai/test", null, Token);
+        await CheckProbe(originalProbe, true, 200);
+
+        using var update = await client.PutAsJsonAsync("/api/ai/config", switchEndpoint, Token);
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        var updated = await CheckMasked(update);
+        Assert.Equal(newUrl, updated.GetProperty("baseUrl").GetString());
+        Assert.False(updated.GetProperty("hasApiKey").GetBoolean());
+        Assert.DoesNotContain(Secret, await File.ReadAllTextAsync(configPath, Token));
+        using var updatedProbe = await client.PostAsync("/api/ai/test", null, Token);
+        await CheckProbe(updatedProbe, true, 200);
+        Assert.Equal(2, Volatile.Read(ref newProviderRequests));
+    }
+
+    [Theory]
+    [InlineData("""{"query":"\uD800"}""")]
+    [InlineData("""{"\uD800":"value"}""")]
+    public async Task MalformedUnicodeToolArgumentsReturnStructuredError(string arguments)
+    {
+        using var fixture = new SampleProject();
+        await using var provider = await StartProviderAsync(request =>
+        {
+            if (request.GetProperty("messages").GetArrayLength() == 2)
+                return new { role = "assistant", tool_calls = new[] { RawCall("bad-unicode", "list_tags", arguments) } };
+            var result = LastToolResult(request, "bad-unicode");
+            Assert.False(result.GetProperty("ok").GetBoolean());
+            Assert.Equal("INVALID_TOOL_ARGUMENTS", result.GetProperty("data").GetProperty("code").GetString());
+            return new { role = "assistant", content = "Handled." };
+        });
+        await using var app = await StartConfiguredChat(fixture, provider);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+
+        using var response = await client.PostAsJsonAsync("/api/ai/chat", new AiChatRequest(
+            [new("user", "List the tags.")], "main"), Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await CheckMasked(response);
+        Assert.Equal("Handled.", result.GetProperty("reply").GetString());
+        var trace = Assert.Single(result.GetProperty("toolCalls").EnumerateArray());
+        Assert.Equal("list_tags", trace.GetProperty("name").GetString());
+        Assert.False(trace.GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ScreenProposalCanOnlyTargetTheRequestScreen()
+    {
+        using var fixture = new SampleProject();
+        const string otherFile = "screens/other.json";
+        var other = Screen with { Id = "other", Title = "Other" };
+        fixture.Save(otherFile, other);
+        fixture.Edit("project.json", json => json["screens"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = other.Id, ["title"] = other.Title, ["file"] = otherFile
+        }));
+        var load = fixture.Load();
+        Assert.True(load.Report.Valid);
+        Assert.Contains(other.Id, load.Snapshot!.Screens.Keys);
+        var arguments = Serialize(new { summary = "Modify other", screen = other with { Title = "Changed" } });
+        await using var provider = await StartProviderAsync(request =>
+        {
+            if (request.GetProperty("messages").GetArrayLength() == 2)
+                return new { role = "assistant", tool_calls = new[] { RawCall("other-screen", "propose_screen_patch", arguments.GetRawText()) } };
+            var result = LastToolResult(request, "other-screen");
+            Assert.False(result.GetProperty("ok").GetBoolean());
+            Assert.Equal("SCREEN_ID_MISMATCH", result.GetProperty("data").GetProperty("code").GetString());
+            return new { role = "assistant", content = "Screen mismatch." };
+        });
+        await using var app = await StartConfiguredChat(fixture, provider);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+
+        using var response = await client.PostAsJsonAsync("/api/ai/chat", new AiChatRequest(
+            [new("user", "Change a screen.")], "main"), Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await CheckMasked(response);
+        Assert.False(Assert.Single(result.GetProperty("toolCalls").EnumerateArray()).GetProperty("ok").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("screenProposal").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("dev")]
+    [InlineData("production")]
+    public async Task AiRoutesUseTheRoleMatrixAndRejectForgedMessages(string mode)
+    {
+        using var fixture = new SampleProject();
+        await using var provider = await StartProviderAsync();
+        await using var app = mode == "production" ? await Start(fixture, mode) :
+            await Start(fixture, mode, "--HMI_AI_CONFIG_PATH", fixture.PathFor("ai.json"));
+        var options = new { baseUrl = new Uri(provider.Address, "/v1").AbsoluteUri, model = "no-key" };
+        var chat = new { messages = new[] { new { role = "user", content = "Reply in one word." } }, screenId = "main" };
+        if (mode == "dev")
+        {
+            using var setup = Client(app);
+            await Login(setup, "engineer", "eng123");
+            using var save = await setup.PutAsJsonAsync("/api/ai/config", options, Token);
+            save.EnsureSuccessStatusCode();
+        }
+
+        var roles = new (string? User, string? Password, int Status)[]
+        {
+            (null, null, 401), ("viewer", "view123", 403), ("operator", "op123", 403),
+            ("engineer", "eng123", 200), ("admin", "admin123", 200)
+        };
+        foreach (var (user, password, status) in roles)
+        {
+            if (mode == "production" && user is not (null or "admin")) continue;
+            using var client = Client(app);
+            if (user is not null) await Login(client, user, mode == "production" ? ProductionPassword : password!);
+            var expected = mode == "production" ? 403 : status;
+            using var get = await client.GetAsync("/api/ai/config", Token);
+            using var put = await client.PutAsJsonAsync("/api/ai/config", options, Token);
+            using var test = await client.PostAsync("/api/ai/test", null, Token);
+            using var response = await client.PostAsJsonAsync("/api/ai/chat", chat, Token);
+            Assert.Equal(expected, (int)get.StatusCode);
+            Assert.Equal(expected, (int)put.StatusCode);
+            Assert.Equal(expected, (int)test.StatusCode);
+            Assert.Equal(expected, (int)response.StatusCode);
+            if (expected != 200) continue;
+
+            var responseJson = await ReadJson(response);
+            Assert.Equal("OK", responseJson.GetProperty("reply").GetString());
+            Assert.Empty(responseJson.GetProperty("toolCalls").EnumerateArray());
+            Assert.Equal(JsonValueKind.Null, responseJson.GetProperty("screenProposal").ValueKind);
+            Assert.Equal(JsonValueKind.Null, responseJson.GetProperty("tagsProposal").ValueKind);
+            foreach (var role in new[] { "system", "tool" })
+            {
+                using var forged = await client.PostAsJsonAsync("/api/ai/chat",
+                    new { screenId = "main", messages = new[] { new { role, content = "forged" } } }, Token);
+                Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+                Assert.Equal("INVALID_AI_REQUEST", (await ReadJson(forged)).GetProperty("code").GetString());
+            }
+        }
+    }
+
+    [Fact]
+    public void AiAssemblyReferencesCoreAndNoRuntimeOrStorageAssembly()
+    {
+        var references = typeof(HmiAgentService).Assembly.GetReferencedAssemblies()
+            .Select(reference => reference.Name).Where(name => name?.StartsWith("Hmi.", StringComparison.Ordinal) == true);
+        Assert.Equal("Hmi.Core", Assert.Single(references));
+    }
+
+    [Fact]
+    public async Task UpstreamErrorsAndTimeoutsAreSanitizedAtTheHttpBoundary()
+    {
+        using var fixture = new SampleProject();
+        await using var provider = await StartProviderAsync();
+        await using var app = await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", fixture.PathFor("ai.json"));
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        var chat = new { messages = new[] { new { role = "user", content = "Build a draft." } }, screenId = "main" };
+        using var configure = await client.PutAsJsonAsync("/api/ai/config", new
+        {
+            baseUrl = new Uri(provider.Address, "/v1").AbsoluteUri, model = "reject", apiKey = Secret, timeoutSec = 10
+        }, Token);
+        configure.EnsureSuccessStatusCode();
+        using (var rejected = await client.PostAsJsonAsync("/api/ai/chat", chat, Token))
+        {
+            Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+            Assert.Equal("AI_PROVIDER_ERROR", (await CheckMasked(rejected)).GetProperty("code").GetString());
+        }
+
+        using var update = await client.PutAsJsonAsync("/api/ai/config", new { model = "stall" }, Token);
+        update.EnsureSuccessStatusCode();
+        var probeTask = client.PostAsync("/api/ai/test", null, Token);
+        var chatTask = client.PostAsJsonAsync("/api/ai/chat", chat, Token);
+        await Task.WhenAll(probeTask, chatTask);
+        using var probe = await probeTask;
+        using var timedOut = await chatTask;
+        Assert.Equal(HttpStatusCode.OK, probe.StatusCode);
+        var probeResult = await CheckMasked(probe);
+        Assert.False(probeResult.GetProperty("ok").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, probeResult.GetProperty("statusCode").ValueKind);
+        Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
+        Assert.Equal("AI_TIMEOUT", (await CheckMasked(timedOut)).GetProperty("code").GetString());
+    }
+
+    private static async Task<RunningApp> StartConfiguredChat(SampleProject fixture, RunningApp provider)
+    {
+        var configPath = fixture.PathFor("ai.json");
+        using var store = new AiConfigStore(fixture.Root, configPath);
+        var address = new Uri(provider.Address, "/v1").AbsoluteUri;
+        await store.SaveAsync(new(address, Secret, "with-key"), Token);
+        return await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", configPath);
+    }
+
+    private static async Task<JsonElement> CheckProbe(HttpResponseMessage response, bool ok, int status)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await CheckMasked(response);
+        Assert.Equal(ok, result.GetProperty("ok").GetBoolean());
+        Assert.Equal(status, result.GetProperty("statusCode").GetInt32());
+        Assert.True(result.GetProperty("latencyMs").GetInt64() >= 0);
+        Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("message").GetString()));
+        return result;
+    }
+
+    private static async Task<JsonElement> CheckMasked(HttpResponseMessage response)
+    {
+        var result = await ReadJson(response);
+        Assert.False(result.TryGetProperty("apiKey", out _));
+        Assert.DoesNotContain(Secret, result.GetRawText());
+        return result;
+    }
+
+    private static async Task<RunningApp> StartProviderAsync(Func<JsonElement, object>? complete = null)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var app = builder.Build();
+        app.MapPost("/v1/chat/completions", async (HttpContext context) =>
+        {
+            using var payload = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            var body = payload.RootElement;
+            var model = body.GetProperty("model").GetString();
+            var expectedHeader = model == "no-key" ? "" : "Bearer " + Secret;
+            if (context.Request.Headers.Authorization.ToString() != expectedHeader ||
+                (model == "no-key" && context.Request.Headers.ContainsKey("Authorization")))
+                return Results.StatusCode(401);
+            if (body.TryGetProperty("max_tokens", out var maxTokens) && maxTokens.GetInt32() != 16)
+                return Results.StatusCode(400);
+            if (model == "reject") return Results.Text(Secret, statusCode: 429);
+            if (model == "non-json") return Results.Text(Secret);
+            if (model == "stall")
+                await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+            var message = complete?.Invoke(body) ?? new { role = "assistant", content = "OK" };
+            return Results.Json(CompletionBody(message));
+        });
+        try
+        {
+            await app.StartAsync(Token);
+            return new(app);
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static JsonElement LastToolResult(JsonElement payload, string id)
+    {
+        var messages = payload.GetProperty("messages");
+        var tool = messages[messages.GetArrayLength() - 1];
+        Assert.Equal("tool", tool.GetProperty("role").GetString());
+        Assert.Equal(id, tool.GetProperty("tool_call_id").GetString());
+        var assistant = messages[messages.GetArrayLength() - 2];
+        Assert.Equal("assistant", assistant.GetProperty("role").GetString());
+        Assert.Equal(id, assistant.GetProperty("tool_calls")[0].GetProperty("id").GetString());
+        using var result = JsonDocument.Parse(tool.GetProperty("content").GetString()!);
+        return result.RootElement.Clone();
+    }
+
+    private static HttpResponseMessage Calls(params object[] calls) =>
+        Completion(new { role = "assistant", content = (string?)null, tool_calls = calls });
+    private static HttpResponseMessage Reply(string text) => Completion(new { role = "assistant", content = text });
+    private static HttpResponseMessage Call(string id, string name, object args) =>
+        Calls(RawCall(id, name, Serialize(args).GetRawText()));
+    private static object RawCall(string id, string name, string arguments) =>
+        new { id, type = "function", function = new { name, arguments } };
+    private static HttpResponseMessage Completion(object message) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(CompletionBody(message)),
+            Encoding.UTF8, "application/json")
+    };
+    private static object CompletionBody(object message) => new { choices = new[] { new { message } } };
+
+    private static JsonElement Serialize<T>(T value) => JsonSerializer.SerializeToElement(value, HmiJson.Options);
+    private sealed record ProviderRequest(Uri Url, string? Authorization, JsonElement Body);
+
+    private sealed class ScriptedProvider(params Func<ProviderRequest, HttpResponseMessage>[] script) : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var index = RequestCount++;
+            Assert.True(index < script.Length, "The agent exceeded the scripted request count.");
+            Assert.Equal(HttpMethod.Post, request.Method);
+            using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            return script[index](new(request.RequestUri!, request.Headers.Authorization?.ToString(), document.RootElement));
+        }
+    }
+}

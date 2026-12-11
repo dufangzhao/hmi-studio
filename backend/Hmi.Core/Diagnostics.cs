@@ -25,17 +25,14 @@ public static class ProjectValidator
     {
         var results = new List<Diagnostic>();
         var definition = project.Project.Data;
-        var catalog = project.Tags.Data;
         var widgets = project.Widgets.Data;
-        CheckDuplicates(definition.Screens, item => item.Id, project.Project.File, "/screens");
-        CheckDuplicates(catalog.Devices, item => item.Id, project.Tags.File, "/devices");
-        CheckDuplicates(catalog.Tags, item => item.Id, project.Tags.File, "/tags");
-        CheckDuplicates(widgets.Widgets, item => item.Id, project.Widgets.File, "/widgets");
+        CheckDuplicates(results, definition.Screens, item => item.Id, project.Project.File, "/screens");
+        CheckDuplicates(results, widgets.Widgets, item => item.Id, project.Widgets.File, "/widgets");
 
         for (var index = 0; index < widgets.Widgets.Count; index++)
         {
             var widget = widgets.Widgets[index];
-            CheckDuplicates(widget.Ports, port => port.Id, project.Widgets.File, $"/widgets/{index}/ports");
+            CheckDuplicates(results, widget.Ports, port => port.Id, project.Widgets.File, $"/widgets/{index}/ports");
             if (widget.DynamicPorts || widget.Topology.Conduction?.Pairs is not { } pairs) continue;
             var electricalPorts = widget.Ports.GroupBy(port => port.Id, StringComparer.Ordinal)
                 .Where(ports => ports.Count() == 1 && ports.First().Electrical)
@@ -49,6 +46,24 @@ public static class ProjectValidator
         if (!definition.Screens.Any(item => item.Id == definition.DefaultScreen))
             Add("HMI001", project.Project.File, "/defaultScreen", "Default screen is missing from the project index.");
 
+        results.AddRange(ValidateTags(project, project.Tags));
+        foreach (var screen in project.Screens.Values)
+            results.AddRange(ValidateScreen(project, screen));
+        return new(results);
+
+        void Add(string code, string file, string path, string message) =>
+            results.Add(Diagnostic.Error(code, file, path, message));
+    }
+
+    public static IReadOnlyList<Diagnostic> ValidateTags(ProjectSnapshot project, ProjectFile<TagCatalog> candidate)
+    {
+        var results = new List<Diagnostic>();
+        var catalog = candidate.Data;
+        var file = candidate.File;
+        if (catalog.SchemaVersion != HmiJson.SchemaVersion)
+            Add("HMI002", "/schemaVersion", $"Expected schemaVersion '{HmiJson.SchemaVersion}'.");
+        CheckDuplicates(results, catalog.Devices, item => item.Id, file, "/devices");
+        CheckDuplicates(results, catalog.Tags, item => item.Id, file, "/tags");
         var devices = catalog.Devices.Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
         var addresses = new Dictionary<(string Device, string Protocol, string Area, string Offset), string>();
         for (var index = 0; index < catalog.Tags.Count; index++)
@@ -56,24 +71,29 @@ public static class ProjectValidator
             var tag = catalog.Tags[index];
             var path = $"/tags/{index}";
             if (!devices.Contains(tag.DeviceId))
-                Add("HMI001", project.Tags.File, path + "/deviceId", $"Unknown device '{tag.DeviceId}'.");
+                Add("HMI001", path + "/deviceId", $"Unknown device '{tag.DeviceId}'.");
             if (tag.InitialValue.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
                 !HmiJson.IsCompatible(tag.DataType, tag.InitialValue))
-                Add("HMI001", project.Tags.File, path + "/initialValue", $"Initial value is outside the range of {tag.DataType}.");
+                Add("HMI001", path + "/initialValue", $"Initial value is outside the range of {tag.DataType}.");
             if (tag.Alarm is { } alarm)
             {
                 var limits = new[] { alarm.Ll, alarm.L, alarm.H, alarm.Hh }.OfType<double>().ToArray();
-                if (alarm.Deadband < 0 || alarm.DelaySec < 0 ||
+                if (InvalidNonnegative(alarm.Deadband) || InvalidNonnegative(alarm.DelaySec) ||
+                    limits.Any(limit => !double.IsFinite(limit)) ||
                     limits.Zip(limits.Skip(1)).Any(pair => pair.First >= pair.Second))
-                    Add("HMI010", project.Tags.File, path + "/alarm", "Alarm limits must increase from LL to HH. Deadband and delay must be nonnegative.");
+                    Add("HMI010", path + "/alarm", "Alarm limits must be finite and increase from LL to HH. Deadband and delay must be finite and nonnegative.");
             }
+            if (tag.History is { } history && (InvalidNonnegative(history.Deadband) ||
+                history.Mode == "interval" && (history.IntervalSec is not double interval || !double.IsFinite(interval) || interval <= 0)))
+                Add("HMI001", path + "/history", "History deadband and interval must be finite and valid for the sampling mode.");
             if (tag.Address?.Modbus is { } modbus)
             {
-                if (modbus.Scale == 0 || modbus.ByteOrder is not ("ABCD" or "BADC" or "CDAB" or "DCBA") ||
+                if (modbus.Scale == 0 || !double.IsFinite(modbus.Scale) || !double.IsFinite(modbus.Bias) ||
+                    modbus.ByteOrder is not ("ABCD" or "BADC" or "CDAB" or "DCBA") ||
                     modbus.WriteFunc is not (null or "fc05" or "fc06" or "fc16") ||
                     modbus.WriteFunc == "fc05" && modbus.Area != "coil" ||
                     modbus.WriteFunc is "fc06" or "fc16" && modbus.Area != "holdingRegister")
-                    Add("HMI011", project.Tags.File, path + "/address/modbus",
+                    Add("HMI011", path + "/address/modbus",
                         "Modbus scale, byte order or write function is incompatible with the address.");
                 CheckAddress("modbus", modbus.Area, modbus.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
@@ -83,25 +103,31 @@ public static class ProjectValidator
             {
                 var key = (tag.DeviceId, protocol, area, offset);
                 if (!addresses.TryAdd(key, tag.Id) && addresses[key] != tag.Id)
-                    results.Add(new("HMI013", "warn", project.Tags.File, path + "/address/" + protocol,
+                    results.Add(new("HMI013", "warn", file, path + "/address/" + protocol,
                         $"Hardware address already used by '{addresses[key]}'."));
             }
         }
 
-        foreach (var screen in project.Screens.Values)
-            results.AddRange(ValidateScreen(project, screen));
-        return new(results);
-
-        void Add(string code, string file, string path, string message) =>
-            results.Add(Diagnostic.Error(code, file, path, message));
-
-        void CheckDuplicates<T>(IReadOnlyList<T> list, Func<T, string> id, string file, string path)
+        var ids = catalog.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in project.Tags.Data.Tags.Select(tag => tag.Id).Distinct(StringComparer.Ordinal))
         {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var index = 0; index < list.Count; index++)
-                if (!seen.Add(id(list[index])))
-                    Add("HMI003", file, $"{path}/{index}/id", $"Duplicate ID '{id(list[index])}'.");
+            if (ids.Contains(id)) continue;
+            foreach (var reference in TagRefFinder.Find(project, id).NodeRefs)
+                Add("HMI006", "/tags", $"Tag '{id}' is still used by {reference.ScreenId}/{reference.NodeId}/{reference.SlotKey}.");
         }
+        return results;
+
+        void Add(string code, string path, string message) => results.Add(Diagnostic.Error(code, file, path, message));
+        static bool InvalidNonnegative(double? value) => value is { } number && (!double.IsFinite(number) || number < 0);
+    }
+
+    private static void CheckDuplicates<T>(List<Diagnostic> results, IReadOnlyList<T> list, Func<T, string> id,
+        string file, string path)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < list.Count; index++)
+            if (!seen.Add(id(list[index])))
+                results.Add(Diagnostic.Error("HMI003", file, $"{path}/{index}/id", $"Duplicate ID '{id(list[index])}'."));
     }
 
     public static IReadOnlyList<Diagnostic> ValidateScreen(ProjectSnapshot project, ProjectFile<ScreenDefinition> document)

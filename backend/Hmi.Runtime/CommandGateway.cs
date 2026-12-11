@@ -26,16 +26,20 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public async Task<WriteResult> WriteAsync(ProjectSnapshot project, WriteCommand command, string? clientIp = null,
-        string? invalidBody = null)
+        string? invalidBody = null, AuthPrincipal? principal = null)
     {
         await _gate.WaitAsync();
         try
         {
             var requestId = Guid.NewGuid().ToString("N");
             var oldValue = command.TagId is { } tagId ? store.Get(tagId)?.Value ?? HmiJson.Null : HmiJson.Null;
-            var result = Execute(project, command, requestId, oldValue, invalidBody, out var rollback);
+            Action? rollback = null;
+            var result = HmiRoles.Allows(principal?.Role, HmiRoles.Operator)
+                ? Execute(project, command, requestId, oldValue, invalidBody, out rollback)
+                : new WriteResult(false, "rejected_auth", requestId, principal is null ? "AUTH_REQUIRED" : "FORBIDDEN",
+                    principal is null ? "Sign in to issue commands." : "This role cannot issue commands.");
             var entry = new AuditEntry(result.TsMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                string.IsNullOrWhiteSpace(command.Actor) ? "anonymous" : command.Actor, "anonymous", clientIp ?? "",
+                principal?.Username ?? "anonymous", principal?.Role ?? "anonymous", clientIp ?? "",
                 "command.write", command.TagId ?? "", requestId, result.Result, oldValue,
                 command.Value.ValueKind == JsonValueKind.Undefined ? HmiJson.Null : command.Value,
                 command.ScreenId, command.NodeId, command.Reason ?? result.Message, result.Code, result.InterlockTag,

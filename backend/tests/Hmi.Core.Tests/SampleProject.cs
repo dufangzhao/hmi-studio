@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hmi.Core;
+using Microsoft.Data.Sqlite;
 
 namespace Hmi.Core.Tests;
 
@@ -41,6 +42,7 @@ internal sealed class SampleProject : IDisposable
     public string Root { get; }
     public string Manifests => Path.Combine(Root, BundleFile);
     public string AuditPath => Path.Combine(Root, "run", "audit.jsonl");
+    public string DatabasePath => Path.Combine(Root, ".hmi-runtime", "hmi.db");
     public string PathFor(string path) => Path.Combine(Root, path);
     public ProjectLoad Load() => ProjectLoader.Load(Root, Manifests);
     public ProjectSnapshot Snapshot() => Load().Snapshot ?? throw new InvalidOperationException("Invalid test project.");
@@ -48,8 +50,27 @@ internal sealed class SampleProject : IDisposable
     public string[] ServerArgs(string mode) =>
     [
         "--urls", "http://127.0.0.1:0", "--contentRoot", Root, "--HMI_PROJECT_DIR", Root,
-        "--HMI_MANIFESTS_PATH", Manifests, "--HMI_AUDIT_PATH", AuditPath, "--HMI_MODE", mode
+        "--HMI_MANIFESTS_PATH", Manifests, "--HMI_DB_PATH", DatabasePath, "--HMI_MODE", mode,
+        "--Logging:EventLog:LogLevel:Default", "None"
     ];
+
+    public SqliteConnection OpenDatabase()
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = DatabasePath, Pooling = false
+        }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    public void ExecuteSql(string sql)
+    {
+        using var connection = OpenDatabase();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
 
     public void Save<T>(string path, T value) => File.WriteAllBytes(PathFor(path),
         JsonSerializer.SerializeToUtf8Bytes(value, HmiJson.Options));

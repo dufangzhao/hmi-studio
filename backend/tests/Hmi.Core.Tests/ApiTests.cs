@@ -21,6 +21,7 @@ public sealed class ApiTests
         using var fixture = new SampleProject();
         await using var app = await Start(fixture);
         using var client = Client(app);
+        await Login(client, "engineer", "eng123");
         using var original = await client.GetAsync("/api/screens/main", Token);
         var etag = original.Headers.ETag!.Tag;
         Assert.Equal($"\"{ProjectLoader.Hash(File.ReadAllBytes(fixture.PathFor(ScreenFile)))}\"", etag);
@@ -32,14 +33,14 @@ public sealed class ApiTests
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal("8", Assert.Single(saved.Headers.GetValues("X-Screen-Revision")));
         Assert.NotEqual(etag, saved.Headers.ETag!.Tag);
-        Assert.Equal(JsonValueKind.Null, (await Json(saved)).GetProperty("themeOverride").ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await ReadJson(saved)).GetProperty("themeOverride").ValueKind);
 
         // Change only the bytes of the on-disk file, leaving its revision untouched.
         fixture.Edit(ScreenFile, json => json["title"] = "External edit");
         edit["revision"] = 8;
         var conflict = await Put(client, edit, saved.Headers.ETag.Tag);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
-        var details = await Json(conflict);
+        var details = await ReadJson(conflict);
         Assert.Equal("REVISION_CONFLICT", details.GetProperty("code").GetString());
         Assert.Equal(8, details.GetProperty("currentRevision").GetInt32());
         Assert.Equal(4, details.GetProperty("diskNodeCount").GetInt32());
@@ -50,7 +51,7 @@ public sealed class ApiTests
 
         var forced = await Put(client, edit, force: true);
         Assert.Equal(HttpStatusCode.OK, forced.StatusCode);
-        Assert.Equal(9, (await Json(forced)).GetProperty("revision").GetInt64());
+        Assert.Equal(9, (await ReadJson(forced)).GetProperty("revision").GetInt64());
         Assert.Equal("Local edit", fixture.Snapshot().Screens["main"].Data.Title);
         Assert.Empty(Directory.EnumerateFiles(fixture.PathFor("screens"), "*.bak"));
     }
@@ -64,6 +65,7 @@ public sealed class ApiTests
         fixture.Edit(ScreenFile, json => json["title"] = new string('x', 4096));
         await using var app = await Start(fixture);
         using var client = Client(app);
+        await Login(client, "engineer", "eng123");
         using var original = await client.GetAsync("/api/screens/main", Token);
         var etag = original.Headers.ETag!.Tag;
         var edit = JsonNode.Parse(await original.Content.ReadAsStringAsync(Token))!.AsObject();
@@ -77,7 +79,7 @@ public sealed class ApiTests
             {
                 using var blocked = await Put(client, edit, etag, force);
                 Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
-                Assert.Equal("REVISION_CONFLICT", (await Json(blocked)).GetProperty("code").GetString());
+                Assert.Equal("REVISION_CONFLICT", (await ReadJson(blocked)).GetProperty("code").GetString());
             }
         }
         Assert.Equal(before, File.ReadAllBytes(path));
@@ -97,13 +99,14 @@ public sealed class ApiTests
         using var fixture = new SampleProject();
         await using var app = await Start(fixture);
         using var client = Client(app);
+        await Login(client, "engineer", "eng123");
         var original = await client.GetAsync("/api/screens/main", Token);
         var etag = original.Headers.ETag!.Tag;
         var invalid = JsonNode.Parse(await original.Content.ReadAsStringAsync(Token))!.AsObject();
         invalid["edges"]![0]!["source"]!["portId"] = "unknown";
         var response = await Put(client, invalid, etag);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("INVALID_SCREEN", (await Json(response)).GetProperty("code").GetString());
+        Assert.Equal("INVALID_SCREEN", (await ReadJson(response)).GetProperty("code").GetString());
 
         var successful = JsonNode.Parse(await original.Content.ReadAsStringAsync(Token))!.AsObject();
         Assert.Equal(HttpStatusCode.Conflict, (await Put(client, successful)).StatusCode);
@@ -121,6 +124,7 @@ public sealed class ApiTests
         using var fixture = new SampleProject();
         await using var app = await Start(fixture);
         using var client = Client(app);
+        await Login(client, "engineer", "eng123");
         using var original = await client.GetAsync("/api/screens/main", Token);
         var etag = original.Headers.ETag!.Tag;
         var edit = JsonNode.Parse(await original.Content.ReadAsStringAsync(Token))!.AsObject();
@@ -137,7 +141,7 @@ public sealed class ApiTests
             {
                 using var blocked = await Put(client, edit, etag, force);
                 Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
-                var details = await Json(blocked);
+                var details = await ReadJson(blocked);
                 Assert.Equal("REVISION_CONFLICT", details.GetProperty("code").GetString());
                 Assert.Contains("locked", details.GetProperty("message").GetString());
                 if (lockBeyondEndOfFile) Assert.Equal(7, details.GetProperty("currentRevision").GetInt64());
@@ -182,6 +186,7 @@ public sealed class ApiTests
         fixture.Edit("project.json", json => json["dataSourceMode"] = source);
         await using var app = await Start(fixture, mode);
         using var client = Client(app);
+        await Login(client, mode == "production" ? "admin" : "engineer", mode == "production" ? ProductionPassword : "eng123");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/simulator/set", new { tagId = Status, value = true }, Token)).StatusCode);
         if (mode == "production")
             Assert.Equal(HttpStatusCode.Forbidden, (await Put(client, new JsonObject(), force: true)).StatusCode);
@@ -189,7 +194,7 @@ public sealed class ApiTests
         {
             var result = await client.PostAsJsonAsync("/api/commands/write", new { tagId = Close, value = true, confirmed = true }, Token);
             Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
-            Assert.Equal("blocked_interlock", (await Json(result)).GetProperty("result").GetString());
+            Assert.Equal("blocked_interlock", (await ReadJson(result)).GetProperty("result").GetString());
         }
     }
 
@@ -218,7 +223,7 @@ public sealed class ApiTests
         using var client = Client(app);
         using var response = await client.GetAsync("/api/diagnostics", Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var report = await Json(response);
+        var report = await ReadJson(response);
         Assert.False(report.GetProperty("valid").GetBoolean());
         Assert.Contains(report.GetProperty("diagnostics").EnumerateArray(), item =>
             item.GetProperty("code").GetString() == code && item.GetProperty("severity").GetString() == "error");
@@ -239,35 +244,39 @@ public sealed class ApiTests
         using var fixture = new SampleProject();
         await using var app = await Start(fixture);
         using var client = Client(app);
-        var project = await Json(await client.GetAsync("/api/project", Token));
+        await Login(client, "engineer", "eng123");
+        var project = await ReadJson(await client.GetAsync("/api/project", Token));
         Assert.Equal("demo", project.GetProperty("project").GetProperty("id").GetString());
         Assert.Equal("dev", project.GetProperty("mode").GetString());
         Assert.Equal(2, project.GetProperty("themes").GetArrayLength());
-        var refs = await Json(await client.GetAsync("/api/tags/3AH%2E1QF.status/refs", Token));
+        var refs = await ReadJson(await client.GetAsync("/api/tags/3AH%2E1QF.status/refs", Token));
         Assert.Equal(Status, refs.GetProperty("tagId").GetString());
         Assert.Equal("qf", refs.GetProperty("nodeRefs")[0].GetProperty("nodeId").GetString());
-        var tags = await Json(await client.GetAsync("/api/tags?group=power", Token));
+        var tags = await ReadJson(await client.GetAsync("/api/tags?group=power", Token));
         Assert.Equal(Status, tags.GetProperty("tags")[0].GetProperty("id").GetString());
         var entry = Assert.Single(tags.GetProperty("values").EnumerateObject());
         Assert.Equal(Status, entry.Name);
-        Assert.True((await Json(await client.GetAsync("/api/diagnostics", Token))).GetProperty("valid").GetBoolean());
+        Assert.True((await ReadJson(await client.GetAsync("/api/diagnostics", Token))).GetProperty("valid").GetBoolean());
 
-        var quality = await Json(await client.PostAsJsonAsync("/api/simulator/set", new { tagId = Status, quality = "bad" }, Token));
+        var quality = await ReadJson(await client.PostAsJsonAsync("/api/simulator/set", new { tagId = Status, quality = "bad" }, Token));
         Assert.False(quality.GetProperty("value").GetProperty("value").GetBoolean());
-        var clear = await Json(await client.PostAsJsonAsync("/api/simulator/set", new { tagId = Status, value = (bool?)null }, Token));
+        var clear = await ReadJson(await client.PostAsJsonAsync("/api/simulator/set", new { tagId = Status, value = (bool?)null }, Token));
         Assert.Equal(JsonValueKind.Null, clear.GetProperty("value").GetProperty("value").ValueKind);
         var result = await client.PostAsJsonAsync("/api/commands/write", new { tagId = Close, value = true, confirmed = true }, Token);
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
-        var success = await Json(result);
+        var success = await ReadJson(result);
         Assert.Equal("ok", success.GetProperty("result").GetString());
         Assert.True(success.GetProperty("newValue").GetBoolean());
         await client.PostAsJsonAsync("/api/simulator/set", new { tagId = Interlock, quality = "bad" }, Token);
         var blocked = await client.PostAsJsonAsync("/api/commands/write", new { tagId = Close, value = true, confirmed = true }, Token);
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
-        Assert.Equal("bad", (await Json(blocked)).GetProperty("interlockQuality").GetString());
+        Assert.Equal("bad", (await ReadJson(blocked)).GetProperty("interlockQuality").GetString());
         var invalid = await client.PostAsync("/api/commands/write", new StringContent("{"), Token);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        Assert.Equal(3, File.ReadAllLines(fixture.AuditPath).Length);
+        var audit = await CommandAudit(client);
+        Assert.Equal(3, audit.GetProperty("total").GetInt32());
+        Assert.Equal(new[] { "rejected_validation", "blocked_interlock", "ok" },
+            audit.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("result").GetString()));
     }
 
     [Fact]
@@ -295,37 +304,42 @@ public sealed class ApiTests
         fixture.Save(ScreenFile, screen);
 
         var cachedCommand = new { tagId = Open, value = true, confirmed = true, screenId, nodeId };
+        JsonElement previousAudit;
         await using (var originalApp = await Start(fixture, "production"))
         {
             using var originalClient = Client(originalApp);
+            await Login(originalClient, "admin", ProductionPassword);
             using var original = await originalClient.PostAsJsonAsync("/api/commands/write", cachedCommand, Token);
             Assert.Equal(HttpStatusCode.OK, original.StatusCode);
+            var audit = await CommandAudit(originalClient);
+            previousAudit = Assert.Single(audit.GetProperty("items").EnumerateArray());
         }
-        var previousAudit = File.ReadAllBytes(fixture.AuditPath);
 
         var bindings = new Dictionary<string, string>(breaker.TagBindings) { ["cmdOpen"] = reboundOpen };
         fixture.Save(ScreenFile, screen with { Revision = screen.Revision + 1, Nodes = [breaker with { TagBindings = bindings }] });
         await using var app = await Start(fixture, "production");
         using var client = Client(app);
+        await Login(client, "admin", ProductionPassword);
         using var initial = await client.GetAsync("/api/tags", Token);
-        var before = (await Json(initial)).GetProperty("values");
+        var before = (await ReadJson(initial)).GetProperty("values");
         Assert.True(before.GetProperty(Status).GetProperty("value").GetBoolean());
         Assert.True(before.GetProperty(reboundStatus).GetProperty("value").GetBoolean());
 
         using var stale = await client.PostAsJsonAsync("/api/commands/write", cachedCommand, Token);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        var rejection = await Json(stale);
+        var rejection = await ReadJson(stale);
         Assert.False(rejection.GetProperty("ok").GetBoolean());
         Assert.Equal("STALE_NODE_BINDING", rejection.GetProperty("code").GetString());
         Assert.Equal("rejected_stale_binding", rejection.GetProperty("result").GetString());
         using var afterRejection = await client.GetAsync("/api/tags", Token);
-        Assert.True(JsonElement.DeepEquals(before, (await Json(afterRejection)).GetProperty("values")));
+        Assert.True(JsonElement.DeepEquals(before, (await ReadJson(afterRejection)).GetProperty("values")));
 
-        Assert.True(File.ReadAllBytes(fixture.AuditPath).AsSpan().StartsWith(previousAudit));
-        var audit = File.ReadAllLines(fixture.AuditPath);
-        Assert.Equal(2, audit.Length);
-        using var rejectedEntry = JsonDocument.Parse(audit[1]);
-        var entry = rejectedEntry.RootElement;
+        var page = await CommandAudit(client);
+        Assert.Equal(2, page.GetProperty("total").GetInt32());
+        var auditItems = page.GetProperty("items");
+        Assert.Equal(2, auditItems.GetArrayLength());
+        Assert.True(JsonElement.DeepEquals(previousAudit, auditItems[1]));
+        var entry = auditItems[0];
         foreach (var key in new[] { "requestId", "code", "result" })
             Assert.Equal(rejection.GetProperty(key).GetString(), entry.GetProperty(key).GetString());
         Assert.Equal("command.write", entry.GetProperty("action").GetString());
@@ -335,39 +349,44 @@ public sealed class ApiTests
 
         using var current = await client.PostAsJsonAsync("/api/commands/write", cachedCommand with { tagId = reboundOpen }, Token);
         Assert.Equal(HttpStatusCode.OK, current.StatusCode);
-        Assert.Equal("ok", (await Json(current)).GetProperty("result").GetString());
+        Assert.Equal("ok", (await ReadJson(current)).GetProperty("result").GetString());
         using var afterWrite = await client.GetAsync("/api/tags", Token);
-        var values = (await Json(afterWrite)).GetProperty("values");
+        var values = (await ReadJson(afterWrite)).GetProperty("values");
         Assert.True(values.GetProperty(Status).GetProperty("value").GetBoolean());
         Assert.False(values.GetProperty(reboundStatus).GetProperty("value").GetBoolean());
     }
 
     [Fact]
-    public async Task AuditFileFailureReturnsRequestIdAndKeepsTheRuntimeSnapshot()
+    public async Task AuditFailureReturnsRequestIdAndKeepsTheRuntimeSnapshot()
     {
         using var fixture = new SampleProject();
-        Directory.CreateDirectory(fixture.AuditPath);
         await using var app = await Start(fixture);
         using var client = Client(app);
+        await Login(client, "engineer", "eng123");
         using var initial = await client.GetAsync("/api/tags", Token);
-        var before = (await Json(initial)).GetProperty("values");
+        var before = (await ReadJson(initial)).GetProperty("values");
         var command = new { tagId = Close, value = true, confirmed = true };
 
+        fixture.ExecuteSql("""
+            CREATE TRIGGER fail_command_audit BEFORE INSERT ON audit_logs
+            WHEN NEW.action = 'command.write' BEGIN SELECT RAISE(ABORT, 'test audit failure'); END;
+            """);
         using var failed = await client.PostAsJsonAsync("/api/commands/write", command, Token);
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
-        var error = await Json(failed);
+        var error = await ReadJson(failed);
         Assert.False(error.GetProperty("ok").GetBoolean());
         Assert.Equal("AUDIT_WRITE_FAILED", error.GetProperty("code").GetString());
         Assert.Equal("audit_error", error.GetProperty("result").GetString());
         Assert.True(Guid.TryParseExact(error.GetProperty("requestId").GetString(), "N", out _));
         Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("message").GetString()));
         using var readback = await client.GetAsync("/api/tags", Token);
-        Assert.True(JsonElement.DeepEquals(before, (await Json(readback)).GetProperty("values")));
+        Assert.True(JsonElement.DeepEquals(before, (await ReadJson(readback)).GetProperty("values")));
 
-        Directory.Delete(fixture.AuditPath);
+        Assert.Empty((await CommandAudit(client)).GetProperty("items").EnumerateArray());
+        fixture.ExecuteSql("DROP TRIGGER fail_command_audit;");
         using var retried = await client.PostAsJsonAsync("/api/commands/write", command, Token);
         Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
-        Assert.Single(File.ReadAllLines(fixture.AuditPath));
+        Assert.Single((await CommandAudit(client)).GetProperty("items").EnumerateArray());
     }
 
     [Fact]
@@ -377,7 +396,7 @@ public sealed class ApiTests
         File.Delete(fixture.Manifests);
         await using var app = await Start(fixture);
         using var client = Client(app);
-        var widgets = await Json(await client.GetAsync("/api/widgets", Token));
+        var widgets = await ReadJson(await client.GetAsync("/api/widgets", Token));
         Assert.Equal("1.0", widgets.GetProperty("schemaVersion").GetString());
         Assert.Empty(widgets.GetProperty("widgets").EnumerateArray());
     }
@@ -388,6 +407,7 @@ public sealed class ApiTests
         using var fixture = new SampleProject();
         await using var app = await Start(fixture);
         using var client = Client(app);
+        await Login(client, "engineer", "eng123");
         using var websocket = new ClientWebSocket();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
@@ -396,6 +416,9 @@ public sealed class ApiTests
         var initial = await Frame(websocket, deadline.Token);
         Assert.Equal("tag_snapshot", initial.GetProperty("type").GetString());
         Assert.True(initial.GetProperty("payload").GetProperty("values").TryGetProperty(Status, out _));
+        var alarms = await Frame(websocket, deadline.Token);
+        Assert.Equal("alarm_snapshot", alarms.GetProperty("type").GetString());
+        Assert.Empty(alarms.GetProperty("payload").GetProperty("alarms").EnumerateArray());
         await websocket.SendAsync("""{"type":"subscribe_screen","screenId":"main"}"""u8.ToArray().AsMemory(),
             WebSocketMessageType.Text, true, deadline.Token);
         Assert.Equal("deenergized", PortState(await Frame(websocket, deadline.Token)));
@@ -421,7 +444,7 @@ public sealed class ApiTests
         var diagnostic = Assert.Single(reloadError.GetProperty("payload").GetProperty("diagnostics").EnumerateArray());
         Assert.Equal(3, diagnostic.GetProperty("line").GetInt32());
         Assert.Equal(15, diagnostic.GetProperty("column").GetInt32());
-        var before = await Json(await client.GetAsync("/api/screens/main", Token));
+        var before = await ReadJson(await client.GetAsync("/api/screens/main", Token));
         Assert.Equal("Saved", before.GetProperty("title").GetString());
         edit["title"] = "External valid edit";
         edit["revision"] = 9;
@@ -430,7 +453,7 @@ public sealed class ApiTests
         do { recovered = await Frame(websocket, deadline.Token); }
         while (!recovered.GetProperty("payload").TryGetProperty("screenId", out _));
         Assert.Equal("project_reloaded", recovered.GetProperty("type").GetString());
-        Assert.Equal("External valid edit", (await Json(await client.GetAsync("/api/screens/main", Token))).GetProperty("title").GetString());
+        Assert.Equal("External valid edit", (await ReadJson(await client.GetAsync("/api/screens/main", Token))).GetProperty("title").GetString());
         await websocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", deadline.Token);
 
         static string? PortState(JsonElement frame)
@@ -440,14 +463,37 @@ public sealed class ApiTests
         }
     }
 
-    private static async Task<WebApplication> Start(SampleProject fixture, string mode = "dev")
+    internal const string ProductionPassword = "fixture-production-admin";
+
+    internal static async Task<RunningApp> Start(SampleProject fixture, string mode = "dev", params string[] options)
     {
-        var app = HmiApplication.Build(fixture.ServerArgs(mode));
-        await app.StartAsync(Token);
-        return app;
+        if (mode == "production" && options.Length == 0)
+            options = ["--HMI_ADMIN_PASSWORD", ProductionPassword];
+        var app = HmiApplication.Build([.. fixture.ServerArgs(mode), .. options]);
+        try
+        {
+            await app.StartAsync(Token);
+            return new RunningApp(app);
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
     }
 
-    private static HttpClient Client(WebApplication app) => new() { BaseAddress = new Uri(Assert.Single(app.Urls)) };
+    internal static HttpClient Client(RunningApp app) => new() { BaseAddress = app.Address };
+
+    internal sealed class RunningApp(WebApplication app) : IAsyncDisposable
+    {
+        public Uri Address => new(Assert.Single(app.Urls));
+
+        public async ValueTask DisposeAsync()
+        {
+            try { await app.StopAsync(CancellationToken.None); }
+            finally { await app.DisposeAsync(); }
+        }
+    }
 
     private static async Task<HttpResponseMessage> Put(HttpClient client, JsonObject body, string? etag = null, bool force = false)
     {
@@ -459,10 +505,23 @@ public sealed class ApiTests
         return await client.SendAsync(request, Token);
     }
 
-    private static async Task<JsonElement> Json(HttpResponseMessage response) =>
+    internal static async Task Login(HttpClient client, string username, string password)
+    {
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new { username, password }, Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task<JsonElement> CommandAudit(HttpClient client)
+    {
+        using var response = await client.GetAsync("/api/audit?action=command.write", Token);
+        response.EnsureSuccessStatusCode();
+        return await ReadJson(response);
+    }
+
+    internal static async Task<JsonElement> ReadJson(HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<JsonElement>(Token);
 
-    private static async Task<JsonElement> Frame(ClientWebSocket socket, CancellationToken token)
+    internal static async Task<JsonElement> Frame(ClientWebSocket socket, CancellationToken token)
     {
         var buffer = new byte[4096];
         using var frame = new MemoryStream();

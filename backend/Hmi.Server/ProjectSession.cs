@@ -12,23 +12,24 @@ internal sealed class ProjectSession
     private readonly InMemoryTagStore _values = new();
     private readonly SimulatorDriver _simulator;
     private readonly CommandGateway _gateway;
+    private readonly HistorianCollector _historian;
+    private readonly AlarmEngine _alarms;
+    private readonly IAuditSink _audit;
     private readonly ILogger<ProjectSession> _logger;
     private readonly Dictionary<string, (string Hash, long Expires)> _selfWrites = new(ProjectPaths.Comparer);
     private ProjectSnapshot _project;
     private DiagnosticsReport _diagnostics;
     private bool _reloadFailed;
 
-    public ProjectSession(string directory, string manifestsPath, string mode, IAuditSink audit,
+    public ProjectSession(string directory, string manifestsPath, string mode, ProjectLoad load,
+        IAuditSink audit, IHistorianStore historian, IAlarmStore alarms,
         ILogger<ProjectSession> logger)
     {
         Directory = directory;
         ManifestsPath = manifestsPath;
         Mode = mode;
         _logger = logger;
-        var load = ProjectLoader.Load(directory, manifestsPath);
-        if (load.Snapshot is null || mode == "production" && !load.Report.Valid)
-            throw new ProjectFileException(load.Report.Diagnostics);
-        _project = load.Snapshot;
+        _project = load.Snapshot!;
         _diagnostics = load.Report;
         if (!_diagnostics.Valid)
             _logger.LogWarning("Opening project {ProjectDirectory} in development mode with {ErrorCount} validation errors. See /api/diagnostics.",
@@ -36,6 +37,10 @@ internal sealed class ProjectSession
         _simulator = new(_values);
         _simulator.Configure(_project.Tags.Data, UsesSimulator);
         _gateway = new(_values, _simulator, audit);
+        _audit = audit;
+        _historian = new(historian);
+        _alarms = new(alarms);
+        _alarms.Changed += (change, alarm) => Notice?.Invoke(new("alarm_event", new { @event = change, alarm }));
     }
 
     public string Directory { get; }
@@ -48,10 +53,15 @@ internal sealed class ProjectSession
     public Task<SessionSnapshot> CaptureAsync(bool includeValues = false) => Locked(() =>
         Task.FromResult(new SessionSnapshot(_project, _diagnostics, includeValues ? _values.Snapshot() : null)));
 
-    public Task<WriteResult> WriteAsync(WriteCommand request, string? ip, string? invalidBody) =>
-        Locked(() => _gateway.WriteAsync(_project, request, ip, invalidBody));
+    public Task<WriteResult> WriteAsync(WriteCommand request, string? ip, string? invalidBody, AuthPrincipal? principal) =>
+        Locked(async () =>
+        {
+            var result = await _gateway.WriteAsync(_project, request, ip, invalidBody, principal);
+            if (result.Ok) await EvaluateAfterChangeAsync();
+            return result;
+        });
 
-    public Task<IResult> SetAsync(SimulatorRequest request) => Locked(() =>
+    public Task<IResult> SetAsync(SimulatorRequest request) => Locked<IResult>(async () =>
     {
         IResult result;
         var tag = _project.Tags.Data.Tags.FirstOrDefault(tag => tag.Id == request.TagId);
@@ -63,11 +73,62 @@ internal sealed class ProjectSession
             request.Quality is not null && !HmiJson.IsQuality(request.Quality))
             result = Results.BadRequest(new { code = "INVALID_SIMULATOR_VALUE", message = "Check the tag, value and quality." });
         else
-            result = Results.Ok(new { value = _simulator.Set(tag, request.Value, request.Quality) });
-        return Task.FromResult(result);
+        {
+            var value = _simulator.Set(tag, request.Value, request.Quality);
+            await EvaluateAfterChangeAsync();
+            result = Results.Ok(new { value });
+        }
+        return result;
     });
 
-    public async Task<IResult> SaveAsync(string id, byte[] body, string ifMatch, bool force) => await Locked(async () =>
+    public Task<IResult> GetDriftAsync() => Locked<IResult>(() =>
+        Task.FromResult(Mode != "dev" || !UsesSimulator
+            ? Results.StatusCode(403)
+            : Results.Ok(new { enabled = _simulator.DriftEnabled })));
+
+    public Task<IResult> SetDriftAsync(bool enabled) => Locked<IResult>(() =>
+    {
+        if (Mode != "dev" || !UsesSimulator) return Task.FromResult(Results.StatusCode(403));
+        _simulator.DriftEnabled = enabled;
+        return Task.FromResult(Results.Ok(new { enabled }));
+    });
+
+    public Task EvaluateAlarmsAsync(CancellationToken ct) =>
+        ReloadLocked(() => _alarms.EvaluateAsync(_project.Tags.Data, _values.Snapshot(), ct), ct);
+
+    public Task SampleHistoryAsync(CancellationToken ct) => ReloadLocked(async () =>
+    {
+        if (Mode == "dev" && UsesSimulator && _simulator.StepDrift(_project.Tags.Data)) await EvaluateAfterChangeAsync();
+        await _historian.SampleAsync(_project.Tags.Data, _values.Snapshot(), ct);
+    }, ct);
+
+    public Task PruneHistoryAsync(CancellationToken ct) =>
+        ReloadLocked(() => _historian.PruneNowAsync(_project.Tags.Data, ct), ct);
+
+    public Task<AlarmEvent?> AckAsync(long id, AuthPrincipal principal, string ip, CancellationToken ct) =>
+        Locked(() => _alarms.AckAsync(id, principal, ip, ct), ct);
+
+    public Task<IReadOnlyList<AlarmEvent>> AckAllAsync(AuthPrincipal principal, string ip, CancellationToken ct) =>
+        Locked(() => _alarms.AckAllAsync(principal, ip, ct), ct);
+
+    public Task<(SessionSnapshot Session, IReadOnlyList<AlarmEvent> Alarms)> SubscribeAsync(
+        Action<RealtimeNotice> listener, CancellationToken ct) => Locked(async () =>
+    {
+        var alarms = await _alarms.SnapshotAsync(ct);
+        Notice += listener;
+        return (new SessionSnapshot(_project, _diagnostics, _values.Snapshot()), alarms);
+    }, ct);
+
+    private async Task EvaluateAfterChangeAsync()
+    {
+        try { await _alarms.EvaluateAsync(_project.Tags.Data, _values.Snapshot()); }
+        catch (Exception error)
+        {
+            _logger.LogError(error, "Immediate alarm evaluation failed. The background evaluator will retry.");
+        }
+    }
+
+    public Task<IResult> SaveAsync(string id, byte[] body, string ifMatch, bool force, SaveActor actor) => Locked(async () =>
     {
         if (!_project.Screens.TryGetValue(id, out var current)) return Results.NotFound();
         var file = current.File;
@@ -124,13 +185,11 @@ internal sealed class ProjectSession
 
             if (!ProjectPaths.Comparer.Equals(ProjectPaths.Resolve(Directory, file), path))
                 return InvalidScreen([Diagnostic.Error("HMI001", file, "", "Screen file path changed during the save.")]);
-            if (!await WriteWithBackupAsync(target, path, original, bytes)) return FileLocked(disk);
+            if (!await WriteWithBackupAsync(target, path, original, bytes,
+                () => AuditSaveAsync(actor, "screen.save", disk.Etag!, updated.Etag, id))) return FileLocked(disk);
         }
 
-        var now = Environment.TickCount64;
-        foreach (var expired in _selfWrites.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToArray())
-            _selfWrites.Remove(expired);
-        _selfWrites[path] = (updated.Etag, now + 1000);
+        RememberWrite(path, updated.Etag);
         var screens = new Dictionary<string, ProjectFile<ScreenDefinition>>(_project.Screens, StringComparer.Ordinal)
         {
             [id] = updated
@@ -141,7 +200,86 @@ internal sealed class ProjectSession
         return new ScreenResponse(updated);
     });
 
-    private async Task<bool> WriteWithBackupAsync(FileStream target, string path, byte[] original, byte[] bytes)
+    public Task<IResult> SaveTagsAsync(byte[] body, string ifMatch, SaveActor actor) => Locked<IResult>(async () =>
+    {
+        var current = _project.Tags;
+        var file = current.File;
+        var path = ProjectPaths.Resolve(Directory, file);
+        if (path is null) return InvalidTags([Diagnostic.Error("HMI001", file, "", "Tag file path is unsafe.")]);
+
+        ProjectFile<TagCatalog> candidate;
+        try { candidate = ProjectLoader.Parse<TagCatalog>(body, file); }
+        catch (ProjectFileException error) { return InvalidTags(error.Diagnostics); }
+
+        string? diskEtag = null;
+        try
+        {
+            await using var target = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read,
+                bufferSize: 1, FileOptions.Asynchronous);
+            using var readback = new MemoryStream();
+            await target.CopyToAsync(readback);
+            var original = readback.ToArray();
+            diskEtag = ProjectLoader.Hash(original);
+            if (!string.Equals(NormalizeEtag(ifMatch), diskEtag, StringComparison.OrdinalIgnoreCase))
+                return TagsConflict(diskEtag);
+
+            var diagnostics = ProjectValidator.ValidateTags(_project, candidate);
+            if (diagnostics.Any(diagnostic => diagnostic.Severity == "error")) return InvalidTags(diagnostics);
+
+            // Check saved screens as well as the runtime snapshot, including changes awaiting the watcher.
+            var diskTags = ProjectLoader.Parse<TagCatalog>(original, file);
+            var candidateIds = candidate.Data.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
+            if (diskTags.Data.Tags.Any(tag => !candidateIds.Contains(tag.Id)))
+            {
+                var fresh = ProjectLoader.Load(Directory, ManifestsPath, diskTags);
+                if (fresh.Snapshot is null) return InvalidTags(fresh.Report.Diagnostics);
+                var references = ProjectValidator.ValidateTags(fresh.Snapshot, candidate)
+                    .Where(diagnostic => diagnostic.Code == "HMI006").ToArray();
+                if (references.Length > 0) return InvalidTags(references);
+            }
+            if (!ProjectPaths.Comparer.Equals(ProjectPaths.Resolve(Directory, file), path))
+                return InvalidTags([Diagnostic.Error("HMI001", file, "", "Tag file path changed during the save.")]);
+            if (!await WriteWithBackupAsync(target, path, original, candidate.Bytes,
+                () => AuditSaveAsync(actor, "tags.save", diskEtag, candidate.Etag)))
+                return TagsConflict(diskEtag);
+        }
+        catch (ProjectFileException error) { return InvalidTags(error.Diagnostics); }
+        catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException || IsWindowsFileLock(error))
+        {
+            return TagsConflict(diskEtag);
+        }
+
+        RememberWrite(path, candidate.Etag);
+        _project = _project with { Tags = candidate };
+        _diagnostics = ProjectValidator.Validate(_project);
+        _simulator.Configure(candidate.Data, UsesSimulator, current.Data);
+        Notice?.Invoke(new("project_reloaded", new { scope = "tags", etag = candidate.Etag }));
+        await EvaluateAfterChangeAsync();
+        return new TagCatalogResponse(candidate);
+    });
+
+    private async ValueTask AuditSaveAsync(SaveActor actor, string action, string before, string after, string? screenId = null)
+    {
+        var requestId = Guid.NewGuid().ToString("N");
+        try
+        {
+            await _audit.AppendAsync(new(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), actor.Principal.Username,
+                actor.Principal.Role, actor.Ip, actor.AiApply ? "ai.apply" : action, "", requestId, "ok",
+                JsonSerializer.SerializeToElement(before), JsonSerializer.SerializeToElement(after), screenId,
+                Reason: action));
+        }
+        catch (Exception error) { throw new AuditWriteException(requestId, error); }
+    }
+
+    private void RememberWrite(string path, string hash)
+    {
+        var now = Environment.TickCount64;
+        foreach (var expired in _selfWrites.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToArray())
+            _selfWrites.Remove(expired);
+        _selfWrites[path] = (hash, now + 1000);
+    }
+
+    private async Task<bool> WriteWithBackupAsync(FileStream target, string path, byte[] original, byte[] bytes, Func<ValueTask> audit)
     {
         var backupPath = path + "." + Guid.NewGuid().ToString("N") + ".bak";
         var cleanUp = false;
@@ -161,8 +299,9 @@ internal sealed class ProjectSession
                 originalIntact = false;
                 target.SetLength(bytes.Length);
                 target.Flush(flushToDisk: true);
+                await audit();
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or AuditWriteException)
             {
                 // Windows rejects an overlapping unbuffered write before modifying the file.
                 if (originalIntact && error is IOException ioError && IsWindowsFileLock(ioError)) throw;
@@ -180,8 +319,10 @@ internal sealed class ProjectSession
                 catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
                 {
                     cleanUp = false;
-                    _logger.LogError(rollbackError, "Unable to restore screen {ScreenPath}. Backup retained at {BackupPath}.",
+                    _logger.LogError(rollbackError, "Unable to restore project file {ProjectPath}. Backup retained at {BackupPath}.",
                         path, backupPath);
+                    throw new IOException("The project file could not be restored from its backup.",
+                        new AggregateException(error, rollbackError));
                 }
                 throw;
             }
@@ -197,7 +338,7 @@ internal sealed class ProjectSession
                 try { File.Delete(backupPath); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    _logger.LogWarning(error, "Unable to remove screen backup {BackupPath}.", backupPath);
+                    _logger.LogWarning(error, "Unable to remove project backup {BackupPath}.", backupPath);
                 }
             }
         }
@@ -232,6 +373,9 @@ internal sealed class ProjectSession
             Notice?.Invoke(new("project_reloaded", new { scope = "project", etag = next.Project.Etag }));
         if (tagsChanged)
             Notice?.Invoke(new("project_reloaded", new { scope = "tags", etag = next.Tags.Etag }));
+        else if (ProjectPaths.Resolve(Directory, next.Tags.File) is { } tagsPath &&
+            _selfWrites.TryGetValue(tagsPath, out var ownTags) && ownTags.Hash == next.Tags.Etag)
+            _selfWrites.Remove(tagsPath);
         foreach (var (id, file) in next.Screens)
         {
             old.Screens.TryGetValue(id, out var previous);
@@ -248,14 +392,15 @@ internal sealed class ProjectSession
     private void PublishScreen(string id, ProjectFile<ScreenDefinition> file) =>
         Notice?.Invoke(new("project_reloaded", new { scope = "screen", screenId = id, file.Data.Revision, etag = file.Etag }));
 
-    private async Task<T> Locked<T>(Func<Task<T>> action)
+    private async Task<T> Locked<T>(Func<Task<T>> action, CancellationToken ct = default)
     {
-        await _gate.WaitAsync();
+        await _gate.WaitAsync(ct);
         try { return await action(); }
         finally { _gate.Release(); }
     }
 
-    private Task ReloadLocked(Func<Task> action) => Locked(async () => { await action(); return true; });
+    private Task ReloadLocked(Func<Task> action, CancellationToken ct = default) =>
+        Locked(async () => { await action(); return true; }, ct);
 
     private static bool IsPendingManifestDiagnostic(ProjectSnapshot project, Diagnostic diagnostic) =>
         project.Widgets.Data.Widgets.Count == 0 && diagnostic.Code == "HMI004";
@@ -263,6 +408,16 @@ internal sealed class ProjectSession
     internal static IResult InvalidScreen(IReadOnlyList<Diagnostic> diagnostics) => Results.BadRequest(new
     {
         code = "INVALID_SCREEN", message = "The screen failed validation.", diagnostics
+    });
+
+    private static IResult InvalidTags(IReadOnlyList<Diagnostic> diagnostics) => Results.BadRequest(new
+    {
+        code = "INVALID_TAGS", message = "The tag catalog failed validation.", diagnostics
+    });
+
+    private static IResult TagsConflict(string? currentEtag) => Results.Conflict(new
+    {
+        code = "REVISION_CONFLICT", message = "The tag catalog changed or is locked. Reload it and retry.", currentEtag
     });
 
     private static bool IsWindowsFileLock(IOException error) =>
@@ -314,7 +469,18 @@ internal sealed class ProjectSession
 internal sealed record SessionSnapshot(ProjectSnapshot Project, DiagnosticsReport Diagnostics,
     IReadOnlyDictionary<string, TagRuntimeValue>? Values);
 internal sealed record SimulatorRequest(string? TagId = null, JsonElement Value = default, string? Quality = null);
+internal sealed record DriftRequest(bool? Enabled);
+internal sealed record SaveActor(AuthPrincipal Principal, string Ip, bool AiApply);
 internal sealed record RealtimeNotice(string Type, object Payload);
+
+internal sealed class TagCatalogResponse(ProjectFile<TagCatalog> tags) : IResult
+{
+    public Task ExecuteAsync(HttpContext context)
+    {
+        context.Response.Headers.ETag = $"\"{tags.Etag}\"";
+        return Results.Bytes(tags.Bytes, "application/json; charset=utf-8").ExecuteAsync(context);
+    }
+}
 
 internal sealed class ScreenResponse(ProjectFile<ScreenDefinition> screen) : IResult
 {

@@ -5,25 +5,46 @@ namespace Hmi.Storage;
 
 public interface IHistorianStore
 {
-    ValueTask AppendAsync(TagRuntimeValue sample, CancellationToken cancellationToken = default);
-    IAsyncEnumerable<TagRuntimeValue> ReadAsync(string tagId, long fromMs, long toMs,
+    public const int MinPoints = 4;
+    public const int MaxPoints = 10_000;
+
+    ValueTask AppendBatchAsync(IReadOnlyList<TagRuntimeValue> samples, CancellationToken cancellationToken = default);
+    ValueTask<IReadOnlyList<HistoryPoint>> QueryAsync(string tagId, long fromMs, long toMs, int maxPoints,
         CancellationToken cancellationToken = default);
+    ValueTask<int> PruneOlderThanAsync(string tagId, long cutoffUtcMs, CancellationToken cancellationToken = default);
 }
+
+public sealed record HistoryPoint(long TsMs, JsonElement Value, string Quality);
 
 public interface IAuditSink
 {
     ValueTask AppendAsync(AuditEntry entry, CancellationToken cancellationToken = default);
 }
 
-public interface IAlarmStore
+public interface IAuditReader
 {
-    ValueTask SaveAsync(AlarmEvent alarm, CancellationToken cancellationToken = default);
-    IAsyncEnumerable<AlarmEvent> ReadActiveAsync(CancellationToken cancellationToken = default);
+    ValueTask<AuditQueryPage> QueryAsync(AuditQuery filter, CancellationToken cancellationToken = default);
 }
 
-public sealed record AlarmEvent(string Id, string TagId, string RuleType, string Priority, string State, long RaisedAtMs,
+public sealed record AuditQuery(long? FromMs = null, long? ToMs = null, string? Actor = null, string? TagId = null,
+    string? Action = null, string? Result = null, int Limit = 100, int Offset = 0);
+public sealed record AuditQueryPage(IReadOnlyList<AuditEntry> Items, long Total);
+
+public interface IAlarmStore
+{
+    ValueTask<long> InsertAsync(AlarmEvent alarm, CancellationToken cancellationToken = default);
+    ValueTask UpdateStateAsync(AlarmEvent alarm, CancellationToken cancellationToken = default);
+    ValueTask AcknowledgeAsync(IReadOnlyList<AlarmAcknowledgement> changes, CancellationToken cancellationToken = default);
+    ValueTask<IReadOnlyList<AlarmEvent>> ListActiveAsync(CancellationToken cancellationToken = default);
+    ValueTask<IReadOnlyList<AlarmEvent>> QueryAsync(AlarmQuery filter, CancellationToken cancellationToken = default);
+}
+
+public sealed record AlarmEvent(long Id, string TagId, string RuleType, string Priority, string State, long RaisedAtMs,
     JsonElement TriggerValue, double? Threshold = null, long? AckedAtMs = null, string? AckedBy = null,
     long? ReturnedAtMs = null, string? Message = null);
+
+public sealed record AlarmAcknowledgement(AlarmEvent Alarm, AuditEntry Audit);
+public sealed record AlarmQuery(string Scope = "active", string? Priority = null, string? TagId = null, int Limit = 100);
 
 public sealed record AuditEntry(long TsMs, string Actor, string Role, string ClientIp, string Action, string TagId,
     string RequestId, string Result, JsonElement OldValue, JsonElement NewValue, string? ScreenId = null, string? NodeId = null,

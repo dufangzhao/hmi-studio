@@ -8,6 +8,8 @@ namespace Hmi.Core.Tests;
 
 public sealed class RuntimeTests
 {
+    private static readonly AuthPrincipal Operator = new(1, "operator", HmiRoles.Operator);
+
     [Fact]
     public async Task ConfirmedWritesUpdateFeedbackAndAppendAudit()
     {
@@ -24,7 +26,7 @@ public sealed class RuntimeTests
 
         var batches = new List<IReadOnlyList<TagRuntimeValue>>();
         store.Changed += batches.Add;
-        var close = await gateway.WriteAsync(project, new(Close, ToJson(true), true, Actor: "operator"));
+        var close = await gateway.WriteAsync(project, new(Close, ToJson(true), true, Actor: "untrusted"), principal: Operator);
         Assert.True(close.Ok);
         Assert.False(close.OldValue!.Value.GetBoolean());
         Assert.True(close.NewValue!.Value.GetBoolean());
@@ -33,7 +35,7 @@ public sealed class RuntimeTests
         var before = File.ReadAllBytes(fixture.AuditPath);
 
         var reopened = new CommandGateway(store, driver, new JsonlAuditSink(fixture.AuditPath));
-        var open = await reopened.WriteAsync(project, new(Open, ToJson(true), true), "127.0.0.1");
+        var open = await reopened.WriteAsync(project, new(Open, ToJson(true), true), "127.0.0.1", principal: Operator);
         Assert.True(open.Ok);
         Assert.False(store.Get(Status)!.Value.GetBoolean());
         Assert.True(File.ReadAllBytes(fixture.AuditPath).AsSpan().StartsWith(before));
@@ -60,7 +62,7 @@ public sealed class RuntimeTests
         var audit = new FailingAuditSink();
         var gateway = new CommandGateway(store, driver, audit);
 
-        var error = await Assert.ThrowsAsync<AuditWriteException>(() => gateway.WriteAsync(project, new(Close, ToJson(true), true)));
+        var error = await Assert.ThrowsAsync<AuditWriteException>(() => gateway.WriteAsync(project, new(Close, ToJson(true), true), principal: Operator));
         Assert.IsType<IOException>(error.InnerException);
         Assert.Equal(audit.Entry!.RequestId, error.RequestId);
         Assert.Equal("ok", audit.Entry.Result);
@@ -106,7 +108,7 @@ public sealed class RuntimeTests
         var command = new WriteCommand(scenario switch { "readonly" => Status, "missing-tag" => "unknown", _ => Close },
             scenario == "wrong-type" ? ToJson(42) : ToJson(true), scenario != "not-confirmed",
             InterlockTag: scenario == "unknown-interlock" ? "missing" : null);
-        var result = await gateway.WriteAsync(project, command);
+        var result = await gateway.WriteAsync(project, command, principal: Operator);
         Assert.False(result.Ok);
         Assert.Equal(code, result.Code);
         Assert.Equal(outcome, result.Result);
@@ -130,7 +132,7 @@ public sealed class RuntimeTests
         driver.Set(project.Tags.Data.Tags.Single(tag => tag.Id == Interlock), ToJson(true), "good");
         var gateway = new CommandGateway(store, driver, new JsonlAuditSink(fixture.AuditPath));
 
-        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, "main", "qf"));
+        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, "main", "qf"), principal: Operator);
 
         Assert.Equal("BLOCKED_INTERLOCK", result.Code);
         Assert.Equal(Interlock, result.InterlockTag);
@@ -152,7 +154,7 @@ public sealed class RuntimeTests
         driver.Configure(project.Tags.Data, enabled: true);
         var gateway = new CommandGateway(store, driver, new JsonlAuditSink(fixture.AuditPath));
 
-        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, screenId, nodeId, interlockTag));
+        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, screenId, nodeId, interlockTag), principal: Operator);
 
         Assert.Equal("STALE_NODE_BINDING", result.Code);
         Assert.False(store.Get(Status)!.Value.GetBoolean());
@@ -176,7 +178,7 @@ public sealed class RuntimeTests
         driver.Configure(project.Tags.Data, enabled: true);
         var gateway = new CommandGateway(store, driver, new JsonlAuditSink(fixture.AuditPath));
 
-        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, "main", "qf", Interlock));
+        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, "main", "qf", Interlock), principal: Operator);
 
         Assert.False(result.Ok);
         Assert.Equal("rejected_stale_binding", result.Result);
@@ -228,7 +230,7 @@ public sealed class RuntimeTests
         driver.Configure(project.Tags.Data, enabled: true);
         var gateway = new CommandGateway(store, driver, new JsonlAuditSink(fixture.AuditPath));
 
-        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, "main", "qf"));
+        var result = await gateway.WriteAsync(project, new(Close, ToJson(true), true, "main", "qf"), principal: Operator);
 
         Assert.Equal(allowed, result.Ok);
         Assert.Equal(allowed ? null : "STALE_NODE_BINDING", result.Code);
