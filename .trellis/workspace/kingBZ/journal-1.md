@@ -85,3 +85,41 @@ Phase 2 实现 SQLite WAL 历史与只增审计、常驻报警、RBAC、趋势�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: Phase 3 · 32 个控件、明暗主题与 AI 助手
+
+**Date**: 2026-12-12
+**Task**: Phase 3 · 32 个控件、明暗主题与 AI 助手
+**Branch**: `main`
+
+### Summary
+
+第三阶段已在 main 分批提交。新增中文审计、FameView 素材、32 个控件的清单与样式校验、控件编写指南、方案 D 明暗界面和 AI 侧栏。G-P3-3-R4 与 G-P3-D3-R2 独立复验通过。前端 41 个文件共 582 项测试通过。隔离模拟工程使用本地模型桩，验证了提案应用、撤销重做、保存与审计。设置窗口开启期间误发聊天 0 次。主接线图实验修改和临时文件留在本地提交范围之外。拾取元素、真实设备与外部模型联调留待后续。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fedfff4` | (see git log) |
+| `66e3b77` | (see git log) |
+| `d4e2438` | (see git log) |
+| `198974b` | (see git log) |
+| `3d90907` | (see git log) |
+| `a920281` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
