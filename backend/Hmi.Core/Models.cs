@@ -117,7 +117,12 @@ public sealed record WidgetManifest(string SchemaVersion, string Id, string Vers
     string RenderKind, WidgetSize DefaultSize, bool Resizable, bool Rotatable,
     IReadOnlyDictionary<string, WidgetProperty> PropsSchema, IReadOnlyDictionary<string, TagSlot> TagSlots,
     IReadOnlyList<WidgetPort> Ports, WidgetTopology Topology, IReadOnlyList<string> ThemeTokens,
-    bool DynamicPorts = false, IReadOnlyDictionary<string, TagSlot>? DynamicSlots = null, string? Faceplate = null);
+    bool DynamicPorts = false, IReadOnlyDictionary<string, TagSlot>? DynamicSlots = null, string? Faceplate = null,
+    WidgetStyle? Style = null);
+// 样式能力只声明可选枚举，实例取值仍在节点 props；与 schemas/widget-manifest.schema.json 的 style 一一对应。
+public sealed record WidgetStyle(IReadOnlyList<string>? Tone = null, IReadOnlyList<string>? Variant = null,
+    IReadOnlyList<string>? Density = null, IReadOnlyList<string>? Radius = null,
+    bool? ShowLabel = null, IReadOnlyList<string>? LabelPosition = null, bool? Icon = null);
 public sealed record WidgetSize(double Width, double Height);
 public sealed record WidgetProperty(string Type, string Title,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Default = default,

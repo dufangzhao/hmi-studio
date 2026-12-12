@@ -173,6 +173,7 @@ public static class ProjectValidator
                     if (ProjectPaths.Asset(project.Directory, relative) is not { } asset || !File.Exists(asset))
                         Add("HMI012", $"{path}/props/{Pointer(name)}", "Asset is missing or outside the project assets directory.");
                 }
+                results.AddRange(ValidateNodeStyle(project, node, rules.Manifest, path, document.File));
             }
             foreach (var (slotKey, tagId) in node.TagBindings)
             {
@@ -231,6 +232,127 @@ public static class ProjectValidator
 
         void Add(string code, string path, string message, string severity = "error") =>
             results.Add(new(code, severity, document.File, path, message));
+    }
+
+    private static readonly string[] StyleTones = ["auto", "neutral", "accent", "warning", "alarm", "success"];
+    private static readonly string[] StyleVariants = ["solid", "soft", "outline", "ghost"];
+    private static readonly string[] StyleDensities = ["compact", "normal", "large"];
+    private static readonly string[] StyleRadii = ["none", "sm", "md", "lg", "pill"];
+    private static readonly string[] LabelPositions = ["top", "bottom", "left", "right", "inside"];
+    // Matches JavaScript String.trim() in resolveWidgetIcon, including BOM and excluding NEL.
+    private static readonly char[] IconWhitespace =
+    [
+        '\t', '\n', '\v', '\f', '\r', ' ', '\u00A0', '\u1680',
+        '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200A',
+        '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF',
+    ];
+    private static readonly HashSet<string> BuiltinIcons = new(StringComparer.Ordinal)
+    {
+        "power", "bolt", "breaker", "motor", "fan", "warning", "alarm", "info", "check", "close",
+        "gear", "clock", "trend", "link", "water", "oil", "arrow", "sync", "home", "settings",
+    };
+
+    /**
+     * 节点样式实例校验：与 `frontend/src/widgets/_shared/style.ts` 的能力解析同一口径。
+     * - 未声明 `style` 的旧 Manifest：四个维度全部支持；
+     * - 显式 `style`：只接受列出的值，未声明的维度拒绝任何取值；
+     * - 控件自有同名属性（如 text-label 的 plain/badge/card）：保留旧语义，按它自己的枚举校验；
+     * - 控件自有的通用枚举就是属性面板实际可设置域，`style` 只能收窄；
+     * - icon/showLabel/labelPosition 只在控件实际支持时接受，避免 CLI 放行后画布静默忽略；
+     * - 老画面只使用旧属性时不受影响。
+     */
+    private static IReadOnlyList<Diagnostic> ValidateNodeStyle(ProjectSnapshot project, ScreenNode node,
+        WidgetManifest manifest, string path, string file)
+    {
+        var results = new List<Diagnostic>();
+        var style = manifest.Style;
+        foreach (var (key, generic) in new (string Key, string[] Generic)[]
+                 {
+                     ("tone", StyleTones), ("variant", StyleVariants),
+                     ("density", StyleDensities), ("radius", StyleRadii),
+                 })
+        {
+            if (!node.Props.TryGetValue(key, out var value)) continue;
+            var propPath = $"{path}/props/{Pointer(key)}";
+            var own = manifest.PropsSchema.GetValueOrDefault(key);
+            var ownOptions = own?.Options;
+            if (own is not null && (ownOptions is null || !ownOptions.All(option => generic.Contains(option))))
+            {
+                if (ownOptions is { } options &&
+                    (value.ValueKind != JsonValueKind.String || !options.Contains(value.GetString()!)))
+                    Add("HMI001", propPath, $"Value '{value}' is not a valid '{key}' for widget '{manifest.Id}'. Expected: {string.Join('|', options)}.");
+                continue;
+            }
+
+            IReadOnlyList<string> declared = style is null ? generic : key switch
+            {
+                "tone" => style.Tone ?? [],
+                "variant" => style.Variant ?? [],
+                "density" => style.Density ?? [],
+                _ => style.Radius ?? [],
+            };
+            // 控件自有的通用枚举是属性面板实际域：声明只能收窄，不能扩大到面板无法设置的值。
+            IReadOnlyList<string> supported = ownOptions is { } panel
+                ? (style is null ? panel : declared.Where(panel.Contains).ToArray())
+                : declared;
+            if (value.ValueKind == JsonValueKind.String && supported.Contains(value.GetString()!)) continue;
+            Add("HMI001", propPath, supported.Count == 0
+                ? $"Style dimension '{key}' is not declared by widget '{manifest.Id}'."
+                : $"Unsupported style value '{value}' for '{key}' on widget '{manifest.Id}'. Expected: {string.Join('|', supported)}.");
+        }
+
+        // labelPosition/showLabel 属性面板走同义 propsSchema；style 声明只在 propsSchema 缺省时提供能力。
+        IReadOnlyList<string> positions = manifest.PropsSchema.GetValueOrDefault("labelPosition")?.Options?
+            .Where(LabelPositions.Contains).ToArray()
+            ?? style?.LabelPosition
+            ?? [];
+        if (node.Props.TryGetValue("labelPosition", out var position))
+        {
+            var positionPath = $"{path}/props/labelPosition";
+            if (positions.Count == 0)
+                Add("HMI001", positionPath, $"labelPosition is not supported by widget '{manifest.Id}'.");
+            else if (position.ValueKind != JsonValueKind.String || !positions.Contains(position.GetString()!))
+                Add("HMI001", positionPath, $"Unsupported labelPosition '{position}' on widget '{manifest.Id}'. Expected: {string.Join('|', positions)}.");
+        }
+
+        var showLabelSupported = style?.ShowLabel == true
+            || manifest.PropsSchema.GetValueOrDefault("showLabel")?.Type == "boolean";
+        if (node.Props.TryGetValue("showLabel", out var showLabel))
+        {
+            var showLabelPath = $"{path}/props/showLabel";
+            if (!showLabelSupported)
+                Add("HMI001", showLabelPath, $"showLabel is not supported by widget '{manifest.Id}'.");
+            else if (showLabel.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                Add("HMI001", showLabelPath, $"showLabel must be boolean for widget '{manifest.Id}'.");
+        }
+
+        var iconSupported = style?.Icon == true || manifest.PropsSchema.ContainsKey("icon");
+        if (node.Props.TryGetValue("icon", out var icon))
+        {
+            var iconPath = $"{path}/props/icon";
+            if (!iconSupported)
+                Add("HMI001", iconPath, $"Icon override is not supported by widget '{manifest.Id}'.");
+            else if (icon.ValueKind != JsonValueKind.String)
+                Add("HMI001", iconPath, "Icon must be a built-in name or an assets/ relative path.");
+            else if (icon.GetString() is { } raw)
+            {
+                // 与前端 `resolveWidgetIcon` 同一首尾空白规则：先 Trim 再判定空值、
+                // 内置名与 assets 相对路径；安全校验仍复用 ProjectPaths.Asset。
+                var name = raw.Trim(IconWhitespace);
+                if (name.Length > 0 && !BuiltinIcons.Contains(name))
+                {
+                    if (!name.StartsWith("assets/", StringComparison.Ordinal))
+                        Add("HMI001", iconPath, "Icon must be a built-in name or an assets/ relative path.");
+                    else if (ProjectPaths.Asset(project.Directory, name[7..]) is not { } asset || !File.Exists(asset))
+                        Add("HMI012", iconPath, "Icon asset is missing or outside the project assets directory.");
+                }
+            }
+        }
+
+        return results;
+
+        void Add(string code, string propPath, string message) =>
+            results.Add(Diagnostic.Error(code, file, propPath, message));
     }
 
     private static string Pointer(string name) => name.Replace("~", "~0").Replace("/", "~1");

@@ -9,6 +9,8 @@ description: 在本仓库的 AI 原生 Web HMI 平台中新增控件、编辑点
 
 > 唯一准绳：`schemas/*.schema.json`（`schemaVersion: "1.0"`）与 `frontend/src/widgets/*/manifest.json`。
 > 本文件与 Schema 冲突时，**以 Schema 为准**，并回报冲突。
+>
+> 控件选型、`style` 能力、资源与受控写入的专用手册见 [`hmi-widget-authoring`](../hmi-widget-authoring/SKILL.md)；两份 Skill 互相引用，工程文件字段以本文件为准，控件契约以该文件为准。
 
 ---
 
@@ -18,7 +20,7 @@ description: 在本仓库的 AI 原生 Web HMI 平台中新增控件、编辑点
 | :--- | :--- | :--- |
 | 1 | `schemas/project.schema.json`、`tags.schema.json`、`screen.schema.json` | 工程 / 点表 / 画面的字段与枚举边界 |
 | 2 | `schemas/widget-manifest.schema.json` | 控件契约：`propsSchema`、`tagSlots`、`ports`、`topology` |
-| 3 | `docs/widget-reference.md` | 9 个核心控件的**实际**属性、槽位、端口与拓扑角色速查 |
+| 3 | `docs/widget-reference.md` | 32 个控件的**实际**属性、槽位、端口、拓扑角色与 `style` 能力速查 |
 | 4 | `frontend/src/widgets/<id>/manifest.json` | 控件真实默认值（文档可能滞后，以 manifest 为准） |
 | 5 | 目标工程 `projects/<name>/` 现有 `project.json` / `tags.json` / `screens/*.json` | 复用既有 `group`、命名与坐标网格 |
 
@@ -83,11 +85,12 @@ projects/<name>/
 1. 建目录 `frontend/src/widgets/<kebab-id>/`，写 `manifest.json` + `index.tsx`。
 2. `manifest.json` 必须通过 `schemas/widget-manifest.schema.json`：
    - 必填：`schemaVersion`、`id`、`version`、`name`、`category`、`renderKind`、`defaultSize`、`resizable`、`rotatable`、`propsSchema`、`tagSlots`、`ports`、`topology`、`themeTokens`。
-   - `category`：`electrical | display | equipment | annotation`；`renderKind`：`svg | image-overlay | composite`。
+   - `category`：`electrical | control | display | equipment | annotation`；`renderKind`：`svg | image-overlay | composite`。
    - `propsSchema` 每项需 `type` + `title`；`type: "enum"` 必须给 `options`；`default` 类型须与 `type` 一致。
    - `tagSlots` 每项需 `label`、`dataTypes`、`direction`（`read | write`）、`required`。
    - `topology.role`：`none | source | conductor | switch | terminal`；`switch` 必须给 `conduction`。
    - `conduction.mode: "conditional"` 必须同时给 `whenSlot`、`equals`、`pairs`；`pairs` 中每个端口必须在该控件 `ports` 中**唯一**且 `electrical: true`。
+   - 可选 `style` 只声明该控件支持的 `tone / variant / density / radius` 能力，不存实例值；实例值写入节点 `props`。未声明 `style` 的旧控件，这四个维度按全部能力支持；`showLabel` / `labelPosition` / `icon` 只在该控件 `propsSchema` 真有同名属性（或 `style` 显式声明）时可用，否则 CLI 报错。自有同名枚举（如 `variant: plain/badge/card`）保留旧语义，不参与通用维度。
 3. `index.tsx` 为**纯受控组件**：只用传入的 `props` / `values` / `topology`，**严禁**自行发 HTTP/WS 请求、严禁读写全局单例。
 4. 跑生成脚本，刷新文档与后端快照：
    ```powershell
@@ -102,6 +105,8 @@ projects/<name>/
 ---
 
 ## 4. SOP：新增 `equipment-image` 实物图
+
+> 纯静态品牌 LOGO、铭牌照与贴图优先用 `image`（零端口/零拓扑/零点位，支持 `contain/cover`、圆角、透明度与暗色浅底）；需要端口、带电着色或叠加热区的设备图才用 `equipment-image`。
 
 1. 绘制或生成**透明底** SVG/PNG，放入 `projects/<name>/assets/`，文件名用小写 kebab-case（如 `transformer-35kv.svg`）。
    - **零外链**：不得引用 `http(s)://` 远程资源、`<image>` 外链、`xlink:href`、`@import`、在线字体。

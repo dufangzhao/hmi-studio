@@ -19,7 +19,7 @@ internal sealed class HmiAuthoringTools(ProjectSnapshot project, string screenId
         Define("get_project_overview", "Read project metadata, screen index, devices, and counts."),
         Define("get_screen", "Read a complete screen, preferring the user's active draft.",
             """{"screenId":{"type":"string"}}""", "screenId"),
-        Define("list_widgets", "Read widget definitions, including props, ports and tag slots."),
+        Define("list_widgets", "Read widget definitions, including props, ports, tag slots and declared style capabilities."),
         Define("list_tags", "Search tag definitions by group and/or keyword. Limit defaults to 60, maximum 100.",
             """{"group":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100}}"""),
         Define("find_tag_refs", "Find a tag's screen bindings and alarm configuration.",

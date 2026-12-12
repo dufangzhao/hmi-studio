@@ -63,7 +63,11 @@ public sealed class AiTests
                 var prompt = messages[0].GetProperty("content").GetString()!;
                 Assert.Equal("system", messages[0].GetProperty("role").GetString());
                 Assert.Contains("HMI Authoring Skill", prompt);
+                Assert.Contains("HMI Widget Authoring Skill", prompt);
                 Assert.Contains("HMI 控件速查表", prompt);
+                var widgetTool = Assert.Single(definitions, tool =>
+                    tool.GetProperty("function").GetProperty("name").GetString() == "list_widgets");
+                Assert.Contains("style", widgetTool.GetProperty("function").GetProperty("description").GetString());
                 Assert.Contains("validate_screen_draft", prompt);
                 Assert.Contains("0 errors", prompt);
                 Assert.Contains("\"screenId\":\"main\"", prompt);

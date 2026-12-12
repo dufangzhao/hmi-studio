@@ -13,7 +13,7 @@
     "id": { "type": "string", "minLength": 1 },
     "version": { "type": "string", "minLength": 1, "description": "控件版本。" },
     "name": { "type": "string", "minLength": 1 },
-    "category": { "enum": ["electrical", "display", "equipment", "annotation"] },
+    "category": { "enum": ["electrical", "control", "display", "equipment", "annotation"] },
     "renderKind": { "enum": ["svg", "image-overlay", "composite"] },
     "defaultSize": {
       "type": "object",
@@ -54,9 +54,62 @@
       "description": "控件使用的 CSS 主题 Token。",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
+    },
+    "style": {
+      "$ref": "#/$defs/style",
+      "description": "控件支持的样式能力。只声明能力不存值；实例取值写入 props，未声明的旧控件按全部支持处理。"
     }
   },
   "$defs": {
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tone": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/styleTone" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "variant": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/styleVariant" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "density": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/styleDensity" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "radius": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/styleRadius" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "showLabel": {
+          "type": "boolean",
+          "description": "是否支持通用 showLabel；缺省时仅当 propsSchema 自带同义属性才可用。"
+        },
+        "labelPosition": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/labelPosition" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "icon": {
+          "type": "boolean",
+          "description": "是否允许覆盖非安全状态用途的装饰图标；安全符号保持关闭。"
+        }
+      }
+    },
+    "styleTone": { "enum": ["auto", "neutral", "accent", "warning", "alarm", "success"] },
+    "styleVariant": { "enum": ["solid", "soft", "outline", "ghost"] },
+    "styleDensity": { "enum": ["compact", "normal", "large"] },
+    "styleRadius": { "enum": ["none", "sm", "md", "lg", "pill"] },
+    "labelPosition": { "enum": ["top", "bottom", "left", "right", "inside"] },
     "prop": {
       "type": "object",
       "additionalProperties": false,
