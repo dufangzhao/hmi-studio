@@ -1,12 +1,17 @@
 import { isValidElement } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AlarmEvent, AuditEntry } from '../contracts'
 import { AlarmBanner } from './AlarmBanner'
 import { AlarmDrawer } from './AlarmDrawer'
-import { AuditDrawer } from './AuditDrawer'
+import { AuditDetail, AuditDrawer, AuditRow } from './AuditDrawer'
 import { LoginModal } from './LoginModal'
+import {
+  AUDIT_ACTION_LABEL, AUDIT_CODE_LABEL, AUDIT_RESULT_LABEL, AUDIT_RESULT_OPTIONS, auditActionLabel,
+  auditActorText, auditClientText, auditCodeLabel, auditReasonText, auditResultLabel, auditRoleLabel,
+  auditSourceLabel, auditSourceOf, auditValueText, qualityLabel, roleLabel,
+} from './format'
 
 const alarm = (over: Partial<AlarmEvent> = {}): AlarmEvent => ({
   id: 1, tagId: 'N1.temp', ruleType: 'hh', priority: 'critical', state: 'active_unack',
@@ -147,27 +152,334 @@ it('locks acknowledge controls for read-only viewers in the alarm center', () =>
 })
 
 it('renders the audit drawer filters and refuses to query without permission', () => {
-  const entry: AuditEntry = {
-    tsMs: 1_700_000_000_000, actor: 'operator', role: 'operator', clientIp: '127.0.0.1',
-    action: 'command.write', tagId: 'qf1.open', requestId: 'req-1', result: 'blocked_interlock',
-    oldValue: false, newValue: true, interlockTag: 'qf1.lock', interlockValue: true, interlockQuality: 'good',
-  }
   const allowed = render(<AuditDrawer open canQuery onClose={noop} />)
   expect(allowed).toContain('审计日志')
   expect(allowed).toContain('按动作筛选')
   expect(allowed).toContain('按结果筛选')
-  expect(allowed).toContain('command.write')
-  expect(allowed).toContain('blocked_interlock')
+  expect(allowed).toContain('全部动作')
+  expect(allowed).toContain('全部结果')
+  expect(allowed).toContain('控制写点')
+  expect(allowed).toContain('联锁拦截')
+  expect(allowed).toContain('操作人')
+  expect(allowed).toContain('点位编号')
+  // 枚举键只保留为筛选项的 value，绝不作为可见文案出现。
+  expect(allowed).toContain('value="command.write"')
+  expect(allowed).not.toContain('>command.write<')
+  expect(allowed).not.toContain('>blocked_interlock<')
+  expect(allowed).not.toContain('控制写点 · command.write')
+  expect(allowed).not.toContain('actor')
+  expect(allowed).not.toContain('tagId')
 
   const denied = render(<AuditDrawer open canQuery={false} onClose={noop} />)
   expect(denied).toContain('审计查询需要操作员及以上账号，请先登录。')
   expect(denied).not.toContain('按动作筛选')
-
-  // 展开行的字段由 `valueText` 统一格式化，联锁与 requestId 必须可追溯。
-  expect(entry.requestId).toBe('req-1')
 })
 
 it('renders nothing when the drawers are closed', () => {
   expect(render(<AlarmDrawer open={false} activeAlarms={[]} canAck onClose={noop} onNotify={noop} />)).toBe('')
   expect(render(<AuditDrawer open={false} canQuery onClose={noop} />)).toBe('')
+})
+
+/* ---------- 审计日志全中文化 ---------- */
+
+const blockedEntry: AuditEntry = {
+  tsMs: 1_700_000_000_000, actor: 'zhang.gong', role: 'operator', clientIp: '::1',
+  action: 'command.write', tagId: 'qf1.open', requestId: 'req-1', result: 'blocked_interlock',
+  oldValue: false, newValue: true, interlockTag: 'qf1.lock', interlockValue: true, interlockQuality: 'good',
+  screenId: 'main-power', nodeId: 'N1', reason: "Interlock 'qf1.lock' is active or unavailable.",
+  code: 'BLOCKED_INTERLOCK',
+}
+
+describe('audit localization', () => {
+  it('maps every audit action and result written by the backend', () => {
+    // 键集必须与 backend 写入的枚举完全一致：少一项就会漏翻，多一项就是臆造。
+    expect(Object.keys(AUDIT_ACTION_LABEL)).toEqual([
+      'command.write', 'alarm.ack', 'auth.login', 'auth.logout', 'screen.save', 'tags.save', 'ai.apply',
+    ])
+    expect(Object.values(AUDIT_ACTION_LABEL)).toEqual([
+      '控制写点', '报警确认', '登录', '注销', '画面保存', '点表保存', 'AI 应用',
+    ])
+    expect(Object.keys(AUDIT_RESULT_LABEL)).toEqual([
+      'ok', 'blocked_interlock', 'rejected_auth', 'rejected_stale_binding', 'rejected_validation',
+      'driver_error', 'audit_error',
+    ])
+    expect(Object.values(AUDIT_RESULT_LABEL)).toEqual([
+      '成功', '联锁拦截', '鉴权拒绝', '绑定过期', '校验失败', '驱动错误', '审计写入失败',
+    ])
+    for (const [key, label] of Object.entries(AUDIT_ACTION_LABEL)) {
+      expect(auditActionLabel(key)).toBe(label)
+    }
+    for (const [key, label] of Object.entries(AUDIT_RESULT_LABEL)) {
+      expect(auditResultLabel(key)).toBe(label)
+    }
+  })
+
+  it('maps every backend rejection code and quality code', () => {
+    expect(Object.keys(AUDIT_CODE_LABEL)).toEqual([
+      'AUTH_REQUIRED', 'FORBIDDEN', 'INVALID_COMMAND', 'STALE_NODE_BINDING', 'UNKNOWN_TAG',
+      'AMBIGUOUS_TAG', 'READ_ONLY', 'CONFIRMATION_REQUIRED', 'INVALID_VALUE', 'BLOCKED_INTERLOCK',
+      'DRIVER_UNAVAILABLE', 'DRIVER_ERROR', 'AUDIT_WRITE_FAILED',
+    ])
+    for (const [key, label] of Object.entries(AUDIT_CODE_LABEL)) {
+      expect(auditCodeLabel(key)).toBe(label)
+    }
+    expect(qualityLabel('good')).toBe('正常')
+    expect(qualityLabel('simulated')).toBe('仿真')
+    expect(qualityLabel('bad')).toBe('坏质量')
+    expect(qualityLabel('uncertain')).toBe('不确定')
+    expect(qualityLabel(null)).toBe('—')
+  })
+
+  it('never leaves an unknown enum bare', () => {
+    expect(auditActionLabel('report.export')).toBe('未知动作（report.export）')
+    expect(auditResultLabel('timed_out')).toBe('未知结果（timed_out）')
+    expect(auditCodeLabel('GATEWAY_TIMEOUT')).toBe('未知错误码（GATEWAY_TIMEOUT）')
+    expect(qualityLabel('stale')).toBe('未知质量（stale）')
+    expect(auditRoleLabel('auditor')).toBe('未知角色（auditor）')
+    expect(auditActionLabel('')).toBe('—')
+    expect(auditActionLabel(null)).toBe('—')
+  })
+
+  it('translates reasons, values, roles, sources and client addresses', () => {
+    // reason 的三种真实形态：保存动作名、报警编号、后端英文提示。
+    expect(auditReasonText('screen.save')).toBe('画面保存')
+    expect(auditReasonText('Alarm 12')).toBe('报警 #12')
+    expect(auditReasonText('The target tag is read-only.')).toBe('目标点位为只读，不允许写入。')
+    expect(auditReasonText('Expected a non-null float64 value.')).toBe('数值类型应为 64 位浮点数，且不能为空。')
+    expect(auditReasonText("Interlock 'qf1.lock' is active or unavailable."))
+      .toBe('联锁点位「qf1.lock」已动作或不可用。')
+    // 操作人手填的原因原样保留，不能被改写或丢弃。
+    expect(auditReasonText('检修后复归')).toBe('检修后复归')
+    expect(auditReasonText(null)).toBe('—')
+
+    expect(auditValueText(true)).toBe('是')
+    expect(auditValueText(false)).toBe('否')
+    // 字符串点值必须原样显示，只有 alarm.ack 的报警状态才翻译。
+    expect(auditValueText('active_unack')).toBe('active_unack')
+    expect(auditValueText('active_unack', 'alarm')).toBe('活动 · 未确认')
+    expect(auditValueText('ok')).toBe('ok')
+    expect(auditValueText('ok', 'alarm')).toBe('成功')
+    expect(auditValueText(12.5)).toBe('12.5')
+    expect(auditValueText({ a: 1 })).toBe('{"a":1}')
+    expect(auditValueText(null)).toBe('—')
+
+    expect(auditRoleLabel('operator')).toBe('操作员')
+    expect(auditRoleLabel('anonymous')).toBe('匿名')
+    expect(auditRoleLabel('')).toBe('—')
+
+    expect(auditClientText('')).toBe('未知来源')
+    expect(auditClientText('::1')).toBe('本机（::1）')
+    expect(auditClientText('10.2.3.4')).toBe('10.2.3.4')
+
+    expect(auditSourceOf('ai.apply')).toBe('ai')
+    expect(auditSourceOf('command.write')).toBe('manual')
+    expect(auditSourceOf('report.export')).toBe('unknown')
+    expect(auditSourceLabel('ai')).toBe('AI 提案')
+    expect(auditSourceLabel('simulator')).toBe('仿真数据源')
+    expect(auditSourceLabel('unknown')).toBe('来源未记录')
+    expect(auditSourceLabel('report.export')).toBe('其他来源（report.export）')
+  })
+
+  it('renders the expanded detail with Chinese field labels and Chinese values', () => {
+    const markup = render(<AuditDetail entry={blockedEntry} />)
+
+    for (const label of [
+      '操作人', '角色', '请求编号', '来源地址', '操作来源', '变更前', '变更后',
+      '联锁点位', '联锁值', '画面', '节点', '原因', '错误码',
+    ]) {
+      expect(markup).toContain(`<dt>${label}</dt>`)
+    }
+    // 英文技术字段名一律不得作为标签出现。
+    for (const field of [
+      'requestId', 'clientIp', 'oldValue', 'newValue', 'interlockTag', 'interlockValue', 'screenId', 'nodeId',
+      '<dt>actor</dt>', '<dt>role</dt>', '<dt>reason</dt>', '<dt>code</dt>',
+    ]) {
+      expect(markup).not.toContain(field)
+    }
+
+    expect(markup).toContain('zhang.gong')
+    expect(markup).toContain('<dd>操作员</dd>')
+    expect(markup).toContain('req-1')
+    expect(markup).toContain('本机（::1）')
+    expect(markup).toContain('人工操作')
+    expect(markup).toContain('<dd class="hmi-audit-row__mono">否</dd>') // 变更前布尔值
+    expect(markup).toContain('<dd class="hmi-audit-row__mono tabular-nums">是 · 正常</dd>') // 联锁值 + 质量
+    expect(markup).toContain('main-power')
+    expect(markup).toContain('N1')
+    expect(markup).toContain('联锁点位「qf1.lock」已动作或不可用。')
+    expect(markup).toContain('联锁条件未满足')
+    // 原始错误码只保留在 title 中供排查，不作为可见文本裸露。
+    expect(markup).not.toContain('>BLOCKED_INTERLOCK<')
+    expect(markup).toContain('title="BLOCKED_INTERLOCK"')
+  })
+
+  it('renders the summary row in Chinese and keeps raw keys only as tooltips', () => {
+    const open = render(<AuditRow entry={blockedEntry} open onToggle={noop} />)
+    expect(open).toContain('控制写点')
+    expect(open).toContain('联锁拦截')
+    expect(open).toContain('操作员')
+    expect(open).toContain('zhang.gong')
+    expect(open).toContain('qf1.open')
+    expect(open).toContain('title="command.write"')
+    expect(open).toContain('title="blocked_interlock"')
+    expect(open).not.toContain('>command.write<')
+    expect(open).not.toContain('>blocked_interlock<')
+    expect(open).not.toContain('>operator<')
+    expect(open).toContain('请求编号')
+
+    expect(render(<AuditRow entry={blockedEntry} open={false} onToggle={noop} />)).not.toContain('请求编号')
+  })
+
+  it('labels AI-applied saves as AI 提案 and hides empty optional fields', () => {
+    const aiEntry: AuditEntry = {
+      ...blockedEntry, action: 'ai.apply', reason: 'screen.save', interlockTag: null,
+      interlockValue: null, interlockQuality: null, code: null,
+    }
+    const markup = render(<AuditRow entry={aiEntry} open onToggle={noop} />)
+    expect(markup).toContain('AI 应用')
+    expect(markup).toContain('AI 提案')
+    expect(markup).toContain('画面保存') // reason 里的动作名同样翻译
+    expect(markup).not.toContain('联锁点位')
+    expect(markup).not.toContain('错误码')
+  })
+})
+
+/* ---------- Gate G-P3-1 回归（WP-3A 修复项） ---------- */
+
+describe('gate G-P3-1 regressions', () => {
+  // 后端 `tag.DataType` 的完整取值域，中文类型名必须逐项对应。
+  const typeCases: ReadonlyArray<[string, string]> = [
+    ['bool', '布尔值'],
+    ['int16', '16 位整数'],
+    ['int32', '32 位整数'],
+    ['uint16', '无符号 16 位整数'],
+    ['uint32', '无符号 32 位整数'],
+    ['float32', '32 位浮点数'],
+    ['float64', '64 位浮点数'],
+    ['string', '字符串'],
+  ]
+
+  it('P1-1 keeps string tag values literal and translates only alarm values', () => {
+    expect(auditValueText('ok')).toBe('ok')
+    expect(auditValueText('active_ack')).toBe('active_ack')
+    expect(auditValueText('ok', 'alarm')).toBe('成功')
+    expect(auditValueText('active_ack', 'alarm')).toBe('活动 · 已确认')
+    expect(auditValueText(true)).toBe('是')
+    expect(auditValueText(false)).toBe('否')
+
+    const writeEntry: AuditEntry = {
+      ...blockedEntry, oldValue: 'ok', newValue: 'active_ack', interlockTag: null,
+      interlockValue: null, interlockQuality: null, reason: null, code: null,
+    }
+    const writeMarkup = render(<AuditDetail entry={writeEntry} />)
+    expect(writeMarkup).toContain('>ok<')
+    expect(writeMarkup).toContain('>active_ack<')
+    expect(writeMarkup).not.toContain('成功')
+    expect(writeMarkup).not.toContain('活动 · 已确认')
+
+    const ackEntry: AuditEntry = {
+      ...blockedEntry, action: 'alarm.ack', oldValue: 'active_unack', newValue: 'active_ack',
+      interlockTag: null, interlockValue: null, interlockQuality: null, reason: 'Alarm 12', code: null,
+    }
+    const ackMarkup = render(<AuditDetail entry={ackEntry} />)
+    expect(ackMarkup).toContain('活动 · 未确认')
+    expect(ackMarkup).toContain('活动 · 已确认')
+    expect(ackMarkup).toContain('报警 #12')
+  })
+
+  it('P1-2 localizes the known backend reason shapes with Chinese type names', () => {
+    expect(auditReasonText('Expected a JSON object.')).toBe('指令报文必须是 JSON 对象。')
+    for (const [type, label] of typeCases) {
+      expect(auditReasonText(`Expected a non-null ${type} value.`))
+        .toBe(`数值类型应为 ${label}，且不能为空。`)
+      expect(auditReasonText(`Expected a non-null ${type} value.`, 'INVALID_VALUE'))
+        .toBe(`数值类型应为 ${label}，且不能为空。`)
+    }
+  })
+
+  it('P1-2 classifies unmatched backend reasons by error code and preserves operator text', () => {
+    const driver = 'Access to the path tags.json is denied.'
+    expect(auditReasonText(driver, 'DRIVER_ERROR')).toBe(`驱动写入异常：${driver}`)
+    expect(auditReasonText('Unexpected serialization fault', 'INVALID_COMMAND'))
+      .toBe('指令报文不合法：Unexpected serialization fault')
+    expect(auditReasonText('Unexpected serialization fault', 'INVALID_VALUE'))
+      .toBe('数值类型不匹配：Unexpected serialization fault')
+    expect(auditReasonText('Unexpected serialization fault', 'AUDIT_WRITE_FAILED'))
+      .toBe('Unexpected serialization fault')
+    const json = 'The JSON value could not be converted to Hmi.Runtime.WriteCommand.'
+    expect(auditReasonText(json, 'INVALID_COMMAND')).toBe(`指令报文解析失败：${json}`)
+    // 无错误码的自由文本必须原样保留，不得加前缀。
+    expect(auditReasonText('检修后复归')).toBe('检修后复归')
+    expect(auditReasonText('检修后复归', null)).toBe('检修后复归')
+  })
+
+  it('P1-2 exposes the raw reason in the detail tooltip', () => {
+    const raw = 'The JSON value could not be converted to System.Boolean.'
+    const entry: AuditEntry = { ...blockedEntry, reason: raw, code: 'INVALID_COMMAND' }
+    const markup = render(<AuditDetail entry={entry} />)
+    expect(markup).toContain(`title="${raw}"`)
+    expect(markup).toContain('指令报文解析失败')
+    expect(markup).not.toContain('>The JSON value could not be converted')
+  })
+
+  it('P1-3 never resolves label lookups through the object prototype', () => {
+    const keys = ['constructor', '__proto__', 'toString']
+    const lookups: ReadonlyArray<[string, (key: string) => string]> = [
+      ['roleLabel', (key) => roleLabel(key)],
+      ['auditRoleLabel', (key) => auditRoleLabel(key)],
+      ['auditActionLabel', (key) => auditActionLabel(key)],
+      ['auditResultLabel', (key) => auditResultLabel(key)],
+      ['auditCodeLabel', (key) => auditCodeLabel(key)],
+      ['qualityLabel', (key) => qualityLabel(key)],
+      ['auditSourceLabel', (key) => auditSourceLabel(key)],
+      ['auditReasonText', (key) => auditReasonText(key)],
+      ['auditValueText/alarm', (key) => auditValueText(key, 'alarm')],
+    ]
+    for (const [name, lookup] of lookups) {
+      for (const key of keys) {
+        const text = lookup(key)
+        expect(typeof text, `${name}(${key})`).toBe('string')
+        expect(text, `${name}(${key})`).not.toBe(key)
+        expect(/[\u4e00-\u9fff]/.test(text), `${name}(${key}) => ${text}`).toBe(true)
+      }
+    }
+    // 点位值是合法字符串时原样显示，`constructor`/`__proto__` 不能被当成原型键改写。
+    for (const key of keys) expect(auditValueText(key), `auditValueText/tag(${key})`).toBe(key)
+    // 非原型属性的未知角色同样中文兜底，不裸露原始角色名。
+    expect(roleLabel('auditor')).toBe('未知角色（auditor）')
+    expect(roleLabel('')).toBe('未登录')
+  })
+
+  it('P2-1 reports unknown sources as unrecorded and normalizes anonymous actors', () => {
+    expect(auditSourceOf('report.export')).toBe('unknown')
+    expect(auditSourceLabel(auditSourceOf('report.export'))).toBe('来源未记录')
+    expect(auditSourceOf('ai.apply')).toBe('ai')
+    expect(auditSourceOf('screen.save')).toBe('manual')
+
+    expect(auditActorText('anonymous', 'anonymous')).toBe('匿名')
+    expect(auditActorText('zhang.gong', 'operator')).toBe('zhang.gong')
+    expect(auditActorText('anonymous', 'operator')).toBe('anonymous')
+    expect(auditActorText('', 'anonymous')).toBe('—')
+    expect(auditActorText(null, null)).toBe('—')
+
+    const anon: AuditEntry = { ...blockedEntry, actor: 'anonymous', role: 'anonymous' }
+    expect(render(<AuditRow entry={anon} open={false} onToggle={noop} />))
+      .toContain('<span class="hmi-audit-row__actor">匿名</span>')
+    expect(render(<AuditDetail entry={anon} />)).toContain('<dd>匿名</dd>')
+
+    const unknownSource: AuditEntry = { ...blockedEntry, action: 'report.export' }
+    expect(render(<AuditDetail entry={unknownSource} />)).toContain('来源未记录')
+  })
+
+  it('P2-2 keeps audit_error out of the result filter but displayable', () => {
+    expect(AUDIT_RESULT_OPTIONS.map((option) => option.value)).not.toContain('audit_error')
+    expect(AUDIT_RESULT_LABEL.audit_error).toBe('审计写入失败')
+    expect(auditResultLabel('audit_error')).toBe('审计写入失败')
+
+    const markup = render(<AuditDrawer open canQuery onClose={noop} />)
+    expect(markup).not.toContain('value="audit_error"')
+    // 筛选仍提交原始枚举值，AuditQuery 契约不变。
+    expect(markup).toContain('value="blocked_interlock"')
+    expect(markup).toContain('value="command.write"')
+  })
 })

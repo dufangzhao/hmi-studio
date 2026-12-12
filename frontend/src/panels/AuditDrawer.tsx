@@ -3,8 +3,9 @@ import type { AuditEntry, AuditQuery } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { IconChevron, IconClose, IconRefresh, IconSearch } from '../app/icons'
 import {
-  AUDIT_ACTION_OPTIONS, AUDIT_RESULT_LABEL, AUDIT_RESULT_OPTIONS, auditResultTone,
-  formatDateTime, valueText,
+  AUDIT_ACTION_OPTIONS, AUDIT_RESULT_OPTIONS, auditActionLabel, auditActorText, auditClientText,
+  auditCodeLabel, auditReasonText, auditResultLabel, auditResultTone, auditRoleLabel, auditSourceLabel,
+  auditSourceOf, auditValueText, formatDateTime, qualityLabel,
 } from './format'
 import './panels.css'
 
@@ -141,7 +142,7 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
                 <label className="hmi-search">
                   <IconSearch size={13} />
                   <input
-                    type="search" value={filters.actor} placeholder="操作人 actor"
+                    type="search" value={filters.actor} placeholder="操作人"
                     onChange={(event) => setFilters((current) => ({ ...current, actor: event.target.value }))}
                     onKeyDown={(event) => { if (event.key === 'Enter') applyFilters() }}
                   />
@@ -149,7 +150,7 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
                 <label className="hmi-search">
                   <IconSearch size={13} />
                   <input
-                    type="search" value={filters.tagId} placeholder="点位 tagId"
+                    type="search" value={filters.tagId} placeholder="点位编号"
                     onChange={(event) => setFilters((current) => ({ ...current, tagId: event.target.value }))}
                     onKeyDown={(event) => { if (event.key === 'Enter') applyFilters() }}
                   />
@@ -161,7 +162,7 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
                 >
                   <option value="">全部动作</option>
                   {AUDIT_ACTION_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label} · {option.value}</option>
+                    <option key={option.value} value={option.value}>{option.label}</option>
                   ))}
                 </select>
                 <select
@@ -191,61 +192,11 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
                 : null}
               {items.map((entry) => {
                 const key = `${entry.tsMs}-${entry.requestId}`
-                const isOpen = expanded.has(key)
-                const tone = auditResultTone(entry.result)
                 return (
-                  <article key={key} className="hmi-audit-row" data-tone={tone}>
-                    <button
-                      type="button" className="hmi-audit-row__summary"
-                      aria-expanded={isOpen}
-                      onClick={() => toggle(key)}
-                    >
-                      <span className="hmi-audit-row__caret" data-open={isOpen} aria-hidden="true">
-                        <IconChevron size={11} />
-                      </span>
-                      <span className="hmi-audit-row__time tabular-nums">{formatDateTime(entry.tsMs)}</span>
-                      <span className="hmi-audit-row__actor">{entry.actor || '—'}</span>
-                      <span className="hmi-badge hmi-badge--micro">{entry.role || '—'}</span>
-                      <span className="hmi-audit-row__action">{entry.action}</span>
-                      <span className="hmi-audit-row__tag tabular-nums" title={entry.tagId}>
-                        {entry.tagId || '—'}
-                      </span>
-                      <span className="hmi-audit-row__result" data-tone={tone}>
-                        {AUDIT_RESULT_LABEL[entry.result] ?? entry.result}
-                      </span>
-                    </button>
-                    {isOpen
-                      ? (
-                        <div className="hmi-audit-row__detail">
-                          <dl className="hmi-kv">
-                            <dt>requestId</dt>
-                            <dd className="tabular-nums hmi-audit-row__mono">{entry.requestId || '—'}</dd>
-                            <dt>clientIp</dt>
-                            <dd className="tabular-nums">{entry.clientIp || '—'}</dd>
-                            <dt>oldValue</dt>
-                            <dd className="hmi-audit-row__mono">{valueText(entry.oldValue)}</dd>
-                            <dt>newValue</dt>
-                            <dd className="hmi-audit-row__mono">{valueText(entry.newValue)}</dd>
-                            {entry.interlockTag
-                              ? (
-                                <>
-                                  <dt>interlock</dt>
-                                  <dd className="hmi-audit-row__mono tabular-nums">
-                                    {entry.interlockTag} = {valueText(entry.interlockValue)}
-                                    {entry.interlockQuality ? ` (${entry.interlockQuality})` : ''}
-                                  </dd>
-                                </>
-                              )
-                              : null}
-                            {entry.screenId ? (<><dt>screenId</dt><dd className="hmi-audit-row__mono">{entry.screenId}</dd></>) : null}
-                            {entry.nodeId ? (<><dt>nodeId</dt><dd className="hmi-audit-row__mono">{entry.nodeId}</dd></>) : null}
-                            {entry.reason ? (<><dt>reason</dt><dd className="hmi-audit-row__mono">{entry.reason}</dd></>) : null}
-                            {entry.code ? (<><dt>code</dt><dd className="hmi-audit-row__mono">{entry.code}</dd></>) : null}
-                          </dl>
-                        </div>
-                      )
-                      : null}
-                  </article>
+                  <AuditRow
+                    key={key} entry={entry} open={expanded.has(key)}
+                    onToggle={() => toggle(key)}
+                  />
                 )
               })}
             </div>
@@ -270,6 +221,95 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
           </>
         )}
     </aside>
+  )
+}
+
+export interface AuditRowProps {
+  entry: AuditEntry
+  open: boolean
+  onToggle: () => void
+}
+
+/** 单条审计记录：摘要行 + 可展开详情，两级都用中文标签与中文取值。 */
+export function AuditRow({ entry, open, onToggle }: AuditRowProps) {
+  const tone = auditResultTone(entry.result)
+  return (
+    <article className="hmi-audit-row" data-tone={tone}>
+      <button
+        type="button" className="hmi-audit-row__summary"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <span className="hmi-audit-row__caret" data-open={open} aria-hidden="true">
+          <IconChevron size={11} />
+        </span>
+        <span className="hmi-audit-row__time tabular-nums">{formatDateTime(entry.tsMs)}</span>
+        <span className="hmi-audit-row__actor">{auditActorText(entry.actor, entry.role)}</span>
+        <span className="hmi-badge hmi-badge--micro">{auditRoleLabel(entry.role)}</span>
+        <span className="hmi-audit-row__action" title={entry.action}>{auditActionLabel(entry.action)}</span>
+        <span className="hmi-audit-row__tag tabular-nums" title={entry.tagId}>
+          {entry.tagId || '—'}
+        </span>
+        <span className="hmi-audit-row__result" data-tone={tone} title={entry.result}>
+          {auditResultLabel(entry.result)}
+        </span>
+      </button>
+      {open ? <AuditDetail entry={entry} /> : null}
+    </article>
+  )
+}
+
+/** 展开详情：字段名、枚举值、布尔值与质量码全部中文化。 */
+export function AuditDetail({ entry }: { entry: AuditEntry }) {
+  // 只有报警确认的 old/newValue 是报警状态枚举；其余动作的值都是原始点位值。
+  const valueKind = entry.action === 'alarm.ack' ? 'alarm' : 'tag'
+  return (
+    <div className="hmi-audit-row__detail">
+      <dl className="hmi-kv">
+        <dt>操作人</dt>
+        <dd>{auditActorText(entry.actor, entry.role)}</dd>
+        <dt>角色</dt>
+        <dd>{auditRoleLabel(entry.role)}</dd>
+        <dt>请求编号</dt>
+        <dd className="tabular-nums hmi-audit-row__mono">{entry.requestId || '—'}</dd>
+        <dt>来源地址</dt>
+        <dd className="tabular-nums">{auditClientText(entry.clientIp)}</dd>
+        <dt>操作来源</dt>
+        <dd>{auditSourceLabel(auditSourceOf(entry.action))}</dd>
+        <dt>变更前</dt>
+        <dd className="hmi-audit-row__mono">{auditValueText(entry.oldValue, valueKind)}</dd>
+        <dt>变更后</dt>
+        <dd className="hmi-audit-row__mono">{auditValueText(entry.newValue, valueKind)}</dd>
+        {entry.interlockTag
+          ? (
+            <>
+              <dt>联锁点位</dt>
+              <dd className="hmi-audit-row__mono tabular-nums">{entry.interlockTag}</dd>
+              <dt>联锁值</dt>
+              <dd className="hmi-audit-row__mono tabular-nums">
+                {auditValueText(entry.interlockValue)}
+                {entry.interlockQuality ? ` · ${qualityLabel(entry.interlockQuality)}` : ''}
+              </dd>
+            </>
+          )
+          : null}
+        {entry.screenId ? (<><dt>画面</dt><dd className="hmi-audit-row__mono">{entry.screenId}</dd></>) : null}
+        {entry.nodeId ? (<><dt>节点</dt><dd className="hmi-audit-row__mono">{entry.nodeId}</dd></>) : null}
+        {entry.reason
+          ? (
+            <>
+              <dt>原因</dt>
+              <dd className="hmi-audit-row__mono" title={entry.reason}>
+                {auditReasonText(entry.reason, entry.code)}
+              </dd>
+            </>
+          )
+          : null}
+        {entry.code
+          ? (<><dt>错误码</dt><dd className="hmi-audit-row__mono" title={entry.code}>{auditCodeLabel(entry.code)}</dd></>)
+          : null}
+      </dl>
+    </div>
   )
 }
 
