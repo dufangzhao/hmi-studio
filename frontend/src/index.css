@@ -2,12 +2,35 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
   margin: 0;
   background: var(--hmi-bg-shell);
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-sans);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--hmi-accent) 22%, transparent);
+}
+
+:where(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 1px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--hmi-scrollbar) transparent;
 }
 
 .tabular-nums {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { AiConfigUpdate, AiConfigView, AiConnectionResult } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { IconCheck, IconClose, IconError, IconRefresh, IconWarning } from '../app/icons'
@@ -27,6 +28,61 @@ interface FormState {
 const EMPTY_FORM: FormState = {
   baseUrl: '', apiKey: '', model: '', temperature: '0.2',
   maxToolSteps: '8', timeoutSec: '60', clearApiKey: false,
+}
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+function focusableElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) =>
+    !element.hasAttribute('disabled') &&
+    element.getAttribute('aria-hidden') !== 'true' &&
+    element.getClientRects().length > 0 &&
+    !element.closest('[inert]'))
+}
+
+function focusFirst(dialog: HTMLDialogElement): void {
+  const first = focusableElements(dialog)[0]
+  if (first) first.focus({ preventScroll: true })
+  else dialog.focus({ preventScroll: true })
+}
+
+/**
+ * 原生 `dialog` 的焦点循环兜底：首项反向 Tab → 末项，末项正向 Tab → 首项。
+ *
+ * Chrome 的模态 `dialog` 本身已经会循环焦点；这里显式处理“焦点落在 dialog 本体/外部”
+ * 以及控件在保存期间被禁用后焦点丢失的情况，保证键盘操作不会落到背景。
+ */
+function cycleDialogTab(event: ReactKeyboardEvent<HTMLDialogElement>): void {
+  if (event.key !== 'Tab') return
+  const dialog = event.currentTarget
+  const items = focusableElements(dialog)
+  if (items.length === 0) {
+    event.preventDefault()
+    dialog.focus({ preventScroll: true })
+    return
+  }
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = typeof document === 'undefined' ? null : document.activeElement
+  const outside = !active || active === dialog || !dialog.contains(active)
+  if (event.shiftKey) {
+    if (outside || active === first) {
+      event.preventDefault()
+      last.focus({ preventScroll: true })
+    }
+    return
+  }
+  if (outside || active === last) {
+    event.preventDefault()
+    first.focus({ preventScroll: true })
+  }
 }
 
 function formFromConfig(config: AiConfigView | null | undefined): FormState {
@@ -81,6 +137,20 @@ export function AiSettingsModal({
   const [error, setError] = useState<string | null>(null)
   const configRead = useRef<AbortController | null>(null)
   const operation = useRef<AbortController | null>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const initialFocusRef = useRef<HTMLInputElement>(null)
+  const focusBeforeOpen = useRef<HTMLElement | null>(null)
+  const wasOpen = useRef(false)
+  const closing = useRef(false)
+
+  // 在首次 `open` 渲染时（DOM 提交与 autoFocus 之前）记录打开按钮：
+  // 此时焦点仍在触发按钮上，之后 `showModal()` 会把焦点移入窗口。
+  if (open && !wasOpen.current && typeof document !== 'undefined') {
+    const active = document.activeElement
+    focusBeforeOpen.current = active && active !== document.body &&
+      typeof (active as HTMLElement).focus === 'function' ? active as HTMLElement : null
+  }
+  wasOpen.current = open
 
   const abortRequests = useCallback(() => {
     configRead.current?.abort()
@@ -129,17 +199,66 @@ export function AiSettingsModal({
     onClose()
   }, [abortRequests, onClose])
 
-  useEffect(() => {
+  // 原生模态：`showModal()` 把窗口放进 top layer，键盘焦点与指针都无法落到背景；
+  // 关闭时优先回到打开按钮，按钮已卸载则退到仍可用的设置入口（不再误发聊天）。
+  useLayoutEffect(() => {
     if (!open) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        close()
-      }
+    const dialog = dialogRef.current
+    if (!dialog) return
+    closing.current = false
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal()
+    } else {
+      // 旧浏览器安全回退：至少保持遮罩与手动焦点循环，不阻断配置保存。
+      dialog.setAttribute('open', '')
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, close])
+    const initial = initialFocusRef.current
+    if (initial && !initial.disabled) initial.focus({ preventScroll: true })
+    else focusFirst(dialog)
+    return () => {
+      closing.current = true
+      if (dialog.open) {
+        if (typeof dialog.close === 'function') dialog.close()
+        else dialog.removeAttribute('open')
+      }
+      if (typeof document === 'undefined') return
+      const target = focusBeforeOpen.current
+      focusBeforeOpen.current = null
+      if (target?.isConnected && !dialog.contains(target) && !target.hasAttribute('disabled') &&
+        !target.closest('[inert]')) {
+        target.focus({ preventScroll: true })
+        return
+      }
+      const fallback = document.querySelector<HTMLElement>('[data-ai-settings-trigger]:not([disabled])')
+      if (fallback?.isConnected) fallback.focus({ preventScroll: true })
+    }
+  }, [open])
+
+  // 任何把焦点移到 dialog 之外的 `focus()` 都立即拉回窗口内（含脚本触发的旧事件）。
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return
+    const onFocusIn = (event: FocusEvent) => {
+      if (closing.current) return
+      const dialog = dialogRef.current
+      if (!dialog?.open) return
+      const target = event.target as Node | null
+      if (target && (target === dialog || dialog.contains(target))) return
+      focusFirst(dialog)
+    }
+    document.addEventListener('focusin', onFocusIn, true)
+    return () => document.removeEventListener('focusin', onFocusIn, true)
+  }, [open])
+
+  // 保存/读取导致当前控件被禁用时，浏览器会把焦点退回 body；重新落到窗口内。
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return
+    const dialog = dialogRef.current
+    if (!dialog?.open || closing.current) return
+    const active = document.activeElement as HTMLElement | null
+    const inside = Boolean(active && active !== dialog && dialog.contains(active) &&
+      !active.hasAttribute('disabled'))
+    if (!inside) focusFirst(dialog)
+  }, [loading, open, saving, testing])
 
   const hasSavedKey = config?.hasApiKey === true && !form.clearApiKey
   // 换主机后后端不会向新端点复用旧密钥：必须在此显式提醒，否则用户会以为密钥仍然生效。
@@ -229,14 +348,27 @@ export function AiSettingsModal({
   if (!open) return null
 
   return (
-    <div
-      className="hmi-modal-backdrop" role="presentation"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) close() }}
+    <dialog
+      ref={dialogRef}
+      className="hmi-dialog hmi-ai-settings"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="hmi-ai-settings-title"
+      aria-describedby="hmi-ai-settings-hint"
+      tabIndex={-1}
+      onCancel={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      }}
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return
+        // 阻止遮罩按下时浏览器把焦点移出窗口，否则关闭后的焦点恢复会被覆盖。
+        event.preventDefault()
+        close()
+      }}
+      onKeyDown={cycleDialogTab}
     >
-      <div
-        className="hmi-dialog hmi-ai-settings" role="dialog" aria-modal="true"
-        aria-labelledby="hmi-ai-settings-title"
-      >
         <header className="hmi-dialog__head">
           <span className="hmi-dialog__title" id="hmi-ai-settings-title">AI 模型配置</span>
           <span className="hmi-dialog__sub">OpenAI 兼容接口 · 密钥仅存于服务端</span>
@@ -252,10 +384,12 @@ export function AiSettingsModal({
           <label className="hmi-form__row">
             <span className="hmi-form__label">接口地址（baseUrl）</span>
             <input
+              ref={initialFocusRef}
               className="hmi-input hmi-input--code"
               value={form.baseUrl}
               spellCheck={false}
               autoComplete="off"
+              autoFocus
               placeholder="https://api.openai.com/v1"
               disabled={saving}
               onChange={(event) => patch({ baseUrl: event.target.value })}
@@ -343,7 +477,7 @@ export function AiSettingsModal({
             </label>
           </div>
 
-          <p className="hmi-form__hint">
+          <p className="hmi-form__hint" id="hmi-ai-settings-hint">
             密钥保存在后端 <code>.hmi-runtime/ai-config.json</code>，不进入工程目录、不写入浏览器
             {' '}<code>localStorage</code>；接口只回显脱敏占位。所有请求由后端代理转发，浏览器不直连模型服务。
           </p>
@@ -387,8 +521,7 @@ export function AiSettingsModal({
             {saving ? '保存中…' : '保存配置'}
           </button>
         </footer>
-      </div>
-    </div>
+    </dialog>
   )
 }
 

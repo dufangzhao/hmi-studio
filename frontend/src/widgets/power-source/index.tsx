@@ -24,6 +24,7 @@ export default function PowerSource({ props, values, topology }: WidgetRenderPro
         role="img" aria-hidden="true" focusable="false"
       >
         <circle
+          className="hmi-power-source-body"
           cx={32} cy={20} r={13} stroke={color} strokeWidth={2.5}
           fill={active === true
             ? 'color-mix(in srgb, var(--hmi-energized) 12%, transparent)'

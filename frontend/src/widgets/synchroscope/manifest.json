@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "1.0",
+  "id": "synchroscope",
+  "version": "1.0.0",
+  "name": "同期表",
+  "category": "display",
+  "renderKind": "svg",
+  "defaultSize": { "width": 220, "height": 220 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "同期" },
+    "voltageTolerance": { "type": "number", "title": "压差允许值", "default": 5 },
+    "frequencyTolerance": { "type": "number", "title": "频差允许值", "default": 0.2 },
+    "phaseTolerance": { "type": "number", "title": "相差允许值（°）", "default": 10 },
+    "showReadings": { "type": "boolean", "title": "显示压差/频差/相差", "default": true },
+    "tone": {
+      "type": "enum",
+      "title": "语义色调",
+      "options": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+      "default": "auto"
+    },
+    "variant": {
+      "type": "enum",
+      "title": "填充风格",
+      "options": ["solid", "soft", "outline", "ghost"],
+      "default": "solid"
+    },
+    "density": {
+      "type": "enum",
+      "title": "密度",
+      "options": ["compact", "normal", "large"],
+      "default": "normal"
+    },
+    "radius": {
+      "type": "enum",
+      "title": "圆角",
+      "options": ["none", "sm", "md", "lg", "pill"],
+      "default": "md"
+    }
+  },
+  "tagSlots": {
+    "voltageDiff": {
+      "label": "电压差",
+      "dataTypes": ["float32", "float64"],
+      "direction": "read",
+      "required": true
+    },
+    "frequencyDiff": {
+      "label": "频率差",
+      "dataTypes": ["float32", "float64"],
+      "direction": "read",
+      "required": true
+    },
+    "phaseDiff": {
+      "label": "相位差",
+      "dataTypes": ["float32", "float64"],
+      "direction": "read",
+      "required": true
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"]
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-warn",
+    "--hmi-alarm-high",
+    "--hmi-unknown",
+    "--hmi-accent",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-radius-lg",
+    "--hmi-shadow-sm",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

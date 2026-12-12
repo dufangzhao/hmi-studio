@@ -3,6 +3,123 @@
   "widgets": [
     {
       "schemaVersion": "1.0",
+      "id": "analog-gauge",
+      "version": "1.0.0",
+      "name": "指针仪表",
+      "category": "display",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 168,
+        "height": 168
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "标签",
+          "default": "转速"
+        },
+        "unit": {
+          "type": "string",
+          "title": "单位",
+          "default": "rpm"
+        },
+        "min": {
+          "type": "number",
+          "title": "量程下限",
+          "default": 0
+        },
+        "max": {
+          "type": "number",
+          "title": "量程上限",
+          "default": 15
+        },
+        "decimals": {
+          "type": "number",
+          "title": "小数位",
+          "default": 1
+        },
+        "zones": {
+          "type": "array",
+          "title": "彩色分区",
+          "default": [
+            {
+              "from": 0,
+              "to": 10,
+              "color": "good"
+            },
+            {
+              "from": 10,
+              "to": 13,
+              "color": "warn"
+            },
+            {
+              "from": 13,
+              "to": 15,
+              "color": "alarm"
+            }
+          ]
+        },
+        "majorTicks": {
+          "type": "number",
+          "title": "主刻度数",
+          "default": 6
+        }
+      },
+      "tagSlots": {
+        "value": {
+          "label": "遥测值",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-high",
+        "--hmi-alarm-warn",
+        "--hmi-accent",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "breaker-qf",
       "version": "1.0.0",
       "name": "断路器 (QF)",
@@ -190,6 +307,313 @@
         "--hmi-unknown",
         "--hmi-surface",
         "--hmi-text-inverse",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "cable-head",
+      "version": "1.0.0",
+      "name": "电缆头",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 64,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "1W"
+        },
+        "spec": {
+          "type": "string",
+          "title": "电缆规格",
+          "default": "3×95mm²"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "带电状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "clock-display",
+      "version": "1.0.0",
+      "name": "时钟",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 180,
+        "height": 64
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "标签",
+          "default": "本地时间"
+        },
+        "timeZone": {
+          "type": "string",
+          "title": "时区（IANA，如 Asia/Shanghai）",
+          "default": ""
+        },
+        "showDate": {
+          "type": "boolean",
+          "title": "显示日期",
+          "default": true
+        },
+        "showSeconds": {
+          "type": "boolean",
+          "title": "显示秒",
+          "default": true
+        },
+        "hour12": {
+          "type": "boolean",
+          "title": "12 小时制",
+          "default": false
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {},
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-mono",
         "--hmi-font-sans"
       ]
     },
@@ -433,6 +857,173 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "earth-switch",
+      "version": "1.0.0",
+      "name": "接地开关 (QE)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "1QE"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "合位反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "switch",
+        "conduction": {
+          "mode": "conditional",
+          "whenSlot": "status",
+          "equals": true,
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "equipment-image",
       "version": "1.0.0",
       "name": "实物图容器",
@@ -574,6 +1165,1061 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "flow-arrow",
+      "version": "1.0.0",
+      "name": "潮流箭头",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 40,
+        "height": 64
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": ""
+        },
+        "direction": {
+          "type": "enum",
+          "title": "基准方向",
+          "options": [
+            "auto",
+            "down",
+            "up",
+            "left",
+            "right"
+          ],
+          "default": "auto"
+        },
+        "showValue": {
+          "type": "boolean",
+          "title": "显示功率读数",
+          "default": false
+        },
+        "unit": {
+          "type": "string",
+          "title": "功率单位",
+          "default": "MW"
+        },
+        "decimals": {
+          "type": "number",
+          "title": "小数位",
+          "default": 1
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": false
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "power": {
+          "label": "有功功率",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "status": {
+          "label": "带电状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "fuse",
+      "version": "1.0.0",
+      "name": "熔断器 (FU)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "1FU"
+        },
+        "rating": {
+          "type": "string",
+          "title": "额定电流",
+          "default": "63A"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "blown": {
+          "label": "熔断动作",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "switch",
+        "conduction": {
+          "mode": "conditional",
+          "whenSlot": "blown",
+          "equals": false,
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-alarm-high",
+        "--hmi-interlock-bg",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "generator",
+      "version": "1.0.0",
+      "name": "发电机 (G)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 88,
+        "height": 88
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "G1"
+        },
+        "rating": {
+          "type": "string",
+          "title": "额定功率",
+          "default": "12MW"
+        },
+        "spin": {
+          "type": "boolean",
+          "title": "并网旋转",
+          "default": true
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "并网状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "terminal"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-good",
+        "--hmi-accent",
+        "--hmi-alarm-high",
+        "--hmi-alarm-warn",
+        "--hmi-interlock-bg",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "group-frame",
+      "version": "1.0.0",
+      "name": "分组框",
+      "category": "annotation",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 320,
+        "height": 200
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "title": {
+          "type": "string",
+          "title": "标题",
+          "default": "分组标题"
+        },
+        "subtitle": {
+          "type": "string",
+          "title": "副标题",
+          "default": ""
+        },
+        "showTitle": {
+          "type": "boolean",
+          "title": "显示标题条",
+          "default": true
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {},
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ],
+        "icon": true
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "image",
+      "version": "1.0.0",
+      "name": "图片",
+      "category": "annotation",
+      "renderKind": "image-overlay",
+      "defaultSize": {
+        "width": 200,
+        "height": 140
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "src": {
+          "type": "asset",
+          "title": "图片（工程 assets 相对路径）",
+          "default": ""
+        },
+        "title": {
+          "type": "string",
+          "title": "标题",
+          "default": ""
+        },
+        "subtitle": {
+          "type": "string",
+          "title": "副标题",
+          "default": ""
+        },
+        "alt": {
+          "type": "string",
+          "title": "替代文本",
+          "default": ""
+        },
+        "fit": {
+          "type": "enum",
+          "title": "填充方式",
+          "options": [
+            "contain",
+            "cover"
+          ],
+          "default": "contain"
+        },
+        "opacity": {
+          "type": "number",
+          "title": "不透明度",
+          "default": 1
+        },
+        "darkBacking": {
+          "type": "boolean",
+          "title": "暗色主题浅底衬托",
+          "default": true
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {},
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-surface-alpha",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-sans",
+        "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "motor",
+      "version": "1.0.0",
+      "name": "电动机 (M)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 88,
+        "height": 88
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "M1"
+        },
+        "rating": {
+          "type": "string",
+          "title": "额定功率",
+          "default": "250kW"
+        },
+        "spin": {
+          "type": "boolean",
+          "title": "运行旋转",
+          "default": true
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "running": {
+          "label": "运行反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "fault": {
+          "label": "故障反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "terminal"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-good",
+        "--hmi-accent",
+        "--hmi-alarm-high",
+        "--hmi-alarm-warn",
+        "--hmi-interlock-bg",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "nav-button",
+      "version": "1.0.0",
+      "name": "画面导航",
+      "category": "control",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 120,
+        "height": 36
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "按钮文字",
+          "default": "画面导航"
+        },
+        "targetScreen": {
+          "type": "string",
+          "title": "目标画面 ID",
+          "default": ""
+        },
+        "variant": {
+          "type": "enum",
+          "title": "样式",
+          "options": [
+            "tab",
+            "ghost",
+            "primary"
+          ],
+          "default": "tab"
+        },
+        "active": {
+          "type": "boolean",
+          "title": "当前选中",
+          "default": false
+        }
+      },
+      "tagSlots": {},
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ],
+        "icon": true
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-text-inverse",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "numeric-box",
       "version": "1.0.0",
       "name": "数值框",
@@ -650,6 +2296,190 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "numeric-input",
+      "version": "1.0.0",
+      "name": "数值设定",
+      "category": "control",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 132,
+        "height": 40
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "设定名称",
+          "default": "功率设定"
+        },
+        "unit": {
+          "type": "string",
+          "title": "单位",
+          "default": "MW"
+        },
+        "min": {
+          "type": "number",
+          "title": "最小值",
+          "default": 0
+        },
+        "max": {
+          "type": "number",
+          "title": "最大值",
+          "default": 100
+        },
+        "step": {
+          "type": "number",
+          "title": "步进",
+          "default": 1
+        },
+        "decimals": {
+          "type": "number",
+          "title": "小数位",
+          "default": 1
+        },
+        "confirmText": {
+          "type": "string",
+          "title": "确认文案",
+          "default": "确认下发该设定值？"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "cmd": {
+          "label": "设定值写入",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64"
+          ],
+          "direction": "write",
+          "required": true
+        },
+        "value": {
+          "label": "当前值",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "faceplate": "command-panel",
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "power-source",
       "version": "1.0.0",
       "name": "电源点",
@@ -705,6 +2535,430 @@
         "--hmi-text-primary",
         "--hmi-font-sans",
         "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "push-button",
+      "version": "1.0.0",
+      "name": "命令按钮",
+      "category": "control",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 96,
+        "height": 36
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "按钮文字",
+          "default": "启动"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "样式",
+          "options": [
+            "primary",
+            "danger",
+            "neutral"
+          ],
+          "default": "primary"
+        },
+        "confirm": {
+          "type": "boolean",
+          "title": "上报前二次确认",
+          "default": true
+        },
+        "confirmText": {
+          "type": "string",
+          "title": "确认文案",
+          "default": "确认执行该操作？"
+        }
+      },
+      "tagSlots": {
+        "cmd": {
+          "label": "操作指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": true
+        },
+        "feedback": {
+          "label": "动作反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "faceplate": "command-panel",
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ],
+        "icon": true
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-text-inverse",
+        "--hmi-alarm-high",
+        "--hmi-deenergized",
+        "--hmi-good",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-shadow-sm",
+        "--hmi-font-sans",
+        "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "selector-switch",
+      "version": "1.0.0",
+      "name": "档位选择",
+      "category": "control",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 132,
+        "height": 36
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "标签",
+          "default": "档位选择"
+        },
+        "options": {
+          "type": "array",
+          "title": "档位",
+          "default": [
+            "远程",
+            "就地"
+          ]
+        },
+        "orientation": {
+          "type": "enum",
+          "title": "排列方向",
+          "options": [
+            "horizontal",
+            "vertical"
+          ],
+          "default": "horizontal"
+        },
+        "confirm": {
+          "type": "boolean",
+          "title": "上报前二次确认",
+          "default": true
+        }
+      },
+      "tagSlots": {
+        "position": {
+          "label": "当前档位",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "cmd": {
+          "label": "档位指令",
+          "dataTypes": [
+            "int32"
+          ],
+          "direction": "write",
+          "required": true
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "faceplate": "command-panel",
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-text-inverse",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-sans",
+        "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "state-equipment",
+      "version": "1.0.0",
+      "name": "多状态设备图",
+      "category": "equipment",
+      "renderKind": "image-overlay",
+      "defaultSize": {
+        "width": 180,
+        "height": 150
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "src0": {
+          "type": "asset",
+          "title": "状态 0 图片",
+          "default": "fameview/devices/变频(0).png"
+        },
+        "src1": {
+          "type": "asset",
+          "title": "状态 1 图片",
+          "default": "fameview/devices/变频(1).png"
+        },
+        "src2": {
+          "type": "asset",
+          "title": "状态 2 图片",
+          "default": "fameview/devices/变频(2).png"
+        },
+        "src3": {
+          "type": "asset",
+          "title": "状态 3 图片",
+          "default": ""
+        },
+        "label": {
+          "type": "string",
+          "title": "设备名称",
+          "default": "变频器"
+        },
+        "subtitle": {
+          "type": "string",
+          "title": "副标题",
+          "default": ""
+        },
+        "spin": {
+          "type": "boolean",
+          "title": "运行旋转",
+          "default": false
+        },
+        "spinSpeed": {
+          "type": "number",
+          "title": "旋转基准系数",
+          "default": 1.2
+        },
+        "fallbackText": {
+          "type": "string",
+          "title": "缺图占位",
+          "default": "设备图缺失"
+        }
+      },
+      "tagSlots": {
+        "state": {
+          "label": "状态档位",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "speed": {
+          "label": "转速",
+          "dataTypes": [
+            "float32"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "left",
+          "side": "left",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "right",
+          "side": "right",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "terminal"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-alpha",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "status-badge",
+      "version": "1.0.0",
+      "name": "状态徽标",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 96,
+        "height": 24
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "onText": {
+          "type": "string",
+          "title": "成立文案",
+          "default": "允许并网"
+        },
+        "offText": {
+          "type": "string",
+          "title": "不成立文案",
+          "default": "禁止并网"
+        },
+        "onTone": {
+          "type": "enum",
+          "title": "成立色调",
+          "options": [
+            "good",
+            "warn",
+            "alarm",
+            "accent"
+          ],
+          "default": "good"
+        },
+        "offTone": {
+          "type": "enum",
+          "title": "不成立色调",
+          "options": [
+            "good",
+            "warn",
+            "alarm",
+            "accent"
+          ],
+          "default": "alarm"
+        },
+        "blink": {
+          "type": "boolean",
+          "title": "闪烁",
+          "default": false
+        },
+        "showIcon": {
+          "type": "boolean",
+          "title": "显示图标",
+          "default": true
+        }
+      },
+      "style": {
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "tagSlots": {
+        "state": {
+          "label": "状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-high",
+        "--hmi-alarm-warn",
+        "--hmi-accent",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-font-sans"
       ]
     },
     {
@@ -778,6 +3032,27 @@
       "topology": {
         "role": "none"
       },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ]
+      },
       "themeTokens": [
         "--hmi-good",
         "--hmi-alarm-high",
@@ -789,6 +3064,523 @@
         "--hmi-text-primary",
         "--hmi-font-sans",
         "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "surge-arrester",
+      "version": "1.0.0",
+      "name": "避雷器 (F)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "1F"
+        },
+        "model": {
+          "type": "string",
+          "title": "型号",
+          "default": ""
+        },
+        "showCount": {
+          "type": "boolean",
+          "title": "显示动作计数",
+          "default": true
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "带电状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "count": {
+          "label": "动作计数",
+          "dataTypes": [
+            "uint16",
+            "uint32",
+            "int32",
+            "float32"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "terminal"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "switch-pair",
+      "version": "1.0.0",
+      "name": "分合闸组",
+      "category": "control",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 132,
+        "height": 40
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "1QF"
+        },
+        "closeText": {
+          "type": "string",
+          "title": "合闸文案",
+          "default": "合闸"
+        },
+        "openText": {
+          "type": "string",
+          "title": "分闸文案",
+          "default": "分闸"
+        },
+        "confirmText": {
+          "type": "string",
+          "title": "确认文案",
+          "default": "确认执行该分合闸指令？"
+        },
+        "showStatus": {
+          "type": "boolean",
+          "title": "显示状态",
+          "default": true
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "cmdClose": {
+          "label": "合闸指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": false
+        },
+        "cmdOpen": {
+          "label": "分闸指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": false
+        },
+        "status": {
+          "label": "分合位反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "faceplate": "command-panel",
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-accent",
+        "--hmi-text-inverse",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "synchroscope",
+      "version": "1.0.0",
+      "name": "同期表",
+      "category": "display",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 220,
+        "height": 220
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "标签",
+          "default": "同期"
+        },
+        "voltageTolerance": {
+          "type": "number",
+          "title": "压差允许值",
+          "default": 5
+        },
+        "frequencyTolerance": {
+          "type": "number",
+          "title": "频差允许值",
+          "default": 0.2
+        },
+        "phaseTolerance": {
+          "type": "number",
+          "title": "相差允许值（°）",
+          "default": 10
+        },
+        "showReadings": {
+          "type": "boolean",
+          "title": "显示压差/频差/相差",
+          "default": true
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "voltageDiff": {
+          "label": "电压差",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "frequencyDiff": {
+          "label": "频率差",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "phaseDiff": {
+          "label": "相位差",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-unknown",
+        "--hmi-accent",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
       ]
     },
     {
@@ -851,6 +3643,29 @@
       "topology": {
         "role": "none"
       },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ],
+        "icon": true
+      },
       "themeTokens": [
         "--hmi-text-primary",
         "--hmi-surface",
@@ -859,6 +3674,504 @@
         "--hmi-shadow-sm",
         "--hmi-radius-sm",
         "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "thermal-relay",
+      "version": "1.0.0",
+      "name": "热继电器",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 64,
+        "height": 64
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "FR1"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        }
+      },
+      "tagSlots": {
+        "tripped": {
+          "label": "动作",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-alarm-high",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-interlock-bg",
+        "--hmi-radius-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "toggle-switch",
+      "version": "1.0.0",
+      "name": "拨动开关",
+      "category": "control",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 120,
+        "height": 36
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "名称",
+          "default": "模式使能"
+        },
+        "onText": {
+          "type": "string",
+          "title": "开启文案",
+          "default": "开启"
+        },
+        "offText": {
+          "type": "string",
+          "title": "关闭文案",
+          "default": "关闭"
+        },
+        "confirmText": {
+          "type": "string",
+          "title": "确认文案",
+          "default": "确认切换该开关？"
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "cmd": {
+          "label": "切换指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": true
+        },
+        "state": {
+          "label": "当前状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "faceplate": "command-panel",
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-accent",
+        "--hmi-text-inverse",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "transformer-2w",
+      "version": "1.0.0",
+      "name": "双绕组变压器",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 96,
+        "height": 96
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "T01"
+        },
+        "ratio": {
+          "type": "string",
+          "title": "变比",
+          "default": "35kV/3.1kV"
+        },
+        "rating": {
+          "type": "string",
+          "title": "容量",
+          "default": ""
+        },
+        "variant": {
+          "type": "enum",
+          "title": "类型",
+          "options": [
+            "transformer",
+            "pt"
+          ],
+          "default": "transformer"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "带电状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "switch",
+        "conduction": {
+          "mode": "conditional",
+          "whenSlot": "status",
+          "equals": true,
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "trend-sparkline",
+      "version": "1.0.0",
+      "name": "迷你趋势",
+      "category": "display",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 200,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "标签",
+          "default": "有功功率"
+        },
+        "unit": {
+          "type": "string",
+          "title": "单位",
+          "default": "MW"
+        },
+        "windowMinutes": {
+          "type": "number",
+          "title": "时间窗（分钟）",
+          "default": 10
+        },
+        "decimals": {
+          "type": "number",
+          "title": "小数位",
+          "default": 1
+        },
+        "showValue": {
+          "type": "boolean",
+          "title": "显示最新读数",
+          "default": true
+        },
+        "tone": {
+          "type": "enum",
+          "title": "语义色调",
+          "options": [
+            "auto",
+            "neutral",
+            "accent",
+            "warning",
+            "alarm",
+            "success"
+          ],
+          "default": "auto"
+        },
+        "variant": {
+          "type": "enum",
+          "title": "填充风格",
+          "options": [
+            "solid",
+            "soft",
+            "outline",
+            "ghost"
+          ],
+          "default": "solid"
+        },
+        "density": {
+          "type": "enum",
+          "title": "密度",
+          "options": [
+            "compact",
+            "normal",
+            "large"
+          ],
+          "default": "normal"
+        },
+        "radius": {
+          "type": "enum",
+          "title": "圆角",
+          "options": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "pill"
+          ],
+          "default": "md"
+        }
+      },
+      "tagSlots": {
+        "value": {
+          "label": "趋势遥测",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "style": {
+        "tone": [
+          "auto",
+          "neutral",
+          "accent",
+          "warning",
+          "alarm",
+          "success"
+        ],
+        "variant": [
+          "solid",
+          "soft",
+          "outline",
+          "ghost"
+        ],
+        "density": [
+          "compact",
+          "normal",
+          "large"
+        ],
+        "radius": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "pill"
+        ]
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-warn",
+        "--hmi-alarm-high",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-radius-lg",
+        "--hmi-shadow-sm",
+        "--hmi-font-mono",
         "--hmi-font-sans"
       ]
     }

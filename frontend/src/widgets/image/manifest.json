@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.0",
+  "id": "image",
+  "version": "1.0.0",
+  "name": "图片",
+  "category": "annotation",
+  "renderKind": "image-overlay",
+  "defaultSize": { "width": 200, "height": 140 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "src": { "type": "asset", "title": "图片（工程 assets 相对路径）", "default": "" },
+    "title": { "type": "string", "title": "标题", "default": "" },
+    "subtitle": { "type": "string", "title": "副标题", "default": "" },
+    "alt": { "type": "string", "title": "替代文本", "default": "" },
+    "fit": { "type": "enum", "title": "填充方式", "options": ["contain", "cover"], "default": "contain" },
+    "opacity": { "type": "number", "title": "不透明度", "default": 1 },
+    "darkBacking": { "type": "boolean", "title": "暗色主题浅底衬托", "default": true },
+    "tone": {
+      "type": "enum",
+      "title": "语义色调",
+      "options": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+      "default": "auto"
+    },
+    "variant": {
+      "type": "enum",
+      "title": "填充风格",
+      "options": ["solid", "soft", "outline", "ghost"],
+      "default": "solid"
+    },
+    "density": {
+      "type": "enum",
+      "title": "密度",
+      "options": ["compact", "normal", "large"],
+      "default": "normal"
+    },
+    "radius": {
+      "type": "enum",
+      "title": "圆角",
+      "options": ["none", "sm", "md", "lg", "pill"],
+      "default": "md"
+    }
+  },
+  "tagSlots": {},
+  "ports": [],
+  "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"]
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-surface-alpha",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-warn",
+    "--hmi-alarm-high",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-radius-lg",
+    "--hmi-shadow-sm",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

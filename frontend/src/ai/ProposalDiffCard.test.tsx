@@ -67,10 +67,68 @@ describe('ProposalDiffCard', () => {
     expect(markup).toContain('-1 删除')
     expect(markup).toContain('0 error')
     expect(markup).toContain('变更明细（6 项）')
-    // 明细用原生 details 承载：ID 始终在 DOM 中，便于核对提案范围。
-    expect(markup).toContain('<details class="hmi-ai-ids">')
+    // 明细用原生 details 承载：逐行 ID 默认可见，便于核对提案范围。
+    expect(markup).toContain('<details class="hmi-ai-ids" open="">')
     expect(markup).toContain('n-a')
     expect(markup).toContain('e-c')
+    // 每行按真实 ID 与类型（节点/连线）成行渲染。
+    expect(markup).toContain('hmi-ai-diff__line')
+    expect(markup).toContain('新增节点（1）')
+  })
+
+  it('renders only trustworthy per-line details from the proposal payload', () => {
+    const richScreen: ScreenJson = {
+      ...screen,
+      nodes: [{
+        id: 'n-a', widgetId: 'breaker-qf', x: 0, y: 0, width: 56, height: 72,
+        props: { label: '1QF' }, tagBindings: {},
+      }],
+      edges: [{
+        id: 'e-a', source: { nodeId: 'n-a', portId: 'p1' },
+        target: { nodeId: 'n-b', portId: 'p2' }, kind: 'cable',
+      }],
+    }
+    const markup = renderToStaticMarkup(
+      <ProposalDiffCard
+        proposal={screenProposal({
+          screen: richScreen,
+          diff: {
+            addedNodes: ['n-a'], modifiedNodes: [], removedNodes: ['n-gone'],
+            addedEdges: ['e-a'], modifiedEdges: [], removedEdges: ['e-gone'],
+          },
+        })}
+        activeScreenId="main" onApply={noop}
+      />,
+    )
+
+    // 节点/连线的类型与位号来自提案返回的最终画面，逐行展示真实 ID + 可信细节。
+    expect(markup).toContain('breaker-qf · 1QF')
+    expect(markup).toContain('n-a.p1 → n-b.p2 · cable')
+    // 被删除对象不在最终画面里，只展示真实 ID，不捏造字段细节。
+    expect(markup).toContain('n-gone')
+    expect(markup).not.toContain('n-gone ·')
+  })
+
+  it('renders tag type details only when the merged catalog contains the tag', () => {
+    const markup = renderToStaticMarkup(
+      <TagsProposalDiffCard
+        proposal={tagsProposal({
+          tagsCatalog: {
+            schemaVersion: '1.0', devices: [],
+            tags: [{
+              id: '2AH.I', name: '2AH 电流', dataType: 'float64', access: 'ro',
+              deviceId: 'dev-2ah', unit: 'A',
+            }],
+          },
+        })}
+        onApply={noop}
+      />,
+    )
+
+    expect(markup).toContain('2AH 电流 · float64 · A')
+    // 修改/删除点位未出现在合并后的点表时，不补造任何细节。
+    expect(markup).toContain('2AH.U')
+    expect(markup).toContain('2AH.old')
   })
 
   it('hard-disables apply when any diagnostic is an error and explains why', () => {

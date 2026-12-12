@@ -6,7 +6,7 @@ import type {
 import { apiClient, HmiApiError, MissingTagsEtagError } from '../services/apiClient'
 import { realtimeStore } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
-import { createScreenSync } from './screenSync'
+import { createScreenSync, sameEtag } from './screenSync'
 import type { ReloadHint, ScreenBaseline } from './screenSync'
 
 export interface ProjectReloadError {
@@ -48,6 +48,8 @@ export interface ProjectSession {
   revision: number | null
   retainedDraft: boolean
   activeScreenId: string | null
+  /** 当前活动画面收到新 ETag 重载通知且正在拉取新版画面。 */
+  reloadingScreen: boolean
   pendingReload: ReloadHint | null
   reloadError: ProjectReloadError | null
   reconnectUnverified: boolean
@@ -83,6 +85,8 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   const [authRequired, setAuthRequired] = useState(false)
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
+  const [reloadingScreen, setReloadingScreen] = useState(false)
+  const reloadingSeq = useRef(0)
   const [pendingReload, setPendingReload] = useState<ReloadHint | null>(null)
   const [reloadError, setReloadError] = useState<ProjectReloadError | null>(null)
   const [reconnectUnverified, setReconnectUnverified] = useState(false)
@@ -265,10 +269,20 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     setReloadError(null)
     const payload = frame.payload
     if (payload.scope === 'screen') {
-      if (payload.screenId === baselineRef.current?.screen.id && typeof payload.etag === 'string') {
-        observeScreenEtag(payload.etag)
+      const active = payload.screenId === baselineRef.current?.screen.id
+      if (active && typeof payload.etag === 'string') observeScreenEtag(payload.etag)
+      const freshActive = active && baselineRef.current !== null &&
+        typeof payload.etag === 'string' && !sameEtag(payload.etag, baselineRef.current.etag)
+      if (!freshActive) {
+        void sync.onReload(payload)
+        return
       }
-      void sync.onReload(payload)
+      // 拉取新版画面期间对 Faceplate 暴露 reloading，旧档位确认必须立即撤回。
+      const seq = ++reloadingSeq.current
+      setReloadingScreen(true)
+      void sync.onReload(payload).finally(() => {
+        if (reloadingSeq.current === seq) setReloadingScreen(false)
+      })
       return
     }
     if (payload.scope === 'tags') {
@@ -292,6 +306,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     revision: baseline?.revision ?? null,
     retainedDraft: baseline?.retainedDraft ?? false,
     activeScreenId: baseline?.screen.id ?? null,
+    reloadingScreen,
     pendingReload, reloadError, reconnectUnverified,
     retry, switchScreen, reloadScreen, refreshTags, refreshProject,
     beginSave: sync.beginSave, endSave: sync.endSave,

@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { WidgetManifest } from '../contracts'
 import { widgetManifests } from '../core/widgetRegistry'
 import { IconSearch } from '../app/icons'
 
-const CATEGORY_ORDER = ['electrical', 'display', 'equipment', 'annotation'] as const
+const CATEGORY_ORDER = ['electrical', 'control', 'display', 'equipment', 'annotation'] as const
 
 const CATEGORY_LABEL: Record<(typeof CATEGORY_ORDER)[number], string> = {
   electrical: '电气一次',
+  control: '操作控制',
   display: '监测显示',
   equipment: '实物设备',
   annotation: '标注文字',
@@ -14,12 +16,56 @@ const CATEGORY_LABEL: Record<(typeof CATEGORY_ORDER)[number], string> = {
 
 const CATEGORY_HINT: Record<(typeof CATEGORY_ORDER)[number], string> = {
   electrical: '母线、开关与电源根节点',
-  display: '数值、状态灯等遥测遥信',
+  control: '按钮、数值设定、档位与画面导航',
+  display: '数值、趋势、时钟与状态指示',
   equipment: '实物图与叠加热区',
-  annotation: '自由文字与分区标注',
+  annotation: '文字、分组框与静态图片',
 }
 
 const DRAG_MIME = 'application/x-hmi-widget'
+
+/**
+ * 紧凑网格使用短名称，完整名称、型号与默认尺寸保留在 `title` 与无障碍标签中。
+ * 这里只影响呈现文字，不改变 Manifest、搜索匹配字段或拖拽载荷。
+ */
+const WIDGET_SHORT_NAME: Readonly<Record<string, string>> = {
+  'breaker-qf': '断路器',
+  'disconnector-qs': '隔离开关',
+  'contactor-km': '接触器',
+  'busbar': '母线',
+  'power-source': '电源点',
+  'transformer-2w': '变压器',
+  'thermal-relay': '热继电器',
+  'fuse': '熔断器',
+  'earth-switch': '接地开关',
+  'surge-arrester': '避雷器',
+  'cable-head': '电缆头',
+  'motor': '电动机',
+  'generator': '发电机',
+  'flow-arrow': '潮流箭头',
+  'numeric-box': '数值框',
+  'status-led': '状态灯',
+  'status-badge': '状态徽标',
+  'analog-gauge': '指针仪表',
+  'equipment-image': '实物图',
+  'state-equipment': '设备图',
+  'text-label': '文本',
+  'group-frame': '分组框',
+  'image': '图片',
+  'push-button': '命令按钮',
+  'selector-switch': '档位选择',
+  'nav-button': '画面导航',
+  'numeric-input': '数值设定',
+  'switch-pair': '分合闸组',
+  'toggle-switch': '拨动开关',
+  'trend-sparkline': '迷你趋势',
+  'clock-display': '时钟',
+  'synchroscope': '同期表',
+}
+
+export function widgetShortName(manifest: { id: string; name: string }): string {
+  return Object.hasOwn(WIDGET_SHORT_NAME, manifest.id) ? WIDGET_SHORT_NAME[manifest.id] : manifest.name
+}
 
 export interface WidgetLibraryProps {
   onAdd: (widgetId: string) => void
@@ -33,7 +79,8 @@ export function WidgetLibrary({ onAdd }: WidgetLibraryProps) {
     const needle = query.trim().toLowerCase()
     const buckets = new Map<string, WidgetManifest[]>()
     for (const manifest of widgetManifests.values()) {
-      if (needle && !`${manifest.name} ${manifest.id}`.toLowerCase().includes(needle)) continue
+      const searchable = `${manifest.name} ${widgetShortName(manifest)} ${manifest.id}`.toLowerCase()
+      if (needle && !searchable.includes(needle)) continue
       const bucket = buckets.get(manifest.category) ?? []
       bucket.push(manifest)
       buckets.set(manifest.category, bucket)
@@ -67,6 +114,7 @@ export function WidgetLibrary({ onAdd }: WidgetLibraryProps) {
           type="search"
           value={query}
           placeholder="搜索控件"
+          aria-label="搜索控件"
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
@@ -97,6 +145,7 @@ export function WidgetLibrary({ onAdd }: WidgetLibraryProps) {
                           className="hmi-library__item"
                           draggable
                           title={`${manifest.name}（${manifest.id}） · ${manifest.defaultSize.width}×${manifest.defaultSize.height}`}
+                          aria-label={`${manifest.name}（${manifest.id}）`}
                           onClick={() => onAdd(manifest.id)}
                           onDragStart={(event) => {
                             event.dataTransfer.setData(DRAG_MIME, manifest.id)
@@ -107,7 +156,7 @@ export function WidgetLibrary({ onAdd }: WidgetLibraryProps) {
                           <span className="hmi-library__glyph" aria-hidden="true">
                             <WidgetGlyph manifest={manifest} />
                           </span>
-                          <span className="hmi-library__name">{manifest.name}</span>
+                          <span className="hmi-library__name">{widgetShortName(manifest)}</span>
                         </button>
                       </li>
                     ))}
@@ -126,26 +175,393 @@ export function readDraggedWidget(dataTransfer: DataTransfer): string | null {
   return dataTransfer.getData(DRAG_MIME) || dataTransfer.getData('text/plain') || null
 }
 
-/** 用控件默认尺寸比例绘制迷你线框，避免为每个控件单独维护图标资源。 */
-function WidgetGlyph({ manifest }: { manifest: WidgetManifest }) {
-  const { width, height } = manifest.defaultSize
-  const ratio = width / height
-  const boxWidth = ratio >= 1 ? 24 : Math.max(8, Math.round(24 * ratio))
-  const boxHeight = ratio >= 1 ? Math.max(8, Math.round(24 / ratio)) : 24
-  const dashed = manifest.category === 'annotation'
+/** 每个内置控件都有专属图标；未知自定义控件按 `category` 落到分类兜底图标。 */
+export type WidgetGlyphKind =
+  | 'breaker' | 'disconnector' | 'contactor' | 'busbar' | 'power-source'
+  | 'numeric-box' | 'status-led' | 'equipment-image' | 'text-label'
+  | 'transformer' | 'thermal-relay' | 'push-button' | 'selector-switch' | 'nav-button'
+  | 'status-badge' | 'analog-gauge' | 'state-equipment'
+  | 'fuse' | 'earth-switch' | 'surge-arrester' | 'cable-head' | 'motor' | 'generator' | 'flow-arrow'
+  | 'numeric-input' | 'switch-pair' | 'toggle-switch' | 'trend-sparkline' | 'clock-display'
+  | 'synchroscope' | 'group-frame' | 'image'
+  | 'control' | 'electrical' | 'display' | 'equipment' | 'annotation' | 'generic'
+
+const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
+  'breaker-qf': 'breaker',
+  'disconnector-qs': 'disconnector',
+  'contactor-km': 'contactor',
+  'busbar': 'busbar',
+  'power-source': 'power-source',
+  'numeric-box': 'numeric-box',
+  'status-led': 'status-led',
+  'equipment-image': 'equipment-image',
+  'text-label': 'text-label',
+  'transformer-2w': 'transformer',
+  'thermal-relay': 'thermal-relay',
+  'push-button': 'push-button',
+  'selector-switch': 'selector-switch',
+  'nav-button': 'nav-button',
+  'status-badge': 'status-badge',
+  'analog-gauge': 'analog-gauge',
+  'state-equipment': 'state-equipment',
+  'fuse': 'fuse',
+  'earth-switch': 'earth-switch',
+  'surge-arrester': 'surge-arrester',
+  'cable-head': 'cable-head',
+  'motor': 'motor',
+  'generator': 'generator',
+  'flow-arrow': 'flow-arrow',
+  'numeric-input': 'numeric-input',
+  'switch-pair': 'switch-pair',
+  'toggle-switch': 'toggle-switch',
+  'trend-sparkline': 'trend-sparkline',
+  'clock-display': 'clock-display',
+  'synchroscope': 'synchroscope',
+  'group-frame': 'group-frame',
+  'image': 'image',
+}
+
+const CATEGORY_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
+  electrical: 'electrical',
+  control: 'control',
+  display: 'display',
+  equipment: 'equipment',
+  annotation: 'annotation',
+}
+
+/**
+ * 图标只依赖控件 id 与 category：`category` 放宽为 `string`，
+ * 以便自定义控件清单里的未知分类也能落到 `generic` 兜底图标。
+ */
+export interface WidgetGlyphSource {
+  id: string
+  category: string
+}
+
+export function widgetGlyphKind(manifest: WidgetGlyphSource): WidgetGlyphKind {
+  // `id`/`category` 可能来自自定义清单（如 `constructor`），必须先判自有属性再取值。
+  if (Object.hasOwn(WIDGET_GLYPH, manifest.id)) return WIDGET_GLYPH[manifest.id]
+  if (Object.hasOwn(CATEGORY_GLYPH, manifest.category)) return CATEGORY_GLYPH[manifest.category]
+  return 'generic'
+}
+
+const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
+  // 断路器 QF：圆框内叉号静触点 + 上下引线。
+  breaker: (
+    <>
+      <circle cx="12" cy="12" r="6.4" />
+      <path d="M12 2.2V5.6M12 18.4v3.4" />
+      <path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8" />
+    </>
+  ),
+  // 隔离开关 QS：圆框内横杠静触点 + 斜向刀闸。
+  disconnector: (
+    <>
+      <circle cx="12" cy="12" r="6.4" />
+      <path d="M12 2.2V6.6M12 17.4v3.4" />
+      <path d="M8.8 8.8h6.4" />
+      <path d="M12 16.6L9.8 9.8" />
+      <circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 接触器 KM：圆框内半圆弧钩静触点 + 竖直动触点。
+  contactor: (
+    <>
+      <circle cx="12" cy="12" r="6.4" />
+      <path d="M12 2.2V6.6M12 17.4v3.4" />
+      <path d="M12 7.2a2.6 2.6 0 0 1 0 5.2" />
+      <path d="M12 16.6v-4.2" />
+    </>
+  ),
+  // 母线：实心导条 + 三路下引分支。
+  busbar: (
+    <>
+      <rect x="3" y="9.2" width="18" height="4.6" rx="1.2" fill="currentColor" stroke="none" />
+      <path d="M7 13.8v5M12 13.8v5M17 13.8v5" />
+    </>
+  ),
+  // 电源点：圆环内交流波形 + 下引线。
+  'power-source': (
+    <>
+      <circle cx="12" cy="9.4" r="5.4" />
+      <path d="M8.9 9.4q1.55-2.8 3.1 0t3.1 0" />
+      <path d="M12 14.8v6.6" />
+    </>
+  ),
+  // 数值框：读数框 + 等宽数字读数。
+  'numeric-box': (
+    <>
+      <rect x="2.6" y="6.6" width="18.8" height="10.8" rx="2.2" />
+      <text
+        x="12" y="12.2" textAnchor="middle" dominantBaseline="central" fontSize="6.6"
+        fontFamily="var(--hmi-font-mono)" fontWeight="700" fill="currentColor" stroke="none"
+      >7.5</text>
+    </>
+  ),
+  // 状态指示灯：灯座外圈 + 实心灯芯。
+  'status-led': (
+    <>
+      <circle cx="12" cy="12" r="7.2" />
+      <circle cx="12" cy="12" r="3.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 设备实物图：图片框 + 山峦与太阳。
+  'equipment-image': (
+    <>
+      <rect x="2.6" y="4.6" width="18.8" height="14.8" rx="2" />
+      <circle cx="8" cy="9.6" r="1.7" />
+      <path d="M3.6 17.2l4.6-4.8 3 3 3-3 4.4 4.6" />
+    </>
+  ),
+  // 标注文字：三行递减文字 + 光标。
+  'text-label': (
+    <>
+      <path d="M4 6.6h16M4 12h11.5M4 17.4h7.5" />
+      <path d="M18.4 14.6v5.6" />
+    </>
+  ),
+  // 双绕组变压器：两个交叠圆 + 上下引线 + 内侧绕组弧。
+  transformer: (
+    <>
+      <circle cx="9.4" cy="12" r="5.4" />
+      <circle cx="14.6" cy="12" r="5.4" />
+      <path d="M12 2.2v4.4M12 17.4v4.4" />
+      <path d="M7.6 9.2a3.4 3.4 0 0 1 0 5.6M16.4 9.2a3.4 3.4 0 0 0 0 5.6" />
+    </>
+  ),
+  // 热继电器：矩形热元件 + 斜杠 + 上下引线。
+  'thermal-relay': (
+    <>
+      <rect x="7" y="6.6" width="10" height="10.8" rx="1.4" />
+      <path d="M12 2.2v4.4M12 17.4v4.4" />
+      <path d="M5.4 19.4L18.6 4.6" />
+      <path d="M9.2 10.4h5.6M9.2 13.6h5.6" />
+    </>
+  ),
+  // 命令按钮：圆角按钮轮廓 + 中心圆点。
+  'push-button': (
+    <>
+      <rect x="3" y="7.4" width="18" height="9.2" rx="4.6" />
+      <circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 档位选择：分段胶囊 + 当前档位圆点。
+  'selector-switch': (
+    <>
+      <rect x="2.6" y="8" width="18.8" height="8" rx="4" />
+      <path d="M12 8v8" />
+      <circle cx="7.4" cy="12" r="1.8" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 画面导航：画框 + 右向箭头。
+  'nav-button': (
+    <>
+      <rect x="3" y="4.2" width="18" height="15.6" rx="2.2" />
+      <path d="M7 12h8" />
+      <path d="M12.2 8.8L15.4 12l-3.2 3.2" />
+    </>
+  ),
+  // 状态徽标：胶囊 + 状态灯 + 文本占位线。
+  'status-badge': (
+    <>
+      <rect x="2.8" y="7.2" width="18.4" height="9.6" rx="4.8" />
+      <circle cx="8" cy="12" r="1.8" fill="currentColor" stroke="none" />
+      <path d="M12.2 12h5.6" />
+    </>
+  ),
+  // 指针仪表：270° 弧 + 刻度 + 指针。
+  'analog-gauge': (
+    <>
+      <path d="M4.2 16.6a8.4 8.4 0 1 1 15.6 0" />
+      <path d="M6.4 16.2l1.4 1M12 4.2v2M17.6 16.2l-1.4 1" />
+      <path d="M12 16.8l3.6-5.4" />
+      <circle cx="12" cy="16.8" r="1.2" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 多状态设备图：两张叠加的图片框 + 状态点。
+  'state-equipment': (
+    <>
+      <rect x="2.6" y="5" width="13" height="10" rx="1.8" />
+      <rect x="8.4" y="9" width="13" height="10" rx="1.8" />
+      <circle cx="14.6" cy="13.4" r="1.4" />
+    </>
+  ),
+  // 熔断器：IEC 矩形熔断体 + 贯穿线 + 上下引线。
+  fuse: (
+    <>
+      <rect x="8" y="5" width="8" height="14" rx="1.6" />
+      <path d="M12 2.2V5M12 19v2.8M12 7.4v9.2" />
+    </>
+  ),
+  // 接地开关：刀闸 + 三横线递减接地符号。
+  'earth-switch': (
+    <>
+      <path d="M12 2.2v7.2M12 9.4l-4.2 5.4" />
+      <path d="M7 17h10M8.6 20h6.8M10.2 23h3.6" />
+    </>
+  ),
+  // 避雷器：阀片矩形 + 向下箭头 + 接地线。
+  'surge-arrester': (
+    <>
+      <rect x="8" y="3.2" width="8" height="7.6" rx="1" />
+      <path d="M12 10.8v5.4M9 13.2l3 3 3-3" />
+      <path d="M7 21h10" />
+    </>
+  ),
+  // 电缆头：终端头轮廓 + 三芯 + 接地。
+  'cable-head': (
+    <>
+      <path d="M8 3h8v7l-2 3H10L8 10z" />
+      <path d="M10 13v7.4M12 13v7.4M14 13v7.4" />
+      <path d="M7 21.6h10" />
+    </>
+  ),
+  // 电动机：圆 + M + 两侧引线。
+  motor: (
+    <>
+      <circle cx="12" cy="12" r="7" />
+      <text
+        x="12" y="12" textAnchor="middle" dominantBaseline="central" fontSize="7.4"
+        fontFamily="var(--hmi-font-mono)" fontWeight="700" fill="currentColor" stroke="none"
+      >M</text>
+      <path d="M2.4 12h2.2M19.4 12h2.2" />
+    </>
+  ),
+  // 发电机：圆 + G + 上下引线。
+  generator: (
+    <>
+      <circle cx="12" cy="12" r="7" />
+      <text
+        x="12" y="12" textAnchor="middle" dominantBaseline="central" fontSize="7.4"
+        fontFamily="var(--hmi-font-mono)" fontWeight="700" fill="currentColor" stroke="none"
+      >G</text>
+      <path d="M12 2.4v2.2M12 19.4v2.2" />
+    </>
+  ),
+  // 潮流箭头：竖向箭头 + 两侧流线。
+  'flow-arrow': (
+    <>
+      <path d="M12 3v14" />
+      <path d="M8 13l4 4 4-4" />
+      <path d="M4 7c2 0 2-2 4-2M20 7c-2 0-2-2-4-2" />
+    </>
+  ),
+  // 数值设定：输入框 + 数字 + 步进箭头。
+  'numeric-input': (
+    <>
+      <rect x="2.6" y="6.4" width="18.8" height="11.2" rx="2" />
+      <text
+        x="10.2" y="12.1" textAnchor="middle" dominantBaseline="central" fontSize="5.8"
+        fontFamily="var(--hmi-font-mono)" fontWeight="700" fill="currentColor" stroke="none"
+      >123</text>
+      <path d="M17.2 9.4l1.6 1.6 1.6-1.6M17.2 14.8l1.6-1.6 1.6 1.6" />
+    </>
+  ),
+  // 分合闸组：两个并排动作按钮。
+  'switch-pair': (
+    <>
+      <rect x="2.4" y="7" width="8.6" height="10" rx="2" />
+      <rect x="13" y="7" width="8.6" height="10" rx="2" />
+      <path d="M5.4 12h2.6M16 12h2.6" />
+    </>
+  ),
+  // 拨动开关：轨道 + 圆钮 + 左侧刻度线。
+  'toggle-switch': (
+    <>
+      <rect x="2.4" y="8" width="19.2" height="8" rx="4" />
+      <circle cx="16.8" cy="12" r="3" fill="currentColor" stroke="none" />
+      <path d="M6.6 12h5.2" />
+    </>
+  ),
+  // 迷你趋势：坐标轴 + 折线 + 末端点。
+  'trend-sparkline': (
+    <>
+      <path d="M3 3.2v17.6h18" />
+      <path d="M6 16.4l3.2-5.2 3 3.2 4-7 3.2 4.2" />
+      <circle cx="19.4" cy="11.6" r="1.2" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 时钟：圆 + 时针分针 + 四向刻度。
+  'clock-display': (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 7v5l3.2 2" />
+      <path d="M12 2.2v2M21.8 12h-2M12 21.8v-2M2.2 12h2" />
+    </>
+  ),
+  // 同期表：双圈 + 12 点同步点 + 指针。
+  synchroscope: (
+    <>
+      <circle cx="12" cy="12" r="8.6" />
+      <circle cx="12" cy="12" r="5.6" />
+      <circle cx="12" cy="3.4" r="1.3" fill="currentColor" stroke="none" />
+      <path d="M12 12l4-3.2" />
+    </>
+  ),
+  // 分组框：标题条 + 边框 + 标题文字占位。
+  'group-frame': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18M6 6.6h5.2" />
+    </>
+  ),
+  // 图片：画框 + 山峦/太阳 + 底部标题条。
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8" cy="8.4" r="1.4" />
+      <path d="M3.6 16.4l5-5 3.2 3.2 3.8-4.6 5 5.6" />
+      <path d="M6 20h12" />
+    </>
+  ),
+  // 以下为按 category 的兜底图标，供后续自定义控件复用。
+  // 操作控制兜底：按钮轮廓 + 对勾，与其他分类图标可区分。
+  control: (
+    <>
+      <rect x="3" y="4.4" width="18" height="15.2" rx="3" />
+      <path d="M8.2 13.2l2.2 2.2 5-5" />
+    </>
+  ),
+  electrical: (
+    <path d="M13.2 2.6L4.6 13.4h6.2l-1 8 8.6-10.8h-6.2z" />
+  ),
+  display: (
+    <>
+      <path d="M3.4 16.6a8.6 8.6 0 1 1 17.2 0" />
+      <path d="M12 16.6l4-5.2" />
+      <circle cx="12" cy="16.6" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  equipment: (
+    <>
+      <path d="M12 2.8l8.2 4.4v9.6L12 21.2 3.8 16.8V7.2z" />
+      <path d="M3.8 7.2L12 11.6l8.2-4.4M12 11.6v9.6" />
+    </>
+  ),
+  annotation: (
+    <>
+      <rect x="2.8" y="4.6" width="18.4" height="14.8" rx="2" strokeDasharray="3 2.4" />
+      <path d="M8 9.2h8M12 9.2v6.4" />
+    </>
+  ),
+  generic: (
+    <>
+      <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="2.6" strokeDasharray="3 2.4" />
+      <path d="M12 7.6v8.8M7.6 12h8.8" />
+    </>
+  ),
+}
+
+/** 控件库左侧图标：内联 SVG，无外链资源，颜色继承 `currentColor`。 */
+export function WidgetGlyph({ manifest }: { manifest: WidgetGlyphSource }) {
+  const kind = widgetGlyphKind(manifest)
   return (
-    <svg width={26} height={26} viewBox="0 0 26 26" aria-hidden="true">
-      <rect
-        x={(26 - boxWidth) / 2}
-        y={(26 - boxHeight) / 2}
-        width={boxWidth}
-        height={boxHeight}
-        rx={2}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.4}
-        strokeDasharray={dashed ? '3 2' : undefined}
-      />
+    <svg
+      width={24} height={24} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"
+      data-glyph={kind} aria-hidden="true" focusable="false"
+    >
+      {GLYPHS[kind]}
     </svg>
   )
 }

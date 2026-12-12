@@ -18,6 +18,12 @@
   "tagSlots": {},
   "ports": [],
   "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"],
+    "icon": true
+  },
   "themeTokens": [
     "--hmi-text-primary",
     "--hmi-surface",
@@ -26,6 +32,11 @@
     "--hmi-shadow-sm",
     "--hmi-radius-sm",
     "--hmi-radius-md",
+    "--hmi-radius-lg",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-warn",
+    "--hmi-alarm-high",
     "--hmi-font-sans"
   ]
 }

@@ -29,6 +29,11 @@
   },
   "ports": [],
   "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"]
+  },
   "themeTokens": [
     "--hmi-good",
     "--hmi-alarm-high",

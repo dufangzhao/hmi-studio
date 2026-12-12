@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "1.0",
+  "id": "generator",
+  "version": "1.0.0",
+  "name": "发电机 (G)",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 88, "height": 88 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "G1" },
+    "rating": { "type": "string", "title": "额定功率", "default": "12MW" },
+    "spin": { "type": "boolean", "title": "并网旋转", "default": true },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "top"
+    },
+    "tone": {
+      "type": "enum",
+      "title": "语义色调",
+      "options": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+      "default": "auto"
+    },
+    "variant": {
+      "type": "enum",
+      "title": "填充风格",
+      "options": ["solid", "soft", "outline", "ghost"],
+      "default": "solid"
+    },
+    "density": {
+      "type": "enum",
+      "title": "密度",
+      "options": ["compact", "normal", "large"],
+      "default": "normal"
+    },
+    "radius": {
+      "type": "enum",
+      "title": "圆角",
+      "options": ["none", "sm", "md", "lg", "pill"],
+      "default": "md"
+    }
+  },
+  "tagSlots": {
+    "status": { "label": "并网状态", "dataTypes": ["bool"], "direction": "read", "required": true }
+  },
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": { "role": "terminal" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"]
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-good",
+    "--hmi-accent",
+    "--hmi-alarm-high",
+    "--hmi-alarm-warn",
+    "--hmi-interlock-bg",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-radius-lg",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

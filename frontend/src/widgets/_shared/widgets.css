@@ -387,6 +387,7 @@
 .hmi-text-label {
   display: flex;
   align-items: center;
+  gap: 4px;
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -395,6 +396,15 @@
   line-height: 1.35;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* 通用图标：只接受内置图形或工程 assets 图片，随文字字号缩放。 */
+.hmi-generic-icon {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  color: currentColor;
+  object-fit: contain;
 }
 
 .hmi-text-label[data-variant='badge'] {
@@ -420,4 +430,1326 @@
 .hmi-text-label[data-edit='true'][data-variant='plain']:hover {
   outline: 1px dashed var(--hmi-border);
   outline-offset: -1px;
+}
+
+/* ---------- Phase 3 控件扩充 ---------- */
+
+/* 电气符号位号：与开关位号同一视觉口径，供变压器/热继电器复用。 */
+.hmi-symbol-label {
+  position: absolute;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hmi-symbol-label[data-position='top'] {
+  left: 50%;
+  top: -18px;
+  transform: translateX(-50%);
+}
+
+.hmi-symbol-label[data-position='bottom'] {
+  left: 50%;
+  bottom: -18px;
+  transform: translateX(-50%);
+}
+
+.hmi-symbol-label[data-position='left'] {
+  right: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.hmi-symbol-label[data-position='right'] {
+  left: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* 变比/容量小字：贴左下角，避开上下引线。 */
+.hmi-symbol-caption {
+  position: absolute;
+  left: 0;
+  bottom: -17px;
+  max-width: 100%;
+  padding: 0 3px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 9px;
+  line-height: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.hmi-transformer-svg,
+.hmi-thermal-relay-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hmi-thermal-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  padding: 0 4px;
+  border: 1px solid var(--hmi-alarm-high);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+  font-family: var(--hmi-font-sans);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 命令按钮：外壳 + 反馈点；点击弹窗由画布 data-faceplate 统一承载。 */
+.hmi-push-button {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+
+.hmi-push-button-face {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  box-shadow: var(--hmi-shadow-sm);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hmi-push-button[data-variant='primary'] .hmi-push-button-face {
+  border-color: color-mix(in srgb, var(--hmi-accent) 55%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 14%, var(--hmi-surface));
+  color: var(--hmi-accent);
+}
+
+.hmi-push-button[data-variant='danger'] .hmi-push-button-face {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 55%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 12%, var(--hmi-surface));
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-push-button[data-variant='neutral'] .hmi-push-button-face {
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-push-button-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-push-button-feedback {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: 50%;
+  background: var(--hmi-deenergized);
+}
+
+.hmi-push-button-feedback[data-state='on'] {
+  border-color: var(--hmi-good);
+  background: var(--hmi-good);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hmi-good) 24%, transparent);
+}
+
+.hmi-push-button-feedback[data-state='unknown'],
+.hmi-push-button-feedback[data-state='unbound'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+  background: transparent;
+}
+
+/* 档位选择：分段胶囊，仅高亮可靠 position 命中的档位。 */
+.hmi-selector {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  font-family: var(--hmi-font-sans);
+}
+
+.hmi-selector[data-orientation='horizontal'] {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-selector-label {
+  padding: 0 2px;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.hmi-selector-track {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-selector[data-orientation='horizontal'] .hmi-selector-track {
+  border-radius: var(--hmi-radius-pill);
+}
+
+.hmi-selector[data-orientation='vertical'] .hmi-selector-track {
+  flex-direction: column;
+}
+
+.hmi-selector-option {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: var(--hmi-radius-sm);
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-selector[data-orientation='horizontal'] .hmi-selector-option {
+  border-radius: var(--hmi-radius-pill);
+}
+
+.hmi-selector-option[data-active='true'] {
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+  font-weight: 600;
+}
+
+.hmi-selector-unknown {
+  align-self: center;
+  padding: 0 3px;
+  color: var(--hmi-unknown);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* 画面导航：tab / ghost / primary 三种外观。 */
+.hmi-nav-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.hmi-nav-button[data-run='true'] {
+  cursor: pointer;
+}
+
+.hmi-nav-button[data-run='true']:focus-visible {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 2px;
+}
+
+.hmi-nav-button[data-variant='tab'] {
+  border-color: transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--hmi-radius-sm) var(--hmi-radius-sm) 0 0;
+  background: transparent;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-nav-button[data-variant='tab'][data-active='true'] {
+  border-bottom-color: var(--hmi-accent);
+  background: color-mix(in srgb, var(--hmi-accent) 10%, transparent);
+  color: var(--hmi-accent);
+}
+
+.hmi-nav-button[data-variant='ghost'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-nav-button[data-variant='ghost'][data-active='true'],
+.hmi-nav-button[data-variant='ghost'][data-run='true']:hover {
+  background: color-mix(in srgb, var(--hmi-accent) 12%, transparent);
+  color: var(--hmi-accent);
+}
+
+.hmi-nav-button[data-variant='primary'] {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-nav-button[data-variant='primary'][data-run='true']:hover {
+  background: color-mix(in srgb, var(--hmi-accent) 82%, var(--hmi-surface));
+}
+
+.hmi-nav-button-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 状态徽标：色调由内联 token 提供，未知态强制灰底并禁用闪烁。 */
+.hmi-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.hmi-status-badge[data-tone='unknown'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-status-badge[data-blink='true'] {
+  animation: hmi-badge-blink 1.1s steps(2, jump-none) infinite;
+}
+
+.hmi-status-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes hmi-badge-blink {
+  50% { opacity: 0.45; }
+}
+
+/* 指针仪表 */
+.hmi-gauge-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hmi-gauge text {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 多状态设备图：旋转只作用在图片帧，位号与副标题保持水平。 */
+.hmi-state-equipment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.hmi-state-equipment-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.hmi-state-equipment[data-spin='true'] .hmi-state-equipment-frame {
+  animation: hmi-equipment-spin 1.2s linear infinite;
+}
+
+.hmi-state-equipment[data-spin='true'] .hmi-state-equipment-media {
+  transform-origin: center;
+}
+
+.hmi-state-equipment-media {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.hmi-state-equipment-placeholder {
+  border-radius: var(--hmi-radius-md);
+}
+
+@keyframes hmi-equipment-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hmi-status-badge[data-blink='true'],
+  .hmi-state-equipment[data-spin='true'] .hmi-state-equipment-frame {
+    animation: none;
+  }
+}
+
+/* ---------- 通用样式契约 v1（design §2） ----------
+ * 实例值来自节点 props，经 data-* 落到主题 Token；SVG 符号本体几何不随档位变形，
+ * 电气带电/失电/未知颜色仍由遥信与拓扑决定，样式色调只覆盖标签与徽标装饰层。 */
+
+.hmi-symbol-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  padding: 0 4px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-sans);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hmi-symbol-badge[data-tone='alarm'] {
+  border-color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-symbol-badge[data-tone='warning'] {
+  border-color: var(--hmi-alarm-warn);
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-symbol-badge[data-tone='success'] {
+  border-color: var(--hmi-good);
+  color: var(--hmi-good);
+}
+
+.hmi-symbol-badge[data-tone='accent'] {
+  border-color: var(--hmi-accent);
+  color: var(--hmi-accent);
+}
+
+.hmi-symbol-badge[data-tone='unknown'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+  color: var(--hmi-unknown);
+}
+
+/* 密度档位只调整文字与徽标，不改变符号本体与端口锚点。 */
+.hmi-widget[data-density='compact'] .hmi-symbol-label {
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 12px;
+}
+
+.hmi-widget[data-density='large'] .hmi-symbol-label {
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.hmi-widget[data-density='compact'] .hmi-symbol-caption {
+  font-size: 8px;
+  line-height: 11px;
+}
+
+.hmi-widget[data-density='large'] .hmi-symbol-caption {
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.hmi-widget[data-density='compact'] .hmi-symbol-badge {
+  font-size: 8px;
+  line-height: 12px;
+}
+
+.hmi-widget[data-density='large'] .hmi-symbol-badge {
+  font-size: 10px;
+  line-height: 16px;
+}
+
+/* 圆角档位映射主题 Token；0 与 999px 也属于契约枚举，不引入颜色字面量。 */
+.hmi-widget[data-radius='none'] :is(.hmi-symbol-label, .hmi-symbol-caption, .hmi-symbol-badge) {
+  border-radius: 0;
+}
+
+.hmi-widget[data-radius='sm'] :is(.hmi-symbol-label, .hmi-symbol-caption, .hmi-symbol-badge) {
+  border-radius: var(--hmi-radius-sm);
+}
+
+.hmi-widget[data-radius='md'] :is(.hmi-symbol-label, .hmi-symbol-caption, .hmi-symbol-badge) {
+  border-radius: var(--hmi-radius-md);
+}
+
+.hmi-widget[data-radius='lg'] :is(.hmi-symbol-label, .hmi-symbol-caption, .hmi-symbol-badge) {
+  border-radius: var(--hmi-radius-lg);
+}
+
+.hmi-widget[data-radius='pill'] :is(.hmi-symbol-label, .hmi-symbol-caption, .hmi-symbol-badge) {
+  border-radius: var(--hmi-radius-pill);
+}
+
+/* 表面填充风格：只改符号内填充，不改状态描边。 */
+.hmi-widget[data-variant='soft'] .hmi-symbol-body {
+  fill: color-mix(in srgb, var(--hmi-surface-elevated) 72%, var(--hmi-surface));
+}
+
+.hmi-widget[data-variant='outline'] .hmi-symbol-body {
+  fill: none;
+}
+
+.hmi-widget[data-variant='ghost'] .hmi-symbol-body {
+  fill: transparent;
+  opacity: 0.72;
+}
+
+/* 电机/发电机运行旋转：仅可靠运行态由控件打开 data-spin。
+ * 旋转原点由控件按实际中心写入 style，缩放后仍绕圆心旋转。 */
+.hmi-motor-rotor {
+  transform-box: view-box;
+}
+
+.hmi-widget[data-spin='true'] .hmi-motor-rotor {
+  animation: hmi-rotor-spin 1.8s linear infinite;
+}
+
+@keyframes hmi-rotor-spin {
+  to { transform: rotate(360deg); }
+}
+
+.hmi-flow-arrow-value {
+  position: absolute;
+  left: 50%;
+  bottom: -16px;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hmi-widget[data-spin='true'] .hmi-motor-rotor {
+    animation: none;
+  }
+}
+
+/* ---------- Phase 3 D2b · 控制 / 显示 / 标注 ---------- */
+
+/* 数值设定：只读当前值 + 运行态「设定」入口，点击弹窗由画布 data-faceplate 承载。 */
+.hmi-numeric-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.hmi-numeric-input[data-run='true'] {
+  cursor: pointer;
+}
+
+.hmi-numeric-input[data-state='unknown'],
+.hmi-numeric-input[data-state='unbound'] {
+  border-style: dashed;
+}
+
+.hmi-numeric-input__label {
+  min-width: 0;
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-numeric-input__value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  margin-left: auto;
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.hmi-numeric-input__value em {
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-sans);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.hmi-numeric-input__hint {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+  font-size: 9px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+
+.hmi-numeric-input[data-variant='soft'],
+.hmi-switch-pair[data-variant='soft'],
+.hmi-toggle[data-variant='soft'],
+.hmi-sparkline[data-variant='soft'],
+.hmi-clock[data-variant='soft'],
+.hmi-synchroscope[data-variant='soft'] {
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-numeric-input[data-variant='outline'],
+.hmi-switch-pair[data-variant='outline'],
+.hmi-toggle[data-variant='outline'],
+.hmi-sparkline[data-variant='outline'],
+.hmi-clock[data-variant='outline'],
+.hmi-synchroscope[data-variant='outline'] {
+  background: transparent;
+}
+
+.hmi-numeric-input[data-variant='ghost'],
+.hmi-switch-pair[data-variant='ghost'],
+.hmi-toggle[data-variant='ghost'],
+.hmi-sparkline[data-variant='ghost'],
+.hmi-clock[data-variant='ghost'],
+.hmi-synchroscope[data-variant='ghost'] {
+  border-color: transparent;
+  background: transparent;
+}
+
+.hmi-numeric-input[data-density='compact'] .hmi-numeric-input__value { font-size: 12px; }
+.hmi-numeric-input[data-density='large'] .hmi-numeric-input__value { font-size: 16px; }
+.hmi-numeric-input[data-density='compact'] { padding: 0 6px; }
+.hmi-numeric-input[data-density='large'] { padding: 0 10px; }
+
+/* 分合闸组：状态色只由可靠反馈决定，未知态统一虚线。 */
+.hmi-switch-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.hmi-switch-pair[data-run='true'] { cursor: pointer; }
+.hmi-switch-pair[data-state='unknown'],
+.hmi-switch-pair[data-state='unbound'] { border-style: dashed; }
+
+.hmi-switch-pair__label {
+  flex: none;
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hmi-switch-pair__status {
+  min-width: 0;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-switch-pair__status[data-state='closed'] { color: var(--hmi-good); }
+.hmi-switch-pair__status[data-state='open'] { color: var(--hmi-deenergized); }
+.hmi-switch-pair__status[data-state='unknown'],
+.hmi-switch-pair__status[data-state='unbound'] { color: var(--hmi-unknown); }
+
+.hmi-switch-pair__actions {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.hmi-switch-pair__button {
+  padding: 2px 7px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.hmi-switch-pair__button[data-action='close'][data-active='true'] {
+  border-color: var(--hmi-good);
+  background: color-mix(in srgb, var(--hmi-good) 16%, var(--hmi-surface));
+  color: var(--hmi-good);
+}
+
+.hmi-switch-pair__button[data-action='open'][data-active='true'] {
+  border-color: var(--hmi-deenergized);
+  background: color-mix(in srgb, var(--hmi-deenergized) 16%, var(--hmi-surface));
+  color: var(--hmi-deenergized);
+}
+
+.hmi-switch-pair__button[data-disabled='true'] {
+  border-style: dashed;
+  opacity: 0.55;
+}
+
+.hmi-switch-pair[data-density='compact'] { gap: 4px; padding: 0 5px; }
+.hmi-switch-pair[data-density='large'] { gap: 8px; padding: 0 8px; }
+.hmi-switch-pair[data-density='compact'] .hmi-switch-pair__button { padding: 1px 5px; font-size: 9px; }
+.hmi-switch-pair[data-density='large'] .hmi-switch-pair__button { padding: 3px 9px; font-size: 11px; }
+
+/* 拨动开关：轨道 + 圆钮，未知态不画成关闭。 */
+.hmi-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.hmi-toggle[data-run='true'] { cursor: pointer; }
+.hmi-toggle[data-state='unknown'],
+.hmi-toggle[data-state='unbound'] { border-style: dashed; }
+
+.hmi-toggle__label {
+  min-width: 0;
+  color: var(--hmi-text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-toggle__track {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 18px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-toggle__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--hmi-deenergized);
+  transition: left 120ms ease-out, background 120ms ease-out;
+}
+
+.hmi-toggle[data-state='on'] .hmi-toggle__track {
+  border-color: var(--hmi-good);
+  background: color-mix(in srgb, var(--hmi-good) 18%, var(--hmi-surface));
+}
+
+.hmi-toggle[data-state='on'] .hmi-toggle__knob {
+  left: 18px;
+  background: var(--hmi-good);
+}
+
+.hmi-toggle[data-state='unknown'] .hmi-toggle__track,
+.hmi-toggle[data-state='unbound'] .hmi-toggle__track {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+  background: transparent;
+}
+
+.hmi-toggle[data-state='unknown'] .hmi-toggle__knob,
+.hmi-toggle[data-state='unbound'] .hmi-toggle__knob {
+  border: 1px dashed var(--hmi-unknown);
+  background: transparent;
+}
+
+.hmi-toggle__text {
+  margin-left: auto;
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.hmi-toggle__text[data-state='on'] { color: var(--hmi-good); }
+.hmi-toggle__text[data-state='off'] { color: var(--hmi-deenergized); }
+.hmi-toggle__text[data-state='unknown'],
+.hmi-toggle__text[data-state='unbound'] { color: var(--hmi-unknown); }
+
+.hmi-toggle[data-density='compact'] { gap: 6px; padding: 0 7px; }
+.hmi-toggle[data-density='large'] { gap: 10px; padding: 0 12px; }
+
+/* 迷你趋势：只画运行态滚动采样，坏质量/未绑定不画正常曲线。 */
+.hmi-sparkline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: 5px 7px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  overflow: hidden;
+}
+
+.hmi-sparkline[data-state='unknown'],
+.hmi-sparkline[data-state='unbound'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+}
+
+.hmi-sparkline__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 14px;
+}
+
+.hmi-sparkline__label {
+  min-width: 0;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-sparkline__value {
+  margin-left: auto;
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hmi-sparkline[data-state='unknown'] .hmi-sparkline__value,
+.hmi-sparkline[data-state='unbound'] .hmi-sparkline__value {
+  color: var(--hmi-unknown);
+}
+
+.hmi-sparkline__chart {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: visible;
+}
+
+.hmi-sparkline__placeholder {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  text-align: center;
+}
+
+.hmi-sparkline[data-density='compact'] { padding: 4px 6px; }
+.hmi-sparkline[data-density='large'] { padding: 7px 9px; }
+
+/* 时钟：等宽数字，日期/时间/时区层级清晰。 */
+.hmi-clock {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  width: 100%;
+  height: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  overflow: hidden;
+}
+
+.hmi-clock__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hmi-clock__label {
+  min-width: 0;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-clock__zone {
+  margin-left: auto;
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.hmi-clock__date {
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hmi-clock__time {
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.hmi-clock__warn {
+  color: var(--hmi-alarm-warn);
+  font-size: 9px;
+  line-height: 12px;
+}
+
+.hmi-clock[data-density='compact'] .hmi-clock__time { font-size: 16px; }
+.hmi-clock[data-density='large'] .hmi-clock__time { font-size: 24px; }
+.hmi-clock[data-density='compact'] { padding: 4px 8px; }
+.hmi-clock[data-density='large'] { padding: 7px 12px; }
+
+/* 同期表：双圈、旋转标记与三路读数；未知态不显示绿色同步点。 */
+.hmi-synchroscope {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  overflow: hidden;
+}
+
+.hmi-synchroscope[data-sync='unknown'] { border-style: dashed; }
+
+.hmi-synchroscope__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+}
+
+.hmi-synchroscope__label {
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-synchroscope__state {
+  margin-left: auto;
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hmi-synchroscope__state[data-sync='in-sync'] { color: var(--hmi-good); }
+.hmi-synchroscope__state[data-sync='out-of-sync'] { color: var(--hmi-alarm-warn); }
+.hmi-synchroscope__state[data-sync='unknown'] { color: var(--hmi-unknown); }
+
+.hmi-synchroscope__dial {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: visible;
+}
+
+.hmi-synchroscope__readings {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.hmi-synchroscope__reading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.hmi-synchroscope__reading-label {
+  color: var(--hmi-text-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.hmi-synchroscope__reading-value {
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hmi-synchroscope__reading[data-quality='bad'] .hmi-synchroscope__reading-value,
+.hmi-synchroscope__reading[data-quality='uncertain'] .hmi-synchroscope__reading-value {
+  color: var(--hmi-unknown);
+}
+
+.hmi-synchroscope[data-density='compact'] { padding: 4px; }
+.hmi-synchroscope[data-density='large'] { padding: 8px; }
+
+/* 分组框：运行态不拦截指针，编辑态可选中。 */
+.hmi-group-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border: 1.5px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  overflow: hidden;
+}
+
+.hmi-group-frame[data-run='true'] { pointer-events: none; }
+
+.hmi-group-frame__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-group-frame__title {
+  min-width: 0;
+  font-family: var(--hmi-font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-group-frame__subtitle {
+  min-width: 0;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-group-frame__body {
+  flex: 1;
+  min-height: 0;
+}
+
+.hmi-group-frame[data-variant='soft'] { background: var(--hmi-surface-elevated); }
+.hmi-group-frame[data-variant='outline'] { background: transparent; }
+.hmi-group-frame[data-variant='ghost'] {
+  border-style: dashed;
+  background: transparent;
+}
+.hmi-group-frame[data-variant='ghost'] .hmi-group-frame__head { background: transparent; }
+
+.hmi-group-frame[data-density='compact'] .hmi-group-frame__head { padding: 2px 6px; }
+.hmi-group-frame[data-density='large'] .hmi-group-frame__head { padding: 6px 10px; }
+.hmi-group-frame[data-density='compact'] .hmi-group-frame__title { font-size: 10px; }
+.hmi-group-frame[data-density='large'] .hmi-group-frame__title { font-size: 12px; }
+
+/* 图片：统一承接品牌 LOGO、铭牌照与静态贴图。 */
+.hmi-image {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  overflow: hidden;
+}
+
+.hmi-image[data-state='invalid'],
+.hmi-image[data-state='failed'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+}
+
+.hmi-image__frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.hmi-image__media {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.hmi-image[data-fit='cover'] .hmi-image__media { object-fit: cover; }
+
+.hmi-image__placeholder {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-sans);
+  font-size: 10px;
+  text-align: center;
+}
+
+.hmi-image__caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 6px;
+  border-top: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-alpha);
+  pointer-events: none;
+}
+
+.hmi-image__caption strong {
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-image__caption span {
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 9px;
+  line-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-image[data-variant='soft'] { background: var(--hmi-surface-elevated); }
+.hmi-image[data-variant='outline'] { background: transparent; }
+.hmi-image[data-variant='ghost'] {
+  border-color: transparent;
+  background: transparent;
+}
+.hmi-image[data-variant='ghost'] .hmi-image__caption {
+  border-top-color: transparent;
+  background: transparent;
+}
+
+.hmi-image[data-density='compact'] .hmi-image__caption { padding: 2px 4px; }
+.hmi-image[data-density='large'] .hmi-image__caption { padding: 4px 8px; }
+.hmi-image[data-density='compact'] .hmi-image__caption strong { font-size: 9px; }
+.hmi-image[data-density='large'] .hmi-image__caption strong { font-size: 11px; }
+
+/* 暗色主题下给透明底品牌图一个浅底衬托；颜色仍由主题 Token 派生。 */
+[data-hmi-theme='control-dark'] .hmi-image[data-dark-backing='true'] .hmi-image__frame {
+  padding: 6px;
+  background: color-mix(in srgb, var(--hmi-text-primary) 88%, transparent);
+}
+
+/* 圆角档位统一映射主题 Token，矩形控件 pill 使用 999px。 */
+.hmi-numeric-input[data-radius='none'],
+.hmi-switch-pair[data-radius='none'],
+.hmi-toggle[data-radius='none'],
+.hmi-sparkline[data-radius='none'],
+.hmi-clock[data-radius='none'],
+.hmi-synchroscope[data-radius='none'],
+.hmi-group-frame[data-radius='none'],
+.hmi-image[data-radius='none'] { border-radius: 0; }
+
+.hmi-numeric-input[data-radius='sm'],
+.hmi-switch-pair[data-radius='sm'],
+.hmi-toggle[data-radius='sm'],
+.hmi-sparkline[data-radius='sm'],
+.hmi-clock[data-radius='sm'],
+.hmi-synchroscope[data-radius='sm'],
+.hmi-group-frame[data-radius='sm'],
+.hmi-image[data-radius='sm'] { border-radius: var(--hmi-radius-sm); }
+
+.hmi-numeric-input[data-radius='md'],
+.hmi-switch-pair[data-radius='md'],
+.hmi-toggle[data-radius='md'],
+.hmi-sparkline[data-radius='md'],
+.hmi-clock[data-radius='md'],
+.hmi-synchroscope[data-radius='md'],
+.hmi-group-frame[data-radius='md'],
+.hmi-image[data-radius='md'] { border-radius: var(--hmi-radius-md); }
+
+.hmi-numeric-input[data-radius='lg'],
+.hmi-switch-pair[data-radius='lg'],
+.hmi-toggle[data-radius='lg'],
+.hmi-sparkline[data-radius='lg'],
+.hmi-clock[data-radius='lg'],
+.hmi-synchroscope[data-radius='lg'],
+.hmi-group-frame[data-radius='lg'],
+.hmi-image[data-radius='lg'] { border-radius: var(--hmi-radius-lg); }
+
+.hmi-numeric-input[data-radius='pill'],
+.hmi-switch-pair[data-radius='pill'],
+.hmi-toggle[data-radius='pill'],
+.hmi-sparkline[data-radius='pill'],
+.hmi-clock[data-radius='pill'],
+.hmi-synchroscope[data-radius='pill'],
+.hmi-group-frame[data-radius='pill'],
+.hmi-image[data-radius='pill'] { border-radius: var(--hmi-radius-pill); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hmi-toggle__knob { transition: none; }
+}
+
+/* ============================================================
+   方案 D · 控件公共外观（WP-3D）
+   ------------------------------------------------------------
+   只调整容器类控件的表面圆角与阴影；带电/失电/未知/告警/
+   联锁色、SVG 几何、端口锚点、点击区域与 ghost/outline 语义
+   全部保持原样。圆角档位仍由 --hmi-style-radius 与各控件
+   显式的 data-radius 规则决定。
+   ============================================================ */
+
+.hmi-equipment-image,
+.hmi-state-equipment {
+  border-radius: var(--hmi-radius-md);
+}
+
+.hmi-widget-host:not([data-style-variant='ghost']):not([data-style-variant='outline']) .hmi-numeric-box,
+.hmi-numeric-input,
+.hmi-trend,
+.hmi-clock:not([data-variant='ghost']):not([data-variant='outline']),
+.hmi-synchroscope:not([data-variant='ghost']):not([data-variant='outline']),
+.hmi-switch-pair:not([data-variant='ghost']):not([data-variant='outline']),
+.hmi-group-frame:not([data-variant='ghost']):not([data-variant='outline']),
+.hmi-image:not([data-variant='ghost']):not([data-variant='outline']) {
+  box-shadow: var(--hmi-shadow-sm);
+}
+
+/* 装饰层不改变状态徽标的色调；只把已存在的胶囊圆角收敛到主题 Token。 */
+.hmi-status-badge {
+  box-shadow: var(--hmi-shadow-sm);
 }

@@ -1,12 +1,16 @@
-/* Phase 2B · AI 助手侧栏与 Diff 预览卡
-   颜色一律取自 core/themes.ts 注入的 --hmi-* Token，禁止任何颜色字面量，
-   engineering-light 与 control-dark 双主题换肤即时生效。 */
+/* Phase 3 · WP-3E · 方案 D 右侧 AI 助手
+   颜色与圆角一律取自 core/themes.ts 注入的 --hmi-* Token，禁止颜色字面量；
+   engineering-light 与 control-dark 双主题即时换肤。
+   栅格宽度由 app.css 的 --hmi-editor-right 接管（编辑态 384px），本文件不再硬编码编辑器列宽。 */
 
 /* ---------- 侧栏容器 ---------- */
 
 .hmi-ai {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   min-width: 0;
   background: var(--hmi-surface);
@@ -22,46 +26,63 @@
   z-index: 35;
   width: 380px;
   border-left: 1px solid var(--hmi-border);
-  box-shadow: var(--hmi-shadow-md);
+  border-radius: var(--hmi-radius-lg) 0 0 var(--hmi-radius-lg);
+  box-shadow: var(--hmi-shadow-lg);
 }
 
-/* 编辑态：由 EditorShell 右侧栏承载，宽度由分段 Tab 决定。 */
+/* 编辑态：由 EditorShell 右侧栏承载，占满 384px 栏位与全部可用高度。 */
 .hmi-ai[data-variant='panel'] {
-  flex: 1 1 auto;
-  width: 100%;
+  position: relative;
   border-left: none;
 }
+
+/* ---------- 标题栏 ---------- */
 
 .hmi-ai__head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex: 0 0 36px;
-  height: 36px;
-  padding: 0 8px 0 10px;
+  gap: 7px;
+  flex: 0 0 52px;
+  height: 52px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--hmi-border);
+  background: var(--hmi-surface);
+}
+
+.hmi-ai__spark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
 }
 
 .hmi-ai__title {
   flex: 0 0 auto;
-  font: 600 13px/18px var(--hmi-font-sans);
   color: var(--hmi-text-primary);
+  font: 650 13.5px/18px var(--hmi-font-sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .hmi-ai__status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 150px;
-  height: 20px;
-  margin-right: auto;
-  padding: 0 7px;
+  max-width: 128px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 9px;
   border: 1px solid var(--hmi-border);
-  border-radius: 10px;
+  border-radius: var(--hmi-radius-pill);
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-muted);
-  font: 500 10px/1 var(--hmi-font-mono);
+  font: 600 9.5px/1 var(--hmi-font-sans);
   cursor: pointer;
 }
 
@@ -71,12 +92,14 @@
 }
 
 .hmi-ai__status[data-tone='good'] {
-  border-color: color-mix(in srgb, var(--hmi-good) 45%, var(--hmi-border));
+  border-color: color-mix(in srgb, var(--hmi-good) 42%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-good) 9%, var(--hmi-surface));
   color: var(--hmi-good);
 }
 
 .hmi-ai__status[data-tone='warn'] {
-  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 45%, var(--hmi-border));
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 42%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 9%, var(--hmi-surface));
   color: var(--hmi-alarm-warn);
 }
 
@@ -86,6 +109,7 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
 }
 
 .hmi-ai__status-text {
@@ -94,13 +118,86 @@
   white-space: nowrap;
 }
 
+.hmi-ai__head .hmi-icon-btn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+}
+
+/* ---------- 当前选中上下文条（仅编辑态） ---------- */
+
+.hmi-ai__context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-accent) 22%, var(--hmi-border));
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-text-primary);
+  font: 500 10.5px/15px var(--hmi-font-sans);
+}
+
+.hmi-ai__context[data-empty='true'] {
+  border-bottom-color: var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-ai__context-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--hmi-accent);
+}
+
+.hmi-ai__context-label {
+  flex: 0 0 auto;
+  color: var(--hmi-text-muted);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.hmi-ai__context-name {
+  min-width: 0;
+  color: var(--hmi-text-primary);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.hmi-ai__context-id {
+  max-width: 100%;
+  padding: 0 5px;
+  border-radius: var(--hmi-radius-sm);
+  background: color-mix(in srgb, var(--hmi-surface) 72%, transparent);
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 9.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.hmi-ai__context-type {
+  color: var(--hmi-text-muted);
+  font-size: 9.5px;
+}
+
+.hmi-ai__context-empty {
+  flex: 1 1 140px;
+  color: var(--hmi-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 未配置提示 ---------- */
+
 .hmi-ai__notice {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--hmi-border);
+  padding: 7px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 24%, var(--hmi-border));
   background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
   color: var(--hmi-text-primary);
   font: 400 11px/16px var(--hmi-font-sans);
@@ -121,16 +218,19 @@
 .hmi-ai__stream {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px;
+  padding: 12px;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--hmi-bg-canvas);
+  scrollbar-width: thin;
+  scrollbar-color: var(--hmi-scrollbar) transparent;
 }
 
 .hmi-ai__empty {
-  padding: 8px 2px;
+  padding: 6px 2px;
   color: var(--hmi-text-muted);
   font: 400 11px/17px var(--hmi-font-sans);
 }
@@ -138,7 +238,7 @@
 .hmi-ai__empty-title {
   margin: 0 0 4px;
   color: var(--hmi-text-primary);
-  font: 600 12px/17px var(--hmi-font-sans);
+  font: 650 12.5px/18px var(--hmi-font-sans);
 }
 
 .hmi-ai__empty p {
@@ -148,33 +248,82 @@
 .hmi-ai__turn {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hmi-ai__msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hmi-ai__msg--user {
+  justify-content: flex-end;
+}
+
+.hmi-ai__msg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hmi-ai__avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--hmi-accent) 55%, var(--hmi-surface)),
+    var(--hmi-accent)
+  );
+  color: var(--hmi-text-inverse);
+  box-shadow: var(--hmi-shadow-sm);
+}
+
+.hmi-ai__avatar--alert {
+  background: color-mix(in srgb, var(--hmi-alarm-high) 16%, var(--hmi-surface));
+  color: var(--hmi-alarm-high);
+  box-shadow: none;
 }
 
 .hmi-ai__bubble {
-  padding: 7px 9px;
+  min-width: 0;
+  padding: 10px 12px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
-  font: 400 12px/18px var(--hmi-font-sans);
+  border-radius: var(--hmi-radius-lg);
+  font: 400 12px/1.65 var(--hmi-font-sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .hmi-ai__bubble--user {
-  align-self: flex-end;
-  max-width: 92%;
-  border-color: color-mix(in srgb, var(--hmi-accent) 40%, var(--hmi-border));
-  background: color-mix(in srgb, var(--hmi-accent) 10%, var(--hmi-surface));
+  flex: 0 1 auto;
+  max-width: 88%;
+  border-color: color-mix(in srgb, var(--hmi-accent) 34%, var(--hmi-border));
+  border-radius: var(--hmi-radius-lg) var(--hmi-radius-lg) var(--hmi-radius-sm) var(--hmi-radius-lg);
+  background: var(--hmi-accent-soft);
   color: var(--hmi-text-primary);
+  box-shadow: none;
 }
 
 .hmi-ai__bubble--assistant {
+  flex: 1 1 auto;
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
+  box-shadow: var(--hmi-shadow-sm);
 }
 
 .hmi-ai__bubble--error {
-  border-color: color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  flex: 1 1 auto;
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 42%, var(--hmi-border));
   background: var(--hmi-interlock-bg);
   color: var(--hmi-alarm-high);
 }
@@ -200,18 +349,12 @@
   to { transform: rotate(360deg); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hmi-ai__spinner,
-  .hmi-spin {
-    animation: none;
-  }
-}
-
-/* ---------- 工具调用轨迹 ---------- */
+/* ---------- 工具调用轨迹（表面层级 + 原生 details 折叠） ---------- */
 
 .hmi-ai-tools {
+  margin-top: 2px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
   overflow: hidden;
 }
@@ -222,7 +365,8 @@
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-  padding: 4px 7px;
+  min-height: 28px;
+  padding: 5px 8px;
   color: var(--hmi-text-primary);
   font: 500 10px/15px var(--hmi-font-sans);
   cursor: pointer;
@@ -235,6 +379,7 @@
 
 .hmi-ai-tools__toggle::after {
   content: '';
+  flex: 0 0 auto;
   width: 0;
   height: 0;
   border-top: 4px solid transparent;
@@ -248,13 +393,26 @@
 }
 
 .hmi-ai-tools__toggle:hover {
-  background: color-mix(in srgb, var(--hmi-accent) 8%, transparent);
+  background: color-mix(in srgb, var(--hmi-accent) 7%, transparent);
 }
 
 .hmi-ai-tools__count {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+}
+
+.hmi-ai-tools .hmi-badge[data-tone='good'] {
+  border-color: color-mix(in srgb, var(--hmi-good) 38%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-good) 9%, transparent);
+  color: var(--hmi-good);
+}
+
+.hmi-ai-tools .hmi-badge[data-tone='bad'] {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 38%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 9%, transparent);
+  color: var(--hmi-alarm-high);
 }
 
 .hmi-ai-tools__list {
@@ -262,19 +420,25 @@
   padding: 0 0 4px;
   list-style: none;
   border-top: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-muted);
 }
 
 .hmi-ai-tools__row {
   display: grid;
-  grid-template-columns: 12px auto 1fr;
-  gap: 5px;
+  grid-template-columns: 12px auto minmax(0, 1fr) auto;
+  gap: 6px;
   align-items: baseline;
-  padding: 3px 7px;
+  padding: 4px 8px;
   font: 400 10px/15px var(--hmi-font-sans);
 }
 
+.hmi-ai-tools__row + .hmi-ai-tools__row {
+  border-top: 1px solid color-mix(in srgb, var(--hmi-border) 60%, transparent);
+}
+
 .hmi-ai-tools__row[data-ok='false'] .hmi-ai-tools__icon,
-.hmi-ai-tools__row[data-ok='false'] .hmi-ai-tools__name {
+.hmi-ai-tools__row[data-ok='false'] .hmi-ai-tools__name,
+.hmi-ai-tools__row[data-ok='false'] .hmi-ai-tools__state {
   color: var(--hmi-alarm-high);
 }
 
@@ -295,16 +459,23 @@
   overflow-wrap: anywhere;
 }
 
-/* ---------- Diff 预览卡 ---------- */
+.hmi-ai-tools__state {
+  color: var(--hmi-good);
+  font: 600 9px/15px var(--hmi-font-sans);
+  white-space: nowrap;
+}
+
+/* ---------- 提案卡 ---------- */
 
 .hmi-ai-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 7px;
+  padding: 10px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
+  border-radius: var(--hmi-radius-lg);
   background: var(--hmi-surface);
+  box-shadow: var(--hmi-shadow-sm);
 }
 
 .hmi-ai-card[data-kind='screen'] {
@@ -323,14 +494,15 @@
 }
 
 .hmi-ai-card__tag {
-  font: 600 11px/15px var(--hmi-font-sans);
   color: var(--hmi-text-primary);
+  font: 650 11px/15px var(--hmi-font-sans);
 }
 
 .hmi-ai-card__screen {
   color: var(--hmi-text-muted);
   font-family: var(--hmi-font-mono);
   font-size: 10px;
+  overflow-wrap: anywhere;
 }
 
 .hmi-ai-card__summary {
@@ -352,27 +524,32 @@
   height: 17px;
   padding: 0 6px;
   border: 1px solid var(--hmi-border);
-  border-radius: 9px;
-  background: var(--hmi-surface-elevated);
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface-muted);
   color: var(--hmi-text-muted);
-  font: 600 10px/1 var(--hmi-font-mono);
+  font: 600 9.5px/1 var(--hmi-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .hmi-ai-diff__pill[data-kind='added'] {
-  border-color: color-mix(in srgb, var(--hmi-good) 45%, var(--hmi-border));
+  border-color: color-mix(in srgb, var(--hmi-good) 42%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-good) 8%, var(--hmi-surface));
   color: var(--hmi-good);
 }
 
 .hmi-ai-diff__pill[data-kind='modified'] {
-  border-color: color-mix(in srgb, var(--hmi-accent) 45%, var(--hmi-border));
+  border-color: color-mix(in srgb, var(--hmi-accent) 42%, var(--hmi-border));
+  background: var(--hmi-accent-soft);
   color: var(--hmi-accent);
 }
 
 .hmi-ai-diff__pill[data-kind='removed'] {
-  border-color: color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 42%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 8%, var(--hmi-surface));
   color: var(--hmi-alarm-high);
 }
+
+/* 逐行变更明细 */
 
 .hmi-ai-ids {
   min-width: 0;
@@ -381,7 +558,7 @@
 .hmi-ai-ids__toggle {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   padding: 0;
   color: var(--hmi-accent);
   font: 500 10px/15px var(--hmi-font-sans);
@@ -411,8 +588,8 @@
 .hmi-ai-ids__list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  margin: 4px 0 0;
+  gap: 6px;
+  margin: 5px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -420,32 +597,83 @@
 .hmi-ai-ids__group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
 }
 
 .hmi-ai-ids__title {
   color: var(--hmi-text-muted);
-  font: 600 10px/14px var(--hmi-font-sans);
+  font: 600 9.5px/14px var(--hmi-font-sans);
 }
 
 .hmi-ai-ids__group[data-kind='added'] .hmi-ai-ids__title { color: var(--hmi-good); }
 .hmi-ai-ids__group[data-kind='modified'] .hmi-ai-ids__title { color: var(--hmi-accent); }
 .hmi-ai-ids__group[data-kind='removed'] .hmi-ai-ids__title { color: var(--hmi-alarm-high); }
 
-.hmi-ai-ids__values {
+.hmi-ai-diff__lines {
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 196px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hmi-scrollbar) transparent;
 }
 
-.hmi-ai-ids__id {
-  padding: 0 4px;
+.hmi-ai-diff__line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: start;
+  padding: 4px 6px 4px 9px;
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
+  font: 400 10px/15px var(--hmi-font-sans);
+}
+
+.hmi-ai-diff__line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--hmi-good);
+}
+
+.hmi-ai-diff__line[data-kind='modified']::before { background: var(--hmi-accent); }
+.hmi-ai-diff__line[data-kind='removed']::before { background: var(--hmi-alarm-high); }
+
+.hmi-ai-diff__sign {
+  grid-row: 1 / span 2;
+  align-self: start;
+  color: var(--hmi-good);
+  font: 700 10px/15px var(--hmi-font-mono);
+  text-align: center;
+}
+
+.hmi-ai-diff__line[data-kind='modified'] .hmi-ai-diff__sign { color: var(--hmi-accent); }
+.hmi-ai-diff__line[data-kind='removed'] .hmi-ai-diff__sign { color: var(--hmi-alarm-high); }
+
+.hmi-ai-diff__id {
+  grid-column: 2;
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-mono);
   font-size: 10px;
-  line-height: 16px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+
+.hmi-ai-diff__detail {
+  grid-column: 2;
+  color: var(--hmi-text-muted);
+  font-size: 9.5px;
+  line-height: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -462,7 +690,7 @@
 
 .hmi-ai-diag__row {
   display: grid;
-  grid-template-columns: 12px auto 1fr;
+  grid-template-columns: 12px auto minmax(0, 1fr);
   gap: 4px;
   align-items: baseline;
   font: 400 10px/15px var(--hmi-font-sans);
@@ -508,13 +736,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-top: 6px;
+  padding-top: 7px;
   border-top: 1px dashed var(--hmi-border);
 }
 
 .hmi-ai-card__foot > .hmi-btn {
-  margin-left: auto;
   flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .hmi-ai-card__applied,
@@ -533,28 +761,118 @@
   color: var(--hmi-alarm-warn);
 }
 
-/* ---------- 输入区 ---------- */
+/* ---------- 底部悬浮输入区 ---------- */
 
 .hmi-ai__composer {
   display: flex;
   flex-direction: column;
   gap: 6px;
   flex: 0 0 auto;
-  padding: 8px;
-  border-top: 1px solid var(--hmi-border);
+  padding: 8px 10px 10px;
   background: var(--hmi-surface);
+}
+
+.hmi-ai__composer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-xl);
+  background: var(--hmi-surface-elevated);
+  box-shadow: var(--hmi-shadow-md);
+}
+
+.hmi-ai__composer-card:focus-within {
+  border-color: var(--hmi-accent);
+}
+
+.hmi-ai__input {
+  width: 100%;
+  min-height: 54px;
+  max-height: 132px;
+  resize: none;
+  border-color: transparent;
+  background: var(--hmi-surface);
+}
+
+.hmi-ai__input::placeholder {
+  color: var(--hmi-text-muted);
+  opacity: 1;
+}
+
+.hmi-ai__input:focus {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-surface);
+}
+
+.hmi-ai__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hmi-ai__hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 9.5px;
+}
+
+.hmi-ai__send {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--hmi-accent);
+  border-radius: 50%;
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+  font: 650 10px/1 var(--hmi-font-sans);
+  cursor: pointer;
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--hmi-accent) 28%, transparent);
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.hmi-ai__send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--hmi-accent) 84%, var(--hmi-text-primary));
+  border-color: color-mix(in srgb, var(--hmi-accent) 84%, var(--hmi-text-primary));
+}
+
+.hmi-ai__send:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.hmi-ai__send:disabled {
+  opacity: 0.42;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.hmi-ai__send--cancel {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 48%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 12%, var(--hmi-surface));
+  color: var(--hmi-alarm-high);
+  box-shadow: none;
+}
+
+.hmi-ai__send--cancel:hover:not(:disabled) {
+  border-color: var(--hmi-alarm-high);
+  background: color-mix(in srgb, var(--hmi-alarm-high) 20%, var(--hmi-surface));
 }
 
 .hmi-ai__chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
 }
 
 .hmi-ai__chips .hmi-chip {
-  height: 20px;
+  height: 24px;
   max-width: 100%;
-  padding: 0 7px;
+  padding: 0 8px;
   font-size: 10px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -571,28 +889,30 @@
   cursor: not-allowed;
 }
 
-.hmi-ai__input {
-  width: 100%;
-  min-height: 54px;
-  max-height: 140px;
-  resize: vertical;
-}
-
-.hmi-ai__actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.hmi-ai__hint {
-  flex: 1 1 auto;
-  font-size: 10px;
-}
-
 /* ---------- 模型配置弹窗 ---------- */
 
 .hmi-ai-settings {
-  width: 480px;
+  width: min(480px, calc(100vw - 32px));
+  border-radius: var(--hmi-radius-xl);
+  box-shadow: var(--hmi-shadow-lg);
+}
+
+/* 原生模态窗口：top layer 自带背景不可交互与焦点陷阱，主题只补外观。 */
+dialog.hmi-ai-settings {
+  inset: 0;
+  width: min(480px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-xl);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  box-shadow: var(--hmi-shadow-lg);
+}
+
+dialog.hmi-ai-settings::backdrop {
+  background: var(--hmi-backdrop);
+  backdrop-filter: blur(3px);
 }
 
 .hmi-ai-settings__masked {
@@ -684,9 +1004,9 @@
   display: flex;
   align-items: stretch;
   gap: 2px;
-  flex: 0 0 32px;
-  height: 32px;
-  padding: 0 6px;
+  flex: 0 0 34px;
+  height: 34px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--hmi-border);
   background: var(--hmi-surface-elevated);
 }
@@ -695,6 +1015,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   padding: 0 10px;
   border: none;
   border-bottom: 2px solid transparent;
@@ -720,10 +1041,28 @@
   font-size: 10px;
 }
 
-.hmi-editor[data-panel='ai'] {
-  grid-template-columns: 232px minmax(0, 1fr) 380px;
+/* 旧的 232 / 380 编辑器列宽已由 app.css 的 --hmi-editor-* 变量接管。 */
+
+@media (max-width: 1200px) {
+  .hmi-ai__head {
+    gap: 5px;
+    padding: 0 8px 0 10px;
+  }
+
+  .hmi-ai__status {
+    max-width: 104px;
+    padding: 0 7px;
+  }
 }
 
-.hmi-editor__right[data-panel='ai'] .hmi-ai__head {
-  border-bottom: none;
+@media (prefers-reduced-motion: reduce) {
+  .hmi-ai__spinner {
+    animation: none;
+  }
+
+  .hmi-ai__send,
+  .hmi-ai-tools__toggle::after,
+  .hmi-ai-ids__toggle::before {
+    transition: none;
+  }
 }

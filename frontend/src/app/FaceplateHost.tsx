@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo } from 'react'
-import type { FaceplateProps, ScreenJson, ScreenNode, WidgetManifest } from '../contracts'
+import type { FaceplateProps, ScreenJson, ScreenNode, TagDataType, WidgetManifest } from '../contracts'
 import { getFaceplate, getWidgetManifest } from '../core/widgetRegistry'
 import { apiClient } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
@@ -24,12 +24,18 @@ export const TREND_FACEPLATE_ID = 'trend-chart'
 interface FaceplateHostProps {
   open: OpenFaceplate | null
   screen: ScreenJson
+  /** 当前工程点表的真实数据类型，命令弹窗据此校验数值写入。 */
+  tagTypes?: ReadonlyMap<string, TagDataType>
   readonly: boolean
+  /** 当前画面正在拉取热重载后的新版本，Faceplate 必须阻断旧快照提交。 */
+  reloading?: boolean
   onClose: () => void
   onNotify?: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
 }
 
-export function FaceplateHost({ open, screen, readonly, onClose, onNotify }: FaceplateHostProps) {
+export function FaceplateHost({
+  open, screen, tagTypes, readonly, reloading = false, onClose, onNotify,
+}: FaceplateHostProps) {
   const node = open ? screen.nodes.find(({ id }) => id === open.nodeId) : undefined
   const manifest = node ? getWidgetManifest(node.widgetId) : undefined
   const tagId = node?.tagBindings.value
@@ -72,21 +78,23 @@ export function FaceplateHost({ open, screen, readonly, onClose, onNotify }: Fac
       if (event.target === event.currentTarget) onClose()
     }}>
       {Component
-        ? <FaceplateBoundary {...{ Component, screen, node, manifest, readonly, onClose }} />
+        ? <FaceplateBoundary {...{ Component, screen, node, manifest, tagTypes, readonly, reloading, onClose }} />
         : <FallbackFaceplate faceplateId={faceplateId} node={node} manifest={manifest} onClose={onClose} />}
     </div>
   )
 }
 
-function FaceplateBoundary(props: {
+export function FaceplateBoundary(props: {
   Component: React.ComponentType<FaceplateProps>
   screen: ScreenJson
   node: ScreenNode
   manifest: WidgetManifest
+  tagTypes?: ReadonlyMap<string, TagDataType>
   readonly: boolean
+  reloading: boolean
   onClose: () => void
 }) {
-  const { Component, screen, node, manifest, readonly, onClose } = props
+  const { Component, screen, node, manifest, tagTypes, readonly, reloading, onClose } = props
   const values = useTagValues(node.tagBindings)
   const writeCommand = useMemo(() => apiClient.writeCommand, [])
   return (
@@ -95,7 +103,9 @@ function FaceplateBoundary(props: {
       node={node}
       manifest={manifest}
       values={values}
+      tagTypes={tagTypes}
       readonly={readonly}
+      reloading={reloading}
       onClose={onClose}
       writeCommand={writeCommand}
     />

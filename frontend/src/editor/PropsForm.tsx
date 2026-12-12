@@ -5,9 +5,10 @@ export interface PropsFormProps {
   schema: Record<string, WidgetProp>
   props: Record<string, unknown>
   onChange: (name: string, value: unknown) => void
+  resettableEnum?: string
 }
 
-export function PropsForm({ schema, props, onChange }: PropsFormProps) {
+export function PropsForm({ schema, props, onChange, resettableEnum }: PropsFormProps) {
   const entries = useMemo(() => Object.entries(schema), [schema])
   if (entries.length === 0) return <p className="hmi-muted">该控件没有可配置属性。</p>
   return (
@@ -19,7 +20,10 @@ export function PropsForm({ schema, props, onChange }: PropsFormProps) {
             <span className="hmi-form__key tabular-nums">{name}</span>
           </label>
           <div className="hmi-form__control">
-            <PropControl id={`prop-${name}`} name={name} prop={prop} value={props[name]} onChange={onChange} />
+            <PropControl
+              id={`prop-${name}`} name={name} prop={prop} value={props[name]}
+              onChange={onChange} resettable={name === resettableEnum}
+            />
           </div>
         </div>
       ))}
@@ -27,12 +31,13 @@ export function PropsForm({ schema, props, onChange }: PropsFormProps) {
   )
 }
 
-function PropControl({ id, name, prop, value, onChange }: {
+function PropControl({ id, name, prop, value, onChange, resettable }: {
   id: string
   name: string
   prop: WidgetProp
   value: unknown
   onChange: (name: string, value: unknown) => void
+  resettable: boolean
 }) {
   switch (prop.type) {
     case 'boolean':
@@ -55,8 +60,12 @@ function PropControl({ id, name, prop, value, onChange }: {
           id={id}
           className="hmi-input"
           value={typeof value === 'string' ? value : ''}
-          onChange={(event) => onChange(name, event.target.value)}
+          onChange={(event) => {
+            const selected = event.target.value
+            onChange(name, resettable && selected === '' ? undefined : selected)
+          }}
         >
+          {resettable && <option value="">沿用控件默认</option>}
           {typeof value !== 'string' || prop.options.includes(value)
             ? null
             : <option value={value}>{`${value}（不在枚举内）`}</option>}

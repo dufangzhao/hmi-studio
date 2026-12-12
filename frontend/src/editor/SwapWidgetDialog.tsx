@@ -6,6 +6,7 @@ import { IconClose, IconSearch, IconSwap } from '../app/icons'
 
 const CATEGORY_LABEL: Record<WidgetManifest['category'], string> = {
   electrical: '电气一次',
+  control: '操作控制',
   display: '监测显示',
   equipment: '实物设备',
   annotation: '标注文字',

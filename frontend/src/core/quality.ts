@@ -4,8 +4,13 @@ export function isQualityReliable(quality: TagQuality | undefined): boolean {
   return quality === 'good' || quality === 'simulated'
 }
 
+/**
+ * 联锁生效判定与后端 `CommandGateway` 保持一致：只有「质量可靠且值为 false」
+ * 才表示未联锁。`null`、`true`、非布尔值、缺值或质量不可信一律按生效处理。
+ */
 export function isInterlockActive(value: TagRuntimeValue | undefined, bound = value !== undefined): boolean {
-  return value?.value === true || (bound && !isQualityReliable(value?.quality))
+  if (!bound) return false
+  return !(value !== undefined && isQualityReliable(value.quality) && value.value === false)
 }
 
 export interface ValueFormat {

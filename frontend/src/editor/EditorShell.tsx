@@ -115,6 +115,8 @@ export function EditorShell(props: EditorShellProps) {
             <div className="hmi-editor__tabs" role="tablist" aria-label="右侧栏视图">
               <button
                 type="button"
+                id="hmi-editor-tab-props"
+                aria-controls="hmi-editor-panel-props"
                 role="tab"
                 className="hmi-editor__tab"
                 data-active={panel === 'props'}
@@ -126,6 +128,8 @@ export function EditorShell(props: EditorShellProps) {
               </button>
               <button
                 type="button"
+                id="hmi-editor-tab-ai"
+                aria-controls="hmi-editor-panel-ai"
                 role="tab"
                 className="hmi-editor__tab"
                 data-active={panel === 'ai'}
@@ -149,9 +153,24 @@ export function EditorShell(props: EditorShellProps) {
             </div>
           )}
         {panel === 'ai'
-          ? <div className="hmi-editor__right-body hmi-editor__right-body--ai">{props.aiPanel}</div>
+          ? (
+            <div
+              className="hmi-editor__right-body hmi-editor__right-body--ai"
+              id="hmi-editor-panel-ai"
+              role="tabpanel"
+              aria-labelledby="hmi-editor-tab-ai"
+            >
+              {props.aiPanel}
+            </div>
+          )
           : (
-            <div className="hmi-editor__right-body">
+            <div
+              className="hmi-editor__right-body"
+              id="hmi-editor-panel-props"
+              role="tabpanel"
+              aria-labelledby={aiAvailable ? 'hmi-editor-tab-props' : undefined}
+              aria-label={aiAvailable ? undefined : '属性检查器'}
+            >
               <Inspector
                 screen={props.screen}
                 revision={props.revision}

@@ -37,12 +37,32 @@ export type WidgetTopology = { sourceWhen?: SlotCondition } & (
   | { role: 'none' | 'source' | 'conductor' | 'terminal'; conduction?: WidgetConduction }
 )
 
+/** 通用样式契约 v1：能力声明写在 Manifest `style`，实例取值写在节点 `props`。 */
+export type WidgetStyleTone = 'auto' | 'neutral' | 'accent' | 'warning' | 'alarm' | 'success'
+export type WidgetStyleVariant = 'solid' | 'soft' | 'outline' | 'ghost'
+export type WidgetStyleDensity = 'compact' | 'normal' | 'large'
+export type WidgetStyleRadius = 'none' | 'sm' | 'md' | 'lg' | 'pill'
+export type WidgetLabelPosition = 'top' | 'bottom' | 'left' | 'right' | 'inside'
+
+export interface WidgetStyleCapability {
+  tone?: readonly WidgetStyleTone[]
+  variant?: readonly WidgetStyleVariant[]
+  density?: readonly WidgetStyleDensity[]
+  radius?: readonly WidgetStyleRadius[]
+  /** 可选：是否支持通用 `showLabel`（多数控件已在 propsSchema 自带同义属性）。 */
+  showLabel?: boolean
+  /** 可选：`labelPosition` 的可用位置；缺省时从同义 propsSchema 枚举推导。 */
+  labelPosition?: readonly WidgetLabelPosition[]
+  /** 可选：是否允许用内置图形名或 `assets/` 相对路径覆盖装饰图标；安全符号可保持关闭。 */
+  icon?: boolean
+}
+
 export interface WidgetManifest {
   schemaVersion: '1.0'
   id: string
   version: string
   name: string
-  category: 'electrical' | 'display' | 'equipment' | 'annotation'
+  category: 'electrical' | 'control' | 'display' | 'equipment' | 'annotation'
   renderKind: 'svg' | 'image-overlay' | 'composite'
   defaultSize: Size
   resizable: boolean
@@ -55,6 +75,8 @@ export interface WidgetManifest {
   topology: WidgetTopology
   faceplate?: string | null
   themeTokens: string[]
+  /** 可选；未声明表示该控件按「全部样式能力支持」处理。 */
+  style?: WidgetStyleCapability
 }
 
 export interface WidgetRenderProps extends Size {
@@ -72,7 +94,14 @@ export interface FaceplateProps {
   node: ScreenNode
   manifest: WidgetManifest
   values: Record<string, TagRuntimeValue | undefined>
+  /**
+   * 当前工程点表的真实数据类型（tagId → dataType），由 App 复用 `useProjectSession`
+   * 的点表经 `FaceplateHost` 传入。数值写入必须按该类型校验；缺省时退回 Manifest 声明。
+   */
+  tagTypes?: ReadonlyMap<string, TagDataType>
   readonly: boolean
+  /** 当前画面正在拉取热重载后的新版本：禁止提交旧档位与旧联锁快照。 */
+  reloading?: boolean
   onClose: () => void
   writeCommand: (request: CommandWriteRequest) => Promise<CommandWriteResponse>
 }

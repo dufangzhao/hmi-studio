@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0",
+  "id": "push-button",
+  "version": "1.0.0",
+  "name": "命令按钮",
+  "category": "control",
+  "renderKind": "composite",
+  "defaultSize": { "width": 96, "height": 36 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "按钮文字", "default": "启动" },
+    "variant": {
+      "type": "enum",
+      "title": "样式",
+      "options": ["primary", "danger", "neutral"],
+      "default": "primary"
+    },
+    "confirm": { "type": "boolean", "title": "上报前二次确认", "default": true },
+    "confirmText": { "type": "string", "title": "确认文案", "default": "确认执行该操作？" }
+  },
+  "tagSlots": {
+    "cmd": { "label": "操作指令", "dataTypes": ["bool"], "direction": "write", "required": true },
+    "feedback": { "label": "动作反馈", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "faceplate": "command-panel",
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"],
+    "icon": true
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-text-inverse",
+    "--hmi-alarm-high",
+    "--hmi-deenergized",
+    "--hmi-good",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-shadow-sm",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

@@ -6,12 +6,14 @@ import { register } from '@antv/x6-react-shape'
 import {
   forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore,
 } from 'react'
+import type { CSSProperties } from 'react'
 import type {
   NodeTopologyState, Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, TopologyState,
 } from '../contracts'
 import { computeWidgetSwap } from '../core/swapWidget'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import { getWidgetComponent, getWidgetManifest, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
+import { radiusValue, readStyle, resolveWidgetStyle, styleDefaults, toneColor } from '../widgets/_shared/style'
 import { realtimeStore, useTagValues } from '../services/realtimeStore'
 import type { RealtimeStore } from '../services/realtimeStore'
 import {
@@ -142,10 +144,25 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   // 不改 `manifest.json`（保持 gen-widget-ref 零漂移），也不影响编辑态点击只选中节点。
   const trendId = trendFaceplateId(runtime.mode, data, faceplate)
   const faceplateId = runtime.mode === 'run' ? (trendId ?? faceplate) : null
+  const support = useMemo(() => manifest ? resolveWidgetStyle(manifest) : undefined, [manifest])
   const props = useMemo(() => ({
+    ...(manifest ? styleDefaults(manifest) : {}),
     ...(manifest ? widgetDefaults(manifest) : {}),
     ...data.props,
   }), [manifest, data.props])
+  const style = readStyle(props)
+  const explicitRadius = support?.radius.find((radius) => radius === data.props.radius)
+  // 旧画面没保存圆角时沿用控件外观；显式保存的 md 和其他档位一样生效。
+  const styleVars = useMemo(() => {
+    if (!support) return {} as CSSProperties
+    const vars: Record<string, string> = {}
+    if (support.tone.length > 0 && style.tone !== 'auto') {
+      const color = toneColor(style.tone)
+      if (color) vars['--hmi-style-tone'] = color
+    }
+    if (explicitRadius) vars['--hmi-style-radius'] = radiusValue(explicitRadius)
+    return vars as CSSProperties
+  }, [support, style.tone, explicitRadius])
 
   function open(id: string, target: string) {
     if (runtime.mode === 'run' && manifest) {
@@ -156,6 +173,11 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   return <div
     className="hmi-widget-host"
     data-faceplate={faceplateId || undefined}
+    data-style-tone={support && support.tone.length > 0 && style.tone !== 'auto' ? style.tone : undefined}
+    data-style-variant={support && support.variant.length > 0 && style.variant !== 'solid' ? style.variant : undefined}
+    data-style-density={support && support.density.length > 0 && style.density !== 'normal' ? style.density : undefined}
+    data-style-radius={explicitRadius}
+    style={styleVars}
     role={faceplateId ? 'button' : undefined}
     tabIndex={faceplateId ? 0 : undefined}
     onKeyDown={faceplateId ? (event) => {

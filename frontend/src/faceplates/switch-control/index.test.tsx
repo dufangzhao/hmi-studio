@@ -2,8 +2,9 @@ import { Children, isValidElement, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FaceplateProps } from '../../contracts'
+import type { CommandWriteResponse, FaceplateProps } from '../../contracts'
 import { getWidgetManifest } from '../../core/widgetRegistry'
+import { HmiApiError } from '../../services/apiClient'
 import { realtimeStore } from '../../services/realtimeStore'
 import SwitchControl from './index'
 
@@ -184,6 +185,89 @@ describe('switch-control', () => {
       screenId: 'main-power', nodeId: 'qf1', interlockTag: 'qf1.lock',
     })
   })
+
+  // P2-4：失败即时反馈不得裸露 `code`/`result` 枚举，中文码名在前，原始码留在诊断括号里。
+  type WriteFailure = Extract<CommandWriteResponse, { ok: false }>
+  const feedbackCases: ReadonlyArray<{
+    result: WriteFailure['result']
+    code: string
+    message: string
+    label: string
+  }> = [
+    { result: 'driver_error', code: 'DRIVER_ERROR', message: 'No live driver is configured.', label: '驱动写入异常' },
+    {
+      result: 'rejected_validation', code: 'INVALID_VALUE', message: 'Expected a non-null bool value.',
+      label: '数值类型不匹配',
+    },
+    {
+      result: 'audit_error', code: 'AUDIT_WRITE_FAILED', message: 'The audit entry could not be recorded.',
+      label: '审计写入失败',
+    },
+  ]
+
+  it.each(feedbackCases)(
+    '$result 即时反馈显示中文码名 $label 并保留原始码 $code',
+    async ({ result, code, message, label }) => {
+      const view = mountFaceplate()
+      vi.mocked(view.props.writeCommand).mockResolvedValue({ ok: false, result, code, message, requestId: 'req-fb' })
+      view.render().click('分闸')
+      view.render().click('确认执行分闸')
+      // `submit()` 在已 resolve 的写命令 promise 后继续执行，冲刷微任务即可渲染反馈。
+      await Promise.resolve()
+      await Promise.resolve()
+
+      const markup = view.render().markup
+      expect(markup).toContain('hmi-faceplate-result')
+      expect(markup).toContain(label)
+      expect(markup).toContain(code) // 原始码可追溯
+      expect(markup).toContain(`（${label} · ${code}）`)
+      expect(markup).not.toContain(`（${code}）`)
+    },
+  )
+
+  // P2-5：三个真实失败分支统一「中文主文案（中文码名 · 原始码）」，英文 message 只作诊断后缀。
+  const branchCases: ReadonlyArray<{
+    result: WriteFailure['result']
+    code: string
+    message: string
+    label: string
+    main: string
+  }> = [
+    {
+      result: 'rejected_auth', code: 'AUTH_REQUIRED', message: 'Authentication is required.',
+      label: '未登录', main: '未登录：请先登录操作员及以上账号后再下发控制指令',
+    },
+    {
+      result: 'blocked_interlock', code: 'BLOCKED_INTERLOCK', message: 'Interlock active on qf1.lock.',
+      label: '联锁条件未满足', main: '操作被后端联锁拦截',
+    },
+    {
+      result: 'rejected_stale_binding', code: 'STALE_NODE_BINDING', message: 'Node binding has changed.',
+      label: '控件绑定已变更', main: '节点绑定已过期，请刷新画面后重试',
+    },
+  ]
+
+  it.each(branchCases)(
+    '$result 使用中文主文案与可追溯的原始码 $code',
+    async ({ result, code, message, label, main }) => {
+      const view = mountFaceplate()
+      vi.mocked(view.props.writeCommand).mockResolvedValue({
+        ok: false, result, code, message, requestId: 'req-branch',
+      })
+      view.render().click('分闸')
+      view.render().click('确认执行分闸')
+      await Promise.resolve()
+      await Promise.resolve()
+
+      const markup = view.render().markup
+      expect(markup).toContain(main)
+      expect(markup).toContain(`（${label} · ${code}）`)
+      expect(markup).toContain('req-branch')
+      // 英文原因只允许作为后缀出现，不能替代中文主文案。
+      expect(markup).toContain(message)
+      expect(markup.indexOf(main)).toBeLessThan(markup.indexOf(message))
+    },
+  )
   it.each(['disconnected', 'connecting', 'reconnecting'] as const)(
     '通讯状态 %s 撤回确认并保持两种操作禁用',
     (status) => {
@@ -210,5 +294,35 @@ describe('switch-control', () => {
     expect(markup).toContain('联锁点通讯异常，禁止远程操作')
     expect(markup).toMatch(/<button[^>]+disabled=""[^>]*>合闸<\/button>/)
     expect(markup).toMatch(/<button[^>]+disabled=""[^>]*>分闸<\/button>/)
+  })
+
+  it('P2-3 网络异常使用中文主文案并保留原始诊断', async () => {
+    const view = mountFaceplate()
+    vi.mocked(view.props.writeCommand).mockRejectedValue(new TypeError('Failed to fetch'))
+    view.render().click('分闸')
+    view.render().click('确认执行分闸')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const markup = view.render().markup
+    expect(markup).toContain('指令下发失败：网络或服务异常')
+    expect(markup).toContain('Failed to fetch')
+    expect(markup.indexOf('指令下发失败：网络或服务异常')).toBeLessThan(markup.indexOf('Failed to fetch'))
+  })
+
+  it('P2-3 HmiApiError 保留中文码名、原码与 requestId', async () => {
+    const view = mountFaceplate()
+    vi.mocked(view.props.writeCommand).mockRejectedValue(
+      new HmiApiError(409, { code: 'BLOCKED_INTERLOCK', requestId: 'req-http' }),
+    )
+    view.render().click('分闸')
+    view.render().click('确认执行分闸')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const markup = view.render().markup
+    expect(markup).toContain('指令被后端联锁或绑定校验拦截（409）')
+    expect(markup).toContain('联锁条件未满足 · BLOCKED_INTERLOCK')
+    expect(markup).toContain('req-http')
   })
 })

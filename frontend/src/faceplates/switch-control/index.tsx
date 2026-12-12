@@ -5,7 +5,7 @@ import { isInterlockActive, isQualityReliable } from '../../core/quality'
 import { HmiApiError } from '../../services/apiClient'
 import { useAuth } from '../../services/authStore'
 import { useConnectionStatus } from '../../services/realtimeStore'
-import { roleLabel } from '../../panels/format'
+import { auditCodeLabel, auditResultLabel, roleLabel } from '../../panels/format'
 import './faceplate.css'
 
 type Action = 'close' | 'open'
@@ -145,11 +145,11 @@ export default function SwitchControl({
       setFeedback(describe(response, step.action))
       if (response.ok) setStep(null)
     } catch (error) {
+      const failure = describeFailure(error)
       setFeedback({
         kind: 'error',
-        message: error instanceof HmiApiError
-          ? describeHttpFailure(error.status)
-          : error instanceof Error ? error.message : '指令下发失败',
+        message: failure.message,
+        requestId: failure.requestId,
         at: clock(Date.now()),
       })
     } finally {
@@ -308,24 +308,41 @@ function describe(response: CommandWriteResponse, action: Action): Feedback {
     return { kind: 'success', message: `${actionText[action]}指令已下发`, requestId: response.requestId, at }
   }
   const detail = response.message ? `：${response.message}` : ''
+  // 统一「中文主文案（中文码名 · 原始码）」：原始码与后端 message 只作诊断后缀，
+  // 主文案不得直接拼接英文原因。
+  const diagnostic = response.code
+    ? `${auditCodeLabel(response.code)} · ${response.code}`
+    : `${auditResultLabel(response.result)} · ${response.result}`
   // `rejected_auth`：未登录（AUTH_REQUIRED）或角色不足（FORBIDDEN），文案必须让操作员一眼看懂该做什么。
   if (response.result === 'rejected_auth') {
     return {
       kind: 'blocked',
       message: response.code === 'AUTH_REQUIRED'
-        ? '未登录：请先登录操作员及以上账号后再下发控制指令'
-        : `无权下发控制指令：当前账号角色不足（${response.code ?? 'FORBIDDEN'}），需要操作员及以上`,
+        ? `未登录：请先登录操作员及以上账号后再下发控制指令（${diagnostic}）${detail}`
+        : `无权下发控制指令：当前账号角色不足（${diagnostic}），需要操作员及以上${detail}`,
+      requestId: response.requestId,
+      at,
+    }
+  }
+  if (response.result === 'blocked_interlock') {
+    return {
+      kind: 'blocked',
+      message: `操作被后端联锁拦截（${diagnostic}）${detail}`,
+      requestId: response.requestId,
+      at,
+    }
+  }
+  if (response.result === 'rejected_stale_binding') {
+    return {
+      kind: 'blocked',
+      message: `节点绑定已过期，请刷新画面后重试（${diagnostic}）${detail}`,
       requestId: response.requestId,
       at,
     }
   }
   return {
-    kind: response.result === 'blocked_interlock' || response.result === 'rejected_stale_binding' ? 'blocked' : 'error',
-    message: response.result === 'blocked_interlock'
-      ? `操作被后端联锁拦截${detail}`
-      : response.result === 'rejected_stale_binding'
-        ? `节点绑定已过期，请刷新画面后重试${detail}`
-        : `指令下发失败（${response.code ?? response.result}）${detail}`,
+    kind: 'error',
+    message: `指令下发失败（${diagnostic}）${detail}`,
     requestId: response.requestId,
     at,
   }
@@ -337,4 +354,26 @@ function describeHttpFailure(status: number): string {
   if (status === 403) return '无权下发控制指令：当前账号角色不足，需要操作员及以上（403）'
   if (status === 409) return '指令被后端联锁或绑定校验拦截（409）'
   return `后端请求失败（HTTP ${status}）`
+}
+
+/**
+ * 失败反馈统一「中文主文案 + 原始诊断」。
+ *
+ * 网络/未知异常（如 `TypeError('Failed to fetch')`）不得把英文原文当主文案；
+ * `HmiApiError` 若响应体带 `code`/`requestId`，保留中文化码名、原码与请求号。
+ */
+function describeFailure(error: unknown): { message: string; requestId?: string } {
+  if (error instanceof HmiApiError) {
+    const code = error.code
+    const requestId = requestIdOf(error.detail)
+    const diagnostic = code ? `（${auditCodeLabel(code)} · ${code}）` : ''
+    return { message: `${describeHttpFailure(error.status)}${diagnostic}`, requestId }
+  }
+  const raw = error instanceof Error ? error.message : String(error)
+  return { message: `指令下发失败：网络或服务异常（诊断：${raw}）` }
+}
+
+function requestIdOf(detail: unknown): string | undefined {
+  const value = (detail as { requestId?: unknown } | undefined)?.requestId
+  return typeof value === 'string' && value.length > 0 ? value : undefined
 }

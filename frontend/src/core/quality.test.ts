@@ -24,4 +24,14 @@ describe('tag quality', () => {
     expect(isInterlockActive(undefined)).toBe(false)
     expect(isInterlockActive(undefined, true)).toBe(true)
   })
+
+  // P1-2：与 CommandGateway 对齐——只有可靠 false 才算未联锁。
+  it('treats any non-false or unreliable interlock value as active', () => {
+    expect(isInterlockActive({ ...telemetry, value: null, quality: 'simulated' })).toBe(true)
+    expect(isInterlockActive({ ...telemetry, value: null, quality: 'good' })).toBe(true)
+    expect(isInterlockActive({ ...telemetry, value: 0, quality: 'good' })).toBe(true)
+    expect(isInterlockActive({ ...telemetry, value: 'false', quality: 'good' })).toBe(true)
+    expect(isInterlockActive({ ...telemetry, value: false, quality: 'bad' })).toBe(true)
+    expect(isInterlockActive({ ...telemetry, value: false, quality: 'simulated' })).toBe(false)
+  })
 })

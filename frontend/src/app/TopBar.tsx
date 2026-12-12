@@ -222,12 +222,13 @@ export function TopBar(props: TopBarProps) {
 
         <button
           type="button"
-          className="hmi-btn hmi-btn--ghost"
+          className="hmi-btn hmi-btn--ghost hmi-topbar__theme"
+          data-active={theme === 'control-dark'}
           onClick={props.onToggleTheme}
-          title="切换 engineering-light / control-dark"
+          title="切换明亮 / 暗色主题"
         >
           {theme === 'control-dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
-          <span>{theme === 'control-dark' ? '浅蓝' : '暗色'}</span>
+          <span>{theme === 'control-dark' ? '明亮' : '暗色'}</span>
         </button>
 
         {canEdit

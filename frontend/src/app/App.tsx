@@ -44,7 +44,7 @@ import { LoginModal } from '../panels/LoginModal'
 import { UserManagementModal } from '../panels/UserManagementModal'
 import { AiSettingsModal } from '../ai/AiSettingsModal'
 import { AiSidebar } from '../ai/AiSidebar'
-import type { AiApplyState, AiChatTurn } from '../ai/AiSidebar'
+import type { AiApplyState, AiChatTurn, AiSelectedNode } from '../ai/AiSidebar'
 import {
   isScreenProposalStale, screenBaselineSignature, STALE_SCREEN_PROPOSAL, STALE_TAGS_PROPOSAL, tagsProposalIfMatch,
 } from '../ai/proposalBaseline'
@@ -56,6 +56,21 @@ const BUILT_IN_THEMES: readonly BuiltInThemeId[] = ['engineering-light', 'contro
 
 function asBuiltInTheme(value: string | null | undefined): BuiltInThemeId | null {
   return value && (BUILT_IN_THEMES as readonly string[]).includes(value) ? (value as BuiltInThemeId) : null
+}
+
+/**
+ * `hmi:navigate` 只接受项目清单里精确存在的画面 ID。
+ *
+ * 未知或纯空白的 ID 必须静默忽略：既不触发脏草稿确认，也不弹「切换失败」提示。
+ */
+export function navScreenId(
+  screens: readonly { id: string }[] | undefined, raw: unknown,
+): string | null {
+  if (typeof raw !== 'string' || raw.trim().length === 0) return null
+  // 原始 ID 精确匹配优先：画面 ID 本身允许包含首尾空格时必须命中它，而不是 trim 后的同名画面。
+  if (screens?.some((screen) => screen.id === raw)) return raw
+  const target = raw.trim()
+  return screens?.some((screen) => screen.id === target) ? target : null
 }
 
 function clockLabel(tsMs: number | null): string {
@@ -203,6 +218,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const simulatorTags = session.tags?.tags ?? []
   const simulatorTagIds = useMemo(() => simulatorTags.map(({ id }) => id), [simulatorTags])
   const simulatorValues = useTagSnapshot(simulatorOpen ? simulatorTagIds : [])
+  // 复用当前工程点表：命令弹窗按绑定点位真实类型校验数值写入，而不是只看 Manifest 声明。
+  const tagTypes = useMemo(
+    () => new Map(Array.from(session.tagsMap, ([id, definition]) => [id, definition.dataType] as const)),
+    [session.tagsMap],
+  )
 
   useEffect(() => { applyTheme(theme) }, [theme])
 
@@ -678,6 +698,19 @@ function AppShell({ params }: { params: AppUrlParams }) {
     guardDirty(() => { void run() }, '切换画面将丢弃当前画面未保存的编辑。')
   }, [guardDirty, notify, saving, session])
 
+  // nav-button 只负责派发事件：先校验目标存在，再复用既有 switchScreen 的
+  // 保存中、脏草稿确认与只读校验，未知目标静默忽略。
+  useEffect(() => {
+    const onNavigate = (event: Event) => {
+      if (editing) return
+      const screenId = navScreenId(project?.project.screens, (event as CustomEvent<{ screenId?: unknown }>).detail?.screenId)
+      if (screenId === null) return
+      void switchScreen(screenId)
+    }
+    window.addEventListener('hmi:navigate', onNavigate)
+    return () => window.removeEventListener('hmi:navigate', onNavigate)
+  }, [editing, project, switchScreen])
+
   const toggleEdit = useCallback(() => {
     if (saving || session.switching) return
     if (editing) {
@@ -964,6 +997,17 @@ function AppShell({ params }: { params: AppUrlParams }) {
     [draft, editorState.selectedEdgeId],
   )
   const selectedManifest = selectedNode ? getWidgetManifest(selectedNode.widgetId) ?? null : null
+  // AI 上下文条只读展示：名称/ID 都取自当前节点与控件清单，运行态不保留编辑选择。
+  const aiSelectedNode = useMemo<AiSelectedNode | null>(() => {
+    if (!editing || !selectedNode) return null
+    const label = typeof selectedNode.props.label === 'string' ? selectedNode.props.label.trim() : ''
+    const text = typeof selectedNode.props.text === 'string' ? selectedNode.props.text.trim() : ''
+    return {
+      id: selectedNode.id,
+      name: label || text || selectedManifest?.name || selectedNode.widgetId,
+      widgetName: selectedManifest?.name ?? null,
+    }
+  }, [editing, selectedManifest, selectedNode])
   const errorCount = diagnostics.report?.errorCount ?? null
   const currentAiBaseline = useMemo(() => {
     if (!aiAvailable || !aiVisible || !screen) return null
@@ -1056,6 +1100,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         configLoading={aiConfigLoading}
         activeScreenId={session.activeScreenId ?? screen.id}
         selectedNodeId={editing ? editorState.selectedNodeId : null}
+        selectedNode={editing ? aiSelectedNode : null}
         readRequestScreen={readAiScreen}
         currentBaseline={currentAiBaseline}
         tagsEtag={session.tagsEtag}
@@ -1068,6 +1113,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         onApplyTags={(proposal, key) => { void applyTagsProposal(proposal, key) }}
         onNotify={notify}
         disabled={!aiAvailable}
+        settingsOpen={aiSettingsOpen}
       />
     )
     : null
@@ -1233,7 +1279,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
       <FaceplateHost
         open={faceplate}
         screen={screen}
+        tagTypes={tagTypes}
         readonly={params.readonly || session.reconnectUnverified}
+        reloading={session.reloadingScreen}
         onClose={closeFaceplate}
         onNotify={notify}
       />

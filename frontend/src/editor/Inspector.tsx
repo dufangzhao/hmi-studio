@@ -6,6 +6,7 @@ import { widgetDefaults } from '../core/widgetRegistry'
 import type { ScreenMetaDraft } from '../app/screenMeta'
 import type { Notify } from '../app/toast'
 import { IconLock, IconLayers, IconSwap } from '../app/icons'
+import { styleDefaults, styleFormProps } from '../widgets/_shared/style'
 import { PropsForm } from './PropsForm'
 import { TagBindingPanel } from './TagBindingPanel'
 import { SwapWidgetDialog } from './SwapWidgetDialog'
@@ -51,8 +52,21 @@ export function Inspector(props: InspectorProps) {
 function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: WidgetManifest }) {
   const { node, manifest, onUpdateNode, onBind, onSwap, onNotify, tags } = props
   const [swapping, setSwapping] = useState(false)
-  const merged = useMemo(() => ({ ...widgetDefaults(manifest), ...node.props }), [manifest, node.props])
+  const merged = useMemo(
+    () => ({ ...styleDefaults(manifest), ...widgetDefaults(manifest), ...node.props }),
+    [manifest, node.props],
+  )
+  // 通用样式能力来自 Manifest 与既有 propsSchema 的同一份解析，只补未在动态属性中声明的键。
+  const styleSchema = useMemo(() => styleFormProps(manifest), [manifest])
   const locked = node.locked === true
+
+  function updateProp(name: string, value: unknown) {
+    // 只落用户改动的键，不把默认值整体物化进 JSON，保持磁盘 diff 最小。
+    const next = { ...node.props }
+    if (value === undefined) delete next[name]
+    else next[name] = value
+    onUpdateNode({ props: next })
+  }
 
   function swap(widgetId: string) {
     const result = onSwap(widgetId)
@@ -132,6 +146,26 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
         </button>
       </section>
 
+      {Object.keys(styleSchema).length > 0 && (
+        <section className="hmi-inspector__section">
+          <header className="hmi-inspector__head">
+            <span className="hmi-section-title">通用样式</span>
+            <span className="hmi-muted" title="能力来自 Manifest 的 style 声明；未声明时四个颜色/形状维度全部支持">
+              {Object.keys(styleSchema).length} 项
+            </span>
+          </header>
+          <PropsForm
+            schema={styleSchema}
+            props={{ ...merged, radius: node.props.radius }}
+            onChange={updateProp}
+            resettableEnum="radius"
+          />
+          <p className="hmi-form__hint">
+            通用样式只作用于装饰层；带电、告警、未知与联锁等安全状态色始终优先。
+          </p>
+        </section>
+      )}
+
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
           <span className="hmi-section-title">动态属性</span>
@@ -140,13 +174,7 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
         <PropsForm
           schema={manifest.propsSchema}
           props={merged}
-          onChange={(name, value) => {
-            // 只落用户改动的键，不把默认值整体物化进 JSON，保持磁盘 diff 最小。
-            const props = { ...node.props }
-            if (value === undefined) delete props[name]
-            else props[name] = value
-            onUpdateNode({ props })
-          }}
+          onChange={updateProp}
         />
       </section>
 

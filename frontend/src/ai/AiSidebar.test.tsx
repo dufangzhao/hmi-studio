@@ -140,6 +140,39 @@ describe('AiSidebar', () => {
     expect(findButtonByLabel(render({ variant: 'panel' }), '关闭 AI 助手')).toBeUndefined()
   })
 
+  it('shows the live selected-node context in edit mode and an explicit empty state', () => {
+    const selected = render({
+      variant: 'panel', selectedNodeId: 'n-1',
+      selectedNode: { id: 'n-1', name: 'G5.1QF', widgetName: '断路器 (QF)' },
+    })
+    expect(text(selected)).toContain('当前选中')
+    expect(text(selected)).toContain('G5.1QF')
+    expect(text(selected)).toContain('n-1')
+    expect(text(selected)).toContain('断路器 (QF)')
+
+    // 选中变化时，上下文条跟随渲染最新节点的名称与 ID。
+    const next = render({
+      variant: 'panel', selectedNodeId: 'n-2',
+      selectedNode: { id: 'n-2', name: 'T02 试验变', widgetName: '双绕组变压器' },
+    })
+    expect(text(next)).toContain('T02 试验变')
+    expect(text(next)).not.toContain('G5.1QF')
+
+    const empty = render({ variant: 'panel', selectedNodeId: null, selectedNode: null })
+    expect(text(empty)).toContain('未选中元素')
+    expect(text(empty)).toContain('在画布上选择节点后实时加入上下文')
+  })
+
+  it('never shows a stale edit selection in the run-mode drawer', () => {
+    const markup = text(render({
+      variant: 'drawer', selectedNodeId: 'n-1',
+      selectedNode: { id: 'n-1', name: 'G5.1QF', widgetName: '断路器 (QF)' },
+    }))
+    expect(markup).not.toContain('当前选中')
+    expect(markup).not.toContain('G5.1QF')
+    expect(markup).not.toContain('n-1')
+  })
+
   it('prompts to configure the model when nothing is configured', () => {
     const tree = render({ config: { ...config(), configured: false, hasApiKey: false, apiKeyMasked: null } })
     const markup = text(tree)
@@ -187,6 +220,77 @@ describe('AiSidebar', () => {
     expect(request).toMatchObject({ screenId: 'main' })
     expect(request).not.toHaveProperty('currentDraftScreen')
     expect(request).not.toHaveProperty('selectedNodeId')
+  })
+
+  it('blocks Ctrl+Enter, the send button and quick prompts while model settings are open', async () => {
+    const chatWithAi = vi.spyOn(apiClient, 'chatWithAi').mockResolvedValue(answer())
+    let tree = render({ settingsOpen: true })
+    textarea(tree)!.props.onChange!({ target: { value: '设置打开时不应发送' } })
+    tree = render({ settingsOpen: true })
+
+    const preventDefault = vi.fn()
+    textarea(tree)!.props.onKeyDown!({ key: 'Enter', ctrlKey: true, preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    // 直接调用已禁用按钮的 onClick，验证事件入口本身也有保护，而不只依赖 disabled。
+    findButton(tree, '发送')!.props.onClick!()
+    findButton(tree, '给 3AH 母线新增电流数值框')!.props.onClick!()
+    await flush()
+
+    expect(chatWithAi).not.toHaveBeenCalled()
+    expect(findButton(tree, '发送')!.props.disabled).toBe(true)
+    expect(findButton(tree, '给 3AH 母线新增电流数值框')!.props.disabled).toBe(true)
+    expect(textarea(tree)!.props.disabled).toBe(true)
+  })
+
+  it('keeps an in-flight turn alive while settings are open and allows a deliberate send after close', async () => {
+    let respond!: (value: AiChatResponse) => void
+    let calls = 0
+    const chatWithAi = vi.spyOn(apiClient, 'chatWithAi').mockImplementation((_request, signal) => {
+      calls += 1
+      if (calls > 1) return Promise.resolve(answer())
+      return new Promise<AiChatResponse>((resolve, reject) => {
+        respond = resolve
+        signal?.addEventListener('abort', () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          reject(error)
+        })
+      })
+    })
+
+    let tree = render()
+    textarea(tree)!.props.onChange!({ target: { value: '第一问' } })
+    tree = render()
+    findButton(tree, '发送')!.props.onClick!()
+    tree = render()
+    const signal = chatWithAi.mock.calls[0][1]!
+
+    // 打开设置：只冻结新发送，不把模态当登出，也不取消在途请求。
+    render({ settingsOpen: true })
+    await flush()
+    tree = render({ settingsOpen: true })
+    expect(signal.aborted).toBe(false)
+    expect(latestTurns).toHaveLength(1)
+    expect(text(tree)).toContain('第一问')
+    expect(text(tree)).toContain('正在生成草案…')
+
+    // 关闭设置后恢复发送，明确发起一次新消息。
+    render({ settingsOpen: false })
+    await flush()
+    respond(answer())
+    await flush()
+    tree = render({ settingsOpen: false })
+    textarea(tree)!.props.onChange!({ target: { value: '第二问' } })
+    tree = render({ settingsOpen: false })
+    findButton(tree, '发送')!.props.onClick!()
+    await flush()
+
+    expect(chatWithAi).toHaveBeenCalledTimes(2)
+    expect(chatWithAi.mock.calls[1][0].messages).toEqual([
+      { role: 'user', content: '第一问' },
+      { role: 'assistant', content: answer().reply },
+      { role: 'user', content: '第二问' },
+    ])
   })
 
   it('renders the reply, collapsible tool trace with ok/failed badges and both proposal cards', async () => {

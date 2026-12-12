@@ -58,3 +58,332 @@
   stroke: var(--hmi-accent);
   stroke-dasharray: 4 3;
 }
+
+/* ---------- 通用样式宿主层（design §2） ----------
+ * 新控件已在组件内消费 style；这里只为尚未单独实现样式的旧控件提供同一份装饰语义。
+ * 只有非默认档位才写宿主属性/变量，因此老画面不设置这些属性时渲染保持原外观。
+ * 选择器只覆盖标签、容器表面与字号；状态灯/报警徽标的颜色与语义、端口与点击区域保持原样。 */
+
+.hmi-widget-host[data-style-tone] :is(
+  .hmi-switch-label,
+  .hmi-symbol-label,
+  .hmi-power-source-label,
+  .hmi-text-label,
+  .hmi-numeric-box-label,
+  .hmi-status-led-text,
+  .hmi-selector-label,
+  .hmi-equipment-caption strong,
+  .hmi-busbar > span
+) {
+  color: var(--hmi-style-tone);
+}
+
+.hmi-widget-host[data-style-variant='soft'] :is(
+  .hmi-numeric-box,
+  .hmi-status-led,
+  .hmi-equipment-image,
+  .hmi-selector-track,
+  .hmi-state-equipment,
+  .hmi-busbar > span
+) {
+  background-color: var(--hmi-surface-elevated);
+}
+
+.hmi-widget-host[data-style-variant='outline'] :is(
+  .hmi-numeric-box,
+  .hmi-status-led,
+  .hmi-equipment-image,
+  .hmi-selector-track,
+  .hmi-state-equipment,
+  .hmi-busbar > span
+) {
+  background-color: transparent;
+}
+
+.hmi-widget-host[data-style-variant='ghost'] :is(
+  .hmi-numeric-box,
+  .hmi-status-led,
+  .hmi-equipment-image,
+  .hmi-selector-track,
+  .hmi-state-equipment,
+  .hmi-busbar > span
+) {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.hmi-widget-host[data-style-radius] :is(
+  .hmi-numeric-box,
+  .hmi-status-badge,
+  .hmi-equipment-image,
+  .hmi-selector-track,
+  .hmi-state-equipment,
+  .hmi-switch-label,
+  .hmi-symbol-label,
+  .hmi-symbol-caption,
+  .hmi-power-source-label,
+  .hmi-busbar
+) {
+  border-radius: var(--hmi-style-radius);
+}
+
+.hmi-widget-host[data-style-density='compact'] :is(
+  .hmi-switch-label,
+  .hmi-numeric-box-label,
+  .hmi-status-led-text,
+  .hmi-selector-label,
+  .hmi-selector-option,
+  .hmi-nav-button-text,
+  .hmi-push-button-text,
+  .hmi-power-source-label,
+  .hmi-busbar,
+  .hmi-status-badge
+) {
+  font-size: 10px;
+}
+
+.hmi-widget-host[data-style-density='large'] :is(
+  .hmi-switch-label,
+  .hmi-numeric-box-label,
+  .hmi-status-led-text,
+  .hmi-selector-label,
+  .hmi-selector-option,
+  .hmi-nav-button-text,
+  .hmi-push-button-text,
+  .hmi-power-source-label,
+  .hmi-busbar,
+  .hmi-status-badge
+) {
+  font-size: 13px;
+}
+
+/* 电源点：圆环是唯一带填充的表面，variant 只改这一层，状态描边、交流符号、引线、
+ * 端口与未知态 `?` 徽标保持原样；density/radius 只作用于顶部位号与它的装饰底片，
+ * 不改变 SVG 几何和 `.hmi-widget-host` 的点击区域。 */
+.hmi-widget-host[data-style-variant='soft'] .hmi-power-source-body {
+  fill: color-mix(in srgb, var(--hmi-surface-elevated) 72%, var(--hmi-surface));
+}
+
+.hmi-widget-host[data-style-variant='outline'] .hmi-power-source-body {
+  fill: none;
+}
+
+.hmi-widget-host[data-style-variant='ghost'] .hmi-power-source-body {
+  fill: transparent;
+}
+
+/* 位号本身没有底色；仅在显式选择圆角后加装饰底片。未设置的旧画面保持原样。 */
+.hmi-widget-host[data-style-radius] .hmi-power-source-label {
+  padding: 0 6px;
+  border: 1px solid var(--hmi-border);
+  background: var(--hmi-surface);
+}
+
+/* ghost 语义下位号底片不铺色，但保留边框与圆角，避免与符号表面风格冲突。 */
+.hmi-widget-host[data-style-variant='ghost'] .hmi-power-source-label {
+  background: transparent;
+}
+
+/* 变压器绕组 / 热继电器发热元件：variant 只改符号内表面，状态描边、动作徽标、
+ * 上下引线与端口状态色保持原样。ghost 不叠加 opacity，避免把失电/动作描边一起变淡。 */
+.hmi-widget-host[data-style-variant='soft'] .hmi-symbol-body {
+  fill: color-mix(in srgb, var(--hmi-surface-elevated) 72%, var(--hmi-surface));
+}
+
+.hmi-widget-host[data-style-variant='outline'] .hmi-symbol-body {
+  fill: none;
+}
+
+.hmi-widget-host[data-style-variant='ghost'] .hmi-symbol-body {
+  fill: transparent;
+}
+
+/* 三类开关共用圆框：只换圆框内表面，外圈、刀闸、静触点、引线与端口状态色不变。
+ * 圆框是 SwitchSymbol 的第一个 circle；不改 SwitchSymbol 几何。 */
+.hmi-widget-host[data-style-variant='soft'] .hmi-switch > .hmi-switch-svg > circle:first-of-type {
+  fill: color-mix(in srgb, var(--hmi-surface-elevated) 72%, var(--hmi-surface));
+}
+
+.hmi-widget-host[data-style-variant='outline'] .hmi-switch > .hmi-switch-svg > circle:first-of-type {
+  fill: none;
+}
+
+.hmi-widget-host[data-style-variant='ghost'] .hmi-switch > .hmi-switch-svg > circle:first-of-type {
+  fill: transparent;
+}
+
+/* 变压器/热继电器的位号与变比小字：密度只调字号，符号几何与端口锚点不动。 */
+.hmi-widget-host[data-style-density='compact'] .hmi-symbol-label {
+  font-size: 10px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-symbol-label {
+  font-size: 12px;
+}
+
+.hmi-widget-host[data-style-density='compact'] .hmi-symbol-caption {
+  font-size: 8px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-symbol-caption {
+  font-size: 10px;
+}
+
+/* 设备图说明条：equipment-image 与 state-equipment 共用，只调说明条内边距与字号。 */
+.hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption {
+  padding: 2px 4px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-equipment-caption {
+  padding: 4px 8px;
+}
+
+.hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption strong {
+  font-size: 10px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-equipment-caption strong {
+  font-size: 12px;
+}
+
+.hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption span {
+  font-size: 9px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-equipment-caption span {
+  font-size: 11px;
+}
+
+/* 指针仪表：tone 只染标签文字，variant 只换表盘底，density 只调文字字号；
+ * 分区弧、指针、读数与质量描边仍由遥测值和质量决定。 */
+.hmi-widget-host[data-style-tone] .hmi-gauge-label {
+  fill: var(--hmi-style-tone);
+}
+
+.hmi-widget-host[data-style-variant='soft'] .hmi-gauge-body {
+  fill: var(--hmi-surface-elevated);
+}
+
+.hmi-widget-host[data-style-variant='outline'] .hmi-gauge-body {
+  fill: none;
+}
+
+.hmi-widget-host[data-style-variant='ghost'] .hmi-gauge-body {
+  fill: transparent;
+}
+
+.hmi-widget-host[data-style-density='compact'] .hmi-gauge-label {
+  font-size: 10px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-gauge-label {
+  font-size: 12px;
+}
+
+.hmi-widget-host[data-style-density='compact'] .hmi-gauge-reading {
+  font-size: 17px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-gauge-reading {
+  font-size: 21px;
+}
+
+.hmi-widget-host[data-style-density='compact'] .hmi-gauge-unit {
+  font-size: 9px;
+}
+
+.hmi-widget-host[data-style-density='large'] .hmi-gauge-unit {
+  font-size: 11px;
+}
+
+/* 母线：本体填充与边框是带电/失电语义色，tone/variant 只作用于母线名装饰片；
+ * density 调字号，radius 只改本体圆角，不改端口与状态色。 */
+.hmi-widget-host[data-style-variant] .hmi-busbar > span {
+  padding: 0 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+}
+
+.hmi-widget-host[data-style-variant='ghost'] .hmi-busbar > span {
+  border-color: transparent;
+  background-color: transparent;
+  opacity: 0.72;
+}
+
+/* soft 装饰片是浅色表面，未显式指定 tone 时把母线名改成正文色，避免白字落在浅底上。 */
+.hmi-widget-host[data-style-variant='soft']:not([data-style-tone]) .hmi-busbar > span {
+  color: var(--hmi-text-primary);
+}
+
+/* 水平分段轨道默认是 pill；显式选择非默认圆角时宿主档位优先于控件默认外观。 */
+.hmi-widget-host[data-style-radius] .hmi-selector[data-orientation] .hmi-selector-track {
+  border-radius: var(--hmi-style-radius);
+}
+
+/* ============================================================
+   方案 D · 画布外观（WP-3D）
+   ------------------------------------------------------------
+   画布卡片、选中描边与 8 个缩放手柄只改视觉表现，不改 X6 的
+   选择、变换、端口、连线与保存行为。网格点色由 --hmi-grid-dot
+   控制，暗色下保持低对比，避免网格摩尔纹。
+   ============================================================ */
+
+.hmi-canvas {
+  background: var(--hmi-bg-canvas);
+}
+
+.hmi-canvas .hmi-x6-surface {
+  border-radius: inherit;
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-selection-rubberband {
+  border: 1.5px solid var(--hmi-accent);
+  border-radius: var(--hmi-radius-md);
+  background: color-mix(in srgb, var(--hmi-accent) 12%, transparent);
+  opacity: 1;
+}
+
+.hmi-canvas .hmi-x6-surface :is(.x6-widget-selection-box, .x6-widget-selection-inner) {
+  border: 2px solid var(--hmi-accent);
+  border-radius: var(--hmi-radius-lg);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hmi-accent) 12%, transparent);
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform {
+  border: 1px solid color-mix(in srgb, var(--hmi-accent) 55%, transparent);
+  border-radius: var(--hmi-radius-lg);
+  box-shadow: none;
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform > div {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--hmi-accent);
+  border-radius: 50%;
+  background: var(--hmi-surface);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--hmi-text-primary) 18%, transparent);
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform > div:hover {
+  background: var(--hmi-accent-soft);
+}
+
+.hmi-canvas .hmi-x6-surface :is(.x6-widget-snapline-vertical, .x6-widget-snapline-horizontal) {
+  stroke: var(--hmi-accent);
+  stroke-dasharray: 4 3;
+  opacity: 0.9;
+}
+
+/* 暗色画布加一层极低强度的顶部柔光，增加表面层次；不拦截指针，
+   也不改变网格点阵、连线与控件状态色。 */
+[data-hmi-theme='control-dark'] .hmi-canvas .hmi-x6-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    620px 320px at 26% 0%,
+    color-mix(in srgb, var(--hmi-accent) 7%, transparent),
+    transparent 66%
+  );
+}

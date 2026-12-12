@@ -1,0 +1,294 @@
+.hmi-command-panel {
+  width: 380px;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface);
+  box-shadow: var(--hmi-shadow-md);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+}
+
+.hmi-command-panel:focus {
+  outline: none;
+}
+
+.hmi-command-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--hmi-border);
+}
+
+.hmi-command-panel__title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.hmi-command-panel__tag {
+  font-family: var(--hmi-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-command-panel__kind {
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.hmi-command-panel__close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--hmi-radius-sm);
+  background: transparent;
+  color: var(--hmi-text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hmi-command-panel__close:hover {
+  border-color: var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-command-panel__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-command-panel__chip {
+  padding: 1px 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-command-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+}
+
+.hmi-command-panel__warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-alarm-high);
+  border-radius: var(--hmi-radius-sm);
+  background: color-mix(in srgb, var(--hmi-alarm-high) 12%, var(--hmi-surface));
+  color: var(--hmi-alarm-high);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.hmi-command-panel__note {
+  margin: 0;
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.hmi-command-panel__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-command-panel__confirm p {
+  margin: 0;
+  line-height: 18px;
+}
+
+.hmi-command-panel__confirm code {
+  padding: 0 4px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  font-family: var(--hmi-font-mono);
+  font-size: 11px;
+}
+
+.hmi-command-panel__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hmi-command-panel__option {
+  flex: 1;
+  min-width: 88px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hmi-command-panel__option:hover:not(:disabled) {
+  border-color: var(--hmi-accent);
+  color: var(--hmi-accent);
+}
+
+.hmi-command-panel__option:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.hmi-command-panel__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.hmi-command-panel__button {
+  flex: 1;
+  padding: 7px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hmi-command-panel__button--primary {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-command-panel__button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.hmi-command-panel__result {
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  font-size: 11px;
+  line-height: 16px;
+  word-break: break-word;
+}
+
+.hmi-command-panel__result[data-kind='success'] {
+  border-color: var(--hmi-good);
+  color: var(--hmi-good);
+  background: color-mix(in srgb, var(--hmi-good) 10%, var(--hmi-surface));
+}
+
+.hmi-command-panel__result[data-kind='blocked'] {
+  border-color: var(--hmi-alarm-warn);
+  color: var(--hmi-alarm-warn);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+}
+
+.hmi-command-panel__result[data-kind='error'] {
+  border-color: var(--hmi-alarm-high);
+  color: var(--hmi-alarm-high);
+  background: color-mix(in srgb, var(--hmi-alarm-high) 10%, var(--hmi-surface));
+}
+
+/* 数值设定：范围提示 + 步进按钮 + 等宽输入。 */
+.hmi-command-panel__number {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-command-panel__number-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.hmi-command-panel__number-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hmi-command-panel__number-input:focus-visible {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 1px;
+}
+
+.hmi-command-panel__step {
+  flex: none;
+  width: 34px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hmi-command-panel__step:hover:not(:disabled) {
+  border-color: var(--hmi-accent);
+  color: var(--hmi-accent);
+}
+
+.hmi-command-panel__step:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.hmi-command-panel__unit {
+  align-self: center;
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-sans);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.hmi-command-panel__error {
+  margin: 0;
+  color: var(--hmi-alarm-high);
+  font-size: 11px;
+  line-height: 16px;
+}

@@ -369,6 +369,22 @@ describe('AI settings request lifecycle', () => {
     }
   })
 
+  it('locks new sidebar sends while the settings dialog is open', async () => {
+    const app = setup()
+    const sidebar = await openAi(app)
+    expect(sidebar.settingsOpen).toBe(false)
+
+    sidebar.onOpenSettings()
+    const locked = getProps(app.render(), AiSidebar)!
+    expect(locked.settingsOpen).toBe(true)
+    expect(getProps(app.render(), AiSettingsModal)!.open).toBe(true)
+
+    // 关闭设置后恢复发送入口，既有对话仍由 App 的 turns 持有。
+    getProps(app.render(), AiSettingsModal)!.onClose()
+    app.render()
+    expect(getProps(app.render(), AiSidebar)!.settingsOpen).toBe(false)
+  })
+
   it('revokes the open settings scope on WS 1008', async () => {
     const app = setup()
     const sidebar = await openAi(app)

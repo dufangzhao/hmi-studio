@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.0",
+  "id": "status-badge",
+  "version": "1.0.0",
+  "name": "状态徽标",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 96, "height": 24 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "onText": { "type": "string", "title": "成立文案", "default": "允许并网" },
+    "offText": { "type": "string", "title": "不成立文案", "default": "禁止并网" },
+    "onTone": {
+      "type": "enum",
+      "title": "成立色调",
+      "options": ["good", "warn", "alarm", "accent"],
+      "default": "good"
+    },
+    "offTone": {
+      "type": "enum",
+      "title": "不成立色调",
+      "options": ["good", "warn", "alarm", "accent"],
+      "default": "alarm"
+    },
+    "blink": { "type": "boolean", "title": "闪烁", "default": false },
+    "showIcon": { "type": "boolean", "title": "显示图标", "default": true }
+  },
+  "style": {
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"]
+  },
+  "tagSlots": {
+    "state": { "label": "状态", "dataTypes": ["bool"], "direction": "read", "required": true }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-alarm-warn",
+    "--hmi-accent",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-font-sans"
+  ]
+}

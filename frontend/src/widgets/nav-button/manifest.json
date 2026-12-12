@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "1.0",
+  "id": "nav-button",
+  "version": "1.0.0",
+  "name": "画面导航",
+  "category": "control",
+  "renderKind": "composite",
+  "defaultSize": { "width": 120, "height": 36 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "按钮文字", "default": "画面导航" },
+    "targetScreen": { "type": "string", "title": "目标画面 ID", "default": "" },
+    "variant": {
+      "type": "enum",
+      "title": "样式",
+      "options": ["tab", "ghost", "primary"],
+      "default": "tab"
+    },
+    "active": { "type": "boolean", "title": "当前选中", "default": false }
+  },
+  "tagSlots": {},
+  "ports": [],
+  "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"],
+    "icon": true
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-text-inverse",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-sans"
+  ]
+}

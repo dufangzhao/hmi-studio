@@ -1,4 +1,6 @@
-import type { DiagnosticItem, ScreenProposal, TagsProposal } from '../contracts'
+import type {
+  DiagnosticItem, ScreenEdge, ScreenNode, ScreenProposal, TagsProposal, TagDefinition,
+} from '../contracts'
 import { canApplyScreenProposal, canApplyTagsProposal } from '../contracts'
 import { IconError, IconWarning } from '../app/icons'
 import './ai.css'
@@ -27,6 +29,21 @@ interface DiffCounts {
   added: number
   modified: number
   removed: number
+}
+
+type DiffKind = 'added' | 'modified' | 'removed'
+
+interface DiffLine {
+  id: string
+  kind: DiffKind
+  /** 只在提案自身数据能确定时展示（控件类型/位号、连线端点、点表名称/类型），绝不补造字段值。 */
+  detail?: string
+}
+
+interface DiffGroup {
+  title: string
+  kind: DiffKind
+  lines: readonly DiffLine[]
 }
 
 function diagnosticTone(severity: string): 'error' | 'warn' {
@@ -62,43 +79,96 @@ function DiffBadges({ counts, noun }: { counts: DiffCounts; noun: string }) {
   )
 }
 
-interface IdListProps {
-  title: string
-  kind: 'added' | 'modified' | 'removed'
-  ids: readonly string[]
+/** 节点自身可读的位号 / 文本；字段细节只来自提案返回的最终画面，不推测旧值。 */
+function nodeDetail(node: ScreenNode | undefined): string | undefined {
+  if (!node) return undefined
+  const label = typeof node.props.label === 'string' ? node.props.label.trim() : ''
+  const text = typeof node.props.text === 'string' ? node.props.text.trim() : ''
+  return [node.widgetId, label || text].filter(Boolean).join(' · ') || undefined
 }
 
-function IdList({ title, kind, ids }: IdListProps) {
-  if (ids.length === 0) return null
+function edgeDetail(edge: ScreenEdge | undefined): string | undefined {
+  if (!edge) return undefined
+  return `${edge.source.nodeId}.${edge.source.portId} → ${edge.target.nodeId}.${edge.target.portId} · ${edge.kind}`
+}
+
+function tagDetail(tag: TagDefinition | undefined): string | undefined {
+  if (!tag) return undefined
+  return [tag.name, tag.dataType, tag.unit].filter(Boolean).join(' · ') || undefined
+}
+
+const KIND_LABEL: Readonly<Record<DiffKind, string>> = {
+  added: '新增',
+  modified: '修改',
+  removed: '删除',
+}
+
+const KIND_SIGN: Readonly<Record<DiffKind, string>> = {
+  added: '+',
+  modified: '~',
+  removed: '-',
+}
+
+function DiffLines({ lines }: { lines: readonly DiffLine[] }) {
   return (
-    <li className="hmi-ai-ids__group" data-kind={kind}>
-      <span className="hmi-ai-ids__title">{title}（{ids.length}）</span>
-      <span className="hmi-ai-ids__values">
-        {ids.map((id, index) => (
-          <span key={`${id}-${index}`} className="hmi-ai-ids__id">{id}</span>
-        ))}
-      </span>
+    <ul className="hmi-ai-diff__lines">
+      {lines.map((line) => (
+        <li key={line.id} className="hmi-ai-diff__line" data-kind={line.kind}>
+          <span className="hmi-ai-diff__sign" aria-label={KIND_LABEL[line.kind]}>{KIND_SIGN[line.kind]}</span>
+          <code className="hmi-ai-diff__id">{line.id}</code>
+          {line.detail
+            ? <span className="hmi-ai-diff__detail">{line.detail}</span>
+            : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function IdGroup({ group }: { group: DiffGroup }) {
+  if (group.lines.length === 0) return null
+  return (
+    <li className="hmi-ai-ids__group" data-kind={group.kind}>
+      <span className="hmi-ai-ids__title">{group.title}（{group.lines.length}）</span>
+      <DiffLines lines={group.lines} />
     </li>
   )
 }
 
 /**
- * 变更明细：用原生 `<details>`/`<summary>` 折叠。
+ * 逐行变更明细：用原生 `<details>`/`<summary>` 折叠，默认展开以直接核对实际 ID。
  *
- * 不引入 JS 折叠状态：原生元素自带键盘与读屏器支持，且明细始终在 DOM 中
- * （由浏览器负责隐藏），便于审计与测试核对提案范围。
+ * 每行只展示 Diff 数组里真实存在的节点/连线/点位 ID；类型由所属分组给出。
+ * 不引入 JS 折叠状态：原生元素自带键盘与读屏器支持。
  */
-function IdDetails({ counts, groups }: { counts: DiffCounts; groups: IdListProps[] }) {
-  const total = counts.added + counts.modified + counts.removed
+function IdDetails({ groups }: { groups: readonly DiffGroup[] }) {
+  const total = groups.reduce((sum, group) => sum + group.lines.length, 0)
   if (total === 0) return null
   return (
-    <details className="hmi-ai-ids">
+    <details className="hmi-ai-ids" open>
       <summary className="hmi-ai-ids__toggle">变更明细（{total} 项）</summary>
       <ul className="hmi-ai-ids__list">
-        {groups.map((group) => <IdList key={group.kind + group.title} {...group} />)}
+        {groups.map((group) => <IdGroup key={group.title} group={group} />)}
       </ul>
     </details>
   )
+}
+
+function nodeLines(nodes: readonly string[], kind: DiffKind, screenNodes: readonly ScreenNode[]): DiffLine[] {
+  return nodes.map((id) => ({
+    id,
+    kind,
+    // 被删除的节点不在提案的最终画面里，只在能查到可信数据时展示细节。
+    detail: kind === 'removed' ? undefined : nodeDetail(screenNodes.find((node) => node.id === id)),
+  }))
+}
+
+function edgeLines(edges: readonly string[], kind: DiffKind, screenEdges: readonly ScreenEdge[]): DiffLine[] {
+  return edges.map((id) => ({
+    id,
+    kind,
+    detail: kind === 'removed' ? undefined : edgeDetail(screenEdges.find((edge) => edge.id === id)),
+  }))
 }
 
 const APPLIED_HINT: Readonly<Record<'screen' | 'tags', string>> = {
@@ -160,18 +230,25 @@ export function ProposalDiffCard({
       }} />
 
       <IdDetails
-        counts={{
-          added: proposal.diff.addedNodes.length + proposal.diff.addedEdges.length,
-          modified: proposal.diff.modifiedNodes.length + proposal.diff.modifiedEdges.length,
-          removed: proposal.diff.removedNodes.length + proposal.diff.removedEdges.length,
-        }}
         groups={[
-          { title: '新增节点', kind: 'added', ids: proposal.diff.addedNodes },
-          { title: '修改节点', kind: 'modified', ids: proposal.diff.modifiedNodes },
-          { title: '删除节点', kind: 'removed', ids: proposal.diff.removedNodes },
-          { title: '新增连线', kind: 'added', ids: proposal.diff.addedEdges },
-          { title: '修改连线', kind: 'modified', ids: proposal.diff.modifiedEdges },
-          { title: '删除连线', kind: 'removed', ids: proposal.diff.removedEdges },
+          {
+            title: '新增节点', kind: 'added',
+            lines: nodeLines(proposal.diff.addedNodes, 'added', proposal.screen.nodes),
+          },
+          {
+            title: '修改节点', kind: 'modified',
+            lines: nodeLines(proposal.diff.modifiedNodes, 'modified', proposal.screen.nodes),
+          },
+          { title: '删除节点', kind: 'removed', lines: nodeLines(proposal.diff.removedNodes, 'removed', []) },
+          {
+            title: '新增连线', kind: 'added',
+            lines: edgeLines(proposal.diff.addedEdges, 'added', proposal.screen.edges),
+          },
+          {
+            title: '修改连线', kind: 'modified',
+            lines: edgeLines(proposal.diff.modifiedEdges, 'modified', proposal.screen.edges),
+          },
+          { title: '删除连线', kind: 'removed', lines: edgeLines(proposal.diff.removedEdges, 'removed', []) },
         ]}
       />
 
@@ -212,6 +289,13 @@ export function TagsProposalDiffCard({ proposal, applied, pending, stale, onAppl
     return stale
   })()
   const appliedHint = applied ? APPLIED_HINT.tags : null
+  const tagLines = (ids: readonly string[], kind: DiffKind): DiffLine[] => ids.map((id) => ({
+    id,
+    kind,
+    detail: kind === 'removed'
+      ? undefined
+      : tagDetail(proposal.tagsCatalog.tags.find((tag) => tag.id === id)),
+  }))
 
   return (
     <section className="hmi-ai-card" data-kind="tags" aria-label="点表提案">
@@ -235,15 +319,10 @@ export function TagsProposalDiffCard({ proposal, applied, pending, stale, onAppl
       }} />
 
       <IdDetails
-        counts={{
-          added: proposal.diff.addedTags.length,
-          modified: proposal.diff.modifiedTags.length,
-          removed: proposal.diff.removedTags.length,
-        }}
         groups={[
-          { title: '新增点位', kind: 'added', ids: proposal.diff.addedTags },
-          { title: '修改点位', kind: 'modified', ids: proposal.diff.modifiedTags },
-          { title: '删除点位', kind: 'removed', ids: proposal.diff.removedTags },
+          { title: '新增点位', kind: 'added', lines: tagLines(proposal.diff.addedTags, 'added') },
+          { title: '修改点位', kind: 'modified', lines: tagLines(proposal.diff.modifiedTags, 'modified') },
+          { title: '删除点位', kind: 'removed', lines: tagLines(proposal.diff.removedTags, 'removed') },
         ]}
       />
 

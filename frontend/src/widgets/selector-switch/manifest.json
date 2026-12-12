@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "id": "selector-switch",
+  "version": "1.0.0",
+  "name": "档位选择",
+  "category": "control",
+  "renderKind": "composite",
+  "defaultSize": { "width": 132, "height": 36 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "档位选择" },
+    "options": { "type": "array", "title": "档位", "default": ["远程", "就地"] },
+    "orientation": {
+      "type": "enum",
+      "title": "排列方向",
+      "options": ["horizontal", "vertical"],
+      "default": "horizontal"
+    },
+    "confirm": { "type": "boolean", "title": "上报前二次确认", "default": true }
+  },
+  "tagSlots": {
+    "position": {
+      "label": "当前档位",
+      "dataTypes": ["int16", "uint16", "int32"],
+      "direction": "read",
+      "required": true
+    },
+    "cmd": { "label": "档位指令", "dataTypes": ["int32"], "direction": "write", "required": true },
+    "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "faceplate": "command-panel",
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-text-inverse",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

@@ -27,7 +27,7 @@ let renderer: ReturnType<typeof createHookRenderer>
 
 beforeEach(() => {
   renderer = createHookRenderer()
-  // 组件在 `open` 时注册 Escape 监听：node 环境需要最小 window 桩。
+  // 组件在打开时操作原生 dialog / 焦点；node 渲染只执行 hooks，最小 window 桩足够。
   vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { search: '' } }))
 })
 afterEach(() => {
@@ -43,6 +43,19 @@ type InputProps = {
   onChange?: (event: { target: { value: string } }) => void
 }
 type ButtonProps = { children?: ReactNode; disabled?: boolean; onClick?: () => void; title?: string }
+type DialogProps = {
+  role?: string
+  tabIndex?: number
+  'aria-modal'?: string
+  onCancel?: (event: { preventDefault: () => void; stopPropagation: () => void }) => void
+  onMouseDown?: (event: { target: unknown; currentTarget: unknown; preventDefault: () => void }) => void
+  onKeyDown?: (event: {
+    key: string
+    shiftKey?: boolean
+    preventDefault: () => void
+    currentTarget: unknown
+  }) => void
+}
 
 function render(over: Partial<Parameters<typeof AiSettingsModal>[0]> = {}) {
   return renderer.render(() => AiSettingsModal({
@@ -58,6 +71,9 @@ const findInput = (tree: ReactNode, match: (props: InputProps) => boolean) =>
 const findButton = (tree: ReactNode, label: string) =>
   findElement<ButtonProps>(tree, (element) => element.type === 'button' && element.props.children === label)
 
+const findDialog = (tree: ReactNode) =>
+  findElement<DialogProps>(tree, (element) => element.type === 'dialog')
+
 /** 把整棵元素树压平成可搜索的文本，便于断言文案出现与否。 */
 function treeText(tree: ReactNode): string {
   return JSON.stringify(tree)
@@ -72,6 +88,70 @@ describe('AiSettingsModal', () => {
   it('renders nothing when closed', () => {
     const tree = renderer.render(() => AiSettingsModal({ open: false, onClose: noop }) as ReactNode)
     expect(tree).toBeNull()
+  })
+
+  it('uses a native modal dialog and closes on cancel or backdrop, not on an inner click', () => {
+    const onClose = vi.fn()
+    const tree = render({ onClose })
+    const dialog = findDialog(tree)!
+
+    expect(dialog.type).toBe('dialog')
+    expect(dialog.props.role).toBe('dialog')
+    expect(dialog.props['aria-modal']).toBe('true')
+    expect(dialog.props.tabIndex).toBe(-1)
+
+    const preventDefault = vi.fn()
+    const stopPropagation = vi.fn()
+    dialog.props.onCancel!({ preventDefault, stopPropagation })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(stopPropagation).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    onClose.mockClear()
+    preventDefault.mockClear()
+    const backdrop = {}
+    dialog.props.onMouseDown!({ target: backdrop, currentTarget: backdrop, preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    dialog.props.onMouseDown!({ target: {}, currentTarget: backdrop, preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('wraps Shift+Tab from the first control to the last and Tab from the last to the first', () => {
+    const dialog = findDialog(render())!
+    const control = (name: string) => ({
+      name,
+      focus: vi.fn(),
+      getAttribute: () => null,
+      hasAttribute: () => false,
+      getClientRects: () => [{ width: 1, height: 1 }],
+      closest: () => null,
+    })
+    const first = control('first')
+    const last = control('last')
+    const currentTarget = {
+      querySelectorAll: () => [first, last],
+      contains: (node: unknown) => node === first || node === last,
+      focus: vi.fn(),
+    }
+    const fakeDocument: { activeElement: unknown } = { activeElement: first }
+    vi.stubGlobal('document', fakeDocument)
+
+    const shiftTab = vi.fn()
+    dialog.props.onKeyDown!({
+      key: 'Tab', shiftKey: true, preventDefault: shiftTab, currentTarget,
+    })
+    expect(shiftTab).toHaveBeenCalledTimes(1)
+    expect(last.focus).toHaveBeenCalledTimes(1)
+
+    fakeDocument.activeElement = last
+    const tab = vi.fn()
+    dialog.props.onKeyDown!({
+      key: 'Tab', shiftKey: false, preventDefault: tab, currentTarget,
+    })
+    expect(tab).toHaveBeenCalledTimes(1)
+    expect(first.focus).toHaveBeenCalledTimes(1)
   })
 
   it('masks the saved key and never prefills the password input', () => {

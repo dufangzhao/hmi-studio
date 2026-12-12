@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0",
+  "id": "analog-gauge",
+  "version": "1.0.0",
+  "name": "指针仪表",
+  "category": "display",
+  "renderKind": "svg",
+  "defaultSize": { "width": 168, "height": 168 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "转速" },
+    "unit": { "type": "string", "title": "单位", "default": "rpm" },
+    "min": { "type": "number", "title": "量程下限", "default": 0 },
+    "max": { "type": "number", "title": "量程上限", "default": 15 },
+    "decimals": { "type": "number", "title": "小数位", "default": 1 },
+    "zones": {
+      "type": "array",
+      "title": "彩色分区",
+      "default": [
+        { "from": 0, "to": 10, "color": "good" },
+        { "from": 10, "to": 13, "color": "warn" },
+        { "from": 13, "to": 15, "color": "alarm" }
+      ]
+    },
+    "majorTicks": { "type": "number", "title": "主刻度数", "default": 6 }
+  },
+  "tagSlots": {
+    "value": {
+      "label": "遥测值",
+      "dataTypes": ["float32", "float64"],
+      "direction": "read",
+      "required": true
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"]
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-alarm-warn",
+    "--hmi-accent",
+    "--hmi-unknown",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

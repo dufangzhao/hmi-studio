@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0",
+  "id": "transformer-2w",
+  "version": "1.0.0",
+  "name": "双绕组变压器",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 96, "height": 96 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "T01" },
+    "ratio": { "type": "string", "title": "变比", "default": "35kV/3.1kV" },
+    "rating": { "type": "string", "title": "容量", "default": "" },
+    "variant": {
+      "type": "enum",
+      "title": "类型",
+      "options": ["transformer", "pt"],
+      "default": "transformer"
+    },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "top"
+    }
+  },
+  "tagSlots": {
+    "status": { "label": "带电状态", "dataTypes": ["bool"], "direction": "read", "required": true }
+  },
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "switch",
+    "conduction": {
+      "mode": "conditional",
+      "whenSlot": "status",
+      "equals": true,
+      "pairs": [["top", "bottom"]]
+    }
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

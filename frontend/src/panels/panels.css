@@ -803,3 +803,162 @@
 .hmi-drift__toggle {
   margin-left: auto;
 }
+
+/* ============================================================
+   方案 D · 面板公共外观（WP-3D）
+   ------------------------------------------------------------
+   报警、审计、趋势、登录与用户管理只调整表面、圆角、间距和
+   阴影；筛选、确认、写控制、审计字段与报警状态机保持原样。
+   ============================================================ */
+
+/* ---------- 顶部栏账号与报警入口 ---------- */
+
+.hmi-account__pill {
+  height: 30px;
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface);
+  border-color: var(--hmi-border);
+}
+
+.hmi-account__pill:hover {
+  background: var(--hmi-surface-muted);
+}
+
+.hmi-account__menu {
+  min-width: 188px;
+  padding: 6px;
+  border-radius: var(--hmi-radius-md);
+  box-shadow: var(--hmi-shadow-lg);
+}
+
+.hmi-account__item {
+  height: 30px;
+  border-radius: var(--hmi-radius-sm);
+}
+
+.hmi-topbar__alarm-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--hmi-radius-pill);
+  font-size: 9.5px;
+}
+
+.hmi-topbar__alarm[data-urgent='true'] .hmi-topbar__alarm-count {
+  background: var(--hmi-text-inverse);
+  color: var(--hmi-alarm-high);
+}
+
+/* ---------- 抽屉与列表 ---------- */
+
+.hmi-drawer__filters {
+  gap: 8px;
+}
+
+.hmi-drawer__foot,
+.hmi-alarm-drawer__foot,
+.hmi-audit-drawer__foot {
+  padding: 8px 12px;
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-alarm-drawer__tabs {
+  padding: 8px 10px 0;
+}
+
+.hmi-alarm-row {
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.hmi-alarm-row__badge {
+  border-radius: var(--hmi-radius-pill);
+}
+
+.hmi-alarm-row__actions {
+  margin-top: 6px;
+}
+
+.hmi-audit-row__summary {
+  padding: 8px 10px;
+}
+
+.hmi-audit-row__detail {
+  padding: 0 12px 10px 26px;
+}
+
+.hmi-audit-row__caret {
+  color: var(--hmi-text-muted);
+}
+
+.hmi-audit__grid {
+  gap: 6px;
+}
+
+/* ---------- 报警浮条 ---------- */
+
+.hmi-alarm-banner {
+  padding: 8px 12px;
+  border-radius: var(--hmi-radius-md);
+  box-shadow: var(--hmi-shadow-md);
+}
+
+.hmi-alarm-banner__badge {
+  border-radius: var(--hmi-radius-pill);
+}
+
+/* ---------- 趋势 ---------- */
+
+.hmi-trend__toolbar {
+  padding: 8px 14px;
+}
+
+.hmi-trend__body {
+  padding: 8px 10px 0;
+}
+
+.hmi-trend__live {
+  padding: 0 2px;
+}
+
+/* ---------- 登录与用户管理 ---------- */
+
+.hmi-login__field {
+  padding: 0 9px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+}
+
+.hmi-login__field:focus-within {
+  background: var(--hmi-surface);
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
+}
+
+.hmi-login__quick {
+  border-top-color: var(--hmi-border);
+}
+
+.hmi-users th {
+  padding: 7px 8px;
+  background: var(--hmi-surface-muted);
+}
+
+.hmi-users th:first-child {
+  border-radius: var(--hmi-radius-sm) 0 0 0;
+}
+
+.hmi-users th:last-child {
+  border-radius: 0 var(--hmi-radius-sm) 0 0;
+}
+
+.hmi-users td {
+  padding: 7px 8px;
+}
+
+.hmi-users__create {
+  border-top-color: var(--hmi-border);
+}
+
+.hmi-drift {
+  padding: 8px 10px;
+  background: var(--hmi-surface-muted);
+}

@@ -2,7 +2,8 @@ import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HmiCanvas } from '../canvas/HmiCanvas'
-import type { AlarmEvent, AuthMeResponse, HmiRole, ProjectResponse, ScreenJson } from '../contracts'
+import type { AlarmEvent, AuthMeResponse, HmiRole, ProjectResponse, ScreenJson, TagDefinition } from '../contracts'
+import { getWidgetManifest } from '../core/widgetRegistry'
 import { EditorShell } from '../editor/EditorShell'
 import { LoginModal } from '../panels/LoginModal'
 import { alarmAudio } from '../services/alarmAudio'
@@ -11,8 +12,9 @@ import { authStore } from '../services/authStore'
 import { realtimeStore } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
 import { createHookRenderer, findElement } from '../test/renderHooks'
-import App from './App'
+import App, { navScreenId } from './App'
 import { ConfirmDialog } from './confirm'
+import { FaceplateHost } from './FaceplateHost'
 import { SimulatorDrawer } from './SimulatorDrawer'
 import { TopBar } from './TopBar'
 
@@ -27,7 +29,10 @@ const project: ProjectResponse = {
   project: {
     id: 'demo', schemaVersion: '1.0', name: 'Demo', defaultScreen: 'main',
     defaultTheme: 'engineering-light', dataSourceMode: 'simulator',
-    screens: [{ id: 'main', title: 'Main', file: 'screens/main.json' }],
+    screens: [
+      { id: 'main', title: 'Main', file: 'screens/main.json' },
+      { id: 'alarm', title: 'Alarm', file: 'screens/alarm.json' },
+    ],
   },
 }
 const screen: ScreenJson = {
@@ -74,11 +79,18 @@ function findButton(tree: ReactNode, label: string) {
     (element) => element.type === 'button' && element.props.children === label)
 }
 
-function setup(options: { role?: HmiRole | null; readAuth?: boolean; embed?: boolean; initialDrift?: boolean } = {}) {
+function setup(options: {
+  role?: HmiRole | null
+  readAuth?: boolean
+  embed?: boolean
+  initialDrift?: boolean
+  tags?: TagDefinition[]
+  initialScreen?: ScreenJson
+} = {}) {
   let role = options.role === undefined ? 'engineer' : options.role
   let readAuth = options.readAuth ?? false
   let drift = options.initialDrift ?? false
-  let disk = screen
+  let disk = options.initialScreen ?? screen
   const browser = Object.assign(new EventTarget(), { location: { search: options.embed ? '?mode=embed&readonly=1' : '' } })
   vi.stubGlobal('window', browser)
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -96,8 +108,11 @@ function setup(options: { role?: HmiRole | null; readAuth?: boolean; embed?: boo
       if (readAuth && role === null) return new Response(null, { status: 401 })
       return Response.json({ ...project, mode: readAuth ? 'production' : 'dev' })
     }
-    if (url === '/api/tags') return Response.json({ devices: [], tags: [], values: {} })
+    if (url === '/api/tags') return Response.json({ devices: [], tags: options.tags ?? [], values: {} })
     if (url === '/api/screens/main') return Response.json(disk, { headers: { ETag: `"rev${disk.revision}"` } })
+    if (url === '/api/screens/alarm') {
+      return Response.json({ ...screen, id: 'alarm', title: 'Alarm' }, { headers: { ETag: '"rev1"' } })
+    }
     if (url === '/api/diagnostics') return Response.json({ errorCount: 0, warningCount: 0 })
     if (url === '/api/simulator/drift') {
       if (init?.method === 'POST') drift = JSON.parse(String(init.body)).enabled
@@ -535,4 +550,181 @@ it('does not let a stale drift GET clear the in-flight guard of a newer session 
   expect(syncedDrawer.driftPending).toBe(false)
   expect(syncedDrawer.drift).toBe(true)
   expect(driftResolvers).toHaveLength(2)
+})
+
+it('P1-1 当前画面热重载读取期间向 FaceplateHost 暴露 reloading，旧响应不得提前解锁', async () => {
+  const app = setup()
+  app.render()
+  await app.settle()
+  const socket = TestSocket.instances[0]
+  socket.open()
+
+  const screenResolvers: Array<(value: Response) => void> = []
+  const originalFetch = app.fetch.getMockImplementation()!
+  app.fetch.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === '/api/screens/main') {
+      return new Promise<Response>((resolve) => { screenResolvers.push(resolve) })
+    }
+    return originalFetch(url, init)
+  })
+
+  socket.frame('project_reloaded', { scope: 'screen', screenId: 'main', etag: '"rev2"', revision: 2 })
+  const reloading1 = await app.settle()
+  expect(screenResolvers).toHaveLength(1)
+  expect(getProps(reloading1, FaceplateHost)?.reloading).toBe(true)
+
+  // 第 1 次热重载仍在途时收到 rev3，触发第 2 次 GET。
+  socket.frame('project_reloaded', { scope: 'screen', screenId: 'main', etag: '"rev3"', revision: 3 })
+  const reloading2 = await app.settle()
+  expect(screenResolvers).toHaveLength(2)
+  expect(getProps(reloading2, FaceplateHost)?.reloading).toBe(true)
+
+  // 旧 GET (rev2) 先返回，绝不能提前清除新 GET (rev3) 的 reloading 锁，也不能采纳旧版本。
+  screenResolvers[0](Response.json({ ...screen, revision: 2 }, { headers: { ETag: '"rev2"' } }))
+  const afterStale = await app.settle()
+  expect(getProps(afterStale, FaceplateHost)?.reloading).toBe(true)
+  expect(getProps(afterStale, HmiCanvas)?.screen.revision).toBe(screen.revision)
+
+  // 新 GET (rev3) 返回后才解除 reloading 并采纳最新 revision。
+  screenResolvers[1](Response.json({ ...screen, revision: 3 }, { headers: { ETag: '"rev3"' } }))
+  const settled = await app.settle()
+  expect(getProps(settled, FaceplateHost)?.reloading).toBe(false)
+  expect(getProps(settled, HmiCanvas)?.screen.revision).toBe(3)
+})
+
+describe('P2-1 hmi:navigate target validation', () => {
+  it('accepts only a trimmed, exactly known screen id', () => {
+    const screens = project.project.screens
+    expect(navScreenId(screens, ' alarm ')).toBe('alarm')
+    expect(navScreenId(screens, 'missing')).toBeNull()
+    expect(navScreenId(screens, '   ')).toBeNull()
+    expect(navScreenId(screens, 42)).toBeNull()
+    expect(navScreenId(undefined, 'alarm')).toBeNull()
+  })
+
+  it('P2-2 原始 ID 精确匹配优先于 trim 后匹配', () => {
+    const screens = [{ id: ' alarm ' }, { id: 'alarm' }, { id: 'main' }]
+    expect(navScreenId(screens, ' alarm ')).toBe(' alarm ')
+    expect(navScreenId(screens, ' alarm')).toBe('alarm')
+    expect(navScreenId(screens, 'alarm ')).toBe('alarm')
+    expect(navScreenId(screens, '   ')).toBeNull()
+  })
+
+  it('silently ignores unknown and blank ids but loads a known screen through switchScreen', async () => {
+    const app = setup()
+    app.render()
+    await app.settle()
+    const alarmLoads = () => app.fetch.mock.calls.filter(([url]) => url === '/api/screens/alarm')
+
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: 'missing' } }))
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: '   ' } }))
+    await app.settle()
+    expect(alarmLoads()).toHaveLength(0)
+    expect(getProps(app.render(), ConfirmDialog)).toBeUndefined()
+    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining('切换失败'), 'error')
+
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: 'alarm' } }))
+    await app.settle()
+    expect(alarmLoads()).toHaveLength(1)
+  })
+
+  it('P2-2 编辑态下未知与已知导航均被编辑保护拦截，不弹脏草稿确认', async () => {
+    const app = setup()
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    getProps(app.render(), EditorShell)!.onMetaChange({ title: 'Unsaved title' })
+    const dirty = app.render()
+    expect(getProps(dirty, EditorShell)?.editorState.dirty).toBe(true)
+    const alarmLoads = () => app.fetch.mock.calls.filter(([url]) => url === '/api/screens/alarm')
+
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: 'missing' } }))
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: 'alarm' } }))
+    await app.settle()
+
+    // 编辑态下 hmi:navigate 直接返回，不切页也不弹确认框。
+    expect(alarmLoads()).toHaveLength(0)
+    expect(getProps(app.render(), ConfirmDialog)).toBeUndefined()
+    expect(getProps(app.render(), EditorShell)).toBeDefined()
+    expect(getProps(app.render(), HmiCanvas)?.screen.id).toBe('main')
+    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining('切换失败'), 'error')
+  })
+
+  it('P2-2 运行态保留脏草稿时未知导航静默忽略，已知导航触发脏草稿确认', async () => {
+    const app = setup()
+    app.render()
+    await app.settle()
+    getProps(app.render(), TopBar)!.onToggleEdit()
+    getProps(app.render(), EditorShell)!.onMetaChange({ title: 'Draft v1' })
+
+    let finishSave!: (value: Response) => void
+    let finishReload!: (value: Response) => void
+    const originalFetch = app.fetch.getMockImplementation()!
+    app.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/screens/main' && init?.method === 'PUT') {
+        return new Promise<Response>((resolve) => { finishSave = resolve })
+      }
+      if (url === '/api/screens/main' && (!init?.method || init.method === 'GET')) {
+        return new Promise<Response>((resolve) => { finishReload = resolve })
+      }
+      return originalFetch(url, init)
+    })
+
+    // 保存期间产生新编辑并降权退出编辑态，使运行态暂留 retainedDraft（重读在途）。
+    getProps(app.render(), EditorShell)!.onSave()
+    getProps(app.render(), EditorShell)!.onMetaChange({ title: 'Draft v2 during save' })
+    app.setRole('viewer')
+    await authStore.refresh()
+    await app.settle()
+
+    finishSave(Response.json({ ...screen, revision: 2 }, { headers: { ETag: '"rev2"' } }))
+    await app.settle()
+    expect(getProps(app.render(), EditorShell)).toBeUndefined()
+
+    // 运行态存在 retainedDraft 时：未知目标必须静默忽略（不发读取请求、不弹确认框、不触发提示）。
+    notify.mockClear()
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: 'missing' } }))
+    await app.settle()
+    expect(app.fetch.mock.calls.filter(([url]) => url === '/api/screens/missing')).toHaveLength(0)
+    expect(getProps(app.render(), ConfirmDialog)).toBeUndefined()
+    expect(notify).not.toHaveBeenCalled()
+
+    // 已知目标必须走 switchScreen -> guardDirty 并弹出未保存修改确认框。
+    app.browser.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: 'alarm' } }))
+    await app.settle()
+    expect(app.fetch.mock.calls.filter(([url]) => url === '/api/screens/alarm')).toHaveLength(0)
+    const dialog = getProps(app.render(), ConfirmDialog)
+    expect(dialog).toBeDefined()
+    expect(dialog?.request.message).toContain('未保存')
+
+    finishReload(Response.json({ ...screen, revision: 2 }, { headers: { ETag: '"rev2"' } }))
+    await app.settle()
+  })
+})
+
+it('P2 numeric-input 经正常 App 入口把工程点表里的绑定点位真实类型传给命令弹窗', async () => {
+  const numericNode: ScreenJson['nodes'][number] = {
+    id: 'num1', widgetId: 'numeric-input', x: 0, y: 0, width: 132, height: 40,
+    props: { label: '功率设定' },
+    tagBindings: { cmd: 'setpoint.cmd', value: 'setpoint.value' },
+  }
+  const numericScreen: ScreenJson = { ...screen, nodes: [numericNode] }
+  const numericTags: TagDefinition[] = [
+    { id: 'setpoint.cmd', name: '设定值', access: 'rw', deviceId: 'sim', dataType: 'int16' },
+    { id: 'setpoint.value', name: '当前值', access: 'ro', deviceId: 'sim', dataType: 'int16' },
+  ]
+  // 缺陷前提：真实 Manifest 同时接受 int 与 float，单看 Manifest 无法区分 int16 点位。
+  const numericManifest = getWidgetManifest('numeric-input')!
+  expect(numericManifest.tagSlots.cmd.dataTypes).toEqual(expect.arrayContaining(['int16', 'float64']))
+
+  const app = setup({ initialScreen: numericScreen, tags: numericTags })
+  app.render()
+  const loaded = await app.settle()
+  getProps(loaded, HmiCanvas)!.onOpenFaceplate!('command-panel', 'num1')
+  const opened = await app.settle()
+
+  const host = getProps(opened, FaceplateHost)!
+  expect(host.open).toEqual({ faceplateId: 'command-panel', nodeId: 'num1' })
+  expect(host.screen.nodes.find(({ id }) => id === 'num1')?.tagBindings.cmd).toBe('setpoint.cmd')
+  expect(host.tagTypes?.get('setpoint.cmd')).toBe('int16')
+  expect(host.tagTypes?.get('setpoint.value')).toBe('int16')
 })

@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "1.0",
+  "id": "clock-display",
+  "version": "1.0.0",
+  "name": "时钟",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 180, "height": 64 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "本地时间" },
+    "timeZone": { "type": "string", "title": "时区（IANA，如 Asia/Shanghai）", "default": "" },
+    "showDate": { "type": "boolean", "title": "显示日期", "default": true },
+    "showSeconds": { "type": "boolean", "title": "显示秒", "default": true },
+    "hour12": { "type": "boolean", "title": "12 小时制", "default": false },
+    "tone": {
+      "type": "enum",
+      "title": "语义色调",
+      "options": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+      "default": "auto"
+    },
+    "variant": {
+      "type": "enum",
+      "title": "填充风格",
+      "options": ["solid", "soft", "outline", "ghost"],
+      "default": "solid"
+    },
+    "density": {
+      "type": "enum",
+      "title": "密度",
+      "options": ["compact", "normal", "large"],
+      "default": "normal"
+    },
+    "radius": {
+      "type": "enum",
+      "title": "圆角",
+      "options": ["none", "sm", "md", "lg", "pill"],
+      "default": "md"
+    }
+  },
+  "tagSlots": {},
+  "ports": [],
+  "topology": { "role": "none" },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"]
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-warn",
+    "--hmi-alarm-high",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-radius-lg",
+    "--hmi-shadow-sm",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

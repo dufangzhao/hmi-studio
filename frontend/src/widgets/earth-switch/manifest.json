@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "1.0",
+  "id": "earth-switch",
+  "version": "1.0.0",
+  "name": "接地开关 (QE)",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 56, "height": 72 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "1QE" },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "top"
+    },
+    "tone": {
+      "type": "enum",
+      "title": "语义色调",
+      "options": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+      "default": "auto"
+    },
+    "variant": {
+      "type": "enum",
+      "title": "填充风格",
+      "options": ["solid", "soft", "outline", "ghost"],
+      "default": "solid"
+    },
+    "density": {
+      "type": "enum",
+      "title": "密度",
+      "options": ["compact", "normal", "large"],
+      "default": "normal"
+    },
+    "radius": {
+      "type": "enum",
+      "title": "圆角",
+      "options": ["none", "sm", "md", "lg", "pill"],
+      "default": "md"
+    }
+  },
+  "tagSlots": {
+    "status": { "label": "合位反馈", "dataTypes": ["bool"], "direction": "read", "required": true }
+  },
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "switch",
+    "conduction": {
+      "mode": "conditional",
+      "whenSlot": "status",
+      "equals": true,
+      "pairs": [["top", "bottom"]]
+    }
+  },
+  "style": {
+    "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
+    "variant": ["solid", "soft", "outline", "ghost"],
+    "density": ["compact", "normal", "large"],
+    "radius": ["none", "sm", "md", "lg", "pill"]
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-warn",
+    "--hmi-alarm-high",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-radius-lg",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}
