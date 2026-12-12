@@ -63,3 +63,45 @@ pnpm --dir frontend test -- --run; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE
 pnpm --dir frontend build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
 > Note: On Windows environments where default `%TEMP%` denies `esbuild` cleanup, point `TEMP`/`TMP` to an isolated directory outside the repo for `vite build` and clean it up afterward.
+
+## Phase 3 widget library, theming and AI settings
+
+Phase 3 expanded the widget library from 9 to 32 and delivered the two themes, AI sidebar and settings dialog approved for option D. Independent reviews `G-P3-3-R4` and `G-P3-D3-R2` passed. On 2026-12-12 the frontend suite passed all 582 tests across 41 files.
+
+### Verified widget library (32)
+
+| Category | Count | Widget ids |
+|---|---|---|
+| `electrical` | 14 | `power-source`, `busbar`, `breaker-qf`, `disconnector-qs`, `contactor-km`, `transformer-2w`, `thermal-relay`, `fuse`, `earth-switch`, `surge-arrester`, `cable-head`, `motor`, `generator`, `flow-arrow` |
+| `control` | 6 | `push-button`, `selector-switch`, `nav-button`, `numeric-input`, `switch-pair`, `toggle-switch` |
+| `display` | 7 | `analog-gauge`, `status-led`, `status-badge`, `numeric-box`, `trend-sparkline`, `clock-display`, `synchroscope` |
+| `equipment` | 2 | `equipment-image`, `state-equipment` |
+| `annotation` | 3 | `text-label`, `group-frame`, `image` |
+
+- The manifest schema and `contracts/widget.ts` share the five categories listed above.
+- The library panel uses a compact three-column grid with 24 px icons, short names, collapsible groups and search. Click and drag both use the manifest ID.
+- Each widget folder contains a `manifest.json` and a default export in `index.tsx`. The generator reads these manifests to produce `docs/widget-reference.md` and `schemas/widget-manifests.bundle.json`.
+- Command widgets (`push-button`, `selector-switch`, `numeric-input`, `switch-pair`, `toggle-switch`) declare `faceplate: "command-panel"` and open it via `data-faceplate`. `nav-button` only navigates screens. Confirmation, interlock validation and the actual write stay in the faceplate and the backend gateway.
+
+### Widget style contract v1
+
+- The optional manifest `style` block declares supported settings. Each node stores its choices in `props`. Keep `resolveWidgetStyle()`, `gen-widget-ref.mjs` and backend `ValidateNodeStyle` consistent.
+- A legacy manifest without a `style` block inherits the four general dimensions `tone`, `variant`, `density` and `radius`. An explicit block limits those dimensions to its declared values. Native properties keep their own semantics, such as `transformer-2w.variant` selecting the device type.
+- `showLabel`, `labelPosition` and `icon` require corresponding capability or property declarations. Preserve electrical and alarm indicators when rendering decorations.
+- Canvas hosts use `data-style-*` attributes. Widgets can consume `data-tone`, `data-variant`, `data-density` and `data-radius` internally. A missing radius preserves the original shape. An explicit `md` uses the current theme token.
+
+### Theme contract
+
+- `engineering-light` and `control-dark` share all `--hmi-*` token names. `applyTheme()` writes `data-hmi-theme` and the complete token set to `<html>`, then applies the supplied overrides.
+- The toolbar choice takes priority over `?theme=`, followed by the current screen's `themeOverride`, the project’s `defaultTheme` and finally `engineering-light`. In edit mode the screen override comes from the draft when present.
+- Both themes use `sm` 6px, `md` 10px, `lg` 14px, `xl` 18px and `pill` 999px.
+- `--hmi-accent` is decorative only. Energized / de-energized / unknown / good / alarm / interlock tokens keep their fixed industrial semantics and must never be reused as accent values.
+
+### AI settings dialog contract
+
+- `AiSettingsModal` uses a native modal `<dialog>`. Tab and Shift+Tab cycle inside it. Esc or a click on the backdrop closes it and returns focus to the trigger.
+- While the dialog is open, the sidebar textarea, Send button and quick prompts are disabled and Ctrl+Enter is ignored. Closing, session expiry or a reopen aborts in-flight config reads, saves and connection tests.
+- `apiKey` starts blank with `autoComplete="off"`. The backend returns a masked `apiKeyMasked` value. Keep the key out of `localStorage`, the URL and project JSON. Clearing a saved key requires `clearApiKey`.
+- Warn users when changing `baseUrl` would drop the saved credential. Compare endpoint addresses after trimming trailing slashes.
+- Require an HTTP or HTTPS endpoint, 1–12 tool steps, 10–180 seconds for the timeout and a temperature between 0 and 2. Disable Save and Test while the form is invalid.
+- A connection test reports HTTP status, latency and message, and never renders a failed result as success (403 maps to the dev-mode/role message).
