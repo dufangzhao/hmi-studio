@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"Implementation ownership and independent review"}
+{"file":".trellis/spec/frontend/index.md","reason":"Canvas selection, AI sidebar, edit sessions and draft safety"}
+{"file":".trellis/spec/backend/index.md","reason":"AI authoring permissions and current draft contract"}
+{"file":".trellis/spec/shared/index.md","reason":"Equipment connection points for the inspector, drawing and project checks"}

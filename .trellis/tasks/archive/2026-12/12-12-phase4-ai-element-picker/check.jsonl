@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"Independent read-only gate and evidence requirements"}
+{"file":".trellis/spec/frontend/index.md","reason":"Edit and run mode regressions, permissions, selection and modal checks"}
+{"file":".trellis/spec/backend/index.md","reason":"Provider request content and project isolation"}
+{"file":".trellis/spec/shared/index.md","reason":"Equipment connection point identities, offsets and legacy screen compatibility"}
