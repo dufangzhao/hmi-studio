@@ -19,7 +19,7 @@ public sealed record DiagnosticsReport(IReadOnlyList<Diagnostic> Diagnostics)
     public bool Valid => ErrorCount == 0;
 }
 
-public static class ProjectValidator
+public static partial class ProjectValidator
 {
     public static DiagnosticsReport Validate(ProjectSnapshot project)
     {
@@ -56,6 +56,20 @@ public static class ProjectValidator
     }
 
     public static IReadOnlyList<Diagnostic> ValidateTags(ProjectSnapshot project, ProjectFile<TagCatalog> candidate)
+    {
+        var results = ValidateTagCatalog(candidate);
+        var ids = candidate.Data.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in project.Tags.Data.Tags.Select(tag => tag.Id).Distinct(StringComparer.Ordinal))
+        {
+            if (ids.Contains(id)) continue;
+            foreach (var reference in TagRefFinder.Find(project, id).NodeRefs)
+                results.Add(Diagnostic.Error("HMI006", candidate.File, "/tags",
+                    $"Tag '{id}' is still used by {reference.ScreenId}/{reference.NodeId}/{reference.SlotKey}."));
+        }
+        return results;
+    }
+
+    private static List<Diagnostic> ValidateTagCatalog(ProjectFile<TagCatalog> candidate)
     {
         var results = new List<Diagnostic>();
         var catalog = candidate.Data;
@@ -108,13 +122,6 @@ public static class ProjectValidator
             }
         }
 
-        var ids = catalog.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in project.Tags.Data.Tags.Select(tag => tag.Id).Distinct(StringComparer.Ordinal))
-        {
-            if (ids.Contains(id)) continue;
-            foreach (var reference in TagRefFinder.Find(project, id).NodeRefs)
-                Add("HMI006", "/tags", $"Tag '{id}' is still used by {reference.ScreenId}/{reference.NodeId}/{reference.SlotKey}.");
-        }
         return results;
 
         void Add(string code, string path, string message) => results.Add(Diagnostic.Error(code, file, path, message));
@@ -195,9 +202,9 @@ public static class ProjectValidator
                     Add("HMI001", bindingPath, $"Slot '{slotKey}' is undeclared or matches multiple dynamic slots.");
                 else if (tag is not null)
                 {
-                    if (!slot.DataTypes.Contains(tag.DataType))
+                    if (!BindingTypeMatches(slot, tag))
                         Add("HMI007", bindingPath, $"Slot '{slotKey}' does not accept {tag.DataType}.");
-                    if (slot.Direction == "write" && tag.Access == "ro" || slot.Direction == "read" && tag.Access == "wo")
+                    if (!BindingAccessMatches(slot, tag))
                         Add("HMI008", bindingPath, $"Slot '{slotKey}' is incompatible with '{tag.Access}' access.");
                 }
             }
@@ -351,4 +358,9 @@ public static class ProjectValidator
     }
 
     private static string Pointer(string name) => name.Replace("~", "~0").Replace("/", "~1");
+
+    private static bool BindingTypeMatches(TagSlot slot, TagDefinition tag) => slot.DataTypes.Contains(tag.DataType);
+
+    private static bool BindingAccessMatches(TagSlot slot, TagDefinition tag) =>
+        !(slot.Direction == "write" && tag.Access == "ro" || slot.Direction == "read" && tag.Access == "wo");
 }

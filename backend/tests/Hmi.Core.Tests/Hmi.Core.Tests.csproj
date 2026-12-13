@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Hmi.Server/Hmi.Server.csproj" />
+    <None Update="Fixtures/tag-import.xls" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

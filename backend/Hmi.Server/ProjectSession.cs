@@ -223,20 +223,10 @@ internal sealed class ProjectSession
             if (!string.Equals(NormalizeEtag(ifMatch), diskEtag, StringComparison.OrdinalIgnoreCase))
                 return TagsConflict(diskEtag);
 
-            var diagnostics = ProjectValidator.ValidateTags(_project, candidate);
-            if (diagnostics.Any(diagnostic => diagnostic.Severity == "error")) return InvalidTags(diagnostics);
-
-            // Check saved screens as well as the runtime snapshot, including changes awaiting the watcher.
+            // Use the locked tag version and saved screens, including changes awaiting the watcher.
             var diskTags = ProjectLoader.Parse<TagCatalog>(original, file);
-            var candidateIds = candidate.Data.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
-            if (diskTags.Data.Tags.Any(tag => !candidateIds.Contains(tag.Id)))
-            {
-                var fresh = ProjectLoader.Load(Directory, ManifestsPath, diskTags);
-                if (fresh.Snapshot is null) return InvalidTags(fresh.Report.Diagnostics);
-                var references = ProjectValidator.ValidateTags(fresh.Snapshot, candidate)
-                    .Where(diagnostic => diagnostic.Code == "HMI006").ToArray();
-                if (references.Length > 0) return InvalidTags(references);
-            }
+            var report = CheckTagCandidate(candidate, diskTags);
+            if (!report.Valid) return InvalidTags(report.Diagnostics);
             if (!ProjectPaths.Comparer.Equals(ProjectPaths.Resolve(Directory, file), path))
                 return InvalidTags([Diagnostic.Error("HMI001", file, "", "Tag file path changed during the save.")]);
             if (!await WriteWithBackupAsync(target, path, original, candidate.Bytes,
@@ -257,6 +247,28 @@ internal sealed class ProjectSession
         await EvaluateAfterChangeAsync();
         return new TagCatalogResponse(candidate);
     });
+
+    public Task<DiagnosticsReport> ValidateTagCandidateAsync(byte[] catalog, byte[]? draft, CancellationToken ct) =>
+        Locked(() =>
+        {
+            try
+            {
+                var candidate = ProjectLoader.Parse<TagCatalog>(catalog, _project.Tags.File);
+                var screen = draft is null ? null : ProjectLoader.Parse<ScreenDefinition>(draft, "draftScreen");
+                return Task.FromResult(CheckTagCandidate(candidate, draft: screen, includeAddressAdvice: true, ct: ct));
+            }
+            catch (ProjectFileException error) { return Task.FromResult(new DiagnosticsReport(error.Diagnostics)); }
+        }, ct);
+
+    private DiagnosticsReport CheckTagCandidate(ProjectFile<TagCatalog> candidate, ProjectFile<TagCatalog>? lockedTags = null,
+        ProjectFile<ScreenDefinition>? draft = null, bool includeAddressAdvice = false, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var fresh = ProjectLoader.Load(Directory, ManifestsPath, lockedTags);
+        return fresh.Snapshot is { } disk
+            ? ProjectValidator.ValidateTagCandidate(disk, candidate, draft, includeAddressAdvice, ct)
+            : fresh.Report;
+    }
 
     private async ValueTask AuditSaveAsync(SaveActor actor, string action, string before, string after, string? screenId = null)
     {

@@ -139,6 +139,15 @@ namespace Hmi.Server
                         statusCode: 500);
                 }
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
+            api.MapTagImport(session);
+            reads.MapGet("/tags/refs", async (HttpRequest request) =>
+            {
+                var ids = request.Query["tagId"];
+                var tagId = ids.Count == 1 ? ids[0] : null;
+                if (string.IsNullOrWhiteSpace(tagId))
+                    return Results.BadRequest(new { code = "INVALID_TAG_REFS_QUERY", message = "Provide a single tagId." });
+                return Results.Ok(TagRefFinder.Find((await session.CaptureAsync()).Project, tagId));
+            });
             reads.MapGet("/tags/{id}/refs", async (string id, HttpRequest request) =>
             {
                 const string prefix = "/api/tags/";
