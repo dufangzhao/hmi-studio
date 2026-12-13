@@ -18,6 +18,20 @@ public sealed record AiConfigView(bool Configured,
 
 public sealed class AiConfigurationException(string message) : Exception(message);
 
+public sealed class AiModelsConfig
+{
+    public string BaseUrl { get; }
+    public int TimeoutSec { get; }
+    internal string? ApiKey { get; }
+
+    internal AiModelsConfig(string baseUrl, string? apiKey, int timeoutSec)
+    {
+        BaseUrl = baseUrl;
+        ApiKey = apiKey;
+        TimeoutSec = timeoutSec;
+    }
+}
+
 public sealed class AiConfig
 {
     public const double DefaultTemperature = 0.2;
@@ -43,6 +57,10 @@ public sealed class AiConfig
 
     internal bool ContainsKey(string text) => ApiKey is { } key && text.Contains(key, StringComparison.Ordinal);
     internal string Redact(string text) => ApiKey is { } key ? text.Replace(key, "****", StringComparison.Ordinal) : text;
+
+    // A per-request model selection overrides every completion step of that request only.
+    internal AiConfig WithModel(string model) =>
+        new(BaseUrl, ApiKey, model, Temperature, MaxToolSteps, TimeoutSec);
 }
 
 public sealed class AiConfigStore : IDisposable
@@ -118,14 +136,32 @@ public sealed class AiConfigStore : IDisposable
         return current ?? throw new AiConfigurationException("Configure an AI provider first.");
     }
 
-    private async Task<AiConfig?> ReadAsync(CancellationToken cancellationToken)
+    // Resolve a model-list query without requiring or persisting a model.
+    public async Task<AiModelsConfig> ResolveModelsAsync(AiConfigUpdate? update,
+        CancellationToken cancellationToken = default)
+    {
+        var saved = await ReadUpdateAsync(cancellationToken);
+        if (update is null && saved is null) throw new AiConfigurationException("Configure an AI provider first.");
+        var effective = update ?? saved!;
+        var baseUrl = effective.BaseUrl ?? saved?.BaseUrl;
+        var endpoint = ResolveEndpoint(baseUrl);
+        var apiKey = ResolveApiKey(effective, saved?.ApiKey, saved?.BaseUrl, endpoint);
+        var timeoutSec = effective.TimeoutSec ?? saved?.TimeoutSec ?? AiConfig.DefaultTimeoutSec;
+        if (timeoutSec is < 10 or > 180) throw new AiConfigurationException("timeoutSec must be between 10 and 180.");
+        return new(baseUrl!.TrimEnd('/'), apiKey, timeoutSec);
+    }
+
+    private async Task<AiConfig?> ReadAsync(CancellationToken cancellationToken) =>
+        await ReadUpdateAsync(cancellationToken) is { } saved ? Merge(saved, null) : null;
+
+    private async Task<AiConfigUpdate?> ReadUpdateAsync(CancellationToken cancellationToken)
     {
         try
         {
             await using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete, bufferSize: 4096, FileOptions.Asynchronous);
             var saved = await JsonSerializer.DeserializeAsync<AiConfigUpdate>(stream, HmiJson.Options, cancellationToken);
-            return Merge(saved ?? throw new AiConfigurationException("Invalid stored AI configuration."), null);
+            return saved ?? throw new AiConfigurationException("Invalid stored AI configuration.");
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -135,26 +171,39 @@ public sealed class AiConfigStore : IDisposable
     private static AiConfig Merge(AiConfigUpdate update, AiConfig? current)
     {
         var baseUrl = update.BaseUrl ?? current?.BaseUrl;
+        var endpoint = ResolveEndpoint(baseUrl);
         var model = (update.Model ?? current?.Model)?.Trim();
         var temperature = update.Temperature ?? current?.Temperature ?? AiConfig.DefaultTemperature;
         var maxToolSteps = update.MaxToolSteps ?? current?.MaxToolSteps ?? AiConfig.DefaultMaxToolSteps;
         var timeoutSec = update.TimeoutSec ?? current?.TimeoutSec ?? AiConfig.DefaultTimeoutSec;
 
+        if (string.IsNullOrEmpty(model)) throw new AiConfigurationException("model is required.");
+        var apiKey = ResolveApiKey(update, current?.ApiKey, current?.BaseUrl, endpoint);
+        if (!double.IsFinite(temperature) || temperature is < 0 or > 2)
+            throw new AiConfigurationException("temperature must be between 0 and 2.");
+        if (maxToolSteps is < 1 or > 12) throw new AiConfigurationException("maxToolSteps must be between 1 and 12.");
+        if (timeoutSec is < 10 or > 180) throw new AiConfigurationException("timeoutSec must be between 10 and 180.");
+        return new(baseUrl!.TrimEnd('/'), apiKey, model, temperature, maxToolSteps, timeoutSec);
+    }
+
+    private static Uri ResolveEndpoint(string? baseUrl)
+    {
         if (baseUrl is null || baseUrl.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch) || ch == '\\') ||
             !Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString() ||
             uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host) ||
             !string.IsNullOrEmpty(uri.UserInfo) || baseUrl.Contains('?') || baseUrl.Contains('#'))
             throw new AiConfigurationException("baseUrl must be an absolute HTTP(S) URL with a host and no credentials, query, or fragment.");
-        if (string.IsNullOrEmpty(model)) throw new AiConfigurationException("model is required.");
+        return uri;
+    }
+
+    private static string? ResolveApiKey(AiConfigUpdate update, string? savedKey, string? savedBaseUrl, Uri endpoint)
+    {
         var apiKey = update.ClearApiKey ? null : update.ApiKey?.Trim();
         if (!update.ClearApiKey && string.IsNullOrEmpty(apiKey))
-            apiKey = current?.ApiKey is { } oldKey && SameEndpoint(uri, new Uri(current.BaseUrl)) ? oldKey : null;
+            apiKey = savedKey is { Length: > 0 } oldKey && savedBaseUrl is not null &&
+                     SameEndpoint(endpoint, new Uri(savedBaseUrl)) ? oldKey : null;
         if (apiKey?.Any(char.IsControl) == true) throw new AiConfigurationException("apiKey contains invalid characters.");
-        if (!double.IsFinite(temperature) || temperature is < 0 or > 2)
-            throw new AiConfigurationException("temperature must be between 0 and 2.");
-        if (maxToolSteps is < 1 or > 12) throw new AiConfigurationException("maxToolSteps must be between 1 and 12.");
-        if (timeoutSec is < 10 or > 180) throw new AiConfigurationException("timeoutSec must be between 10 and 180.");
-        return new(baseUrl.TrimEnd('/'), apiKey, model, temperature, maxToolSteps, timeoutSec);
+        return apiKey;
     }
 
     private static bool SameEndpoint(Uri target, Uri saved) =>

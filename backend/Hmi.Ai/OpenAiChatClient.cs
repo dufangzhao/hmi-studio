@@ -11,6 +11,8 @@ public sealed record AiConnectionResult(bool Ok,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? StatusCode,
     long LatencyMs, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Model, string Message);
 
+public sealed record AiModelsResult(IReadOnlyList<string> Models);
+
 public sealed class AiProviderException(string message, int? statusCode = null) : Exception(message)
 {
     public int? StatusCode { get; } = statusCode;
@@ -52,6 +54,54 @@ public sealed class OpenAiChatClient(HttpClient httpClient)
             config.Model, config.Temperature, messages, tools, tool_choice = "auto"
         }, cancellationToken);
         return result.Message;
+    }
+
+    public async Task<IReadOnlyList<string>> ListModelsAsync(AiModelsConfig config,
+        CancellationToken cancellationToken = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(config.TimeoutSec));
+        using var request = new HttpRequestMessage(HttpMethod.Get, config.BaseUrl + "/models");
+        if (config.ApiKey is { } key) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        int? status = null;
+        try
+        {
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
+                deadline.Token);
+            status = (int)response.StatusCode;
+            if (!response.IsSuccessStatusCode)
+                throw new AiProviderException($"AI provider returned HTTP {status}.", status);
+            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token);
+            return ReadModels(document.RootElement, config.ApiKey);
+        }
+        catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException
+                                      or IndexOutOfRangeException)
+        {
+            throw new AiProviderException("AI provider returned an invalid model list.", status);
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException)
+        {
+            throw new AiProviderException("Unable to communicate with the AI provider.", status);
+        }
+    }
+
+    private static IReadOnlyList<string> ReadModels(JsonElement root, string? apiKey)
+    {
+        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            throw new JsonException();
+        var models = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in data.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("id", out var id) ||
+                id.ValueKind != JsonValueKind.String) continue;
+            var value = id.GetString()!.Trim();
+            if (value.Length == 0 || apiKey is { Length: > 0 } key && value.Contains(key, StringComparison.Ordinal) ||
+                !seen.Add(value)) continue;
+            models.Add(value);
+        }
+        return models;
     }
 
     private async Task<(ProviderMessage Message, int StatusCode)> SendAsync(AiConfig config, object payload,
@@ -112,10 +162,20 @@ public sealed class OpenAiChatClient(HttpClient httpClient)
         value.GetProperty(property).GetString() is { Length: > 0 } text ? text : throw new JsonException();
 }
 
+// Content stays a string for system, assistant, tool, and plain user messages. A user message carrying
+// attachments uses a list of content parts instead.
 internal sealed record ProviderMessage(string Role,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Content,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] object? Content,
     [property: JsonPropertyName("tool_calls")] IReadOnlyList<ProviderCall>? ToolCalls = null,
     [property: JsonPropertyName("tool_call_id")] string? ToolCallId = null);
+
+internal sealed record ProviderContentPart(string Type,
+    [property: JsonPropertyName("image_url")] ProviderImageUrl? ImageUrl = null,
+    [property: JsonPropertyName("file")] ProviderFile? File = null,
+    [property: JsonPropertyName("text")] string? Text = null);
+
+internal sealed record ProviderImageUrl(string Url);
+internal sealed record ProviderFile(string Filename, [property: JsonPropertyName("file_data")] string FileData);
 
 internal sealed record ProviderCall(string Id, string Type, ProviderInvocation Function);
 internal sealed record ProviderInvocation(string Name, string Arguments);

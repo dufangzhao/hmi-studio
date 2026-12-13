@@ -50,6 +50,14 @@ internal static class AiEndpoints
                 var config = await store.ResolveAsync(update, token);
                 return Results.Ok(await client.TestConnectionAsync(config, token));
             }, token));
+        group.MapPost("/models", (HttpContext context, AiConfigStore store, OpenAiChatClient client, CancellationToken token) =>
+            ExecuteAsync(async () =>
+            {
+                var update = context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true
+                    ? await ReadAsync<AiConfigUpdate>(context) : null;
+                var config = await store.ResolveModelsAsync(update, token);
+                return Results.Ok(new AiModelsResult(await client.ListModelsAsync(config, token)));
+            }, token));
         group.MapPost("/chat", (HttpContext context, AiConfigStore store, ProjectSession session,
             HmiAgentService agent, CancellationToken token) => ExecuteAsync(async () =>
             {

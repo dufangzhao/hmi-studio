@@ -73,6 +73,16 @@ public sealed class AiTests
                 Assert.Contains("\"screenId\":\"main\"", prompt);
                 Assert.Contains("\"selectedNodeId\":\"qf\"", prompt);
                 Assert.Contains("\"nodeCount\":5", prompt);
+                var context = ParseScreenContext(prompt);
+                Assert.Equal("qf", context.GetProperty("selectedNodeId").GetString());
+                var selected = context.GetProperty("selectedNode");
+                Assert.Equal(new[] { "screenId", "nodeId", "widgetId", "label", "tagBindings" },
+                    selected.EnumerateObject().Select(property => property.Name));
+                Assert.Equal("main", selected.GetProperty("screenId").GetString());
+                Assert.Equal("qf", selected.GetProperty("nodeId").GetString());
+                Assert.Equal("breaker", selected.GetProperty("widgetId").GetString());
+                Assert.Equal("1QF", selected.GetProperty("label").GetString());
+                Assert.Equal(4, selected.GetProperty("tagBindings").EnumerateObject().Count());
                 return Call("read", "get_screen", new { screenId = "main" });
             },
             request =>
@@ -133,6 +143,170 @@ public sealed class AiTests
         Assert.Equal(new[] { "fanout" }, proposal.Diff.RemovedEdges);
         Assert.Null(chat.TagsProposal);
         Assert.Equal(original, await File.ReadAllBytesAsync(path, Token));
+    }
+
+    [Fact]
+    public async Task SelectedNodeDetailPrefersTheDraftForRenamedAndDraftOnlyNodes()
+    {
+        using var fixture = new SampleProject();
+        var original = await File.ReadAllBytesAsync(fixture.PathFor(ScreenFile), Token);
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        // The disk copy of qf is labelled "1QF" with four bindings; the draft renames it and keeps two.
+        var draft = Screen with
+        {
+            Nodes =
+            [
+                Screen.Nodes[0],
+                Screen.Nodes[1] with
+                {
+                    Props = new Dictionary<string, JsonElement> { ["label"] = ToJson("草稿1QF") },
+                    TagBindings = new Dictionary<string, string> { ["status"] = Status, ["interlock"] = Interlock }
+                },
+                Node("T01", "breaker",
+                    new Dictionary<string, string> { ["status"] = Status, ["cmdClose"] = Close },
+                    new Dictionary<string, JsonElement> { ["label"] = ToJson("1号主变") })
+            ]
+        };
+
+        var renamed = await ReadScreenContextAsync(fixture, config, draft, "qf");
+        Assert.Equal("qf", renamed.GetProperty("selectedNodeId").GetString());
+        var renamedNode = renamed.GetProperty("selectedNode");
+        Assert.Equal(new[] { "screenId", "nodeId", "widgetId", "label", "tagBindings" },
+            renamedNode.EnumerateObject().Select(property => property.Name));
+        Assert.Equal("main", renamedNode.GetProperty("screenId").GetString());
+        Assert.Equal("qf", renamedNode.GetProperty("nodeId").GetString());
+        Assert.Equal("breaker", renamedNode.GetProperty("widgetId").GetString());
+        Assert.Equal("草稿1QF", renamedNode.GetProperty("label").GetString());
+        var renamedBindings = renamedNode.GetProperty("tagBindings");
+        Assert.Equal(2, renamedBindings.EnumerateObject().Count());
+        Assert.Equal(Status, renamedBindings.GetProperty("status").GetString());
+        Assert.Equal(Interlock, renamedBindings.GetProperty("interlock").GetString());
+
+        var draftOnly = await ReadScreenContextAsync(fixture, config, draft, "T01");
+        Assert.Equal(3, draftOnly.GetProperty("nodeCount").GetInt32());
+        Assert.Equal("T01", draftOnly.GetProperty("selectedNodeId").GetString());
+        var draftNode = draftOnly.GetProperty("selectedNode");
+        Assert.Equal("T01", draftNode.GetProperty("nodeId").GetString());
+        Assert.Equal("breaker", draftNode.GetProperty("widgetId").GetString());
+        Assert.Equal("1号主变", draftNode.GetProperty("label").GetString());
+        var draftBindings = draftNode.GetProperty("tagBindings");
+        Assert.Equal(2, draftBindings.EnumerateObject().Count());
+        Assert.Equal(Status, draftBindings.GetProperty("status").GetString());
+        Assert.Equal(Close, draftBindings.GetProperty("cmdClose").GetString());
+        Assert.Equal(original, await File.ReadAllBytesAsync(fixture.PathFor(ScreenFile), Token));
+    }
+
+    [Theory]
+    [InlineData("text-only", "文本名称")]
+    [InlineData("bom-label", "GATE-TRIM")]
+    [InlineData("nel-label", "\u0085设备\u0085")]
+    [InlineData("widget-name", "断路器 (QF)")]
+    [InlineData("unbound", "未绑定")]
+    [InlineData("widget-id", "ghost-widget")]
+    public async Task SelectedNodeLabelFallsBackToTextWidgetNameAndWidgetId(string nodeId, string expected)
+    {
+        using var fixture = new SampleProject();
+        fixture.Edit(BundleFile, json =>
+        {
+            var breaker = json["widgets"]!.AsArray()
+                .Single(widget => widget!["id"]!.GetValue<string>() == "breaker")!;
+            breaker["name"] = "断路器 (QF)";
+        });
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        var draft = Screen with
+        {
+            Nodes =
+            [
+                Node("text-only", "breaker",
+                    props: new Dictionary<string, JsonElement> { ["label"] = ToJson(" \uFEFF "), ["text"] = ToJson("\uFEFF文本名称 ") }),
+                Node("bom-label", "breaker",
+                    props: new Dictionary<string, JsonElement> { ["label"] = ToJson("\uFEFFGATE-TRIM\uFEFF") }),
+                Node("nel-label", "breaker",
+                    props: new Dictionary<string, JsonElement> { ["label"] = ToJson("\u0085设备\u0085") }),
+                Node("widget-name", "breaker"),
+                Node("unbound", "breaker", props: new Dictionary<string, JsonElement> { ["label"] = ToJson("未绑定") }),
+                Node("widget-id", "ghost-widget")
+            ]
+        };
+
+        var context = await ReadScreenContextAsync(fixture, config, draft, nodeId);
+
+        Assert.Equal(nodeId, context.GetProperty("selectedNodeId").GetString());
+        var selected = context.GetProperty("selectedNode");
+        Assert.Equal(nodeId, selected.GetProperty("nodeId").GetString());
+        Assert.Equal(expected, selected.GetProperty("label").GetString());
+        var bindings = selected.GetProperty("tagBindings");
+        Assert.Equal(JsonValueKind.Object, bindings.ValueKind);
+        Assert.Empty(bindings.EnumerateObject());
+    }
+
+    [Fact]
+    public async Task MissingRemovedDuplicateAndCrossScreenSelectionsNeverSubstituteAnotherTarget()
+    {
+        using var fixture = new SampleProject();
+        const string otherFile = "screens/other.json";
+        var other = Screen with { Id = "other", Title = "Other", Nodes = [Node("T01", "breaker")] };
+        fixture.Save(otherFile, other);
+        fixture.Edit("project.json", json => json["screens"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = other.Id, ["title"] = other.Title, ["file"] = otherFile
+        }));
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        var removed = Screen with { Nodes = Screen.Nodes.Where(node => node.Id != "image").ToArray() };
+        var duplicate = Screen with { Nodes = [.. Screen.Nodes, Node("dup", "breaker"), Node("dup", "busbar")] };
+
+        AssertUntargeted(await ReadScreenContextAsync(fixture, config, null, null));
+        AssertUntargeted(await ReadScreenContextAsync(fixture, config, null, "   "));
+        AssertUntargeted(await ReadScreenContextAsync(fixture, config, null, "missing"));
+        AssertUntargeted(await ReadScreenContextAsync(fixture, config, removed, "image"));
+        AssertUntargeted(await ReadScreenContextAsync(fixture, config, duplicate, "dup"));
+        // T01 exists only on the other screen and must not be resolved from there.
+        AssertUntargeted(await ReadScreenContextAsync(fixture, config, null, "T01"));
+
+        static void AssertUntargeted(JsonElement context)
+        {
+            Assert.Equal("main", context.GetProperty("screenId").GetString());
+            Assert.False(context.TryGetProperty("selectedNodeId", out _));
+            Assert.False(context.TryGetProperty("selectedNode", out _));
+            Assert.DoesNotContain("selectedNode", context.GetRawText(), StringComparison.Ordinal);
+        }
+    }
+
+    private static async Task<JsonElement> ReadScreenContextAsync(SampleProject fixture, AiConfig config,
+        ScreenDefinition? draft, string? selectedNodeId)
+    {
+        JsonElement context = default;
+        using var handler = new ScriptedProvider(request =>
+        {
+            var messages = request.Body.GetProperty("messages");
+            Assert.Equal("system", messages[0].GetProperty("role").GetString());
+            context = ParseScreenContext(messages[0].GetProperty("content").GetString()!);
+            return Reply("Ready.");
+        });
+        using var http = new HttpClient(handler);
+        var agent = new HmiAgentService(new OpenAiChatClient(http));
+        var response = await agent.ChatAsync(config, fixture.Snapshot(),
+            new([new("user", "Update the selected element")], "main", selectedNodeId,
+                draft is null ? null : Serialize(draft)), Token);
+        Assert.Equal("Ready.", response.Reply);
+        Assert.Equal(1, handler.RequestCount);
+        Assert.Equal(JsonValueKind.Object, context.ValueKind);
+        return context;
+    }
+
+    private static JsonElement ParseScreenContext(string prompt)
+    {
+        const string marker = "Current screen context: ";
+        var index = prompt.LastIndexOf(marker, StringComparison.Ordinal);
+        Assert.True(index >= 0, "The prompt must include the current screen context.");
+        using var document = JsonDocument.Parse(prompt[(index + marker.Length)..]);
+        return document.RootElement.Clone();
     }
 
     [Fact]
@@ -567,6 +741,378 @@ public sealed class AiTests
         Assert.Equal(JsonValueKind.Null, probeResult.GetProperty("statusCode").ValueKind);
         Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
         Assert.Equal("AI_TIMEOUT", (await CheckMasked(timedOut)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task SelectedModelOverridesEveryProviderStepOnlyForThatRequest()
+    {
+        using var fixture = new SampleProject();
+        var configPath = fixture.PathFor("ai.json");
+        using var store = new AiConfigStore(fixture.Root, configPath);
+        await store.SaveAsync(new("http://ai.test", Secret, "saved-model"), Token);
+        var savedBytes = await File.ReadAllBytesAsync(configPath, Token);
+        var config = await store.ResolveAsync(null, Token);
+        var models = new List<string?>();
+        using var handler = new ScriptedProvider(
+            request =>
+            {
+                models.Add(request.Body.GetProperty("model").GetString());
+                Assert.Equal("Bearer " + Secret, request.Authorization);
+                return Call("read", "get_screen", new { screenId = "main" });
+            },
+            request =>
+            {
+                models.Add(request.Body.GetProperty("model").GetString());
+                return Reply("Selected model done.");
+            });
+        var agent = new HmiAgentService(new OpenAiChatClient(new HttpClient(handler)));
+
+        var response = await agent.ChatAsync(config, fixture.Snapshot(),
+            new([new("user", "Use the selected model")], "main", Model: "  selected-model  "), Token);
+
+        Assert.Equal(new string?[] { "selected-model", "selected-model" }, models);
+        Assert.Equal("Selected model done.", response.Reply);
+        Assert.Equal(savedBytes, await File.ReadAllBytesAsync(configPath, Token));
+        Assert.Equal("saved-model", (await store.GetMaskedView(Token)).Model);
+
+        using var savedHandler = new ScriptedProvider(request =>
+        {
+            Assert.Equal("saved-model", request.Body.GetProperty("model").GetString());
+            return Reply("Saved model done.");
+        });
+        var second = await new HmiAgentService(new OpenAiChatClient(new HttpClient(savedHandler))).ChatAsync(
+            await store.ResolveAsync(null, Token), fixture.Snapshot(),
+            new([new("user", "Use the saved model")], "main"), Token);
+        Assert.Equal("Saved model done.", second.Reply);
+        Assert.Equal(1, savedHandler.RequestCount);
+        Assert.Equal(savedBytes, await File.ReadAllBytesAsync(configPath, Token));
+    }
+
+    [Fact]
+    public async Task ChatRouteAcceptsModelAndAttachmentsWithoutChangingSavedConfiguration()
+    {
+        using var fixture = new SampleProject();
+        var bodies = new List<JsonElement>();
+        await using var provider = await StartProviderAsync(body =>
+        {
+            bodies.Add(body.Clone());
+            return new { role = "assistant", content = "Attachment accepted." };
+        });
+        var configPath = fixture.PathFor("ai.json");
+        var address = new Uri(provider.Address, "/v1").AbsoluteUri;
+        using (var store = new AiConfigStore(fixture.Root, configPath))
+            await store.SaveAsync(new(address, Secret, "saved-model"), Token);
+        var savedBytes = await File.ReadAllBytesAsync(configPath, Token);
+        await using var app = await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", configPath);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        const string encoded = "iVBORw0KGgo=";
+
+        using (var response = await client.PostAsJsonAsync("/api/ai/chat", new
+               {
+                   messages = new[] { new { role = "user", content = "Describe it" } },
+                   screenId = "main",
+                   model = "picked-model",
+                   attachments = new[] { new { name = "shot.png", mediaType = "image/png", dataBase64 = encoded } }
+               }, Token))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("Attachment accepted.", (await ReadJson(response)).GetProperty("reply").GetString());
+        }
+
+        var first = Assert.Single(bodies);
+        Assert.Equal("picked-model", first.GetProperty("model").GetString());
+        var parts = first.GetProperty("messages")[1].GetProperty("content").EnumerateArray().ToArray();
+        Assert.Equal(2, parts.Length);
+        Assert.Equal("Describe it", parts[0].GetProperty("text").GetString());
+        Assert.Equal("image_url", parts[1].GetProperty("type").GetString());
+        Assert.Equal("data:image/png;base64," + encoded,
+            parts[1].GetProperty("image_url").GetProperty("url").GetString());
+        Assert.Equal(savedBytes, await File.ReadAllBytesAsync(configPath, Token));
+        using (var config = await client.GetAsync("/api/ai/config", Token))
+            Assert.Equal("saved-model", (await ReadJson(config)).GetProperty("model").GetString());
+
+        using (var response = await client.PostAsJsonAsync("/api/ai/chat", new
+               {
+                   messages = new[] { new { role = "user", content = "Now without a pick" } }, screenId = "main"
+               }, Token))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, bodies.Count);
+        Assert.Equal("saved-model", bodies[1].GetProperty("model").GetString());
+    }
+
+    [Fact]
+    public async Task AttachmentsAreSentOnceOnlyWithTheFinalUserMessage()
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        const string png = "iVBORw0KGgo=";
+        const string pdf = "JVBERi0xLjQ=";
+        const string csv = "id,name\n1,foo";
+        var attachments = new[]
+        {
+            new AiChatAttachment("shot.png", "image/png", png),
+            new AiChatAttachment("report.pdf", "application/pdf", pdf),
+            new AiChatAttachment("data.csv", "text/csv", Convert.ToBase64String(Encoding.UTF8.GetBytes(csv)))
+        };
+        var filesBefore = Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).ToArray();
+        using var handler = new ScriptedProvider(
+            request =>
+            {
+                AssertAttachmentHistory(request.Body, png, pdf, csv);
+                return Call("read", "get_screen", new { screenId = "main" });
+            },
+            request =>
+            {
+                var messages = request.Body.GetProperty("messages");
+                AssertAttachmentHistory(request.Body, png, pdf, csv);
+                Assert.Equal(6, messages.GetArrayLength());
+                Assert.Equal("assistant", messages[4].GetProperty("role").GetString());
+                Assert.Equal("tool", messages[5].GetProperty("role").GetString());
+                Assert.Equal(JsonValueKind.String, messages[5].GetProperty("content").ValueKind);
+                return Reply("Reviewed attachments.");
+            });
+        var agent = new HmiAgentService(new OpenAiChatClient(new HttpClient(handler)));
+
+        var response = await agent.ChatAsync(config, fixture.Snapshot(), new(
+            [new("user", "First question"), new("assistant", "First answer"), new("user", "Second question")],
+            "main", Attachments: attachments), Token);
+
+        Assert.Equal("Reviewed attachments.", response.Reply);
+        Assert.Equal(2, handler.RequestCount);
+        Assert.Equal(filesBefore, Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).ToArray());
+
+        static void AssertAttachmentHistory(JsonElement body, string png, string pdf, string csv)
+        {
+            var messages = body.GetProperty("messages");
+            Assert.True(messages.GetArrayLength() >= 4);
+            var system = messages[0];
+            Assert.Equal("system", system.GetProperty("role").GetString());
+            Assert.Equal(JsonValueKind.String, system.GetProperty("content").ValueKind);
+            Assert.DoesNotContain(csv, system.GetProperty("content").GetString(), StringComparison.Ordinal);
+            Assert.Equal("First question", messages[1].GetProperty("content").GetString());
+            Assert.Equal(JsonValueKind.String, messages[1].GetProperty("content").ValueKind);
+            Assert.Equal(JsonValueKind.String, messages[2].GetProperty("content").ValueKind);
+
+            var parts = messages[3].GetProperty("content").EnumerateArray().ToArray();
+            Assert.Equal(4, parts.Length);
+            Assert.Equal("text", parts[0].GetProperty("type").GetString());
+            Assert.Equal("Second question", parts[0].GetProperty("text").GetString());
+            Assert.Equal("data:image/png;base64," + png,
+                parts[1].GetProperty("image_url").GetProperty("url").GetString());
+            Assert.Equal("report.pdf", parts[2].GetProperty("file").GetProperty("filename").GetString());
+            Assert.Equal("data:application/pdf;base64," + pdf,
+                parts[2].GetProperty("file").GetProperty("file_data").GetString());
+            Assert.Equal("File: data.csv\n" + csv, parts[3].GetProperty("text").GetString());
+            Assert.Equal(JsonValueKind.Array, messages[3].GetProperty("content").ValueKind);
+            for (var index = 4; index < messages.GetArrayLength(); index++)
+            {
+                Assert.NotEqual(JsonValueKind.Array, messages[index].TryGetProperty("content", out var content)
+                    ? content.ValueKind : JsonValueKind.Null);
+            }
+            var raw = body.GetRawText();
+            Assert.Equal(1, Occurrences(raw, "data:image/png;base64," + png));
+            Assert.Equal(1, Occurrences(raw, "data:application/pdf;base64," + pdf));
+            Assert.Equal(1, Occurrences(raw, "id,name\\n1,foo"));
+        }
+
+        static int Occurrences(string text, string value)
+        {
+            var count = 0;
+            for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0;
+                 index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal)) count++;
+            return count;
+        }
+    }
+
+    [Fact]
+    public async Task OnlyAttachmentsIsAllowedAndStillRequiresAFinalUserMessage()
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        var attachment = new AiChatAttachment("shot.png", "image/png", "iVBORw0KGgo=");
+        using var handler = new ScriptedProvider(request =>
+        {
+            var messages = request.Body.GetProperty("messages");
+            var parts = messages[messages.GetArrayLength() - 1].GetProperty("content")
+                .EnumerateArray().ToArray();
+            var image = Assert.Single(parts);
+            Assert.Equal("image_url", image.GetProperty("type").GetString());
+            return Reply("Image received.");
+        });
+        var agent = new HmiAgentService(new OpenAiChatClient(new HttpClient(handler)));
+
+        var response = await agent.ChatAsync(config, fixture.Snapshot(),
+            new([new("user", "")], "main", Attachments: [attachment]), Token);
+        Assert.Equal("Image received.", response.Reply);
+        Assert.Equal(1, handler.RequestCount);
+
+        await Assert.ThrowsAsync<AiChatInputException>(() => agent.ChatAsync(config, fixture.Snapshot(),
+            new([new("user", "  ")], "main"), Token));
+        await Assert.ThrowsAsync<AiChatInputException>(() => agent.ChatAsync(config, fixture.Snapshot(),
+            new([new("user", "Question"), new("assistant", "Answer")], "main",
+                Attachments: [attachment]), Token));
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Theory]
+    [InlineData("shot.png", "image/png", "image_url")]
+    [InlineData("SHOT.PNG", "image/png", "image_url")]
+    [InlineData("shot.jpg", "image/jpeg", "image_url")]
+    [InlineData("shot.jpeg", "image/jpeg", "image_url")]
+    [InlineData("shot.webp", "image/webp", "image_url")]
+    [InlineData("report.pdf", "application/pdf", "file")]
+    [InlineData("notes.txt", "text/plain", "text")]
+    [InlineData("notes.md", "text/markdown", "text")]
+    [InlineData("data.csv", "text/csv", "text")]
+    [InlineData("data.json", "application/json", "text")]
+    [InlineData("trace.log", "text/plain", "text")]
+    public async Task SupportedAttachmentExtensionsUseTheirCanonicalWireFormat(string fileName,
+        string mediaType, string partType)
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var config = await store.ResolveAsync(null, Token);
+        var encoded = mediaType switch
+        {
+            "image/png" => "iVBORw0KGgo=",
+            "image/jpeg" => Convert.ToBase64String([0xFF, 0xD8, 0xFF, 0xE0]),
+            "image/webp" => Convert.ToBase64String("RIFF\x04\0\0\0WEBP"u8),
+            "application/pdf" => Convert.ToBase64String("%PDF-1.4"u8),
+            _ => Convert.ToBase64String("hello"u8)
+        };
+        using var handler = new ScriptedProvider(request =>
+        {
+            var parts = request.Body.GetProperty("messages")[1].GetProperty("content")
+                .EnumerateArray().ToArray();
+            Assert.Equal(2, parts.Length);
+            Assert.Equal("text", parts[0].GetProperty("type").GetString());
+            Assert.Equal("See file", parts[0].GetProperty("text").GetString());
+            var part = parts[1];
+            Assert.Equal(partType, part.GetProperty("type").GetString());
+            switch (partType)
+            {
+                case "image_url":
+                    Assert.Equal($"data:{mediaType};base64,{encoded}",
+                        part.GetProperty("image_url").GetProperty("url").GetString());
+                    break;
+                case "file":
+                    Assert.Equal(fileName, part.GetProperty("file").GetProperty("filename").GetString());
+                    Assert.Equal($"data:{mediaType};base64,{encoded}",
+                        part.GetProperty("file").GetProperty("file_data").GetString());
+                    break;
+                default:
+                    Assert.Equal($"File: {fileName}\nhello", part.GetProperty("text").GetString());
+                    break;
+            }
+            return Reply("OK");
+        });
+        var agent = new HmiAgentService(new OpenAiChatClient(new HttpClient(handler)));
+
+        var response = await agent.ChatAsync(config, fixture.Snapshot(),
+            new([new("user", "See file")], "main",
+                Attachments: [new AiChatAttachment(fileName, mediaType, encoded)]), Token);
+        Assert.Equal("OK", response.Reply);
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task InvalidModelAndAttachmentRequestsAreRejectedBeforeTheProvider()
+    {
+        using var fixture = new SampleProject();
+        var providerCalls = 0;
+        await using var provider = await StartProviderAsync(_ =>
+        {
+            Interlocked.Increment(ref providerCalls);
+            return new { role = "assistant", content = "OK" };
+        });
+        await using var app = await StartConfiguredChat(fixture, provider);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        const string png = "iVBORw0KGgo=";
+        var user = new { role = "user", content = "Question" };
+        var assistant = new { role = "assistant", content = "Answer" };
+        var pngPart = new { name = "shot.png", mediaType = "image/png", dataBase64 = png };
+        var oversized = Convert.ToBase64String(new byte[5 * 1024 * 1024 + 1]);
+        var largeText = Convert.ToBase64String(Encoding.UTF8.GetBytes(new string('a', 256 * 1024 + 1)));
+        var invalidUtf8 = Convert.ToBase64String(new byte[] { 0x2E, 0xFF, 0x2E });
+        var largePng = new byte[3_670_016];
+        Convert.FromBase64String(png).CopyTo(largePng, 0);
+        var totalPiece = Convert.ToBase64String(largePng);
+
+        var cases = new (string Label, object Body, string Expected)[]
+        {
+            ("too many", new { messages = new[] { user }, screenId = "main", attachments = Enumerable.Range(0, 5)
+                .Select(_ => pngPart).ToArray() }, "at most 4"),
+            ("missing name", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { mediaType = "image/png", dataBase64 = png } } }, ".name is required"),
+            ("missing media type", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.png", dataBase64 = png } } }, "mediaType is required"),
+            ("path name", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "../shot.png", mediaType = "image/png", dataBase64 = png } } },
+                "plain file name"),
+            ("unsupported extension", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.gif", mediaType = "image/gif", dataBase64 = png } } },
+                "must end with one of"),
+            ("mislabelled file", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.pdf", mediaType = "application/pdf", dataBase64 = png } } },
+                "content does not match"),
+            ("media type mismatch", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.png", mediaType = "application/pdf", dataBase64 = png } } },
+                "mediaType must be"),
+            ("data url prefix", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[]
+                    { new { name = "shot.png", mediaType = "image/png", dataBase64 = "data:image/png;base64," + png } } },
+                "Base64"),
+            ("base64 whitespace", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.png", mediaType = "image/png", dataBase64 = "iVBO Rw0K" } } },
+                "Base64"),
+            ("invalid base64", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.png", mediaType = "image/png", dataBase64 = "%%%=" } } },
+                "Base64"),
+            ("empty content", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "shot.png", mediaType = "image/png", dataBase64 = "" } } },
+                "required"),
+            ("oversized file", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "big.png", mediaType = "image/png", dataBase64 = oversized } } },
+                "5 MiB"),
+            ("oversized text", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "big.txt", mediaType = "text/plain", dataBase64 = largeText } } },
+                "256 KiB"),
+            ("invalid utf8 text", new { messages = new[] { user }, screenId = "main",
+                attachments = new object[] { new { name = "bad.txt", mediaType = "text/plain", dataBase64 = invalidUtf8 } } },
+                "UTF-8"),
+            ("oversized total", new { messages = new[] { user }, screenId = "main", attachments = new object[]
+            {
+                new { name = "a.png", mediaType = "image/png", dataBase64 = totalPiece },
+                new { name = "b.png", mediaType = "image/png", dataBase64 = totalPiece },
+                new { name = "c.png", mediaType = "image/png", dataBase64 = totalPiece }
+            } }, "10 MiB"),
+            ("attachment after assistant", new { messages = new object[] { user, assistant }, screenId = "main",
+                attachments = new object[] { pngPart } }, "final user message"),
+            ("null attachment", new { messages = new[] { user }, screenId = "main",
+                attachments = new object?[] { null } }, "must be an object"),
+            ("blank model", new { messages = new[] { user }, screenId = "main", model = "   " }, "must not be blank"),
+            ("control character model", new { messages = new[] { user }, screenId = "main", model = "bad\nmodel" },
+                "control characters")
+        };
+
+        foreach (var (label, body, expected) in cases)
+        {
+            using var response = await client.PostAsJsonAsync("/api/ai/chat", body, Token);
+            Assert.True(response.StatusCode == HttpStatusCode.BadRequest, label);
+            var error = await ReadJson(response);
+            Assert.True(error.GetProperty("code").GetString() == "INVALID_AI_REQUEST", label);
+            Assert.Contains(expected, error.GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, Volatile.Read(ref providerCalls));
+        }
     }
 
     private static async Task<RunningApp> StartConfiguredChat(SampleProject fixture, RunningApp provider)
