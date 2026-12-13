@@ -15,6 +15,59 @@
 - 前端画布、编辑器与控件库见[前端规范](../frontend/index.md)。
 - 后台服务、数据库与协议采集见[后端规范](../backend/index.md)。
 
+## 为 AI 选择控件
+
+### 1. 适用范围
+
+开发模式下，工程师或管理员点击“选择控件”后，可在画布上点选一个控件。“所选控件详情”按实际信号绑定关系计数。同一个点位用于两项功能时，计为两项。再次点击按钮或按 Esc 结束选择并保留目标。“取消选择”会清除画布选择。打开弹窗时，Esc 优先关闭弹窗中的列表或弹窗本身。
+
+### 2. 入口
+
+`POST /api/ai/chat` 使用 `AiChatRequest(messages, screenId, selectedNodeId?, currentDraftScreen?)`。后端的 `HmiAgentService` 在当前有效画面中查找目标。回复继续使用原有的画面和点表提案流程。
+
+### 3. 模型收到的数据
+
+编辑态发送时读取最新草稿。只有精确匹配到唯一节点时，模型的当前画面信息中才包含 `selectedNodeId` 和 `selectedNode`。运行抽屉只提交消息和画面编号。以下为选中节点相关字段的示例。
+
+```json
+{
+  "selectedNodeId": "mp-t02",
+  "selectedNode": {
+    "screenId": "main-power",
+    "nodeId": "mp-t02",
+    "widgetId": "equipment-image",
+    "label": "T02 主变压器",
+    "tagBindings": {
+      "fault": "T02.GasAlarm",
+      "temp1": "T02.Temp1",
+      "temp2": "T02.Temp2",
+      "led1": "T02.GasAlarm"
+    }
+  }
+}
+```
+
+### 4. 校验与错误
+
+| 情形 | 预期行为 |
+|---|---|
+| 节点已从发送时的草稿移除 | 侧栏提示重新选择，停止本次发送 |
+| 后端收到缺失、空白或重复的目标编号 | 模型上下文省略两个选中字段 |
+| 请求中的草稿与画面编号不匹配 | 返回 HTTP 400 和 `INVALID_AI_REQUEST` |
+| 拾取时按 Delete 或 Backspace | 画布保留设备和撤销记录，输入框内允许正常删字 |
+
+### 5. 典型场景
+
+已改名的设备使用草稿中的名称和点位。未绑定设备使用空映射 `{}`。名称依次取 `label`、`text`、控件名、控件编号。前两项的首尾空白由浏览器 `trim()` 和后端 `HmiJson.TrimEditorText` 一致处理，去除 U+FEFF，保留 U+0085。
+
+### 6. 回归验证
+
+前端 `App.ai.test.tsx` 与 `AiSidebar.test.tsx` 验证重选、移除、未发文字和会话隔离。后端 `AiTests.cs` 检查实际发往模型的 JSON。浏览器验收应包括拾取 T01 后换到 T02、切换属性页改名再返回、主动发送前聊天和业务写入均为零。
+
+### 7. 未发送文字的生命周期
+
+仅在侧栏组件内保存文字会导致切到属性页时丢失输入。由 `App` 按当前编辑会话和画面保管文字。切换画面、退出编辑或切换用户时清除，避免把提问带给下一位用户。
+
 ## JSON Schema 契约
 
 工程、点表、控件清单与画面使用 Draft 2020-12，文件中的 `schemaVersion` 为 `"1.0"`。
@@ -31,3 +84,20 @@
 - 条件导通用 `topology.conduction` 的 `whenSlot`、`equals` 与 `pairs`。电源条件 `topology.sourceWhen` 用同一组 `whenSlot`、`equals`。已配置条件但绑定不可用时，按未知态处理。
 - `tagSlots` 以槽位名为键。可选的 `dynamicSlots` 以正则表达式为键，复用槽位描述，且 `required` 为 `false`。消费端编译并匹配正则，优先使用静态槽位。
 - `themeOverride` 与 `faceplateOverride` 可省略或为 `null`，分别继承工程主题和控件清单的 Faceplate。Schema 中的 `default` 是注解，读取端负责应用默认值。
+
+### 设备连接点
+
+`equipment-image` 和 `state-equipment` 可以在每个节点的 `props.connectionPoints` 中配置完整的连接点列表。例子中设备保留了原上方接线，并在同一边加了一个点。
+
+```json
+[
+  { "id": "top", "side": "top", "offset": 0.25 },
+  { "id": "p1", "side": "top", "offset": 0.75 },
+  { "id": "bottom", "side": "bottom", "offset": 0.5 }
+]
+```
+
+- 省略该属性时按清单和原有 `enabledPorts` 解析。显式数组取代原列表。`[]` 表示没有连接点。清单不要为此属性设置空数组默认值。
+- 旧点保留原编号。新点使用 `p` 加不带前导零的正整数。移动点只改 `side` 或 `offset`，连线的 `portId` 保持不变。禁止按数组顺序重新编号。
+- `side` 取 `top`、`right`、`bottom` 或 `left`。`offset` 在 0 到 1 之间，包含两端。上下边从左往右计，左右边从上往下计。
+- 同一节点内的编号和物理位置都要唯一。例如上边 100% 和右边 0% 是同一个角。拒绝非法列表和引用不存在连接点的连线。前端属性编辑、画布、服务端保存与 CLI 须使用相同规则。

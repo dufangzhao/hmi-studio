@@ -83,6 +83,22 @@ Phase 3 expanded the widget library from 9 to 32 and delivered the two themes, A
 - Each widget folder contains a `manifest.json` and a default export in `index.tsx`. The generator reads these manifests to produce `docs/widget-reference.md` and `schemas/widget-manifests.bundle.json`.
 - Command widgets (`push-button`, `selector-switch`, `numeric-input`, `switch-pair`, `toggle-switch`) declare `faceplate: "command-panel"` and open it via `data-faceplate`. `nav-button` only navigates screens. Confirmation, interlock validation and the actual write stay in the faceplate and the backend gateway.
 
+### Equipment images and connection points
+
+- Power source names use the switch label on the left. When the left label would be clipped, place it above the source. Check the 400V incoming supply on the low voltage screen at 100%, after fitting the drawing and after panning back. Keep the adjacent source clear of 4AH.1QS on the main screen.
+- Equipment names, specifications, readings with their units, and indicators with their text each share the switch label's theme, font weight, border and radius. Keep a fault's alarm color and an unreliable signal's dashed outline. Let labels wrap inside their own area. Check the two temperatures and gas indicator on T01 and T02.
+- Reserve separate space for artwork, readings and captions. Check the complete three-bay cabinet drawings, transformer bushings and turbine base in both themes. Keep fault and unknown indicators legible.
+- In the inspector, edit [equipment connection points](../shared/index.md#设备连接点) as a set of stable IDs, sides and percentages. Preserve unrelated props. Protect wired points from deletion and respect locks. Test moving a wired point, adding two points on one side, undo, redo and save/reload.
+- The displayed percentage may have less precision than the stored offset. Focusing a field and leaving it without changes must keep the original offset and the undo history. Changing only the side must also preserve the exact offset. Check with `0.256789` displayed as `25.68%`.
+- During editing show all enabled handles. At runtime show only wired equipment contacts and match the lead to each actual anchor and its own electrical state. Keep display-only data out of screen JSON. Check both ends of the short ring tie at normal scale.
+
+### Direct label editing
+
+- Use the owner node ID and `data-label-key` to select a label. Use `label`, `subtitle` or `overlay:N` where N is the index in the original array, even when the layout sorts readings. A standalone `text-label` keeps its existing drag and selection behavior.
+- Keep text in the original property. Store optional adjustments in `props.labelStyle`, `props.subtitleStyle` or `props.overlays[N].labelStyle`. Measure `dx` and `dy` in unscaled canvas pixels from the automatic position. Reset removes only the offsets. Preserve the owner's coordinates, ports, edges and signal bindings.
+- Allow text editing only in an editable draft. In AI selection mode a label selects its owner. In run mode labels keep the existing device interaction. Preserve alarm states and signal quality. For a live reading only its caption, unit, precision and appearance may change. Never treat a sampled value as a manually editable string.
+- Verify one undo step per drag or confirmed edit, cancellation, input method composition, label targeting outside a device, changes after zoom and pan, persistence, and safe cleanup on screen or permission changes.
+
 ### Widget style contract v1
 
 - The optional manifest `style` block declares supported settings. Each node stores its choices in `props`. Keep `resolveWidgetStyle()`, `gen-widget-ref.mjs` and backend `ValidateNodeStyle` consistent.
@@ -99,9 +115,20 @@ Phase 3 expanded the widget library from 9 to 32 and delivered the two themes, A
 
 ### AI settings dialog contract
 
-- `AiSettingsModal` uses a native modal `<dialog>`. Tab and Shift+Tab cycle inside it. Esc or a click on the backdrop closes it and returns focus to the trigger.
-- While the dialog is open, the sidebar textarea, Send button and quick prompts are disabled and Ctrl+Enter is ignored. Closing, session expiry or a reopen aborts in-flight config reads, saves and connection tests.
+- `AiSettingsModal` shows the endpoint, API key and model first. Keep sampling, tool count and timeout under the collapsed advanced settings. A saved key has separate replace and remove actions. Removal is reversible until Save.
+- `apiClient.listAiModels(request, signal)` uses the [model discovery endpoint](../backend/index.md#model-discovery). Enable “获取模型列表” with a valid endpoint even when the model field is empty. Preserve manual input until selection. Searching and choosing a model only update the form.
+- Invalidate pending responses and clear the list when the endpoint or credential changes, including cancellation of a replacement key. Keep manual entry available on failure or an empty result. Verify keyboard selection past the visible list and recovery after a failed request.
+- `AiSettingsModal` uses a native modal `<dialog>`. Tab and Shift+Tab cycle inside it. Esc closes an open model list first. Closing the dialog returns focus to its trigger.
+- While the dialog is open, block all composer sends. Closing, session expiry or a reopen aborts pending model queries, config reads, saves and connection tests.
 - `apiKey` starts blank with `autoComplete="off"`. The backend returns a masked `apiKeyMasked` value. Keep the key out of `localStorage`, the URL and project JSON. Clearing a saved key requires `clearApiKey`.
 - Warn users when changing `baseUrl` would drop the saved credential. Compare endpoint addresses after trimming trailing slashes.
 - Require an HTTP or HTTPS endpoint, 1–12 tool steps, 10–180 seconds for the timeout and a temperature between 0 and 2. Disable Save and Test while the form is invalid.
 - A connection test reports HTTP status, latency and message, and never renders a failed result as success (403 maps to the dev-mode/role message).
+
+### AI composer
+
+- Both sidebar variants use the same composer. A plain Enter sends once and Shift+Enter inserts a line break. Ignore repeat, composition and key code 229 for sending. Keep shortcut instructions out of the placeholder, footer and tooltips.
+- Opening the model selector only loads the available models. Menu Enter chooses a model. Esc closes the menu before it exits canvas selection. Preserve user input and attachments across the editor’s AI and properties tabs.
+- Clear unsent text, pending files and the temporary model on screen or session changes and on explicit conversation clear. Discard late reads. Treat file selection, drag and paste as local operations until the user sends.
+- Test actual clicks on attachment, model, send and stop in both themes and variants. At 700 px or less, the editor shares the row below the canvas with the inspector or chat. The run drawer fits the viewport. Include 340, 380 and 384 px windows and a desktop viewport.
+- Exercise the [chat payload](../backend/index.md#chat-model-and-attachments) through `AiSidebar.test.tsx`, `AiModelPicker.test.tsx`, `attachments.test.ts` and `App.ai.test.tsx`. Confirm a later turn carries only the earlier question and attachment names.

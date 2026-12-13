@@ -127,9 +127,35 @@ projects/<name>/
    }
    ```
    - 路径不存在或越界 → `HMI012` 错误。
-   - `overlays` 坐标 `x`/`y` 为 `0..1` 相对比例。
+   - `overlays` 坐标 `x`/`y` 为 `0..1` 相对比例，用于排列设备说明区的读数和状态。
    - `kind`：`led | value | badge`；`slot` 必须能匹配该控件的 `tagSlots` 或 `dynamicSlots`（如 `^temp[1-6]$`、`^led[1-8]$`）。
-   - `topologyRole`：`none | conductor | terminal`；`enabledPorts` 从 `top | bottom | left | right` 中选，未启用的端口**不得**被连线引用。
+   - `topologyRole` 可选 `none | conductor | terminal`。默认位置的 `enabledPorts` 从 `top | bottom | left | right` 中选。只允许引用已启用的端口。
+
+### 单独调整标签
+
+移动电源、开关或设备的名称时，修改该节点的 `props.labelStyle`。规格使用 `props.subtitleStyle`。设备读数或灯的说明使用对应 `props.overlays` 项的 `labelStyle`。按信号名和原始数组查找目标，保留其它项和已有样式。
+
+例如把名称从自动位置向右移动 12 像素、向上移动 8 像素并加粗，可在原样式中合入以下字段。
+
+```json
+{ "dx": 12, "dy": -8, "bold": true }
+```
+
+`dx`、`dy` 使用画布坐标，不受当前缩放比例影响。恢复自动位置时只删除这两个字段。其他可选字段包括 `fontSize`（8 到 48）、`color`（#RRGGBB）、`background` 和 `border`（布尔值）。改名沿用原 `label` 或 `subtitle`。调整读数说明时，只修改对应项的 `label`、`unit` 和 `decimals`（0 到 6）。更换显示单位不会换算采样值。保留原信号绑定和报警含义。
+
+### 调整设备的连接点
+
+仅 `equipment-image` 和 `state-equipment` 可以自定义连接点。先读取当前画面及其连线。用户没有要求调整连接点时，保留原配置。需要自定义时，用 `props.connectionPoints` 完整列出所有点，并移除该节点的旧 `enabledPorts`。例如将原顶部接线移至左起 25%，再在顶部 75% 处加一点，同时保留底部引出线。
+
+```json
+[
+  { "id": "top", "side": "top", "offset": 0.25 },
+  { "id": "p1", "side": "top", "offset": 0.75 },
+  { "id": "bottom", "side": "bottom", "offset": 0.5 }
+]
+```
+
+移动点时保留原 `id` 和连线的 `portId`。新增点用未占用的 `p1`、`p2` 等编号。上下边从左向右计，左右边从上向下计，位置为 0 至 1 的比例。禁止重复位置和编号。不要删除已接线的点。`[]` 表示无连接点。修改后复核端点和工程诊断。
 
 ---
 

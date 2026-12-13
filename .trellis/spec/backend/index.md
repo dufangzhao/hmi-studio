@@ -25,6 +25,7 @@
    - Output three states: `energized`, `deenergized`, `unknown`.
    - Always validate duplicate `port.Id` (`HMI003`) and static `conduction.pairs` against electrical ports (`HMI001`). Even if bypassed directly, any unresolved or duplicate electrical conduction port must connect resolved electrical ports via an `uncertain` edge so downstream feeders report `unknown` rather than falsely claiming `deenergized`.
    - `topology_state.ports` keys use URI-encoded `nodeId` + `:` + URI-encoded `portId` (`TopologySolver.PortKey`).
+   - Resolve [equipment connection points](../shared/index.md#设备连接点) through the same rules for project validation and topology. A terminal keeps its ports independent. A position change preserves endpoint identity. Reject invalid points and dangling references before saving. Keep dynamic busbar rules separate.
 2. **Command write security & audit integrity (`CommandGateway`)**:
    - `POST /api/commands/write` is the sole control write path. Require `operator` or higher and use the authenticated server principal for audit. Validate tag existence, write access, confirmation and value compatibility.
    - When `screenId` or `nodeId` is provided, verify both are present, node exists on that screen, `tagId` is currently bound to a `write` slot on that node, and any explicit `interlockTag` matches the node's current `interlock` binding (including rejecting explicit stale `interlockTag` when the node no longer has an `interlock` binding) → reject with `409 STALE_NODE_BINDING` (`result: "rejected_stale_binding"`).
@@ -70,6 +71,35 @@ The server runs history sampling and alarm evaluation independently of browser c
 - `HMI_AI_CONFIG_PATH` selects the AI configuration file. Projects under `projects/` use workspace-level `.hmi-runtime/ai-config.json` by default. Keep configuration outside portable projects. Responses expose a masked credential view, and endpoint changes require an explicitly supplied key if the new endpoint requires one.
 - `/ws` initializes with `alarm_snapshot` and sends `alarm_event` updates. Alarm states are `active_unack`, `active_ack`, `returned_unack` and `cleared`. Acknowledge transitions and their audit entries share a transaction. Protected sockets are closed with `1008` on session expiry or revocation.
 - `POST /api/ai/chat` accepts an active screen and an optional editor draft. Screen proposals return `baseEtag` and `fromDraft`. Tag proposals return `baseEtag` from the catalog used to compute the diff. Tools validate and return proposals for a separate user application step.
+
+### Model discovery
+
+Engineers and administrators in development mode can list models before they select one. The browser sends `POST /api/ai/models` with the current connection fields. A first-time request can use just `{"baseUrl":"http://127.0.0.1:11434/v1"}` for a keyless server. Optional fields are `apiKey`, `clearApiKey` and `timeoutSec` (10–180 seconds).
+
+- Use `ResolveModelsAsync` for discovery. It leaves the configuration file untouched. The save, connection test and chat flows require a model name.
+- A blank key reuses a stored key only for the same scheme, host, port and path after removing trailing slashes. A changed endpoint or `clearApiKey: true` suppresses reuse. Never put a key in the URL.
+- The server calls `GET {baseUrl}/models` with redirects and cookies disabled. Return `{"models":["first","second"]}` from `data[].id` in provider order, dropping blank, duplicate and credential-bearing entries. An empty array is valid.
+- Invalid input returns HTTP 400, upstream errors or invalid list responses return 502, and the server deadline returns 504. Propagate browser cancellation to the provider. Return trusted errors without reflecting provider response bodies.
+- Run `AiModelsTests` against the local HTTP fixture. Check the effective authorization header, the response values, and the saved file bytes before and after discovery.
+
+### Chat model and attachments
+
+**Scope and request.** The editor and run drawer call `POST /api/ai/chat`. Optional top-level fields `model` and `attachments` apply to the current request. Existing text-only calls retain string content. For example, this request attaches a UTF-8 text file to a question.
+
+```json
+{
+  "screenId": "main-power",
+  "model": "demo/general",
+  "messages": [{"role": "user", "content": "Summarize the file."}],
+  "attachments": [{"name": "notes.txt", "mediaType": "text/plain", "dataBase64": "aGVsbG8="}]
+}
+```
+
+**Provider contract.** Use the selected model throughout the tool loop. An omitted model uses the saved default. Preserve the configured endpoint and credentials. Attachments belong to the final user message only. Use `image_url` for PNG, JPEG and WebP, `file.file_data` for PDF and a named user text part for UTF-8 TXT, MD, CSV, JSON or LOG files. Send filenames and encoded contents in memory. Never resolve supplied names as local paths.
+
+**Validation.** Reject invalid messages with HTTP 400 and `INVALID_AI_REQUEST`. Permit an empty last user message only with valid attachments. Accept at most four files, 5 MiB per file, 10 MiB combined and 256 KiB per text file. Require a plain filename, matching media type, standard Base64 without a data URL prefix, and a matching binary header or valid UTF-8.
+
+**Regression checks.** In `AiTests`, capture the provider body for a plain question, a question with files, and an attachment-only message. Verify that a tool follow-up keeps the selected model, the next independent request uses the saved default, and an invalid file makes zero provider calls. A common failure is counting every message as a single part. A question plus one image has two ordered parts, with the text first.
 
 ### Validation and errors
 
