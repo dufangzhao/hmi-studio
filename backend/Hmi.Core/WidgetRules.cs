@@ -49,8 +49,17 @@ internal sealed class WidgetRules
     public JsonElement Property(ScreenNode node, string name) =>
         node.Props.TryGetValue(name, out var value) ? value : Manifest.PropsSchema.GetValueOrDefault(name)?.Default ?? default;
 
-    public Dictionary<string, bool> Ports(ScreenNode node, IEnumerable<string> referenced)
+    public Dictionary<string, bool> Ports(ScreenNode node, IEnumerable<string> referenced,
+        Action<string, string, string>? reportConnectionPointError = null)
     {
+        if (node.Props.TryGetValue(ConnectionPoints.PropertyName, out var points))
+        {
+            if (ConnectionPoints.Supports(Manifest.Id))
+                return ConnectionPoints.Read(points, reportConnectionPointError)
+                    .ToDictionary(port => port.Id, port => port.Electrical, StringComparer.Ordinal);
+            reportConnectionPointError?.Invoke("HMI001", "", "This widget does not support custom connection points.");
+        }
+
         var ports = new Dictionary<string, bool>(StringComparer.Ordinal);
         var enabled = Property(node, "enabledPorts");
         var enabledIds = enabled.ValueKind == JsonValueKind.Array
@@ -67,8 +76,7 @@ internal sealed class WidgetRules
         if (offsets.ValueKind == JsonValueKind.Array) size = Math.Max(size, offsets.GetArrayLength());
         foreach (var port in referenced)
         {
-            if (port.Length >= 2 && port[0] == 'p' && port[1] is >= '1' and <= '9' &&
-                !port.AsSpan(1).ContainsAnyExceptInRange('0', '9'))
+            if (ConnectionPoints.IsNumberedPortId(port))
             {
                 ports.TryAdd(port, true);
                 var index = int.TryParse(port.AsSpan(1), out var number) ? number : 10_000;

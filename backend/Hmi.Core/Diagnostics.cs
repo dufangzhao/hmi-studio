@@ -149,7 +149,9 @@ public static class ProjectValidator
             var node = screen.Nodes[index];
             var path = $"/nodes/{index}";
             widgets.TryGetValue(node.WidgetId, out var rules);
-            if (!nodes.TryAdd(node.Id, rules?.Ports(node, connected[node.Id].Select(port => port.PortId))))
+            var ports = rules?.Ports(node, connected[node.Id].Select(port => port.PortId), (code, suffix, message) =>
+                Add(code, $"{path}/props/{ConnectionPoints.PropertyName}{suffix}", message));
+            if (!nodes.TryAdd(node.Id, ports))
                 Add("HMI003", path + "/id", $"Duplicate node '{node.Id}'.");
             if (node.X < 0 || node.Y < 0 || node.X + node.Width > screen.Canvas.Width || node.Y + node.Height > screen.Canvas.Height)
                 Add("HMI014", path, $"Node '{node.Id}' extends outside the canvas.", "warn");
@@ -239,13 +241,6 @@ public static class ProjectValidator
     private static readonly string[] StyleDensities = ["compact", "normal", "large"];
     private static readonly string[] StyleRadii = ["none", "sm", "md", "lg", "pill"];
     private static readonly string[] LabelPositions = ["top", "bottom", "left", "right", "inside"];
-    // Matches JavaScript String.trim() in resolveWidgetIcon, including BOM and excluding NEL.
-    private static readonly char[] IconWhitespace =
-    [
-        '\t', '\n', '\v', '\f', '\r', ' ', '\u00A0', '\u1680',
-        '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200A',
-        '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF',
-    ];
     private static readonly HashSet<string> BuiltinIcons = new(StringComparer.Ordinal)
     {
         "power", "bolt", "breaker", "motor", "fan", "warning", "alarm", "info", "check", "close",
@@ -338,7 +333,7 @@ public static class ProjectValidator
             {
                 // 与前端 `resolveWidgetIcon` 同一首尾空白规则：先 Trim 再判定空值、
                 // 内置名与 assets 相对路径；安全校验仍复用 ProjectPaths.Asset。
-                var name = raw.Trim(IconWhitespace);
+                var name = HmiJson.TrimEditorText(raw);
                 if (name.Length > 0 && !BuiltinIcons.Contains(name))
                 {
                     if (!name.StartsWith("assets/", StringComparison.Ordinal))
