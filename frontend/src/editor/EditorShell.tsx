@@ -36,6 +36,11 @@ export interface EditorShellProps {
   aiAvailable?: boolean
   rightPanel?: EditorRightPanel
   onRightPanelChange?: (panel: EditorRightPanel) => void
+  /** 与 `aiAvailable` 一致：权限/模式收紧时隐去拾取开关。 */
+  pickAvailable?: boolean
+  picking?: boolean
+  onTogglePick?: () => void
+  onClearLabelSelection?: () => void
   /** 「AI 助手」Tab 的内容；仅在 `rightPanel === 'ai'` 且 `aiAvailable` 时挂载。 */
   aiPanel?: ReactNode
   onAddWidget: (widgetId: string) => void
@@ -63,6 +68,7 @@ export function EditorShell(props: EditorShellProps) {
   const aiAvailable = props.aiAvailable === true
   // 权限收紧时（`aiAvailable` 变假）立即回落到属性页，避免残留无权内容。
   const panel: EditorRightPanel = aiAvailable && props.rightPanel === 'ai' ? 'ai' : 'props'
+  const inspected = props.editorState.selectedLabelKey ? '标签' : props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面'
   return (
     <div className="hmi-editor" data-panel={panel}>
       <WidgetLibrary onAdd={props.onAddWidget} />
@@ -86,6 +92,9 @@ export function EditorShell(props: EditorShellProps) {
           onInsertText={props.onInsertText}
           onDeleteSelected={props.onDeleteSelected}
           onOpenDiagnostics={props.onOpenDiagnostics}
+          pickAvailable={props.pickAvailable === true}
+          picking={props.picking === true}
+          onTogglePick={props.onTogglePick}
         />
         <div
           ref={props.canvasHost}
@@ -140,7 +149,7 @@ export function EditorShell(props: EditorShellProps) {
                 AI 助手
               </button>
               <span className="hmi-editor__tab-meta">
-                {panel === 'ai' ? 'AI' : (props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面')}
+                {panel === 'ai' ? 'AI' : inspected}
               </span>
             </div>
           )
@@ -148,7 +157,7 @@ export function EditorShell(props: EditorShellProps) {
             <div className="hmi-editor__right-head">
               <span className="hmi-panel-title">属性检查器</span>
               <span className="hmi-muted tabular-nums">
-                {props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面'}
+                {inspected}
               </span>
             </div>
           )}
@@ -178,6 +187,8 @@ export function EditorShell(props: EditorShellProps) {
                 node={props.selectedNode}
                 edge={props.selectedEdge}
                 manifest={props.selectedManifest}
+                selectedLabelKey={props.editorState.selectedLabelKey}
+                onClearLabelSelection={props.onClearLabelSelection}
                 tags={props.tags}
                 tagsMap={props.tagsMap}
                 meta={props.meta}

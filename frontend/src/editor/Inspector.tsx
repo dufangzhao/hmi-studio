@@ -3,10 +3,15 @@ import type { EdgeKind, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, Widge
 import type { NodePatch, EdgePatch } from '../canvas/HmiCanvas'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import { widgetDefaults } from '../core/widgetRegistry'
+import { supportsConnectionPoints } from '../core/connectionPoints'
+import { patchLabelProps, readEditableLabel } from '../core/editableLabels'
+import type { LabelPatch } from '../core/editableLabels'
 import type { ScreenMetaDraft } from '../app/screenMeta'
 import type { Notify } from '../app/toast'
 import { IconLock, IconLayers, IconSwap } from '../app/icons'
 import { styleDefaults, styleFormProps } from '../widgets/_shared/style'
+import { ConnectionPointsSection } from './ConnectionPointsSection'
+import { LabelInspector } from './LabelInspector'
 import { PropsForm } from './PropsForm'
 import { TagBindingPanel } from './TagBindingPanel'
 import { SwapWidgetDialog } from './SwapWidgetDialog'
@@ -40,10 +45,42 @@ export interface InspectorProps {
   onSwap: (widgetId: string) => WidgetSwapResult | undefined
   onMetaChange: (patch: ScreenMetaDraft) => void
   onNotify: Notify
+  /** 由 EditorShell 传入：当前独立标签所属设备仍由 `node` 表示。 */
+  selectedLabelKey?: string | null
+  /** 返回控件属性或清除标签选择。 */
+  onClearLabelSelection?: () => void
 }
 
 export function Inspector(props: InspectorProps) {
   const { node, edge, manifest } = props
+  const labelKey = props.selectedLabelKey ?? null
+  const label = useMemo(() => {
+    // 独立 text-label 继续走原节点属性；只有真实存在的标签才切到专用面板。
+    if (!node || !labelKey || node.widgetId === 'text-label') return undefined
+    return readEditableLabel(node, labelKey)
+  }, [node, labelKey])
+
+  if (node && label && labelKey) {
+    const patchLabel = (patch: LabelPatch) => {
+      if (node.locked === true) return
+      const next = patchLabelProps(node, labelKey, patch)
+      // `patchLabelProps` 在无改动时返回原对象，避免失焦写入空事务。
+      if (next === node.props) return
+      props.onUpdateNode({ props: next })
+    }
+    return (
+      <LabelInspector
+        key={`${node.id}:${labelKey}`}
+        node={node}
+        manifest={manifest}
+        labelKey={labelKey}
+        label={label}
+        locked={node.locked === true}
+        onPatch={patchLabel}
+        onBack={() => props.onClearLabelSelection?.()}
+      />
+    )
+  }
   if (node && manifest) return <NodeInspector key={node.id} {...props} node={node} manifest={manifest} />
   if (edge) return <EdgeInspector {...props} edge={edge} />
   return <ScreenInspector {...props} />
@@ -58,6 +95,15 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
   )
   // 通用样式能力来自 Manifest 与既有 propsSchema 的同一份解析，只补未在动态属性中声明的键。
   const styleSchema = useMemo(() => styleFormProps(manifest), [manifest])
+  const connectionPointWidget = supportsConnectionPoints(manifest.id)
+  // 设备图的连接点由专用分区编辑；原始数组不再出现在动态属性里，避免手改 JSON。
+  const dynamicSchema = useMemo(() => {
+    if (!supportsConnectionPoints(manifest.id)) return manifest.propsSchema
+    return Object.fromEntries(
+      Object.entries(manifest.propsSchema)
+        .filter(([name]) => name !== 'enabledPorts' && name !== 'connectionPoints'),
+    )
+  }, [manifest])
   const locked = node.locked === true
 
   function updateProp(name: string, value: unknown) {
@@ -146,6 +192,17 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
         </button>
       </section>
 
+      {connectionPointWidget && (
+        <ConnectionPointsSection
+          node={node}
+          manifest={manifest}
+          edges={props.edges}
+          locked={locked}
+          onUpdateNode={onUpdateNode}
+          onNotify={onNotify}
+        />
+      )}
+
       {Object.keys(styleSchema).length > 0 && (
         <section className="hmi-inspector__section">
           <header className="hmi-inspector__head">
@@ -169,10 +226,10 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
           <span className="hmi-section-title">动态属性</span>
-          <span className="hmi-muted">{Object.keys(manifest.propsSchema).length}</span>
+          <span className="hmi-muted">{Object.keys(dynamicSchema).length}</span>
         </header>
         <PropsForm
-          schema={manifest.propsSchema}
+          schema={dynamicSchema}
           props={merged}
           onChange={updateProp}
         />

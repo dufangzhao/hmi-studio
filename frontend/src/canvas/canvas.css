@@ -24,6 +24,31 @@
   cursor: pointer;
 }
 
+.hmi-canvas[data-label-editing] .hmi-widget-host:not([data-locked]) [data-label-key]:not([data-label-key='text']) {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.hmi-canvas [data-label-selected] {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 2px;
+}
+
+.hmi-canvas__label-editor {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 1px 4px;
+  resize: none;
+  border: 1px solid var(--hmi-accent);
+  border-radius: var(--hmi-radius-sm);
+  outline: 1px solid var(--hmi-accent);
+  color: var(--hmi-text-primary);
+  background: var(--hmi-surface);
+}
+
 .hmi-x6-surface .hmi-port[magnet="true"]:hover {
   r: 5px;
   fill: var(--hmi-accent);
@@ -158,8 +183,8 @@
 }
 
 /* 电源点：圆环是唯一带填充的表面，variant 只改这一层，状态描边、交流符号、引线、
- * 端口与未知态 `?` 徽标保持原样；density/radius 只作用于顶部位号与它的装饰底片，
- * 不改变 SVG 几何和 `.hmi-widget-host` 的点击区域。 */
+ * 端口与未知态 `?` 徽标保持原样；density/radius 只作用于左侧位号（与开关位号
+ * 共用小标签底片），不改变 SVG 几何和 `.hmi-widget-host` 的点击区域。 */
 .hmi-widget-host[data-style-variant='soft'] .hmi-power-source-body {
   fill: color-mix(in srgb, var(--hmi-surface-elevated) 72%, var(--hmi-surface));
 }
@@ -172,14 +197,8 @@
   fill: transparent;
 }
 
-/* 位号本身没有底色；仅在显式选择圆角后加装饰底片。未设置的旧画面保持原样。 */
-.hmi-widget-host[data-style-radius] .hmi-power-source-label {
-  padding: 0 6px;
-  border: 1px solid var(--hmi-border);
-  background: var(--hmi-surface);
-}
-
-/* ghost 语义下位号底片不铺色，但保留边框与圆角，避免与符号表面风格冲突。 */
+/* 位号外观（表面底、细边框、4px 留白）由共享小标签规则提供；显式圆角
+ * 只替换圆角档位，不再重复铺一层底片。 */
 .hmi-widget-host[data-style-variant='ghost'] .hmi-power-source-label {
   background: transparent;
 }
@@ -229,29 +248,26 @@
   font-size: 10px;
 }
 
-/* 设备图说明条：equipment-image 与 state-equipment 共用，只调说明条内边距与字号。 */
+/* 设备图说明条：equipment-image 与 state-equipment 共用。density 只调内边距、
+ * 间距与标签字号；标签边框/底色仍来自共享小标签规则。 */
 .hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption {
-  padding: 2px 4px;
+  padding: 1px 2px 2px;
+  gap: 1px 2px;
 }
 
 .hmi-widget-host[data-style-density='large'] .hmi-equipment-caption {
-  padding: 4px 8px;
+  padding: 3px 4px 4px;
+  gap: 2px 3px;
 }
 
-.hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption strong {
+.hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption .hmi-info-tag {
   font-size: 10px;
+  line-height: 13px;
 }
 
-.hmi-widget-host[data-style-density='large'] .hmi-equipment-caption strong {
-  font-size: 12px;
-}
-
-.hmi-widget-host[data-style-density='compact'] .hmi-equipment-caption span {
-  font-size: 9px;
-}
-
-.hmi-widget-host[data-style-density='large'] .hmi-equipment-caption span {
-  font-size: 11px;
+.hmi-widget-host[data-style-density='large'] .hmi-equipment-caption .hmi-info-tag {
+  font-size: 13px;
+  line-height: 17px;
 }
 
 /* 指针仪表：tone 只染标签文字，variant 只换表盘底，density 只调文字字号；
@@ -386,4 +402,64 @@
     color-mix(in srgb, var(--hmi-accent) 7%, transparent),
     transparent 66%
   );
+}
+
+/* ---------- 拾取元素（Phase 4 WP-4A） ----------
+ * 只改变指针与活动提示：拖拽、连线、变换手柄在交互层关闭，
+ * 中键平移和滚轮缩放仍由 viewport 处理。 */
+
+.hmi-canvas[data-picking='true'] .hmi-x6-surface,
+.hmi-canvas[data-picking='true'] .hmi-widget-host,
+.hmi-canvas[data-picking='true'] .x6-graph,
+.hmi-canvas[data-picking='true'] .hmi-x6-surface * {
+  cursor: crosshair;
+}
+
+/* 拾取中的左键操作不产生拖动反馈；中键平移仍由画布层覆盖为 grabbing。 */
+.hmi-canvas[data-picking='true'] .hmi-x6-surface *:not(.hmi-port) {
+  user-select: none;
+}
+
+.hmi-canvas[data-picking='true'] .hmi-widget-host [data-label-key] {
+  pointer-events: auto;
+}
+
+.hmi-canvas[data-picking='true'] .hmi-x6-surface .hmi-port[magnet='true']:hover {
+  r: 4px;
+  fill: var(--hmi-surface);
+  filter: none;
+}
+
+.hmi-canvas[data-picking='true'] .x6-widget-transform {
+  display: none;
+}
+
+.hmi-canvas[data-picking='true'] .x6-widget-selection-box,
+.hmi-canvas[data-picking='true'] .x6-widget-selection-inner {
+  border-color: color-mix(in srgb, var(--hmi-accent) 82%, var(--hmi-border));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hmi-accent) 16%, transparent);
+}
+
+.hmi-canvas__pick-hint {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 6;
+  transform: translateX(-50%);
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--hmi-accent) 48%, var(--hmi-border));
+  border-radius: var(--hmi-radius-pill);
+  background: color-mix(in srgb, var(--hmi-surface) 94%, transparent);
+  color: var(--hmi-accent);
+  font: 600 10.5px/15px var(--hmi-font-sans);
+  white-space: nowrap;
+  box-shadow: var(--hmi-shadow-sm);
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .hmi-canvas__pick-hint {
+    font-size: 10px;
+  }
 }

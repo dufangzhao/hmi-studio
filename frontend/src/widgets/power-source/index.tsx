@@ -1,14 +1,18 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { text } from '../_shared/props'
 import '../_shared/widgets.css'
 
+const useLabelLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
 /**
- * 电源根节点：顶部标签 + 圆环内交流波形 + 下引线直连 out 端口。
+ * 电源名称优先放在左侧，空间不足时放到上方。下方引线连接 out 端口。
  * 拓扑未知或已绑定 active 数据不可用时呈现未知态。
  * 拓扑已知且未绑定 active 时，电源默认启用。
  */
-export default function PowerSource({ props, values, topology }: WidgetRenderProps) {
+export default function PowerSource({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const bound = Object.hasOwn(values, 'active')
   const unknown = topology.state === 'unknown' || (bound && isUnreliable(values.active))
   const active = unknown ? undefined : !bound || values.active?.value === true
@@ -16,9 +20,29 @@ export default function PowerSource({ props, values, topology }: WidgetRenderPro
   const color = colorOf(state)
   const label = text(props, 'label', '35kV 电源')
   const voltageLevel = text(props, 'voltageLevel')
+  const anchor = useRef<HTMLSpanElement>(null)
+  const [above, setAbove] = useState(false)
+  useLabelLayoutEffect(() => {
+    const target = anchor.current
+    if (!target) return
+    const root = target.closest('.hmi-x6-surface')
+    // 首次绘制前就确定位置，避免先显示半截标签再跳到上方。
+    setAbove(target.getBoundingClientRect().left < (root?.getBoundingClientRect().left ?? 0))
+    if (typeof IntersectionObserver === 'undefined') return
+    // 只观察左侧原位，移动内部标签不会触发反复换边。拖动与缩放后自动重新判断。
+    const observer = new IntersectionObserver(([entry]) => {
+      setAbove(entry.boundingClientRect.left < (entry.rootBounds?.left ?? 0))
+    }, { root, threshold: [0, 1] })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [label, width, height])
 
   return (
-    <div className="hmi-widget" title={voltageLevel || label}>
+    <div
+      className="hmi-widget"
+      title={voltageLevel || label}
+      data-edit={mode === 'edit' ? 'true' : undefined}
+    >
       <svg
         className="hmi-switch-svg" viewBox="0 0 64 48" preserveAspectRatio="none"
         role="img" aria-hidden="true" focusable="false"
@@ -44,7 +68,21 @@ export default function PowerSource({ props, values, topology }: WidgetRenderPro
           >?</text>
         </g>}
       </svg>
-      {label && <span className="hmi-power-source-label">{label}</span>}
+      {label && (
+        <span className="hmi-power-label-anchor" ref={anchor}>
+          <span
+            className="hmi-switch-label hmi-power-source-label"
+            data-position={above ? 'top' : 'left'}
+            data-label-key="label"
+            style={{
+              ...(above
+                ? { transform: `translate(calc(50% + ${width / 2 + 4}px), calc(-50% - ${height / 2 + 2}px))` }
+                : undefined),
+              ...labelStyle(props, 'label'),
+            }}
+          >{label}</span>
+        </span>
+      )}
     </div>
   )
 }

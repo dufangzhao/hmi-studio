@@ -220,6 +220,24 @@ export interface AiConfigView {
   apiKeyMasked: string | null
 }
 
+/**
+ * `POST /api/ai/models` 请求体：只用于发现模型，不落盘。
+ *
+ * `apiKey` 留空时后端在**同一端点**自动复用已保存密钥；`clearApiKey` 表示用户
+ * 已在本次表单中请求移除旧密钥。前端绝不回传掩码值。
+ */
+export interface AiModelsRequest {
+  baseUrl: string
+  apiKey?: string
+  clearApiKey?: boolean
+  timeoutSec?: number
+}
+
+/** `POST /api/ai/models` 成功响应。 */
+export interface AiModelsResponse {
+  models: string[]
+}
+
 /** `POST /api/ai/test` 连通性结果。 */
 export interface AiConnectionResult {
   ok: boolean
@@ -234,12 +252,31 @@ export interface AiChatMessage {
   content: string
 }
 
-/** `POST /api/ai/chat` 请求体。`currentDraftScreen` 仅编辑态携带，避免运行态把脏草稿发上云。 */
+/**
+ * `POST /api/ai/chat` 的附件项。
+ *
+ * `dataBase64` 是**不含 data URL 前缀**的标准 Base64；附件只随本轮最后一条用户
+ * 消息提交，历史轮次只保留文件名，不重复上传二进制。
+ */
+export interface AiChatAttachment {
+  name: string
+  mediaType: string
+  dataBase64: string
+}
+
+/**
+ * `POST /api/ai/chat` 请求体。`currentDraftScreen` 仅编辑态携带，避免运行态把脏草稿发上云。
+ *
+ * `model` 是当前对话的临时模型选择：未选择时省略，沿用已保存的默认模型；
+ * `attachments` 只属于本轮用户消息，纯文本消息省略。
+ */
 export interface AiChatRequest {
   messages: AiChatMessage[]
   screenId: string
   selectedNodeId?: string | null
   currentDraftScreen?: ScreenJson | null
+  model?: string
+  attachments?: AiChatAttachment[]
 }
 
 /** 受控工具调用轨迹（后端已脱敏）。 */

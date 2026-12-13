@@ -15,6 +15,7 @@
     "src3": { "type": "asset", "title": "状态 3 图片", "default": "" },
     "label": { "type": "string", "title": "设备名称", "default": "变频器" },
     "subtitle": { "type": "string", "title": "副标题", "default": "" },
+    "connectionPoints": { "type": "array", "title": "连接点（id、side、offset）" },
     "spin": { "type": "boolean", "title": "运行旋转", "default": false },
     "spinSpeed": { "type": "number", "title": "旋转基准系数", "default": 1.2 },
     "fallbackText": { "type": "string", "title": "缺图占位", "default": "设备图缺失" }

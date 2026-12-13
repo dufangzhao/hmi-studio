@@ -2,9 +2,10 @@ import { Model, Node } from '@antv/x6/es/index.js'
 import type { Edge } from '@antv/x6'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ScreenJson, WidgetManifest } from '../contracts'
-import { applyScreenSnapshot, AI_APPLY_BATCH } from './applyScreenSnapshot'
+import { applyScreenSnapshot, AI_APPLY_BATCH, writeNodeCell } from './applyScreenSnapshot'
 import type { SnapshotGraphHost } from './applyScreenSnapshot'
-import { HMI_NODE_SHAPE, screenToX6Cells, x6ToScreenJson } from './serialization'
+import { bindEditorEdgeLayout } from './editorEdgeLayout'
+import { createNodePorts, edgeToX6Cell, HMI_NODE_SHAPE, screenToX6Cells, x6ToScreenJson } from './serialization'
 import type { HmiEdgeCell, HmiNodeCell } from './serialization'
 import { ScreenHistory } from './screenHistory'
 import { applyScreenMeta, diffScreenMeta } from '../app/screenMeta'
@@ -95,9 +96,9 @@ const baseline: ScreenJson = {
   ],
 }
 
-function seed(screen: ScreenJson) {
+function seed(screen: ScreenJson, screenManifests = manifests) {
   const runtime = createHost()
-  const cells = screenToX6Cells(screen, manifests, 'edit')
+  const cells = screenToX6Cells(screen, screenManifests, 'edit')
   for (const node of cells.nodes) runtime.host.addNode(node)
   for (const edge of cells.edges) runtime.host.addEdge(edge)
   // 初始化写入不属于用户操作，清空撤销栈让基线成为真正起点。
@@ -301,5 +302,109 @@ describe('applyScreenSnapshot', () => {
     expect(exportScreen(runtime, trimmed)).toStrictEqual(trimmed)
     runtime.history.undo()
     expect(exportScreen(runtime, baseline)).toStrictEqual(baseline)
+  })
+})
+
+describe('editing custom connection points in X6', () => {
+  const deviceManifest = { ...box, id: 'equipment-image', topology: { role: 'terminal' } } satisfies WidgetManifest
+  const deviceManifests = new Map([...manifests, [deviceManifest.id, deviceManifest]])
+  const device = { ...baseline.nodes[1], widgetId: deviceManifest.id, y: 100, props: { enabledPorts: ['bottom'] } }
+  const target = { ...baseline.nodes[1], id: 'destination', y: 220 }
+  const input: ScreenJson = { ...baseline, nodes: [device, target], edges: [{
+    id: 'existing', source: { nodeId: device.id, portId: 'bottom' },
+    target: { nodeId: target.id, portId: 'top' }, kind: 'cable',
+  }] }
+
+  it('replaces point lists exactly and keeps the same edge through movement, undo, redo and reopening', () => {
+    const runtime = seed(input, deviceManifests)
+    bindEditorEdgeLayout(runtime.host.model)
+    const node = runtime.host.getNodes()[0]
+    const edge = runtime.host.getEdges()[0]
+    const next = { ...device, props: { connectionPoints: [
+      { id: 'bottom', side: 'bottom', offset: 0.25 }, { id: 'p1', side: 'bottom', offset: 0.75 },
+    ] } }
+    const portIds = () => node.getPorts().map(({ id }) => id)
+    const edit = (value: typeof next) => runtime.host.batchUpdate('update-node', () =>
+      writeNodeCell(node, value, createNodePorts(value, deviceManifest, input.edges, 'edit')),
+    )
+    const direct = (candidate: Edge) => {
+      const router = candidate.getRouter()
+      return typeof router === 'string' ? router === 'normal' : router?.name === 'normal'
+    }
+    expect(direct(edge)).toBe(true)
+    edit(next)
+    expect(portIds()).toEqual(['bottom', 'p1'])
+    expect(node.getPort('bottom')?.args).toEqual({ x: '25%', y: '100%' })
+    expect(edge.getRouter()).toEqual({ name: 'orth', args: { padding: 6 } })
+    expect(runtime.host.getEdges()[0]).toBe(edge)
+    const trimmed = { ...next, props: { connectionPoints: next.props.connectionPoints.slice(0, 1) } }
+    edit(trimmed)
+    expect(portIds()).toEqual(['bottom'])
+    expect(runtime.history.getUndoSize()).toBe(2)
+    runtime.history.undo()
+    expect(portIds()).toEqual(['bottom', 'p1'])
+    runtime.history.undo()
+    expect(exportScreen(runtime, input)).toStrictEqual(input)
+    expect(node.getPort('bottom')?.args).toEqual({ x: '50%', y: '100%' })
+    expect(direct(edge)).toBe(true)
+    runtime.history.redo()
+    runtime.history.redo()
+    expect(portIds()).toEqual(['bottom'])
+    expect(runtime.host.getEdges()[0]).toBe(edge)
+
+    const saved = exportScreen(runtime, input)
+    expect(saved.nodes[0].props).toStrictEqual(trimmed.props)
+    expect(saved.edges).toStrictEqual(input.edges)
+    const reopened = seed(JSON.parse(JSON.stringify(saved)) as ScreenJson, deviceManifests)
+    expect(reopened.host.getNodes()[0].getPort('bottom')?.args).toEqual({ x: '25%', y: '100%' })
+    expect(reopened.host.getEdges()[0].getRouter()).toEqual(edge.getRouter())
+  })
+
+  it('routes a newly drawn line on completion and restores it on redo without a separate history entry', () => {
+    const withPoint = { ...input, edges: [], nodes: [{ ...device, props: { connectionPoints: [
+      { id: 'p1', side: 'bottom', offset: 0.5 },
+    ] } }, target] }
+    const runtime = seed(withPoint, deviceManifests)
+    bindEditorEdgeLayout(runtime.host.model)
+    const wire = { ...input.edges[0], source: { nodeId: device.id, portId: 'p1' } }
+    runtime.host.batchUpdate('connect', () => {
+      const cell = edgeToX6Cell(wire, 'deenergized')
+      runtime.host.addEdge({ ...cell, target: { x: 100, y: 200 } })
+      const [edge] = runtime.host.getEdges()
+      expect(edge.getRouter()?.name).toBe('orth')
+      edge.setTarget({ cell: target.id, port: 'top' })
+      expect(edge.getRouter()?.name).toBe('normal')
+    })
+    expect(runtime.history.getUndoSize()).toBe(1)
+    expect(exportScreen(runtime, withPoint).edges).toEqual([wire])
+    runtime.history.undo()
+    expect(runtime.host.getEdges()).toEqual([])
+    runtime.history.redo()
+    expect(runtime.host.getEdges()[0].getRouter()?.name).toBe('normal')
+    expect(exportScreen(runtime, withPoint).edges).toEqual([wire])
+  })
+
+  it('keeps legacy points implicit for unrelated edits and restores them after undoing an explicit empty list', () => {
+    const disconnected = { ...input, edges: [] }
+    const runtime = seed(disconnected, deviceManifests)
+    const [node] = runtime.host.getNodes()
+    const renamed = { ...device, props: { ...device.props, label: '设备' } }
+    runtime.host.batchUpdate('update-node', () =>
+      writeNodeCell(node, renamed, createNodePorts(renamed, deviceManifest, [], 'edit')),
+    )
+    expect(exportScreen(runtime, disconnected).nodes[0].props).toStrictEqual(renamed.props)
+    expect(node.getPorts().map(({ id }) => id)).toEqual(['bottom'])
+
+    const empty = { ...renamed, props: { connectionPoints: [], label: '设备' } }
+    runtime.host.batchUpdate('update-node', () =>
+      writeNodeCell(node, empty, createNodePorts(empty, deviceManifest, [], 'edit')),
+    )
+    expect(node.getPorts()).toEqual([])
+    expect(exportScreen(runtime, disconnected).nodes[0].props).toStrictEqual(empty.props)
+    runtime.history.undo()
+    expect(node.getPorts().map(({ id }) => id)).toEqual(['bottom'])
+    expect(exportScreen(runtime, disconnected).nodes[0].props).toStrictEqual(renamed.props)
+    runtime.history.redo()
+    expect(node.getPorts()).toEqual([])
   })
 })

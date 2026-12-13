@@ -1,4 +1,5 @@
 import type { ScreenEdge, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
+import { supportsConnectionPoints } from './connectionPoints'
 import { resolveBusbarPorts, resolveWidgetSlot, widgetDefaults } from './widgetRegistry'
 
 export interface WidgetSwapResult {
@@ -18,6 +19,8 @@ export function computeWidgetSwap(
   const warnings: string[] = []
   const props = widgetDefaults(newManifest)
   for (const [key, schema] of Object.entries(newManifest.propsSchema)) {
+    if (key === 'connectionPoints' &&
+      (!supportsConnectionPoints(node.widgetId) || !supportsConnectionPoints(newManifest.id))) continue
     const value = node.props[key]
     if (
       Object.hasOwn(node.props, key) &&
@@ -28,6 +31,7 @@ export function computeWidgetSwap(
       Object.defineProperty(props, key, { value: structuredClone(value), enumerable: true, writable: true, configurable: true })
     }
   }
+  if (Object.hasOwn(props, 'connectionPoints')) delete props.enabledPorts
 
   const tagBindings = Object.fromEntries(Object.entries(node.tagBindings).filter(([slotKey, tagId]) => {
     const slot = resolveWidgetSlot(newManifest, slotKey)

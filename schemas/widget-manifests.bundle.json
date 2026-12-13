@@ -1069,6 +1069,10 @@
             "bottom"
           ]
         },
+        "connectionPoints": {
+          "type": "array",
+          "title": "连接点（id、side、offset）"
+        },
         "overlays": {
           "type": "array",
           "title": "叠加层",
@@ -2529,6 +2533,9 @@
         }
       },
       "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-radius-sm",
         "--hmi-energized",
         "--hmi-deenergized",
         "--hmi-unknown",
@@ -2783,6 +2790,10 @@
           "type": "string",
           "title": "副标题",
           "default": ""
+        },
+        "connectionPoints": {
+          "type": "array",
+          "title": "连接点（id、side、offset）"
         },
         "spin": {
           "type": "boolean",

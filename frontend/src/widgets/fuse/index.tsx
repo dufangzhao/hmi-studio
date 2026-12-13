@@ -1,5 +1,6 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -32,7 +33,7 @@ function blownFeedback(bound: boolean, value: TagRuntimeValue | undefined): Blow
  * 可靠 `false` 才允许两端导通，可靠 `true` 断开，条件不可用（空值/坏质量/缺失）
  * 由求解器按未知传播，因此下游不会在熔断或状态不明时被错误标成带电。
  */
-export default function Fuse({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function Fuse({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const rating = text(props, 'rating')
   const showLabel = booleanValue(props, 'showLabel', true)
@@ -66,6 +67,7 @@ export default function Fuse({ props, values, topology, width, height }: WidgetR
   return (
     <div
       className="hmi-widget hmi-fuse"
+      data-edit={mode === 'edit' ? 'true' : undefined}
       data-state={blown ? 'blown' : stateUnknown ? 'unknown' : 'normal'}
       data-feedback={feedback}
       data-port-top={topState}
@@ -114,7 +116,12 @@ export default function Fuse({ props, values, topology, width, height }: WidgetR
       {blown && <span className="hmi-symbol-badge" data-tone="alarm">熔断</span>}
       {stateUnknown && <span className="hmi-symbol-badge" data-tone="unknown">状态未知</span>}
       {rating && <span className="hmi-symbol-caption">{rating}</span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

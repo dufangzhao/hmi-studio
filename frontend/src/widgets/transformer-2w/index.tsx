@@ -1,5 +1,6 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import '../_shared/widgets.css'
 
@@ -17,7 +18,7 @@ const UNIT = 96
  * 引线颜色直接跟随拓扑求解器给出的端口状态，与画布外部连线保持一致；
  * 绕组本体仍只表达自身 `status` 遥信，独立反送电时不伪造绕组带电。
  */
-export default function Transformer2W({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function Transformer2W({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const ratio = text(props, 'ratio')
   const rating = text(props, 'rating')
@@ -46,7 +47,11 @@ export default function Transformer2W({ props, values, topology, width, height }
   const bottomLeadStart = cy + (bodyBottom - UNIT / 2) * scale
 
   return (
-    <div className="hmi-widget hmi-transformer" data-variant={variant}>
+    <div
+      className="hmi-widget hmi-transformer"
+      data-variant={variant}
+      data-edit={mode === 'edit' ? 'true' : undefined}
+    >
       <svg
         className="hmi-transformer-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
         role="img" aria-label={`${label || '变压器'} ${statusText}`.trim()}
@@ -111,7 +116,12 @@ export default function Transformer2W({ props, values, topology, width, height }
         </span>
       )}
       {showLabel && label && (
-        <span className="hmi-symbol-label" data-position={labelPosition}>{label}</span>
+        <span
+          className="hmi-symbol-label"
+          data-position={labelPosition}
+          data-label-key="label"
+          style={labelStyle(props, 'label')}
+        >{label}</span>
       )}
     </div>
   )

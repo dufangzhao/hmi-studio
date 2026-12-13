@@ -237,6 +237,17 @@ export function IconRefresh(props: IconProps) {
   )
 }
 
+/** 拾取元素：准星中心加十字细线，与网格/缩放的线性图标区分。 */
+export function IconPick(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="8" cy="8" r="3.4" />
+      <path d="M8 1.2v2.2M8 12.6v2.2M1.2 8h2.2M12.6 8h2.2" />
+      <circle cx="8" cy="8" r="0.8" fill="currentColor" stroke="none" />
+    </Glyph>
+  )
+}
+
 export function IconCheck(props: IconProps) {
   return (
     <Glyph {...props}>
@@ -342,6 +353,53 @@ export function IconChevron(props: IconProps) {
   return (
     <Glyph {...props}>
       <path d="M6 3.5L10.5 8 6 12.5" />
+    </Glyph>
+  )
+}
+
+/** 模型下拉：与右向 `IconChevron` 同一描边，仅改变朝向。 */
+export function IconChevronDown(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3.5 6L8 10.5 12.5 6" />
+    </Glyph>
+  )
+}
+
+/** 添加附件：细线加号，避免与发送箭头混淆。 */
+export function IconPlus(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 2.8v10.4M2.8 8h10.4" />
+    </Glyph>
+  )
+}
+
+/** 发送：向上的箭头，与 Codex/DSH 的圆形发送入口一致。 */
+export function IconArrowUp(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 13V3.2" />
+      <path d="M3.8 7.4L8 3.2l4.2 4.2" />
+    </Glyph>
+  )
+}
+
+/** 请求中：实心方块表示停止，仍沿用 16px 网格。 */
+export function IconStop(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor" stroke="none" />
+    </Glyph>
+  )
+}
+
+/** 非图片附件：折角文件，用于文件名旁的轻量标识。 */
+export function IconFile(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3.5 1.8h5.2l3.8 3.8v8.6H3.5z" />
+      <path d="M8.7 1.8v3.8h3.8" />
     </Glyph>
   )
 }

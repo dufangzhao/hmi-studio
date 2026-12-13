@@ -1,5 +1,6 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -14,7 +15,7 @@ const labelPositions = ['top', 'left', 'right', 'bottom'] as const
  * 显示琥珀虚线 `?` 并停转；只有可靠真值才显示运行绿色或故障红色。
  * 引线颜色仍跟随拓扑端口，运行状态只表达电机自身遥信。
  */
-export default function Motor({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function Motor({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const rating = text(props, 'rating')
   const spin = booleanValue(props, 'spin', true)
@@ -58,7 +59,13 @@ export default function Motor({ props, values, topology, width, height }: Widget
   const bottomLeadStart = cy + (74 - UNIT / 2) * scale
 
   return (
-    <div className="hmi-widget hmi-motor" data-state={state} data-spin={spinning} {...styleData(style)}>
+    <div
+      className="hmi-widget hmi-motor"
+      data-state={state}
+      data-spin={spinning}
+      data-edit={mode === 'edit' ? 'true' : undefined}
+      {...styleData(style)}
+    >
       <svg
         className="hmi-motor-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
         role="img" aria-label={`${label || '电动机'} ${badge.text}`.trim()}
@@ -101,7 +108,12 @@ export default function Motor({ props, values, topology, width, height }: Widget
 
       <span className="hmi-symbol-badge" data-tone={badge.tone}>{badge.text}</span>
       {rating && <span className="hmi-symbol-caption">{rating}</span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

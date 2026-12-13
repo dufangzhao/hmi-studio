@@ -13,6 +13,7 @@ import { authStore } from '../services/authStore'
 import { realtimeStore } from '../services/realtimeStore'
 import { createHookRenderer, findElement } from '../test/renderHooks'
 import { AiSidebar } from '../ai/AiSidebar'
+import type { AiPendingAttachment } from '../ai/attachments'
 import { AiSettingsModal } from '../ai/AiSettingsModal'
 import { screenBaselineSignature } from '../ai/proposalBaseline'
 import App from './App'
@@ -90,6 +91,7 @@ afterEach(() => {
 function setup(options: {
   role?: HmiRole | null; mode?: 'dev' | 'production'; embed?: boolean
   mountCanvas?: (props: HmiCanvasProps) => Partial<HmiCanvasHandle>
+  extraScreen?: ScreenJson
 } = {}) {
   let role = options.role === undefined ? 'engineer' : options.role
   let tagsEtag = '"tags-1"'
@@ -97,6 +99,12 @@ function setup(options: {
   // 每个 setup 使用独立 hook 渲染器：`App` 的 `useMemo` 会缓存 URL 解析结果，
   // 共享渲染器会让第二个实例沿用第一个实例的 embed/查询参数。
   renderer = createHookRenderer()
+  const screens = options.extraScreen
+    ? [...project.project.screens, {
+      id: options.extraScreen.id, title: options.extraScreen.title,
+      file: `screens/${options.extraScreen.id}.json`,
+    }]
+    : project.project.screens
   const browser = Object.assign(new EventTarget(), {
     location: { search: options.embed ? '?mode=embed&readonly=1' : '' },
   })
@@ -105,12 +113,15 @@ function setup(options: {
   const fetch = vi.fn(async (url: string) => {
     const user = () => role === null ? null : { id: 1, username: role, role }
     if (url === '/api/auth/me') return Response.json({ authenticated: role !== null, user: user() })
-    if (url === '/api/project') return Response.json({ ...project, mode })
+    if (url === '/api/project') return Response.json({ ...project, project: { ...project.project, screens }, mode })
     if (url === '/api/auth/logout') { role = null; return new Response(null, { status: 204 }) }
     if (url === '/api/tags') {
       return Response.json({ devices: [], tags: [], values: {} }, { headers: { ETag: tagsEtag } })
     }
     if (url === '/api/screens/main') return Response.json(screen, { headers: { ETag: '"rev1"' } })
+    if (options.extraScreen && url === `/api/screens/${options.extraScreen.id}`) {
+      return Response.json(options.extraScreen, { headers: { ETag: '"rev-aux"' } })
+    }
     if (url === '/api/diagnostics') return Response.json({ errorCount: 0, warningCount: 0 })
     if (url === '/api/ai/config') return Response.json(aiConfig)
     throw new Error(`Unexpected request ${url}`)
@@ -166,6 +177,63 @@ function keydown(key: string, modifiers: Partial<KeyboardEvent> = {}, target?: o
   if (target) Object.defineProperty(event, 'target', { value: target })
   return event
 }
+
+describe('label editing in the editor', () => {
+  it('switches from AI to label properties and forwards the owning node and clear action', async () => {
+    const clearLabelSelection = vi.fn()
+    const app = setup({ mountCanvas: ({ screen }) => ({ clearLabelSelection, exportScreen: () => screen }) })
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    getProps(app.render(), EditorShell)!.onRightPanelChange!('ai')
+    const canvas = getProps(app.render(), HmiCanvas)!
+    const node = { id: 'device', widgetId: 'equipment-image', props: {}, tagBindings: {}, x: 0, y: 0, width: 80, height: 80 }
+    canvas.onEditorStateChange!(
+      { selectedNodeId: node.id, selectedLabelKey: 'label', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false },
+      { ...canvas.screen, nodes: [node] }, canvas.screen,
+    )
+    const editor = getProps(app.render(), EditorShell)!
+    expect(editor.rightPanel).toBe('props')
+    expect(editor.editorState.selectedLabelKey).toBe('label')
+    expect(editor.selectedNode).toEqual(node)
+    clearLabelSelection.mockClear()
+    editor.onClearLabelSelection!()
+    expect(clearLabelSelection).toHaveBeenCalledOnce()
+  })
+
+  it('confirms inline text before Ctrl+S exports the draft and waits during composition', async () => {
+    let composing = true
+    let title = screen.title
+    const flushLabelEditor = vi.fn(() => {
+      if (composing) return false
+      title = '已确认的新文字'
+      return true
+    })
+    const app = setup({ mountCanvas: ({ screen }) => ({
+      flushLabelEditor, getUnsavedAiTxId: () => 0, exportScreen: () => ({ ...screen, nodes: [
+        { id: 'note', widgetId: 'text-label', props: { text: title }, tagBindings: {}, x: 0, y: 0, width: 120, height: 28 },
+      ] }),
+    }) })
+    const saveScreen = vi.spyOn(apiClient, 'saveScreen').mockImplementation(async (draft) => ({
+      screen: { ...draft, revision: 2 }, etag: '"rev2"',
+    }))
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    app.render()
+    app.browser.dispatchEvent(keydown('s', { isComposing: true }))
+    expect(flushLabelEditor).not.toHaveBeenCalled()
+    app.browser.dispatchEvent(keydown('s'))
+    expect(flushLabelEditor).toHaveBeenCalledOnce()
+    expect(saveScreen).not.toHaveBeenCalled()
+
+    composing = false
+    app.browser.dispatchEvent(keydown('s'))
+    await app.settle()
+    expect(saveScreen).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ nodes: [expect.objectContaining({ props: { text: '已确认的新文字' } })] }),
+      '"rev1"', { force: false, action: undefined },
+    )
+  })
+})
 
 describe('AI proposal entry points', () => {
   it('rechecks the original tag ETag on click and preserves an applied card across a reload', async () => {
@@ -419,10 +487,10 @@ describe('AI login session isolation', () => {
     }
     const textarea = (tree: ReactNode) => findElement<{
       onChange: (event: { target: { value: string } }) => void
-      onKeyDown: (event: { ctrlKey: boolean; key: string; preventDefault: () => void }) => void
+      onKeyDown: (event: { key: string; preventDefault: () => void }) => void
     }>(tree, (element) => element.type === 'textarea')!.props
     textarea(renderPanel()).onChange({ target: { value: '等待旧会话回复' } })
-    textarea(renderPanel()).onKeyDown({ ctrlKey: true, key: 'Enter', preventDefault: vi.fn() })
+    textarea(renderPanel()).onKeyDown({ key: 'Enter', preventDefault: vi.fn() })
     const chatSignal = chat.mock.calls[0][1]!
     sidebar.onOpenSettings()
     const settings = getProps(app.render(), AiSettingsModal)!
@@ -621,5 +689,409 @@ describe('EditorShell right panel', () => {
     expect(markup).toContain('data-panel="props"')
     expect(markup).not.toContain('ai-slot')
     expect(markup).toContain('属性检查器')
+  })
+})
+
+describe('Phase 4 element picker', () => {
+  const node = {
+    id: 'n-1', widgetId: 'power-source', x: 20, y: 30, width: 64, height: 48,
+    props: { label: '3AH 母线电源' }, tagBindings: { active: '3AH.PWR.active' },
+  }
+  const draft = { ...screen, nodes: [node] }
+
+  const canvasProps = (tree: ReactNode) => findElement<HmiCanvasProps>(
+    tree, (element) => element.type === (HmiCanvas as unknown),
+  )?.props
+
+  async function openEditor(app: ReturnType<typeof setup>) {
+    app.render()
+    await app.settle()
+    getProps(app.render(), TopBar)!.onToggleEdit()
+    return app.settle()
+  }
+
+  function escapeEvent() {
+    return Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' })
+  }
+
+  it('opens the AI tab in edit mode and never sends just by picking', async () => {
+    const chat = vi.spyOn(apiClient, 'chatWithAi')
+    const app = setup()
+    let tree = await openEditor(app)
+    let editor = getProps(tree, EditorShell)!
+    expect(editor.pickAvailable).toBe(true)
+    expect(editor.picking).toBe(false)
+
+    editor.onTogglePick!()
+    tree = app.render()
+    editor = getProps(tree, EditorShell)!
+    expect(editor.rightPanel).toBe('ai')
+    expect(editor.picking).toBe(true)
+    let canvas = canvasProps(tree)!
+    expect(canvas.picking).toBe(true)
+
+    canvas.onEditorStateChange!(
+      { selectedNodeId: 'n-1', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false },
+      draft, canvas.screen,
+    )
+    tree = app.render()
+    editor = getProps(tree, EditorShell)!
+    const panel = getProps(editor.aiPanel, AiSidebar)!
+    expect(panel.selectedNode?.id).toBe('n-1')
+    expect(panel.selectedNode?.name).toBe('3AH 母线电源')
+    expect(panel.selectedNode?.widgetName).toBe('电源点')
+    expect(panel.selectedNode?.slots).toEqual([{ slot: 'active', label: '电源带电', tagId: '3AH.PWR.active' }])
+    expect(chat).not.toHaveBeenCalled()
+    canvas = canvasProps(tree)!
+    expect(canvas.picking).toBe(true)
+  })
+
+  it('replaces the target, clears canvas selection on remove and keeps the last node after exit', async () => {
+    const clearSelection = vi.fn()
+    const app = setup({ mountCanvas: (props) => ({ clearSelection, exportScreen: () => props.screen }) })
+    let tree = await openEditor(app)
+    getProps(tree, EditorShell)!.onTogglePick!()
+    tree = app.render()
+    const canvas = canvasProps(tree)!
+    canvas.onEditorStateChange!(
+      { selectedNodeId: 'n-1', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false },
+      draft, canvas.screen,
+    )
+    const second = {
+      ...draft,
+      nodes: [...draft.nodes, {
+        ...node, id: 'n-2', props: { label: 'T02 试验变' }, tagBindings: {},
+      }],
+    }
+    canvas.onEditorStateChange!(
+      { selectedNodeId: 'n-2', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false },
+      second, canvas.screen,
+    )
+    tree = app.render()
+    let panel = getProps(getProps(tree, EditorShell)!.aiPanel, AiSidebar)!
+    expect(panel.selectedNode?.id).toBe('n-2')
+    expect(panel.selectedNode?.name).toBe('T02 试验变')
+    expect(panel.selectedNode?.slots).toEqual([])
+
+    panel.onRemoveSelected!()
+    expect(clearSelection).toHaveBeenCalledTimes(1)
+
+    app.browser.dispatchEvent(escapeEvent())
+    tree = app.render()
+    const editor = getProps(tree, EditorShell)!
+    expect(editor.picking).toBe(false)
+    panel = getProps(editor.aiPanel, AiSidebar)!
+    // 退出拾取不丢最后选中，仍能继续提问。
+    expect(panel.selectedNode?.id).toBe('n-2')
+    expect(canvasProps(tree)!.picking).toBe(false)
+  })
+
+  it('honours a dialog before Esc and ends picking on tabs, exit or permission tighten', async () => {
+    const app = setup()
+    let tree = await openEditor(app)
+    getProps(tree, EditorShell)!.onTogglePick!()
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.picking).toBe(true)
+
+    const query = vi.mocked(document.querySelector)
+    query.mockReturnValueOnce({} as Element)
+    app.browser.dispatchEvent(escapeEvent())
+    expect(getProps(app.render(), EditorShell)!.picking).toBe(true)
+    query.mockReturnValue(null)
+
+    app.browser.dispatchEvent(escapeEvent())
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.picking).toBe(false)
+
+    getProps(tree, EditorShell)!.onTogglePick!()
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.picking).toBe(true)
+    getProps(tree, EditorShell)!.onRightPanelChange!('props')
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.picking).toBe(false)
+
+    getProps(tree, EditorShell)!.onTogglePick!()
+    app.render()
+    getProps(app.render(), TopBar)!.onToggleEdit()
+    tree = app.render()
+    expect(getProps(tree, AiSidebar)).toBeUndefined()
+  })
+})
+
+describe('AI unsent draft across editor tabs', () => {
+  const chatReply: AiChatResponse = { reply: '已收到。', toolCalls: [], screenProposal: null, tagsProposal: null }
+  const nodeA = {
+    id: 'n-a', widgetId: 'power-source', x: 0, y: 0, width: 40, height: 40,
+    props: { label: 'T01 试验电源' }, tagBindings: {},
+  }
+  const nodeB = {
+    id: 'n-b', widgetId: 'transformer-2w', x: 40, y: 0, width: 40, height: 40,
+    props: { label: 'T02 试验变' }, tagBindings: {},
+  }
+
+  const canvasProps = (tree: ReactNode) => findElement<HmiCanvasProps>(
+    tree, (element) => element.type === (HmiCanvas as unknown),
+  )?.props
+
+  async function enterEditor(app: ReturnType<typeof setup>) {
+    app.render()
+    await app.settle()
+    getProps(app.render(), TopBar)!.onToggleEdit()
+    return app.settle()
+  }
+
+  function panelProps(tree: ReactNode) {
+    const editor = getProps(tree, EditorShell)!
+    return getProps(editor.aiPanel, AiSidebar)!
+  }
+
+  /**
+   * 用独立的 hook 渲染器执行真实 `AiSidebar`，每次输入前重新从 App 取最新 props，
+   * 以覆盖「发送时读取当下目标与最新草稿」的入口行为。
+   */
+  function panelRuntime(app: ReturnType<typeof setup>) {
+    const runtime = createHookRenderer()
+    return {
+      render: () => {
+        const props = panelProps(app.render())
+        return runtime.render(() => AiSidebar(props))
+      },
+      unmount: () => runtime.unmount(),
+    }
+  }
+
+  const composer = (tree: ReactNode) => findElement<{
+    value?: string
+    onChange?: (event: { target: { value: string } }) => void
+  }>(tree, (element) => element.type === 'textarea')
+
+  const sendButton = (tree: ReactNode) => findElement<{ onClick?: () => void }>(
+    tree, (element) => element.type === 'button' && element.props['aria-label'] === '发送',
+  )
+
+  it('keeps the exact unsent text across AI → 属性 → AI and the picker entry', async () => {
+    const chat = vi.spyOn(apiClient, 'chatWithAi')
+    const app = setup()
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    const exact = 'EXACT_UNSENT_TEXT\n  保留行首空格与换行  '
+    panelProps(tree).onDraftChange!(exact)
+
+    // 切到属性页修改目标属性：AI 页签卸载，原文仍归当前编辑会话与画面。
+    getProps(app.render(), EditorShell)!.onRightPanelChange?.('props')
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.rightPanel).toBe('props')
+    expect(panelProps(tree).draft).toBe(exact)
+
+    // 工具栏「拾取元素」自动回到 AI 页签，原文保持。
+    getProps(tree, EditorShell)!.onTogglePick!()
+    tree = app.render()
+    const editor = getProps(tree, EditorShell)!
+    expect(editor.rightPanel).toBe('ai')
+    expect(editor.picking).toBe(true)
+    expect(panelProps(tree).draft).toBe(exact)
+
+    // 工具栏 AI 开关同样只在页签间切换，不丢草稿。
+    getProps(app.render(), TopBar)!.onToggleAi()
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.rightPanel).toBe('props')
+    expect(panelProps(tree).draft).toBe(exact)
+    getProps(app.render(), TopBar)!.onToggleAi()
+    tree = app.render()
+    expect(getProps(tree, EditorShell)!.rightPanel).toBe('ai')
+    expect(panelProps(tree).draft).toBe(exact)
+    expect(chat).not.toHaveBeenCalled()
+  })
+
+  it('sends the latest draft to the target chosen at send time, never a stale pick', async () => {
+    const chat = vi.spyOn(apiClient, 'chatWithAi').mockResolvedValue(chatReply)
+    const exact = '把 T02 的名称移到上面\n第二行'
+    let liveNodes = [nodeA, nodeB]
+    const liveScreen = () => ({ ...screen, nodes: liveNodes })
+    const app = setup({ mountCanvas: () => ({
+      exportScreen: () => liveScreen(),
+      updateNode: (id, patch) => {
+        liveNodes = liveNodes.map((node) => node.id === id
+          ? { ...node, ...patch, props: { ...node.props, ...(patch.props ?? {}) } }
+          : node)
+      },
+    }) })
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onTogglePick!()
+    tree = app.render()
+    const select = (id: string) => {
+      const canvas = canvasProps(app.render())!
+      canvas.onEditorStateChange!(
+        { selectedNodeId: id, selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false },
+        liveScreen(), canvas.screen,
+      )
+    }
+    select('n-a')
+    select('n-b')
+
+    // 输入完毕后切到属性页：AI 页签卸载，草稿留在壳层。
+    const firstPanel = panelRuntime(app)
+    composer(firstPanel.render())!.props.onChange!({ target: { value: exact } })
+    expect(composer(firstPanel.render())!.props.value).toBe(exact)
+    firstPanel.unmount()
+    getProps(app.render(), EditorShell)!.onRightPanelChange?.('props')
+
+    // 在属性页给 T02 改名，再回到 AI：上下文与发送内容都用改名后的最新草稿。
+    getProps(app.render(), EditorShell)!.onUpdateNode!({ props: { label: 'T02 试验变（改名）' } })
+    getProps(app.render(), EditorShell)!.onRightPanelChange?.('ai')
+    await app.settle()
+    await app.settle()
+    expect(panelProps(app.render()).config?.configured).toBe(true)
+    expect(panelProps(app.render()).draft).toBe(exact)
+    expect(panelProps(app.render()).selectedNode?.name).toBe('T02 试验变（改名）')
+
+    const panel = panelRuntime(app)
+    sendButton(panel.render())!.props.onClick!()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(chat).toHaveBeenCalledTimes(1)
+    const request = chat.mock.calls[0][0]
+    expect(request).toMatchObject({
+      screenId: 'main', selectedNodeId: 'n-b',
+      messages: [{ role: 'user', content: exact }],
+    })
+    expect(request.currentDraftScreen?.nodes.find(({ id }) => id === 'n-b')?.props.label)
+      .toBe('T02 试验变（改名）')
+
+    // 成功发送后回到空输入，切页签也无法恢复已发送的文字。
+    expect(composer(panel.render())!.props.value).toBe('')
+    getProps(app.render(), EditorShell)!.onRightPanelChange?.('props')
+    getProps(app.render(), EditorShell)!.onRightPanelChange?.('ai')
+    expect(panelProps(app.render()).draft).toBe('')
+    panel.unmount()
+  })
+
+  it('drops the unsent draft on exit so the next edit session starts empty', async () => {
+    const app = setup()
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    panelProps(tree).onDraftChange!('退出前的草稿')
+
+    getProps(app.render(), TopBar)!.onToggleEdit()
+    tree = await app.settle()
+    // 运行态不挂编辑面板，也不会把草稿塞进 AI 抽屉。
+    expect(getProps(tree, AiSidebar)).toBeUndefined()
+
+    getProps(app.render(), TopBar)!.onToggleEdit()
+    tree = await app.settle()
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    expect(panelProps(tree).draft).toBe('')
+  })
+
+  it('clears the unsent draft when permission is revoked and never restores it later', async () => {
+    const app = setup()
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    panelProps(tree).onDraftChange!('权限收紧前的旧草稿')
+
+    app.setRole('viewer')
+    await authStore.refresh()
+    tree = await app.settle()
+    expect(getProps(tree, TopBar)!.aiAvailable).toBe(false)
+    expect(getProps(tree, AiSidebar)).toBeUndefined()
+
+    // 权限恢复后重新进入编辑：旧账号上下文里的草稿不得回填。
+    app.setRole('engineer')
+    await authStore.refresh()
+    tree = await app.settle()
+    getProps(tree, TopBar)!.onToggleEdit()
+    tree = await app.settle()
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    expect(panelProps(tree).draft).toBe('')
+  })
+
+  it('clears the unsent draft when the editor switches screen', async () => {
+    const other: ScreenJson = { ...screen, id: 'aux', title: 'Aux' }
+    const app = setup({ extraScreen: other })
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    panelProps(tree).onDraftChange!('MAIN_DRAFT')
+
+    getProps(app.render(), TopBar)!.onSelectScreen('aux')
+    tree = await app.settle()
+    tree = await app.settle()
+    const panel = panelProps(tree)
+    expect(panel.activeScreenId).toBe('aux')
+    expect(panel.draft).toBe('')
+  })
+
+  const pendingAttachment: AiPendingAttachment = {
+    id: 'att-app-1', name: '现场截图.png', mediaType: 'image/png', size: 12,
+    dataBase64: 'iVBORw0KGgo=', previewUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  }
+
+  it('keeps unsent attachments and the temporary model across AI → 属性 → AI', async () => {
+    const app = setup()
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    panelProps(tree).onAttachmentsChange!([pendingAttachment])
+    panelProps(tree).onSelectedModelChange!('gpt-4.1-mini')
+
+    getProps(app.render(), EditorShell)!.onRightPanelChange?.('props')
+    tree = app.render()
+    expect(panelProps(tree).attachments).toEqual([pendingAttachment])
+    expect(panelProps(tree).selectedModel).toBe('gpt-4.1-mini')
+
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    expect(panelProps(tree).attachments).toEqual([pendingAttachment])
+    expect(panelProps(tree).selectedModel).toBe('gpt-4.1-mini')
+  })
+
+  it('drops only the temporary model when settings are saved, then clears all on screen switch', async () => {
+    const other: ScreenJson = { ...screen, id: 'aux', title: 'Aux' }
+    const app = setup({ extraScreen: other })
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    panelProps(tree).onAttachmentsChange!([pendingAttachment])
+    panelProps(tree).onSelectedModelChange!('gpt-4.1-mini')
+
+    // 配置保存只清除临时模型，未发送附件保留。
+    getProps(app.render(), AiSettingsModal)!.onSaved!({ ...aiConfig, model: 'gpt-4.1' })
+    tree = app.render()
+    expect(panelProps(tree).selectedModel).toBeNull()
+    expect(panelProps(tree).attachments).toEqual([pendingAttachment])
+
+    getProps(app.render(), TopBar)!.onSelectScreen('aux')
+    tree = await app.settle()
+    tree = await app.settle()
+    expect(panelProps(tree).attachments).toEqual([])
+    expect(panelProps(tree).selectedModel).toBeNull()
+  })
+
+  it('drops unsent attachments when permission is revoked and never restores them later', async () => {
+    const app = setup()
+    let tree = await enterEditor(app)
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    panelProps(tree).onAttachmentsChange!([pendingAttachment])
+    panelProps(tree).onSelectedModelChange!('gpt-4.1-mini')
+
+    app.setRole('viewer')
+    await authStore.refresh()
+    tree = await app.settle()
+    expect(getProps(tree, AiSidebar)).toBeUndefined()
+
+    app.setRole('engineer')
+    await authStore.refresh()
+    tree = await app.settle()
+    getProps(tree, TopBar)!.onToggleEdit()
+    tree = await app.settle()
+    getProps(tree, EditorShell)!.onRightPanelChange?.('ai')
+    tree = app.render()
+    expect(panelProps(tree).attachments).toEqual([])
+    expect(panelProps(tree).selectedModel).toBeNull()
   })
 })

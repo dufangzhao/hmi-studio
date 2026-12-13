@@ -112,11 +112,11 @@ export function SwapWidgetPreview({ node, current, target, tagsMap, edges }: Swa
     const slot = resolveWidgetSlot(target, key)
     const previous = resolveWidgetSlot(current, key)
     const tag = tagsMap.get(tagId)
-    if (!slot) return '目标控件无此槽位'
+    if (!slot) return '新控件没有对应的信号'
     if (!tag) return '点表中无此点位'
-    if (previous && previous.direction !== slot.direction) return '槽位读写方向不同'
-    if (!slot.dataTypes.includes(tag.dataType)) return `目标槽位不支持 ${tag.dataType}`
-    return `点位访问权限 ${tag.access} 与槽位方向不兼容`
+    if (previous && previous.direction !== slot.direction) return '新旧控件对这个信号的读写要求不同'
+    if (!slot.dataTypes.includes(tag.dataType)) return `新控件的这项信号不支持 ${tag.dataType} 类型`
+    return slot.direction === 'read' ? '新控件需要读取该点位，但它只允许写入' : '新控件需要写入该点位，但它只允许读取'
   }
 
   return (

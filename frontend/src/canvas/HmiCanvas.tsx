@@ -8,11 +8,12 @@ import {
 } from 'react'
 import type { CSSProperties } from 'react'
 import type {
-  NodeTopologyState, Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, TopologyState,
+  NodeTopologyState, Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, TopologyState, WidgetPort,
 } from '../contracts'
+import { parseConnectionPoints, supportsConnectionPoints } from '../core/connectionPoints'
 import { computeWidgetSwap } from '../core/swapWidget'
 import type { WidgetSwapResult } from '../core/swapWidget'
-import { getWidgetComponent, getWidgetManifest, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
+import { getWidgetComponent, getWidgetManifest, resolveBusbarPorts, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
 import { radiusValue, readStyle, resolveWidgetStyle, styleDefaults, toneColor } from '../widgets/_shared/style'
 import { realtimeStore, useTagValues } from '../services/realtimeStore'
 import type { RealtimeStore } from '../services/realtimeStore'
@@ -20,20 +21,23 @@ import {
   HMI_NODE_SHAPE, createNodePorts, edgeLineAttrs, edgePresentation, nodeFromX6Cell, nodeToX6Cell,
   screenToX6Cells, topologyColor, topologyPortKey, x6ToScreenJson,
 } from './serialization'
-import { applyScreenSnapshot } from './applyScreenSnapshot'
+import { applyScreenSnapshot, writeNodeCell } from './applyScreenSnapshot'
 import type { SnapshotApplyResult } from './applyScreenSnapshot'
+import { bindEditorEdgeLayout } from './editorEdgeLayout'
 import { ScreenHistory } from './screenHistory'
 import type { ScreenMetaChange } from './screenHistory'
 import type { ScreenMetaDraft } from '../app/screenMeta'
 import { stableJson } from '../core/stableJson'
 import { trendFaceplateId } from './trendActivation'
-import type { CanvasMode, HmiEdgeCell, HmiNodeCell } from './serialization'
+import type { CanvasMode, HmiEdgeCell, HmiNodeCell, WidgetPortMetadata } from './serialization'
 import { createFaceplateActivation } from './faceplateActivation'
+import { bindLabelEditing } from './labelEditing'
 import { CANVAS_MAX_SCALE, CANVAS_MIN_SCALE, bindMiddleMousePan, viewportOptions } from './viewportOptions'
 import './canvas.css'
 
 export interface CanvasEditorState {
   selectedNodeId: string | null
+  selectedLabelKey?: string | null
   selectedEdgeId: string | null
   dirty: boolean
   canUndo: boolean
@@ -56,6 +60,11 @@ export interface HmiCanvasHandle {
   markAiChangesSaved(txId: number): void
   addNode(widgetId: string, pos?: Point): string | undefined
   deleteSelected(): void
+  /** 清空编辑器选择（含节点与连线）；退出或移除拾取目标时使用，不写入撤销栈。 */
+  clearSelection(): void
+  clearLabelSelection(): void
+  /** Confirm pending inline text before taking a save snapshot. */
+  flushLabelEditor(): boolean
   updateNode(nodeId: string, patch: NodePatch): void
   updateEdge(edgeId: string, patch: EdgePatch): void
   swapNodeWidget(nodeId: string, newWidgetId: string): WidgetSwapResult | undefined
@@ -72,6 +81,11 @@ export interface HmiCanvasHandle {
 export interface HmiCanvasProps {
   screen: ScreenJson
   mode: CanvasMode
+  /**
+   * 拾取模式：左键单击只选一个节点，替换现有选择；禁止拖动/连线/变换控件，
+   * 保留中键平移与滚轮缩放，选择本身不进入撤销栈。
+   */
+  picking?: boolean
   embed?: boolean
   tagsMap?: ReadonlyMap<string, TagDefinition>
   store?: RealtimeStore
@@ -128,6 +142,9 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   const manifest = getWidgetManifest(data.widgetId)
   const Component = getWidgetComponent(data.widgetId)
   const size = node.getSize()
+  const visiblePorts = node.getPorts().flatMap(({ widgetPort, hmiVisible }: WidgetPortMetadata): WidgetPort[] =>
+    widgetPort && hmiVisible ? [widgetPort] : [],
+  )
   const values = useTagValues(data.tagBindings, runtime.store)
   const topology = useNodeTopology(graph, node, runtime)
   const selector = useMemo(() => ({
@@ -172,6 +189,7 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
 
   return <div
     className="hmi-widget-host"
+    data-locked={data.locked ? '' : undefined}
     data-faceplate={faceplateId || undefined}
     data-style-tone={support && support.tone.length > 0 && style.tone !== 'auto' ? style.tone : undefined}
     data-style-variant={support && support.variant.length > 0 && style.variant !== 'solid' ? style.variant : undefined}
@@ -189,7 +207,7 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   >
     <Component
       {...size} nodeId={node.id} mode={runtime.mode} props={props} values={values}
-      topology={topology} selected={selected} onOpenFaceplate={open}
+      topology={topology} visiblePorts={visiblePorts} selected={selected} onOpenFaceplate={open}
     />
   </div>
 }
@@ -197,7 +215,7 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
 register({
   shape: HMI_NODE_SHAPE,
   component: WidgetNodeView,
-  effect: ['data', 'size'],
+  effect: ['data', 'size', 'ports'],
   attrs: { fo: { overflow: 'visible' } },
 })
 
@@ -215,12 +233,7 @@ function locked(node: Node): boolean {
 function editNode(
   cell: Node, next: ScreenNode, edges: ScreenEdge[],
 ): void {
-  cell.replaceData(structuredClone(next))
-  cell.position(next.x, next.y)
-  cell.resize(next.width, next.height)
-  cell.rotate(next.rotation ?? 0, { absolute: true })
-  cell.setZIndex(next.zIndex ?? 0)
-  cell.setProp('ports', createNodePorts(next, getWidgetManifest(next.widgetId), edges, 'edit'))
+  writeNodeCell(cell, next, createNodePorts(next, getWidgetManifest(next.widgetId), edges, 'edit'))
 }
 
 function screenEdgeId(edge: Edge): string {
@@ -285,7 +298,10 @@ function fit(graph: Graph): void {
 interface ActiveCanvas {
   graph: Graph
   history?: ScreenHistory
+  labels?: ReturnType<typeof bindLabelEditing>
   publish: () => void
+  setPicking: (active: boolean) => void
+  deleteSelected: () => void
   screen: ScreenJson
   editing: boolean
   gridVisible: boolean
@@ -306,14 +322,18 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     container.style.background = `var(${screen.canvas.backgroundToken}, var(--hmi-bg-canvas))`
     hostElement.appendChild(container)
     const editing = mode === 'edit'
+    // 拾取开关只改变已有 Graph 的交互与选择，不重建画布/撤销栈。
+    const pick = { active: false }
+    const canEditLabels = () => latest.current.mode === 'edit' && latest.current.screen === screen &&
+      !latest.current.picking && hostElement.isConnected
     const graph = new Graph({
       container,
       grid: { size: screen.canvas.gridSize, visible: editing },
       ...viewportOptions(embed, mode),
       interacting: editing
         ? {
-            nodeMovable: ({ cell }) => cell.isNode() && !locked(cell),
-            magnetConnectable: ({ cell }) => cell.isNode() && !locked(cell),
+            nodeMovable: ({ cell }) => !pick.active && cell.isNode() && !locked(cell),
+            magnetConnectable: ({ cell }) => !pick.active && cell.isNode() && !locked(cell),
             edgeMovable: false,
             edgeLabelMovable: false,
           }
@@ -329,7 +349,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         allowMulti: 'withPort',
         snap: { radius: 12 },
         validateConnection: ({ sourceCell, targetCell, sourcePort, targetPort }) =>
-          editing && !!sourcePort && !!targetPort && !!sourceCell?.isNode() && !!targetCell?.isNode() &&
+          editing && !pick.active && !!sourcePort && !!targetPort && !!sourceCell?.isNode() && !!targetCell?.isNode() &&
           sourceCell.hasPort(sourcePort) && targetCell.hasPort(targetPort),
         createEdge() {
           const edge = this.createEdge({
@@ -393,10 +413,12 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         if (disposed) return
         const selected = editing ? graph.getSelectedCells() : []
         const edge = selected.find((cell) => cell.isEdge())
+        const label = session.labels?.selected
         const draft = editing ? snapshot(screen, graph) : screen
         const serialized = editing ? stableJson(draft) : initial
         const next = {
-          selectedNodeId: selected.find((cell) => cell.isNode())?.id ?? null,
+          selectedNodeId: label?.node.id ?? selected.find((cell) => cell.isNode())?.id ?? null,
+          selectedLabelKey: label?.key ?? null,
           selectedEdgeId: edge ? screenEdgeId(edge) : null,
           dirty: serialized !== initial,
           canUndo: editing && graph.canUndo(),
@@ -411,26 +433,80 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         }
       })
     }
-    const session: ActiveCanvas = { graph, screen, editing, gridVisible: editing, drawGrid, publish }
+    const session: ActiveCanvas = {
+      graph, screen, editing, gridVisible: editing, drawGrid, publish, setPicking: () => {},
+      deleteSelected() {
+        if (editing && !pick.active && !session.labels?.selected && !session.labels?.editing) deleteSelection(graph)
+      },
+    }
     active.current = session
     const colorSubscription = editing ? undefined : store.subscribeTopology(screen.id, () => refreshTopology(graph, topology()))
     let themeObserver: MutationObserver | undefined
     if (editing) {
       graph.use(new Snapline({ enabled: true }))
-      graph.use(new Selection({
+      const selection = new Selection({
         enabled: true, multiple: true, rubberband: true,
         eventTypes: ['leftMouseDown'], modifiers: null,
         showNodeSelectionBox: true, movable: false, pointerEvents: 'none',
-      }))
-      graph.use(new Transform({
+      })
+      graph.use(selection)
+      const transform = new Transform({
         resizing: { enabled: (node) => !locked(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.resizable },
         rotating: { enabled: (node) => !locked(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.rotatable },
-      }))
+      })
+      graph.use(transform)
       session.history = new ScreenHistory((meta) => latest.current.onHistoryMetaChange?.(meta, screen))
       graph.use(session.history)
+      bindEditorEdgeLayout(graph.model)
       graph.use(new Keyboard({ enabled: true }))
-      graph.bindKey(['del', 'backspace'], () => { deleteSelection(graph); return false })
+      session.labels = bindLabelEditing(hostElement, container, graph, inputListeners.signal, canEditLabels, publish)
+      graph.bindKey(['del', 'backspace'], () => {
+        session.deleteSelected()
+        return false
+      })
+
+      /** 拾取态只影响选择与交互；退出后恢复普通编辑选择，保留最后选中的节点。 */
+      const applyPicking = (active: boolean) => {
+        pick.active = active
+        if (active) {
+          session.labels?.clear(true)
+          const selected = graph.getSelectedCells().find((cell) => cell.isNode()) as Node | undefined
+          transform.disable()
+          selection.disableMultipleSelection()
+          selection.disableRubberband()
+          // 拾取只认节点：点击连线或空白不改变 AI 目标。
+          selection.setSelectionFilter((cell) => cell.isNode())
+          graph.resetSelection(selected ? [selected] : [])
+        } else {
+          transform.enable()
+          selection.enableMultipleSelection()
+          selection.enableRubberband()
+          selection.setSelectionFilter(null)
+        }
+      }
+      session.setPicking = applyPicking
+
+      graph.on('node:click', ({ node }) => {
+        if (!pick.active) return
+        graph.resetSelection(node)
+      })
+      // X6 在点击空白或连线时会先清空选择。只恢复本次按下时仍选中的节点。
+      let selectionBeforePress: Node | undefined
+      const rememberSelection = () => {
+        selectionBeforePress = pick.active ? graph.getSelectedCells().find((cell): cell is Node => cell.isNode()) : undefined
+      }
+      const restoreSelection = () => {
+        const node = selectionBeforePress
+        selectionBeforePress = undefined
+        if (pick.active && node && graph.getCellById(node.id) === node) graph.resetSelection(node)
+      }
+      graph.on('blank:mousedown', rememberSelection)
+      graph.on('edge:mousedown', rememberSelection)
+      graph.on('blank:click', restoreSelection)
+      graph.on('edge:click', restoreSelection)
+
       graph.on('selection:changed', ({ added, removed }) => {
+        if (added.length && session.labels?.selected) session.labels.clear()
         removed.forEach((cell) => { if (cell.isEdge()) showEdgeEditing(cell, false) })
         added.forEach((cell) => { if (cell.isEdge()) showEdgeEditing(cell, true) })
         publish()
@@ -452,6 +528,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       graph.on('cell:change:*', ({ key }) => {
         if (typeof key === 'string' && DRAFT_CELL_FIELDS.has(key)) markMutation()
       })
+      applyPicking(props.picking === true)
       drawGrid()
       themeObserver = new MutationObserver(() => { if (session.gridVisible) drawGrid() })
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hmi-theme', 'style'] })
@@ -480,6 +557,11 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     }
   }, [screen, mode, embed, store])
 
+  // 拾取是叠加态：只切换已有 Graph 的交互/选择，不进入创建依赖，避免重建画布与撤销栈。
+  useLayoutEffect(() => {
+    active.current?.setPicking(mode === 'edit' && props.picking === true)
+  }, [mode, props.picking])
+
   useImperativeHandle(ref, () => ({
     exportScreen() {
       const session = active.current
@@ -488,6 +570,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     applyScreenSnapshot(next, meta) {
       const session = active.current
       if (!session?.history) return undefined
+      session.labels?.cancelInteraction()
       const metaChanged = stableJson(meta.prevMeta) !== stableJson(meta.nextMeta)
       return applyScreenSnapshot(session.graph, next, widgetManifests, (changed) => {
         if (!changed && !metaChanged) return
@@ -512,21 +595,41 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         id: `n-${Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16).padStart(8, '0')).join('')}`, widgetId, ...point, ...size,
         props: widgetDefaults(manifest), tagBindings: {}, zIndex: 1,
       }
+      session.labels?.clear()
       graph.resetSelection(graph.addNode(nodeToX6Cell(node, manifest, [], 'edit')))
       return node.id
     },
     deleteSelected() {
-      const session = active.current
-      if (session?.editing) deleteSelection(session.graph)
+      active.current?.deleteSelected()
     },
+    clearSelection() {
+      const session = active.current
+      if (!session?.editing) return
+      session.labels?.clear()
+      session.graph.cleanSelection()
+    },
+    clearLabelSelection() { active.current?.labels?.clear(true) },
+    flushLabelEditor() { return active.current?.labels?.flushEditor() ?? true },
     updateNode(nodeId, patch) {
       const session = active.current
       if (!session?.editing) return
       const { graph, screen } = session
       const cell = graph.getCellById(nodeId)
       if (!cell?.isNode()) return
-      const next = { ...nodeFromX6Cell(cell.toJSON() as HmiNodeCell), ...patch }
-      graph.batchUpdate('update-node', () => editNode(cell, next, snapshot(screen, graph).edges))
+      if (session.labels?.selected?.node === cell && locked(cell)) return
+      const current = nodeFromX6Cell(cell.toJSON() as HmiNodeCell)
+      const next = { ...current, ...patch }
+      const edges = snapshot(screen, graph).edges
+      const manifest = getWidgetManifest(next.widgetId)
+      if (manifest && supportsConnectionPoints(next.widgetId) &&
+        (Object.hasOwn(current.props, 'connectionPoints') !== Object.hasOwn(next.props, 'connectionPoints') ||
+          stableJson(current.props.connectionPoints) !== stableJson(next.props.connectionPoints))) {
+        if (locked(cell) || (Object.hasOwn(next.props, 'connectionPoints') && !parseConnectionPoints(next.props.connectionPoints))) return
+        const ids = new Set(resolveBusbarPorts(next, manifest, edges).map(({ id }) => id))
+        if (edges.some(({ source, target }) => [source, target].some(({ nodeId: id, portId }) =>
+          id === nodeId && !ids.has(portId)))) return
+      }
+      graph.batchUpdate('update-node', () => editNode(cell, next, edges))
     },
     updateEdge(edgeId, patch) {
       const session = active.current
@@ -540,7 +643,6 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         cell.replaceData(data)
         const style = edgePresentation(data, 'deenergized')
         cell.setConnector(style.connector)
-        cell.setLabels(style.labels ?? [])
         cell.attr('line', edgeLineAttrs(data.kind, 'deenergized'))
         if (vertices !== undefined) cell.setVertices(vertices)
       })
@@ -567,8 +669,18 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       }
       return result
     },
-    undo() { if (active.current?.editing) active.current.graph.undo() },
-    redo() { if (active.current?.editing) active.current.graph.redo() },
+    undo() {
+      const session = active.current
+      if (!session?.editing) return
+      session.labels?.cancelInteraction()
+      session.graph.undo()
+    },
+    redo() {
+      const session = active.current
+      if (!session?.editing) return
+      session.labels?.cancelInteraction()
+      session.graph.redo()
+    },
     zoomToFit() { if (active.current) fit(active.current.graph) },
     zoomIn() { active.current?.graph.zoom(0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
     zoomOut() { active.current?.graph.zoom(-0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
@@ -593,7 +705,23 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     clientToCanvas(pos) { return active.current?.graph.clientToLocal(pos).toJSON() },
   }), [])
 
-  return <div ref={host} className={className ? `hmi-canvas ${className}` : 'hmi-canvas'} />
+  const picking = mode === 'edit' && props.picking === true
+  return (
+    <div
+      ref={host}
+      className={className ? `hmi-canvas ${className}` : 'hmi-canvas'}
+      data-picking={picking ? 'true' : undefined}
+      data-label-editing={mode === 'edit' && !picking ? '' : undefined}
+    >
+      {picking
+        ? (
+          <div className="hmi-canvas__pick-hint" role="status" aria-live="polite">
+            点击要询问的控件，按 Esc 结束选择
+          </div>
+        )
+        : null}
+    </div>
+  )
 })
 
 function deleteSelection(graph: Graph): void {

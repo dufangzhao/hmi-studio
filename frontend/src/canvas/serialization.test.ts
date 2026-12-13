@@ -9,7 +9,7 @@ const busbar: WidgetManifest = {
 }
 const manifests = new Map([[busbar.id, busbar]])
 const equipment: WidgetManifest = {
-  ...busbar, id: 'equipment', dynamicPorts: false,
+  ...busbar, id: 'equipment-image', dynamicPorts: false,
   ports: (['top', 'right', 'bottom', 'left'] as const).map((side) => ({
     id: side, side, offset: 0.5, electrical: true,
   })),
@@ -188,5 +188,57 @@ describe('ScreenJson conversion', () => {
       { id: 'p4', args: { x: '80%', y: '100%' } },
     ] })
     expect(overridden.edges[0].router).toBe('normal')
+  })
+
+  it('only shows connected device points in run mode and uses each live port color', () => {
+    const input = routedScreen('p1', 'left', 112, 50)
+    input.nodes[0].props = { connectionPoints: [
+      { id: 'p1', side: 'right', offset: 0.5 },
+      { id: 'p2', side: 'right', offset: 0.8 },
+      { id: 'p3', side: 'bottom', offset: 0.2 },
+    ] }
+    input.edges.push({
+      ...input.edges[0], id: 'second', source: { nodeId: 'source', portId: 'p2' }, target: { nodeId: 'target', portId: 'top' },
+    }, {
+      ...input.edges[0], id: 'dangling', source: { nodeId: 'source', portId: 'p3' }, target: { nodeId: 'target', portId: 'p9' },
+    })
+    const run = screenToX6Cells(input, routingManifests, 'run', {
+      screenId: input.id, nodes: { source: 'energized' }, edges: {},
+      ports: { 'source:p1': 'energized', 'source:p2': 'deenergized', 'source:p3': 'energized' },
+    })
+    expect(run.nodes[0].ports).toMatchObject({
+      groups: { absolute: { attrs: { portBody: { r: 0, magnet: false, pointerEvents: 'none', fill: 'var(--hmi-surface)' } } } },
+      items: [
+        { id: 'p1', args: { x: '100%', y: '50%' }, hmiVisible: true,
+          attrs: { portBody: { r: 3.75, stroke: 'var(--hmi-energized)' } } },
+        { id: 'p2', args: { x: '100%', y: '80%' }, hmiVisible: true,
+          attrs: { portBody: { r: 3.75, stroke: 'var(--hmi-deenergized)' } } },
+        { id: 'p3', hmiVisible: false },
+      ],
+    })
+    const [edit] = screenToX6Cells(input, routingManifests, 'edit').nodes
+    expect(edit.ports).toMatchObject({
+      groups: { absolute: { attrs: { portBody: { r: 4, magnet: true } } } },
+      items: [{ hmiVisible: true }, { hmiVisible: true }, { hmiVisible: true }],
+    })
+    expect(x6ToScreenJson(input, run)).toStrictEqual(input)
+  })
+
+  it('raises the label for short horizontal dashed edges in either direction', () => {
+    const input = routedScreen('right', 'left', 112, 50, { kind: 'dashed', label: '环网联络' })
+    const [wire] = input.edges
+    const raisedLabel = { distance: 0.5, offset: { x: 0, y: -12 } }
+    const position = () => screenToX6Cells(input, routingManifests).edges[0].labels
+    expect(position()).toMatchObject([{ position: raisedLabel }])
+    ;[wire.source, wire.target] = [wire.target, wire.source]
+    expect(position()).toMatchObject([{ position: raisedLabel }])
+    wire.kind = 'cable'
+    expect(position()).toMatchObject([{ position: 0.5 }])
+    wire.kind = 'dashed'
+    input.nodes[1].x = 300
+    expect(position()).toMatchObject([{ position: 0.5 }])
+    input.nodes[1].x = 112
+    wire.vertices = [{ x: 95, y: 75 }]
+    expect(position()).toMatchObject([{ position: 0.5 }])
   })
 })

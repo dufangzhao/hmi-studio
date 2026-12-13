@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createHookRenderer, findElement } from '../test/renderHooks'
 import type { WidgetRenderProps } from '../contracts'
 import { getWidgetManifest } from '../core/widgetRegistry'
 import { PropsForm } from '../editor/PropsForm'
@@ -14,8 +15,11 @@ import ThermalRelay from './thermal-relay'
 import TextLabel from './text-label'
 import { resolveWidgetStyle, styleDefaults, styleFormProps } from './_shared/style'
 
+vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
+
 // Vitest 默认不处理 CSS（import 会被替换成空串），这里直接读宿主实际加载的样式文件。
 const canvasCss = readFileSync(new URL('../canvas/canvas.css', import.meta.url), 'utf8')
+const widgetsCss = readFileSync(new URL('./_shared/widgets.css', import.meta.url), 'utf8')
 
 /**
  * G-P3-3 Fix C · 通用样式从「属性面板」到「实际渲染」的同一条链路。
@@ -189,10 +193,59 @@ describe('power-source 旧控件通用样式：真实宿主装饰选择器与实
     const radius = cssRules(canvasCss, '[data-style-radius]')
       .find((item) => item.body.includes('border-radius: var(--hmi-style-radius)'))
     expect(radius?.selector).toContain('.hmi-power-source-label')
-    // 圆角档位需要可见底片，否则只有透明的 border-radius 无法产生可观察效果。
-    const chip = cssRules(canvasCss, '[data-style-radius] .hmi-power-source-label')[0]
-    expect(chip?.body).toContain('border')
-    expect(chip?.body).toContain('background')
+    // 标签底片由共享小标签规则提供；显式圆角只替换圆角档位，不再重复铺底。
+    expect(cssRules(canvasCss, '[data-style-radius] .hmi-power-source-label')).toHaveLength(0)
+    expect(cssRules(widgetsCss, '.hmi-info-tag')[0]?.body).toContain('background: var(--hmi-surface)')
+    expect(cssRules(widgetsCss, '.hmi-info-tag')[0]?.body).toContain('border: 1px solid var(--hmi-border)')
+  })
+
+  it('电源名称复用开关位号的小标签与 left 位置', () => {
+    const markup = renderToStaticMarkup(
+      <PowerSource {...widgetWith({ label: '35kV 电网电源' }, value(true))} />,
+    )
+    expect(markup).toContain('class="hmi-switch-label hmi-power-source-label"')
+    expect(markup).toContain('data-position="left"')
+    // 默认放在左侧，避免与上方开关位号重叠。
+    expect(markup).not.toContain('data-position="top"')
+    expect(markup).toContain('35kV 电网电源')
+  })
+
+  it('左侧空间不足时把电源标签移到上方，平移后恢复且释放观察器', () => {
+    const renderer = createHookRenderer()
+    const root = { getBoundingClientRect: () => ({ left: 14 }) }
+    const anchor = { closest: () => root, getBoundingClientRect: () => ({ left: -17.1 }) }
+    const disconnect = vi.fn()
+    let move!: (x: number) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: unknown[]) => void, options: IntersectionObserverInit) {
+        expect(options.root).toBe(root)
+        move = (left) => callback([{ boundingClientRect: { left }, rootBounds: { left: 14 } }])
+      }
+      observe = (element: unknown) => expect(element).toBe(anchor)
+      disconnect = disconnect
+    })
+    try {
+      const draw = () => renderer.render(
+        () => PowerSource({ ...widget({ label: '400V 进线电源' }), width: 64, height: 48 }),
+        tree => {
+          const labelAnchor = findElement(tree, el => el.props.className === 'hmi-power-label-anchor')
+          ;(labelAnchor as unknown as { ref: { current: unknown } }).ref.current = anchor
+        },
+      )
+      draw()
+      // 初次布局即选好位置，此时观察器还没有回报。
+      const clipped = renderToStaticMarkup(draw())
+      expect(clipped).toContain('data-position="top"')
+      expect(clipped).toContain('400V 进线电源')
+      move(35)
+      expect(renderToStaticMarkup(draw())).toContain('data-position="left"')
+      move(-17.1)
+      expect(renderToStaticMarkup(draw())).toContain('data-position="top"')
+    } finally {
+      renderer.unmount()
+      vi.unstubAllGlobals()
+    }
+    expect(disconnect).toHaveBeenCalledOnce()
   })
 
   it('带电/失电/未知语义色、交流符号、引线与端口不随装饰改变', () => {
@@ -225,7 +278,8 @@ describe('power-source 旧控件通用样式：真实宿主装饰选择器与实
     expect(markup).toContain('data-style-density="large"')
     expect(markup).toContain('data-style-radius="pill"')
     expect(markup).toContain('class="hmi-power-source-body"')
-    expect(markup).toContain('class="hmi-power-source-label"')
+    expect(markup).toContain('class="hmi-switch-label hmi-power-source-label"')
+    expect(markup).toContain('data-position="left"')
     // 装饰只落在宿主与位号，不新增可点击元素，也不改变 SVG 的端口锚点。
     expect(markup).not.toContain('tabindex')
     expect(markup).not.toContain('role="button"')
@@ -341,7 +395,7 @@ describe('G-P3-3-R2 · 旧控件剩余样式缺口：宿主选择器接到真实
     expect(hasRule('[data-style-radius]', '.hmi-busbar', 'border-radius: var(--hmi-style-radius)')).toBe(true)
   })
 
-  it('equipment-image / state-equipment：说明条 density 只调内边距与字号', () => {
+  it('equipment-image / state-equipment：说明条 density 只调内边距、间距与标签字号', () => {
     const equipment = renderToStaticMarkup(
       <EquipmentImage {...widget({ label: '主变', subtitle: 'T01 · 2MVA' })} />,
     )
@@ -351,10 +405,13 @@ describe('G-P3-3-R2 · 旧控件剩余样式缺口：宿主选择器接到真实
     expect(equipment).toContain('hmi-equipment-caption')
     expect(state).toContain('hmi-equipment-caption')
 
-    expect(hasRule("[data-style-density='compact']", '.hmi-equipment-caption', 'padding: 2px 4px')).toBe(true)
-    expect(hasRule("[data-style-density='large']", '.hmi-equipment-caption', 'padding: 4px 8px')).toBe(true)
-    expect(hasRule("[data-style-density='large']", '.hmi-equipment-caption strong', 'font-size: 12px')).toBe(true)
-    expect(hasRule("[data-style-density='large']", '.hmi-equipment-caption span', 'font-size: 11px')).toBe(true)
+    expect(hasRule("[data-style-density='compact']", '.hmi-equipment-caption', 'padding: 1px 2px 2px')).toBe(true)
+    expect(hasRule("[data-style-density='large']", '.hmi-equipment-caption', 'padding: 3px 4px 4px')).toBe(true)
+    expect(hasRule("[data-style-density='compact']", '.hmi-info-tag', 'font-size: 10px')).toBe(true)
+    expect(hasRule("[data-style-density='large']", '.hmi-info-tag', 'font-size: 13px')).toBe(true)
+    // 标签的边框、底色与等宽字体仍由共享小标签规则提供，density 不复制外观。
+    expect(hasRule('[data-style-tone]', '.hmi-equipment-caption strong', 'color: var(--hmi-style-tone)'))
+      .toBe(true)
   })
 
   it('同批发现：分段选择轨道圆角与状态徽标密度也接到宿主', () => {

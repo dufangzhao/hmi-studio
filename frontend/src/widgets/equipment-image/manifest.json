@@ -19,6 +19,7 @@
       "default": "terminal"
     },
     "enabledPorts": { "type": "array", "title": "启用电气端口", "default": ["top", "bottom"] },
+    "connectionPoints": { "type": "array", "title": "连接点（id、side、offset）" },
     "overlays": { "type": "array", "title": "叠加层", "default": [] }
   },
   "tagSlots": {

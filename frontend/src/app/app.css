@@ -1017,6 +1017,26 @@
   position: relative;
 }
 
+/* 拾取开关：与网格/吸附同属画布操作，激活后保持与保存、撤销同一视觉层级。 */
+.hmi-editor-toolbar .hmi-btn--pick[data-active='true'] {
+  border-color: color-mix(in srgb, var(--hmi-accent) 52%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 14%, var(--hmi-surface));
+  color: var(--hmi-accent);
+}
+
+.hmi-editor-toolbar .hmi-btn--pick[data-active='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--hmi-accent) 20%, var(--hmi-surface));
+}
+
+.hmi-btn__live {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent);
+}
+
 .hmi-dirty-dot {
   width: 6px;
   height: 6px;
@@ -2489,5 +2509,52 @@
   .hmi-topbar__logo {
     width: 28px;
     height: 28px;
+  }
+}
+
+/* 空间放不下三栏时，属性与 AI 共用画布下方的整行。 */
+@media (max-width: 700px) {
+  .hmi-topbar {
+    flex: 0 0 auto;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px 8px;
+  }
+
+  .hmi-topbar__right {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .hmi-app .hmi-editor,
+  .hmi-app .hmi-editor[data-panel='ai'] {
+    grid-template-columns: clamp(106px, 30vw, 180px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 60%;
+  }
+
+  .hmi-editor__right {
+    grid-column: 1 / -1;
+    min-width: 0;
+    border-left: 0;
+    border-top: 1px solid var(--hmi-border);
+  }
+
+  .hmi-library {
+    min-width: 0;
+  }
+
+  .hmi-library__head,
+  .hmi-library__list {
+    padding-inline: 6px;
+  }
+
+  .hmi-library__search {
+    margin-inline: 6px;
+    padding-inline: 5px;
+  }
+
+  .hmi-library__items {
+    grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
   }
 }

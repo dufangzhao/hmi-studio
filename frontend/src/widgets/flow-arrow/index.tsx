@@ -1,5 +1,6 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, numberValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -16,7 +17,7 @@ const DIRECTION_TEXT = { down: '向下', up: '向上', left: '向左', right: '�
  * 任一已绑定信号质量异常或断线时按未知态画琥珀虚线 `?`，不猜方向；
  * 功率为 0 显示无流灰色。控件零端口、零拓扑、零写通道，只做潮流标注。
  */
-export default function FlowArrow({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function FlowArrow({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const configured = oneOf(props, 'direction', directions, 'auto')
   const showValue = booleanValue(props, 'showValue', false)
@@ -71,6 +72,7 @@ export default function FlowArrow({ props, values, topology, width, height }: Wi
   return (
     <div
       className="hmi-widget hmi-flow-arrow" data-flow={flow} data-direction={direction}
+      data-edit={mode === 'edit' ? 'true' : undefined}
       {...styleData(style)}
     >
       <svg
@@ -99,7 +101,12 @@ export default function FlowArrow({ props, values, topology, width, height }: Wi
       {showValue && powerBound && <span className="hmi-flow-arrow-value" data-quality={powerReliable ? 'good' : 'bad'}>
         {formatTagValue(power, { decimals, unit })}
       </span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

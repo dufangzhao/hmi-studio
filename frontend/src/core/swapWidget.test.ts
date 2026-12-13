@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ScreenEdge, ScreenNode, TagDefinition, WidgetManifest, WidgetSlot } from '../contracts'
 import { computeWidgetSwap } from './swapWidget'
-import { resolveBusbarPorts, resolveWidgetSlot } from './widgetRegistry'
+import { getWidgetManifest, resolveBusbarPorts, resolveWidgetSlot } from './widgetRegistry'
 
 const booleanSlot = { label: 'Status', dataTypes: ['bool'], direction: 'read', required: false } satisfies WidgetSlot
 const base: WidgetManifest = {
@@ -88,5 +88,21 @@ describe('computeWidgetSwap', () => {
     expect(ports.map(({ id, side, offset }) => [id, side, offset])).toEqual([
       ['p1', 'top', 0.1], ['p2', 'top', 0.25], ['p3', 'top', 0.625], ['p4', 'top', 0.875],
     ])
+  })
+
+  it('swaps device images with their custom connection IDs and drops unsupported ones for fixed symbols', () => {
+    const old = getWidgetManifest('state-equipment')!
+    const equipment = getWidgetManifest('equipment-image')!
+    const connectionPoints = [{ id: 'p9', side: 'top', offset: 0.3 }, { id: 'top', side: 'left', offset: 0.6 }]
+    const device = { ...source, widgetId: old.id, props: { connectionPoints } }
+    const edges = [cable('E1', 'p9'), cable('E2', 'top')]
+    const result = computeWidgetSwap(device, old, equipment, tags, edges)
+    expect(result.nextNode.props.connectionPoints).toEqual(connectionPoints)
+    expect(result.nextNode.props).not.toHaveProperty('enabledPorts')
+    expect(result.keptEdgeIds).toEqual(['E1', 'E2'])
+    const fixed = computeWidgetSwap(result.nextNode, equipment, getWidgetManifest('breaker-qf')!, tags, edges)
+    expect(fixed.nextNode.props).not.toHaveProperty('connectionPoints')
+    expect(fixed.keptEdgeIds).toEqual(['E2'])
+    expect(fixed.droppedEdgeIds).toEqual(['E1'])
   })
 })

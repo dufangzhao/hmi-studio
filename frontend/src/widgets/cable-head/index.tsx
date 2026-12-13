@@ -1,5 +1,6 @@
 import type { ElectricalState, TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -36,7 +37,7 @@ function portText(state: ElectricalState): string {
  * 上/下端真实状态，使设备着色、提示与端口表达一致。空值/缺失/坏质量/非布尔值
  * 统一按未知处理，不把不可信数据画成失电。
  */
-export default function CableHead({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function CableHead({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const spec = text(props, 'spec')
   const showLabel = booleanValue(props, 'showLabel', true)
@@ -82,6 +83,7 @@ export default function CableHead({ props, values, topology, width, height }: Wi
   return (
     <div
       className="hmi-widget hmi-cable-head"
+      data-edit={mode === 'edit' ? 'true' : undefined}
       data-state={state}
       data-conflict={conflict ? 'true' : undefined}
       data-feedback={feedback}
@@ -134,7 +136,12 @@ export default function CableHead({ props, values, topology, width, height }: Wi
       {state === 'conflict' && <span className="hmi-symbol-badge" data-tone="warning">状态矛盾</span>}
       {state === 'unknown' && <span className="hmi-symbol-badge" data-tone="unknown">{statusText}</span>}
       {spec && <span className="hmi-symbol-caption">{spec}</span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

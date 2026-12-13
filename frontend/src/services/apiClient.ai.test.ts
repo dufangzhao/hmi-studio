@@ -87,15 +87,61 @@ it('posts the chat request with the AbortSignal so a cancel really aborts the fe
   expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({
     screenId: 'main', selectedNodeId: 'n-1',
   })
+  const body = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+  expect(body).not.toHaveProperty('model')
+  expect(body).not.toHaveProperty('attachments')
+})
+
+it('forwards the temporary model and current-turn attachments without a data URL prefix', async () => {
+  const answer = { reply: 'ok', toolCalls: [], screenProposal: null, tagsProposal: null }
+  const fetch = stubFetch(response(answer))
+  const attachment = {
+    name: '截图.png', mediaType: 'image/png', dataBase64: 'iVBORw0KGgo=',
+  }
+  await apiClient.chatWithAi({
+    messages: [{ role: 'user', content: '' }],
+    screenId: 'main',
+    model: 'gpt-4.1-mini',
+    attachments: [attachment],
+  })
+  const body = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+  expect(body.model).toBe('gpt-4.1-mini')
+  expect(body.attachments).toEqual([attachment])
+  expect(body.attachments[0].dataBase64).not.toContain('data:')
 })
 
 it('passes the request signal through all settings operations to fetch', async () => {
-  const fetch = stubFetch(response(configView), response(configView), response({ ok: true }))
+  const fetch = stubFetch(
+    response(configView), response(configView), response({ models: ['m1'] }), response({ ok: true }),
+  )
   const { signal } = new AbortController()
   await apiClient.getAiConfig(signal)
   await apiClient.saveAiConfig({ model: 'fixture-model' }, signal)
+  await apiClient.listAiModels({ baseUrl: 'https://example.test/v1' }, signal)
   await apiClient.testAiConnection(undefined, signal)
-  expect(fetch.mock.calls.map(([, init]) => init.signal)).toEqual([signal, signal, signal])
+  expect(fetch.mock.calls.map(([, init]) => init.signal)).toEqual([signal, signal, signal, signal])
+})
+
+it('discovers models on demand without inventing or masking a key', async () => {
+  const fetch = stubFetch(response({ models: ['m1', 'm2'] }))
+  const { signal } = new AbortController()
+
+  expect(await apiClient.listAiModels({
+    baseUrl: 'https://example.test/v1', timeoutSec: 30,
+  }, signal)).toEqual({ models: ['m1', 'm2'] })
+
+  expect(fetch.mock.calls[0][0]).toBe('/api/ai/models')
+  expect(fetch.mock.calls[0][1]).toMatchObject({
+    method: 'POST',
+    credentials: 'same-origin',
+    signal,
+    headers: { 'Content-Type': 'application/json' },
+  })
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+    baseUrl: 'https://example.test/v1', timeoutSec: 30,
+  })
+  expect(String(fetch.mock.calls[0][1]?.body)).not.toContain('apiKey')
+  expect(String(fetch.mock.calls[0][1]?.body)).not.toContain('****')
 })
 
 it('ignores an unauthorized response from an already cancelled config read', async () => {

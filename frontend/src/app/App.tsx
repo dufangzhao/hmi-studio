@@ -44,7 +44,8 @@ import { LoginModal } from '../panels/LoginModal'
 import { UserManagementModal } from '../panels/UserManagementModal'
 import { AiSettingsModal } from '../ai/AiSettingsModal'
 import { AiSidebar } from '../ai/AiSidebar'
-import type { AiApplyState, AiChatTurn, AiSelectedNode } from '../ai/AiSidebar'
+import type { AiApplyState, AiChatTurn, AiSelectedNode, AiSelectedSlot } from '../ai/AiSidebar'
+import type { AiPendingAttachment } from '../ai/attachments'
 import {
   isScreenProposalStale, screenBaselineSignature, STALE_SCREEN_PROPOSAL, STALE_TAGS_PROPOSAL, tagsProposalIfMatch,
 } from '../ai/proposalBaseline'
@@ -147,7 +148,29 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const [aiConfigLoading, setAiConfigLoading] = useState(false)
   const aiConfigRequest = useRef<AbortController | null>(null)
   const [rightPanel, setRightPanel] = useState<EditorRightPanel>('props')
+  /**
+   * 拾取元素：仅编辑态、AI 可用时提供。开启后右栏自动切到 AI 页，
+   * 画布单击选择节点作为提问目标；选择本身不写盘、不发消息。
+   * 关闭时不亦步亦趋地清掉目标节点，方便继续提问。
+   */
+  const [picking, setPicking] = useState(false)
   const [aiTurns, setAiTurns] = useState<readonly AiChatTurn[]>([])
+  /**
+   * 编辑态 AI 未发送草稿：连同所属画面记录，只属于「当前编辑会话 + 当前画面」。
+   * 「属性 | AI 助手」页签切换会卸载 AI 面板，草稿因此留在壳层；退出编辑、切画面或换账号后按作用域失效。
+   */
+  const [aiDraftState, setAiDraftState] = useState<{ scope: string | null; text: string }>({
+    scope: null, text: '',
+  })
+  /**
+   * 未发送的附件与本次对话的临时模型选择：同样只属于「当前编辑会话 + 当前画面」。
+   * 编辑面板与运行抽屉使用不同作用域前缀，互不携带；切属性页不卸载壳层状态。
+   */
+  const [aiComposerState, setAiComposerState] = useState<{
+    scope: string | null
+    attachments: readonly AiPendingAttachment[]
+    model: string | null
+  }>({ scope: null, attachments: [], model: null })
   const [aiApplyStates, setAiApplyStates] = useState<Readonly<Record<string, AiApplyState>>>({})
   /**
    * 待应用画面提案：运行态点击「应用到画布」时先切编辑态，等画布进入编辑态
@@ -205,6 +228,29 @@ function AppShell({ params }: { params: AppUrlParams }) {
    */
   const aiAvailable = !embedOrReadonly && devMode && hasEditRole(auth)
   const aiVisible = editing ? rightPanel === 'ai' : aiOpen
+  /**
+   * 未发送草稿的作用域：离开编辑、切画面后立刻不成立，旧文字不会在新上下文闪现。
+   * 只有同一画面、同一编辑会话内的页签往返才原样恢复。
+   */
+  const aiDraftScope = editing ? screen?.id ?? '' : null
+  const aiDraft = aiDraftScope !== null && aiDraftState.scope === aiDraftScope ? aiDraftState.text : ''
+  const setAiDraft = useCallback((text: string) => {
+    setAiDraftState({ scope: aiDraftScope, text })
+  }, [aiDraftScope])
+  /** 编辑面板与运行抽屉互为隔离作用域；同一个画面内切属性页保持原附件与临时模型。 */
+  const aiComposerScope = `${editing ? 'edit' : 'run'}:${screen?.id ?? ''}`
+  const aiAttachments = aiComposerState.scope === aiComposerScope ? aiComposerState.attachments : []
+  const aiSelectedModel = aiComposerState.scope === aiComposerScope ? aiComposerState.model : null
+  const setAiAttachments = useCallback((next: readonly AiPendingAttachment[]) => {
+    setAiComposerState((current) => current.scope === aiComposerScope
+      ? { ...current, attachments: next }
+      : { scope: aiComposerScope, attachments: next, model: null })
+  }, [aiComposerScope])
+  const setAiSelectedModel = useCallback((next: string | null) => {
+    setAiComposerState((current) => current.scope === aiComposerScope
+      ? { ...current, model: next }
+      : { scope: aiComposerScope, attachments: [], model: next })
+  }, [aiComposerScope])
 
   const theme: BuiltInThemeId =
     themeChoice ??
@@ -459,6 +505,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     canvasDirtyRef.current = next.dirty
     setEditorState(next)
     setDraft(snapshot)
+    if (next.selectedLabelKey) setRightPanel('props')
   }, [])
 
   const refreshDraft = useCallback(() => {
@@ -498,6 +545,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setRightPanel('props')
     setAiTurns([])
     setAiApplyStates({})
+    setAiDraftState({ scope: null, text: '' })
+    setAiComposerState({ scope: null, attachments: [], model: null })
+    setPicking(false)
+    // 登出/换用户后旧节点不再是“当前目标”，同时撤掉画布上的选中框。
+    canvas.current?.clearSelection()
     pendingScreenApply.current = null
   }, [closeAiSettings])
 
@@ -515,6 +567,20 @@ function AppShell({ params }: { params: AppUrlParams }) {
       }
     })
   }, [aiAvailable, closeAiForSession])
+
+  // 作用域变化（退出/重进编辑、切画面）后清掉内存里的旧文字，避免回到同一画面时旧草稿复活。
+  useEffect(() => {
+    setAiDraftState((current) => current.scope === aiDraftScope && current.text === ''
+      ? current
+      : { scope: aiDraftScope, text: '' })
+  }, [aiDraftScope])
+
+  // 附件与临时模型选择同样随作用域清空；页签切换不改变作用域，所以内容保持。
+  useEffect(() => {
+    setAiComposerState((current) => current.scope === aiComposerScope
+      ? current
+      : { scope: aiComposerScope, attachments: [], model: null })
+  }, [aiComposerScope])
 
   // When settings are open they own the config read and can cancel it on close.
   useLayoutEffect(() => {
@@ -544,7 +610,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setAiSettingsOpen(true)
   }, [aiSessionSignal])
   const acceptAiConfig = useCallback((view: AiConfigView) => {
-    if (!aiSessionSignal.aborted && hasEditRole(authStore.getState()) && !loggingOutRef.current) setAiConfig(view)
+    if (!aiSessionSignal.aborted && hasEditRole(authStore.getState()) && !loggingOutRef.current) {
+      setAiConfig(view)
+      // 配置更新后，本次对话的临时模型选择与旧列表失效；未发送附件不受影响。
+      setAiComposerState((current) => current.model === null ? current : { ...current, model: null })
+    }
   }, [aiSessionSignal])
 
   const toggleAi = useCallback(() => {
@@ -555,6 +625,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     if (editing) {
       // 编辑态：TopBar 按钮在「属性 | AI 助手」Tab 间切换，右侧栏位宽度随之变化。
       // 此处不动 `aiOpen`（那是运行态抽屉的开关），避免退出编辑后抽屉突然弹出。
+      canvas.current?.clearLabelSelection?.()
       setRightPanel((panel) => panel === 'ai' ? 'props' : 'ai')
       return
     }
@@ -687,6 +758,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const switchScreen = useCallback(async (screenId: string) => {
     if (saving || screenId === session.activeScreenId) return
     const run = async () => {
+      canvas.current?.clearLabelSelection?.()
       const ok = await session.switchScreen(screenId)
       if (!ok) {
         notify('画面切换失败，请检查服务端连接。', 'error')
@@ -738,9 +810,66 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setDraft(canvas.current?.exportScreen() ?? screen ?? null)
   }, [canEdit, editing, guardDirty, notify, resetEditor, saving, screen, session])
 
+  const pickable = editing && aiAvailable
+
+  // 退出编辑、权限收紧或画面变化时结束拾取；目标节点仍保留，供下一次提问。
+  useEffect(() => {
+    if (!pickable) setPicking(false)
+  }, [pickable])
+
+  useEffect(() => {
+    setPicking(false)
+  }, [screen?.id])
+
+  // 切到属性检查器即结束拾取，不把画布留在不可见的拾取态。
+  useEffect(() => {
+    if (picking && rightPanel !== 'ai') setPicking(false)
+  }, [picking, rightPanel])
+
+  useEffect(() => {
+    if (!picking) return undefined
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      // 弹窗（设置、确认等）优先消费 Esc；拾取只处理没有弹窗的场景。
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
+      event.preventDefault()
+      setPicking(false)
+    }
+    const options = { capture: true }
+    window.addEventListener('keydown', onKey, options)
+    return () => window.removeEventListener('keydown', onKey, options)
+  }, [picking])
+
+  const togglePicking = useCallback(() => {
+    if (!pickable) {
+      notify('请进入编辑画面并打开 AI 助手，再选择控件。', 'warn')
+      return
+    }
+    if (picking) {
+      setPicking(false)
+      return
+    }
+    canvas.current?.clearLabelSelection?.()
+    setRightPanel('ai')
+    setPicking(true)
+  }, [notify, pickable, picking])
+
+  /** 切到属性检查器立即结束拾取，不依赖下一帧的 prop 传递。 */
+  const changeRightPanel = useCallback((panel: EditorRightPanel) => {
+    if (panel !== 'ai') setPicking(false)
+    else canvas.current?.clearLabelSelection?.()
+    setRightPanel(panel)
+  }, [])
+
+  const removePickedTarget = useCallback(() => {
+    // 移除目标同时清掉画布选择，避免侧栏已无上下文但仍以旧标识发送。
+    canvas.current?.clearSelection()
+  }, [])
+
   const performSave = useCallback(async (force: boolean) => {
     if (!screen || canvasBaseline.current !== screen || !editing || !hasEditRole(authStore.getState())) return
     const handle = canvas.current
+    if (handle?.flushLabelEditor?.() === false) return
     const exported = handle?.exportScreen() ?? screen
     const anchor = session.beginSave(editSeqRef.current)
     if (!anchor) return
@@ -789,23 +918,25 @@ function AppShell({ params }: { params: AppUrlParams }) {
   useEffect(() => {
     if (!editing) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return
+      if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return
       const key = event.key.toLowerCase()
       if (key !== 's' && key !== 'z' && key !== 'y') return
       if (confirmRequest || document.querySelector('[role="dialog"][aria-modal="true"]')) return
       if (key === 's') {
         event.preventDefault()
-        save()
+        if (!event.isComposing && event.keyCode !== 229) save()
         return
       }
+      if (event.isComposing || event.keyCode === 229) return
       const target = event.target as HTMLElement | null
       if (target?.isContentEditable || target?.closest?.('input, textarea, select, [role="textbox"]')) return
       event.preventDefault()
       if (key === 'y' || event.shiftKey) canvas.current?.redo()
       else canvas.current?.undo()
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    const options = { capture: true }
+    window.addEventListener('keydown', onKey, options)
+    return () => window.removeEventListener('keydown', onKey, options)
   }, [confirmRequest, editing, save])
 
   const addWidget = useCallback((widgetId: string, clientPoint?: Point) => {
@@ -1002,12 +1133,22 @@ function AppShell({ params }: { params: AppUrlParams }) {
     if (!editing || !selectedNode) return null
     const label = typeof selectedNode.props.label === 'string' ? selectedNode.props.label.trim() : ''
     const text = typeof selectedNode.props.text === 'string' ? selectedNode.props.text.trim() : ''
+    const slots: AiSelectedSlot[] = selectedNode.tagBindings
+      ? Object.entries(selectedNode.tagBindings).map(([slot, tagId]) => ({
+        slot, label: selectedManifest?.tagSlots?.[slot]?.label || slot, tagId: tagId || null,
+      }))
+      : []
     return {
       id: selectedNode.id,
       name: label || text || selectedManifest?.name || selectedNode.widgetId,
       widgetName: selectedManifest?.name ?? null,
+      screenId: screen?.id ?? null,
+      widgetId: selectedNode.widgetId,
+      label: label || text || null,
+      locked: selectedNode.locked === true,
+      slots,
     }
-  }, [editing, selectedManifest, selectedNode])
+  }, [editing, screen?.id, selectedManifest, selectedNode])
   const errorCount = diagnostics.report?.errorCount ?? null
   const currentAiBaseline = useMemo(() => {
     if (!aiAvailable || !aiVisible || !screen) return null
@@ -1055,6 +1196,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       onDraftMutation={markCanvasMutation}
       onHistoryMetaChange={restoreHistoryMeta}
       onEditorStateChange={handleEditorState}
+      picking={picking && pickable}
     />
   )
 
@@ -1106,12 +1248,19 @@ function AppShell({ params }: { params: AppUrlParams }) {
         tagsEtag={session.tagsEtag}
         turns={aiTurns}
         setTurns={setAiTurns}
+        draft={editing ? aiDraft : undefined}
+        onDraftChange={editing ? setAiDraft : undefined}
+        attachments={aiAttachments}
+        onAttachmentsChange={setAiAttachments}
+        selectedModel={aiSelectedModel}
+        onSelectedModelChange={setAiSelectedModel}
         applyStates={aiApplyStates}
         onClose={editing ? undefined : () => setAiOpen(false)}
         onOpenSettings={openAiSettings}
         onApplyScreen={applyScreenProposal}
         onApplyTags={(proposal, key) => { void applyTagsProposal(proposal, key) }}
         onNotify={notify}
+        onRemoveSelected={editing ? removePickedTarget : undefined}
         disabled={!aiAvailable}
         settingsOpen={aiSettingsOpen}
       />
@@ -1192,7 +1341,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
               canvasHost={canvasHost}
               aiAvailable={aiAvailable}
               rightPanel={rightPanel}
-              onRightPanelChange={setRightPanel}
+              onRightPanelChange={changeRightPanel}
+              pickAvailable={aiAvailable}
+              picking={picking && pickable}
+              onTogglePick={togglePicking}
+              onClearLabelSelection={() => canvas.current?.clearLabelSelection?.()}
               aiPanel={aiPanel}
               onAddWidget={addWidget}
               onDropWidget={(widgetId, client) => addWidget(widgetId, client)}

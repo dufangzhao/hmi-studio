@@ -60,7 +60,7 @@ export function TagBindingPanel({ node, manifest, tags, onBind, onNotify }: TagB
         </label>
       ) : null}
       {rows.length === 0 && patterns.length === 0
-        ? <p className="hmi-muted">该控件没有 Tag 槽位。</p>
+        ? <p className="hmi-muted">这个控件无需绑定信号。</p>
         : null}
       {rows.map(({ slotKey, slot, required }) => (
         <SlotRow
@@ -80,7 +80,7 @@ export function TagBindingPanel({ node, manifest, tags, onBind, onNotify }: TagB
       {patterns.length > 0
         ? (
           <p className="hmi-form__hint">
-            动态槽位：{patterns.join(' / ')}
+            可扩展的信号名称格式为 {patterns.join(' / ')}
             {dynamicKeys.length === 0 ? '（当前未绑定）' : ''}
           </p>
         )

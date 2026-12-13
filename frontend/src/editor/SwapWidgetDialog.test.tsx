@@ -38,8 +38,8 @@ it('previews the concrete bindings and incident edges from the current editor dr
 
   const markup = renderToStaticMarkup(<SwapWidgetPreview {...{ node, current, target, tagsMap, edges }} />)
   expect(markup).toContain('<dt>保留的绑定</dt><dd><div>status → breaker.status</div></dd>')
-  expect(markup).toContain('value → breaker.value（目标槽位不支持 bool）')
-  expect(markup).toContain('removed → breaker.removed（目标控件无此槽位）')
+  expect(markup).toContain('value → breaker.value（新控件的这项信号不支持 bool 类型）')
+  expect(markup).toContain('removed → breaker.removed（新控件没有对应的信号）')
   expect(markup).toContain('保留 1 条 · 断开 1 条')
   expect(markup).toContain('3 条替换警告')
   expect(markup).toContain('已移除连线 dropped，替换后的控件缺少对应端口')

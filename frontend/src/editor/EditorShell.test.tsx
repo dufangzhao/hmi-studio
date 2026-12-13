@@ -1,10 +1,57 @@
 import { readFileSync } from 'node:fs'
+import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { ScreenOverlays } from '../app/banners'
 import { EditorShell } from './EditorShell'
 
 const appCss = readFileSync(new URL('../app/app.css', import.meta.url), 'utf8')
+
+const noop = () => {}
+type ShellProps = Partial<ComponentProps<typeof EditorShell>>
+
+function shell(over: ShellProps = {}) {
+  return renderToStaticMarkup(
+    <EditorShell
+      screen={{ schemaVersion: '1.0', id: 'main', title: '画面', revision: 1, nodes: [], edges: [],
+        canvas: { width: 1000, height: 800, gridSize: 10, backgroundToken: '--hmi-bg-canvas' } }}
+      revision={1} edges={[]} tags={[]} tagsMap={new Map()}
+      editorState={{ selectedNodeId: null, selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false }}
+      selectedNode={null} selectedEdge={null} selectedManifest={null} meta={{}}
+      saving={false} errorCount={0} zoomLabel="100%" gridVisible snapEnabled
+      canvasHost={{ current: null }}
+      onAddWidget={noop} onDropWidget={noop} onSave={noop} onUndo={noop} onRedo={noop}
+      onToggleGrid={noop} onToggleSnap={noop} onZoomIn={noop} onZoomOut={noop} onZoomToFit={noop}
+      onInsertText={noop} onDeleteSelected={noop} onOpenDiagnostics={noop} onUpdateNode={noop} onUpdateEdge={noop}
+      onBindTag={noop} onSwapWidget={() => undefined} onMetaChange={noop} onNotify={noop}
+      {...over}
+    >
+      <div className="test-canvas" />
+    </EditorShell>,
+  )
+}
+
+it('offers the pick toggle only when AI authoring is available', () => {
+  expect(shell()).not.toContain('选择控件')
+
+  const idle = shell({ aiAvailable: true, pickAvailable: true })
+  expect(idle).toContain('aria-label="选择控件"')
+  expect(idle).toContain('aria-pressed="false"')
+  expect(idle).toContain('选择控件')
+
+  const active = shell({ aiAvailable: true, pickAvailable: true, picking: true })
+  expect(active).toContain('aria-pressed="true"')
+  expect(active).toContain('class="hmi-btn hmi-btn--ghost hmi-btn--pick"')
+  expect(active).toContain('data-active="true"')
+})
+
+it('disables deleting the device while a label is selected', () => {
+  const owner = { selectedNodeId: 'device', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false }
+  expect(shell({ editorState: owner })).not.toMatch(/disabled="" title="删除选中节点或连线/)
+  const label = shell({ editorState: { ...owner, selectedLabelKey: 'overlay:2' } })
+  expect(label).toMatch(/disabled="" title="删除选中节点或连线/)
+  expect(label).toContain('标签已选中')
+})
 
 it('exposes the editor layout variables used by the compact shell and the AI panel', () => {
   expect(appCss).toContain('--hmi-editor-left: 248px')

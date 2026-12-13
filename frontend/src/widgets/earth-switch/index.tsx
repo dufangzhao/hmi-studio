@@ -1,5 +1,6 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { bodyFill, readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -29,7 +30,7 @@ function statusFeedback(bound: boolean, value: TagRuntimeValue | undefined): Sta
  * 只有可靠布尔 `true` 画合位、可靠布尔 `false` 画分位；未绑定、运行值缺失、
  * 坏质量、`null` 或非布尔值一律画琥珀虚线并标注 `?`，与求解器判未知保持一致。
  */
-export default function EarthSwitch({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function EarthSwitch({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const showLabel = booleanValue(props, 'showLabel', true)
   const position = oneOf(props, 'labelPosition', labelPositions, 'top')
@@ -67,6 +68,7 @@ export default function EarthSwitch({ props, values, topology, width, height }: 
   return (
     <div
       className="hmi-widget hmi-earth-switch"
+      data-edit={mode === 'edit' ? 'true' : undefined}
       data-state={closed === undefined ? 'unknown' : closed ? 'closed' : 'open'}
       data-feedback={feedback}
       data-port-top={topState}
@@ -123,7 +125,12 @@ export default function EarthSwitch({ props, values, topology, width, height }: 
         className="hmi-symbol-badge"
         data-tone={closed === undefined ? 'unknown' : closed ? 'accent' : 'neutral'}
       >{statusText}</span>
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import type { CanvasEditorState } from '../canvas/HmiCanvas'
 import {
-  IconFit, IconGrid, IconRedo, IconSave, IconText, IconTrash, IconUndo, IconWarning, IconZoomIn,
-  IconZoomOut,
+  IconFit, IconGrid, IconPick, IconRedo, IconSave, IconText, IconTrash, IconUndo, IconWarning,
+  IconZoomIn, IconZoomOut,
 } from '../app/icons'
 
 export interface EditorToolbarProps {
@@ -23,12 +23,16 @@ export interface EditorToolbarProps {
   onInsertText: () => void
   onDeleteSelected: () => void
   onOpenDiagnostics: () => void
+  /** 仅 dev + 工程师/管理员 + AI 可用时提供拾取开关；不满足时整组不渲染。 */
+  pickAvailable?: boolean
+  picking?: boolean
+  onTogglePick?: () => void
 }
 
 export function EditorToolbar(props: EditorToolbarProps) {
   const { state } = props
-  const selection = state.selectedNodeId
-    ? `节点 ${state.selectedNodeId}`
+  const selection = state.selectedLabelKey ? '标签已选中' : state.selectedNodeId
+    ? `控件 ${state.selectedNodeId}`
     : state.selectedEdgeId ? `连线 ${state.selectedEdgeId}` : '未选中'
 
   return (
@@ -45,6 +49,26 @@ export function EditorToolbar(props: EditorToolbarProps) {
         {state.dirty ? <span className="hmi-dirty-dot" aria-label="有未保存修改" /> : null}
       </button>
       <span className="hmi-badge tabular-nums" title="当前画面 revision">rev {props.revision}</span>
+
+      {props.pickAvailable
+        ? (
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--ghost hmi-btn--pick"
+            data-active={props.picking ? 'true' : undefined}
+            aria-pressed={props.picking === true}
+            aria-label="选择控件"
+            title={props.picking
+              ? '再次点击或按 Esc 结束选择'
+              : '从画布上选择要向 AI 提问的控件'}
+            onClick={props.onTogglePick}
+          >
+            <IconPick size={14} />
+            <span>选择控件</span>
+            {props.picking ? <span className="hmi-btn__live" aria-hidden="true" /> : null}
+          </button>
+        )
+        : null}
 
       <span className="hmi-toolbar__sep" aria-hidden="true" />
 
@@ -116,7 +140,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
       <button
         type="button"
         className="hmi-btn hmi-btn--ghost"
-        disabled={!state.selectedNodeId && !state.selectedEdgeId}
+        disabled={props.picking || !!state.selectedLabelKey || (!state.selectedNodeId && !state.selectedEdgeId)}
         onClick={props.onDeleteSelected}
         title="删除选中节点或连线（Delete）"
       >

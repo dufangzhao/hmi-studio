@@ -1,5 +1,6 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -14,7 +15,7 @@ const labelPositions = ['top', 'left', 'right', 'bottom'] as const
  * 琥珀虚线 `?`，并停止旋转。发电机默认按 `terminal` 参与拓扑，不无条件当作电源根节点，
  * 避免脱网或断线时把母线误着色为带电。
  */
-export default function Generator({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function Generator({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const rating = text(props, 'rating')
   const spin = booleanValue(props, 'spin', true)
@@ -53,7 +54,13 @@ export default function Generator({ props, values, topology, width, height }: Wi
   const bottomLeadStart = cy + (74 - UNIT / 2) * scale
 
   return (
-    <div className="hmi-widget hmi-generator" data-state={state} data-spin={spinning} {...styleData(style)}>
+    <div
+      className="hmi-widget hmi-generator"
+      data-state={state}
+      data-spin={spinning}
+      data-edit={mode === 'edit' ? 'true' : undefined}
+      {...styleData(style)}
+    >
       <svg
         className="hmi-generator-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
         role="img" aria-label={`${label || '发电机'} ${badge.text}`.trim()}
@@ -96,7 +103,12 @@ export default function Generator({ props, values, topology, width, height }: Wi
 
       <span className="hmi-symbol-badge" data-tone={badge.tone}>{badge.text}</span>
       {rating && <span className="hmi-symbol-caption">{rating}</span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

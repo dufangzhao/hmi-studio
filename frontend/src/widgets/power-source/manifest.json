@@ -23,6 +23,9 @@
     "sourceWhen": { "whenSlot": "active", "equals": true }
   },
   "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-radius-sm",
     "--hmi-energized",
     "--hmi-deenergized",
     "--hmi-unknown",

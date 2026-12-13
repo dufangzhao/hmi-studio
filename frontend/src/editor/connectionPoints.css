@@ -1,0 +1,338 @@
+/* 设备图「连接点」分区：只作用于 .hmi-cp，颜色全部来自 --hmi-* 主题 Token。 */
+
+.hmi-cp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-cp__hint {
+  margin: 0;
+  color: var(--hmi-text-muted);
+  font: 400 10.5px/16px var(--hmi-font-sans);
+}
+
+.hmi-cp__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-muted);
+  font: 400 10.5px/15px var(--hmi-font-sans);
+}
+
+.hmi-cp__notice > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.hmi-cp__notice[data-tone='locked'] {
+  color: var(--hmi-text-muted);
+}
+
+.hmi-cp__notice[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 7%, var(--hmi-surface));
+  color: var(--hmi-text-primary);
+}
+
+/* ---------- 设备轮廓预览 ---------- */
+
+.hmi-cp__preview {
+  padding: 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-bg-canvas);
+}
+
+.hmi-cp__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 26px;
+}
+
+.hmi-cp__frame {
+  position: relative;
+  flex: none;
+  border: 1.5px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--hmi-accent) 4%, transparent);
+}
+
+.hmi-cp__frame::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border: 1px dashed color-mix(in srgb, var(--hmi-border-strong) 80%, transparent);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.hmi-cp__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  color: var(--hmi-text-muted);
+  font: 500 10px/14px var(--hmi-font-sans);
+  text-align: center;
+}
+
+.hmi-cp__dot {
+  position: absolute;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  max-width: 48px;
+  height: 20px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: 1px dashed var(--hmi-text-muted);
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface-elevated);
+  box-shadow: var(--hmi-shadow-sm);
+  color: var(--hmi-text-muted);
+  font: 600 9px/1 var(--hmi-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.hmi-cp__dot[data-connected='true'] {
+  border-style: solid;
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-cp__dot[data-active='true'] {
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring), var(--hmi-shadow-sm);
+}
+
+.hmi-cp__legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 2px;
+  color: var(--hmi-text-muted);
+  font: 400 10px/14px var(--hmi-font-sans);
+}
+
+.hmi-cp__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hmi-cp__legend-swatch {
+  width: 8px;
+  height: 8px;
+  border: 1px dashed var(--hmi-text-muted);
+  border-radius: 50%;
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-cp__legend-item[data-connected='true'] .hmi-cp__legend-swatch {
+  border-style: solid;
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent);
+}
+
+/* ---------- 点位列表 ---------- */
+
+.hmi-cp__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hmi-cp__row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-cp__row[data-connected='true'] {
+  box-shadow: inset 2px 0 0 var(--hmi-accent);
+}
+
+.hmi-cp__row[data-active='true'] {
+  border-color: var(--hmi-accent);
+}
+
+.hmi-cp__row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hmi-cp__badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  max-width: 54px;
+  height: 20px;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-muted);
+  font: 600 10px/1 var(--hmi-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-cp__row[data-connected='true'] .hmi-cp__badge {
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-cp__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--hmi-text-muted);
+  font: 400 10px/14px var(--hmi-font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-cp__status::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: 50%;
+  background: var(--hmi-surface);
+}
+
+.hmi-cp__status[data-connected='true'] {
+  color: var(--hmi-text-primary);
+}
+
+.hmi-cp__status[data-connected='true']::before {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent);
+}
+
+.hmi-cp__row-pos {
+  flex: none;
+  margin-left: auto;
+  color: var(--hmi-text-muted);
+  font: 500 9.5px/1 var(--hmi-font-mono);
+  white-space: nowrap;
+}
+
+.hmi-cp__controls {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 26px;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 高于通用 .hmi-input / .hmi-btn 的同等特异性，保证 26px 紧凑行高不被压回 30px。 */
+.hmi-cp .hmi-cp__side {
+  width: 100%;
+  height: 26px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+
+.hmi-cp__offset-wrap {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hmi-cp .hmi-cp__offset {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 5px;
+  font-size: 11px;
+  text-align: right;
+}
+
+.hmi-cp__percent {
+  flex: none;
+  color: var(--hmi-text-muted);
+  font: 500 10px/1 var(--hmi-font-sans);
+}
+
+.hmi-cp__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--hmi-border);
+  border-radius: 50%;
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  cursor: pointer;
+}
+
+.hmi-cp__remove:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 55%, var(--hmi-border));
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-cp__remove[aria-disabled='true'] {
+  border-style: dashed;
+  color: var(--hmi-text-muted);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.hmi-cp__remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.hmi-cp__remove:focus-visible,
+.hmi-cp .hmi-cp__add .hmi-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
+}
+
+.hmi-cp__error {
+  margin: 0;
+  color: var(--hmi-alarm-high);
+  font: 400 10.5px/15px var(--hmi-font-sans);
+}
+
+/* ---------- 添加 ---------- */
+
+.hmi-cp__add {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-cp .hmi-cp__add .hmi-btn {
+  justify-content: center;
+  height: 30px;
+}

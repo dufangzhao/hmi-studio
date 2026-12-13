@@ -85,6 +85,8 @@ export interface WidgetRenderProps extends Size {
   props: Record<string, unknown>
   values: Record<string, TagRuntimeValue | undefined>
   topology: NodeTopologyState
+  /** 编辑时是已启用的点，运行时是实际接有连线的点。 */
+  visiblePorts?: readonly WidgetPort[]
   selected: boolean
   onOpenFaceplate: (faceplateId: string, nodeId: string) => void
 }

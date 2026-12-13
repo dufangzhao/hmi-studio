@@ -35,6 +35,7 @@ export default function TextLabel({ props, mode }: WidgetRenderProps) {
       className="hmi-text-label"
       data-variant={legacyVariant}
       data-edit={mode === 'edit'}
+      data-label-key="text"
       data-icon-state={icon.kind === 'invalid' ? 'invalid' : icon.kind === 'empty' ? undefined : icon.kind}
       {...styleData(style, ['variant'])}
       style={{

@@ -1,6 +1,7 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { isQualityReliable } from '../../core/quality'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -16,7 +17,7 @@ const labelPositions = ['top', 'left', 'right', 'bottom'] as const
  * 并标注 `?`。`count` 仅作动作次数显示，质量不可信时显示 `--`，不推断次数。
  * 避雷器是并联到地的泄放支路，拓扑按 `terminal` 处理，不串入主回路导通。
  */
-export default function SurgeArrester({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function SurgeArrester({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const model = text(props, 'model')
   const showCount = booleanValue(props, 'showCount', true)
@@ -55,6 +56,7 @@ export default function SurgeArrester({ props, values, topology, width, height }
   return (
     <div
       className="hmi-widget hmi-surge-arrester"
+      data-edit={mode === 'edit' ? 'true' : undefined}
       data-state={reliable ? (energized ? 'energized' : 'deenergized') : 'unknown'}
       {...styleData(style)}
     >
@@ -110,7 +112,12 @@ export default function SurgeArrester({ props, values, topology, width, height }
         title={countReliable ? `动作 ${countText}` : '动作计数未知'}
       >{countText}</span>}
       {model && <span className="hmi-symbol-caption">{model}</span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

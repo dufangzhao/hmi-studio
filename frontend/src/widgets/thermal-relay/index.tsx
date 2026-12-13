@@ -1,5 +1,6 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, text } from '../_shared/props'
 import '../_shared/widgets.css'
 
@@ -13,7 +14,7 @@ const UNIT = 64
  * 符号本体按 `min(width,height)` 等比缩放并居中，上下引线独立画到外框边缘，
  * 非正方形尺寸下端口仍然对齐，不会把斜杠符号拉扁。
  */
-export default function ThermalRelay({ props, values, topology, width, height }: WidgetRenderProps) {
+export default function ThermalRelay({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const showLabel = booleanValue(props, 'showLabel', true)
   const tripped = values.tripped
@@ -36,7 +37,11 @@ export default function ThermalRelay({ props, values, topology, width, height }:
   const bottomLeadStart = cy + (42 - UNIT / 2) * scale
 
   return (
-    <div className="hmi-widget hmi-thermal-relay" data-tripped={active}>
+    <div
+      className="hmi-widget hmi-thermal-relay"
+      data-tripped={active}
+      data-edit={mode === 'edit' ? 'true' : undefined}
+    >
       <svg
         className="hmi-thermal-relay-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
         role="img" aria-label={`${label || '热继电器'} ${statusText}`.trim()}
@@ -72,7 +77,12 @@ export default function ThermalRelay({ props, values, topology, width, height }:
       </svg>
 
       {active && <span className="hmi-thermal-badge">动作</span>}
-      {showLabel && label && <span className="hmi-symbol-label" data-position="bottom">{label}</span>}
+      {showLabel && label && <span
+        className="hmi-symbol-label"
+        data-position="bottom"
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
     </div>
   )
 }

@@ -509,6 +509,7 @@
 | subtitle | 副标题 | string | "" | — |
 | topologyRole | 拓扑角色 | enum | "terminal" | none, conductor, terminal |
 | enabledPorts | 启用电气端口 | array | ["top","bottom"] | — |
+| connectionPoints | 连接点（id、side、offset） | array | — | — |
 | overlays | 叠加层 | array | [] | — |
 
 ### 点位绑定
@@ -1032,7 +1033,7 @@
 - 默认尺寸 64 × 48 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
-- 主题 Token --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-text-primary, --hmi-font-sans, --hmi-font-mono
+- 主题 Token --hmi-surface, --hmi-border, --hmi-radius-sm, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-text-primary, --hmi-font-sans, --hmi-font-mono
 - 动态端口 无
 
 ### 样式能力
@@ -1209,6 +1210,7 @@
 | src3 | 状态 3 图片 | asset | "" | — |
 | label | 设备名称 | string | "变频器" | — |
 | subtitle | 副标题 | string | "" | — |
+| connectionPoints | 连接点（id、side、offset） | array | — | — |
 | spin | 运行旋转 | boolean | false | — |
 | spinSpeed | 旋转基准系数 | number | 1.2 | — |
 | fallbackText | 缺图占位 | string | "设备图缺失" | — |

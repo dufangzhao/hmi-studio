@@ -1,5 +1,6 @@
 import { createElement } from 'react'
 import type { ComponentType } from 'react'
+import { parseConnectionPoints, supportsConnectionPoints } from './connectionPoints'
 import type {
   FaceplateProps, ScreenEdge, ScreenNode, WidgetManifest, WidgetPort, WidgetRenderProps, WidgetSlot,
 } from '../contracts'
@@ -66,6 +67,9 @@ export function widgetDefaults(manifest: WidgetManifest): Record<string, unknown
 export function resolveBusbarPorts(
   node: ScreenNode, manifest: WidgetManifest, edges: readonly ScreenEdge[],
 ): WidgetPort[] {
+  if (supportsConnectionPoints(manifest.id) && Object.hasOwn(node.props, 'connectionPoints')) {
+    return parseConnectionPoints(node.props.connectionPoints) ?? []
+  }
   const props = { ...widgetDefaults(manifest), ...node.props }
   const enabled = props.enabledPorts
   const ports = Array.isArray(enabled)

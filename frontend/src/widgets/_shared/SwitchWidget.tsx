@@ -1,6 +1,7 @@
 import type { WidgetRenderProps } from '../../contracts'
 import { isInterlockActive } from '../../core/quality'
 import { isUnreliable } from './electrical'
+import { labelStyle } from './labelStyle'
 import { booleanValue, oneOf, text } from './props'
 import { SwitchSymbol } from './SwitchSymbol'
 import type { SwitchContact } from './SwitchSymbol'
@@ -35,7 +36,11 @@ export function SwitchWidget({ contact, props, values, topology, mode }: SwitchW
     : status?.value === true
 
   return (
-    <div className="hmi-widget hmi-switch" data-run={mode === 'run'}>
+    <div
+      className="hmi-widget hmi-switch"
+      data-run={mode === 'run'}
+      data-edit={mode === 'edit' ? 'true' : undefined}
+    >
       <SwitchSymbol
         contact={contact}
         closed={closed}
@@ -44,7 +49,12 @@ export function SwitchWidget({ contact, props, values, topology, mode }: SwitchW
         nodeState={topology.state}
         run={mode === 'run'}
       />
-      {showLabel && label && <span className="hmi-switch-label" data-position={position}>{label}</span>}
+      {showLabel && label && <span
+        className="hmi-switch-label"
+        data-position={position}
+        data-label-key="label"
+        style={labelStyle(props, 'label')}
+      >{label}</span>}
       {interlock && <span className="hmi-interlock-badge" title={interlockText}>
         <svg width={10} height={10} viewBox="0 0 10 10" aria-hidden="true" focusable="false">
           <circle cx={5} cy={5} r={4} fill="none" stroke="currentColor" strokeWidth={1.5} />

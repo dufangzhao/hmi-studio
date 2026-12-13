@@ -1,6 +1,7 @@
 import { ScreenConflictError } from '../contracts'
 import type {
   AckAllResponse, AiChatRequest, AiChatResponse, AiConfigUpdate, AiConfigView, AiConnectionResult,
+  AiModelsRequest, AiModelsResponse,
   AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
   CommandWriteResponse, CreateUserRequest, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
   LoginResponse, ProjectResponse, ScreenConflict, ScreenJson, ScreenVersion, SimulatorDriftResponse,
@@ -306,6 +307,16 @@ export async function saveAiConfig(update: AiConfigUpdate, signal?: AbortSignal)
 }
 
 /**
+ * 列出兼容接口可用的模型。
+ *
+ * 查询按需发起且**不写配置**：留空 `apiKey` 时后端对同一端点复用已保存密钥。
+ * 前端不接触服务商原始响应，失败统一由结构化状态码映射为中文提示。
+ */
+export async function listAiModels(request_: AiModelsRequest, signal?: AbortSignal): Promise<AiModelsResponse> {
+  return json(await request('/api/ai/models', { ...jsonBody('POST', request_), signal }))
+}
+
+/**
  * 连通性测试。
  *
  * 传 `update` 时以后端合并「已存配置 + 本次输入」的临时结果发起测试，**不落盘**；
@@ -332,5 +343,5 @@ export const apiClient = {
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
   getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags,
-  getAiConfig, saveAiConfig, testAiConnection, chatWithAi,
+  getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,
 }

@@ -28,8 +28,12 @@
   opacity: 1;
 }
 
-.hmi-switch-label {
-  position: absolute;
+/* 小标签统一样式：开关位号是既有视觉基准，电源名称与两类设备说明区
+ * 共用同一套主题表面底、1px 细边框、sm 圆角、11px/600 等宽、14px 行高
+ * 和横向 4px 留白。.hmi-info-tag 只补布局，不复制字号、颜色或边框。 */
+.hmi-switch-label,
+.hmi-info-tag {
+  box-sizing: border-box;
   margin: 0;
   padding: 0 4px;
   border: 1px solid var(--hmi-border);
@@ -42,6 +46,17 @@
   line-height: 14px;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.hmi-info-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-switch-label {
+  position: absolute;
 }
 
 .hmi-switch-label[data-position='top'] {
@@ -68,6 +83,21 @@
   transform: translateY(-50%);
 }
 
+.hmi-power-label-anchor {
+  position: absolute;
+  right: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  width: max-content;
+  pointer-events: none;
+}
+
+.hmi-power-label-anchor .hmi-power-source-label {
+  position: static;
+  transform: none;
+}
+
 /* 联锁徽标：禁止遮挡中心触头与上下端口锚点，且不拦截控件点击。 */
 .hmi-interlock-badge {
   position: absolute;
@@ -89,18 +119,22 @@
   pointer-events: none;
 }
 
+/* 电源名称复用开关位号的 left 位置与外观（见 .hmi-switch-label[data-position='left']）。
+ * 放在符号左侧中部，避开上方的开关位号；类名继续供 canvas.css 的
+ * tone/density/radius/ghost 宿主规则命中。 */
 .hmi-power-source-label {
-  position: absolute;
-  left: 50%;
-  top: -18px;
-  transform: translateX(-50%);
-  color: var(--hmi-text-primary);
-  font-family: var(--hmi-font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-  white-space: nowrap;
-  pointer-events: none;
+  max-width: none;
+}
+
+/* 单独编辑标签：只有编辑态、且节点未锁定时才让真实标签成为命中目标；
+ * 运行/嵌入/锁定仍不拦截指针。命中区就是标签自身，不新增覆盖其它控件的透明层。 */
+.hmi-widget-host:not([data-locked]) .hmi-widget[data-edit='true'] :is(
+  .hmi-switch-label,
+  .hmi-symbol-label,
+  .hmi-info-tag[data-label-key]
+),
+.hmi-widget-host:not([data-locked]) .hmi-equipment-image[data-edit='true'] .hmi-info-tag[data-label-key] {
+  pointer-events: auto;
 }
 
 .hmi-busbar {
@@ -244,19 +278,69 @@
   text-overflow: ellipsis;
 }
 
-.hmi-equipment-image {
+/* ---------- 设备图（实物图 / 多状态设备图） ----------
+ * 图像、读数与状态灯、名称与规格各占独立区域：媒体区只做等比 contain，
+ * 说明区只放文字与状态，两者不重叠。外框内四周保留 --hmi-equipment-gutter
+ * 作为接线距离，端口短引线只经过这段间距并落在可见外框上。 */
+
+.hmi-equipment-image,
+.hmi-state-equipment {
   position: relative;
   width: 100%;
   height: 100%;
+  /* 最外层保留四角的引线，图片和文字由内部外框裁切。 */
+  overflow: visible;
+  border-radius: var(--hmi-radius-md);
+}
+
+/* 外框不再裁切说明区：标签被手动拖出设备后仍可见、可再次命中。
+ * 媒体图仍由 .hmi-equipment-media 的 overflow: hidden 裁切，外框圆角由媒体区补回。 */
+.hmi-equipment-shell {
+  position: absolute;
+  inset: var(--hmi-equipment-gutter, 6px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--hmi-surface) 42%, transparent);
+}
+
+.hmi-equipment-image[data-layout='rail'] .hmi-equipment-shell,
+.hmi-state-equipment[data-layout='rail'] .hmi-equipment-shell {
+  flex-direction: row;
+}
+
+.hmi-equipment-media {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 30px;
   overflow: hidden;
+  padding: 1px;
 }
 
-.hmi-equipment-image[data-fault='true'] {
-  outline: 2px solid var(--hmi-alarm-high);
-  outline-offset: -2px;
+/* 外框放开裁切后，媒体图仍需贴合外框圆角；只圆朝向设备外沿的角。 */
+.hmi-equipment-image[data-layout='footer'] .hmi-equipment-media,
+.hmi-state-equipment[data-layout='footer'] .hmi-equipment-media {
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
-.hmi-equipment-image-media {
+.hmi-equipment-image[data-layout='rail'] .hmi-equipment-media,
+.hmi-state-equipment[data-layout='rail'] .hmi-equipment-media {
+  border-radius: inherit;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.hmi-equipment-media-image {
   display: block;
   width: 100%;
   height: 100%;
@@ -270,118 +354,180 @@
   gap: 4px;
   width: 100%;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
   border: 1.5px dashed var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
+  border-radius: var(--hmi-radius-sm);
   color: var(--hmi-text-muted);
   font-family: var(--hmi-font-sans);
-  font-size: 11px;
+  font-size: 10px;
+  line-height: 12px;
   text-align: center;
 }
 
+/* 说明区默认在底部；竖长图片自动切到右侧，避免说明条把设备图压得过小。
+ * 说明区本身不铺整条底色：名称、规格、读数和状态各是一个小标签，
+ * 由实际宽度决定换行，标签之间只留 2px 间距。 */
 .hmi-equipment-caption {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 3px 6px;
-  background: var(--hmi-surface-alpha);
-  border-top: 1px solid var(--hmi-border);
-  pointer-events: none;
-}
-
-.hmi-equipment-caption strong {
-  color: var(--hmi-text-primary);
-  font-family: var(--hmi-font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-}
-
-.hmi-equipment-caption span {
-  color: var(--hmi-text-muted);
-  font-family: var(--hmi-font-mono);
-  font-size: 10px;
-  line-height: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.hmi-equipment-fault {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  padding: 0 4px;
-  border: 1px solid var(--hmi-alarm-high);
-  border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-interlock-bg);
-  color: var(--hmi-alarm-high);
-  font-family: var(--hmi-font-sans);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
-  pointer-events: none;
-}
-
-.hmi-overlay {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 2px 3px;
+  background: transparent;
   pointer-events: none;
 }
 
-.hmi-overlay-led {
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--hmi-border);
-  border-radius: 50%;
+.hmi-equipment-image[data-layout='rail'] .hmi-equipment-caption,
+.hmi-state-equipment[data-layout='rail'] .hmi-equipment-caption {
+  flex: 0 0 clamp(56px, 34%, 84px);
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px;
 }
 
-.hmi-overlay-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  height: 20px;
-  padding: 0 6px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-alpha);
-  color: var(--hmi-text-primary);
-  font-family: var(--hmi-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  line-height: 18px;
-  white-space: nowrap;
+/* 让较长的规格与状态灯并排，保留图片高度。 */
+[data-layout='footer']:not([data-compact]) .hmi-equipment-caption > .hmi-equipment-subtitle {
+  letter-spacing: -0.4px;
 }
 
-.hmi-overlay-chip[data-quality='bad'],
-.hmi-overlay-chip[data-quality='uncertain'] {
+/* 说明区标签继承开关位号的完整小标签外观；这里只处理宽度与换行。 */
+.hmi-equipment-caption .hmi-info-tag {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 名称与规格是自由文本，空间不足时在标签内换行，绝不用省略号截断。 */
+.hmi-equipment-caption .hmi-equipment-name,
+.hmi-equipment-caption .hmi-equipment-subtitle {
+  flex: 0 1 auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hmi-equipment-image[data-layout='rail'] .hmi-equipment-caption .hmi-info-tag,
+.hmi-state-equipment[data-layout='rail'] .hmi-equipment-caption .hmi-info-tag {
+  flex: 0 0 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hmi-equipment-caption .hmi-equipment-chip[data-quality='bad'],
+.hmi-equipment-caption .hmi-equipment-chip[data-quality='uncertain'] {
   border-style: dashed;
   border-color: var(--hmi-unknown);
   color: var(--hmi-text-muted);
 }
 
-.hmi-overlay-chip em {
+.hmi-equipment-caption .hmi-equipment-chip em {
   color: var(--hmi-text-muted);
-  font-family: var(--hmi-font-sans);
+  font-family: var(--hmi-font-mono);
   font-style: normal;
-  font-size: 10px;
+  font-size: max(9px, 0.8em);
+  font-weight: 500;
+  line-height: 1;
 }
 
-.hmi-overlay-badge {
-  padding: 0 5px;
+/* 温度等读数的说明前缀与实时值、单位同处一个标签；只弱化字重，不改读数本身。 */
+.hmi-equipment-caption .hmi-equipment-chip-label {
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.hmi-equipment-caption .hmi-equipment-fault {
+  border-color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+/* 状态灯保留灯点；文字与读数共用标签外观，不再套第二层边框或底色。 */
+.hmi-equipment-caption .hmi-equipment-led {
+  gap: 3px;
+}
+
+.hmi-equipment-caption .hmi-equipment-led-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-alpha);
-  color: var(--hmi-text-primary);
-  font-family: var(--hmi-font-sans);
+  border-radius: 50%;
+}
+
+.hmi-equipment-caption .hmi-equipment-led-label {
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  white-space: inherit;
+}
+
+.hmi-equipment-caption .hmi-equipment-led[data-quality='bad'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+}
+
+.hmi-equipment-caption .hmi-equipment-led[data-quality='bad'] .hmi-equipment-led-dot {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+}
+
+/* 小尺寸控件自动收紧说明条；显式 density 档位由画布宿主规则优先。 */
+.hmi-equipment-image[data-compact='true'] .hmi-equipment-caption,
+.hmi-state-equipment[data-compact='true'] .hmi-equipment-caption {
+  gap: 1px 2px;
+  padding: 1px 2px 2px;
+}
+
+.hmi-equipment-image[data-compact='true'] .hmi-equipment-caption :where(.hmi-info-tag),
+.hmi-state-equipment[data-compact='true'] .hmi-equipment-caption :where(.hmi-info-tag) {
   font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
-  white-space: nowrap;
+  line-height: 13px;
+}
+
+/* 端口短引线只占外框外的接线间距，不拦截点击，也不写入画面。 */
+.hmi-equipment-leads {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.hmi-equipment-image[data-fault='true'] .hmi-equipment-shell,
+.hmi-state-equipment[data-fault='true'] .hmi-equipment-shell {
+  border-color: var(--hmi-alarm-high);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hmi-alarm-high) 32%, transparent);
+}
+
+/* 通用样式契约落到可见的设备表面，而不是节点透明留白。 */
+.hmi-widget-host[data-style-variant='soft'] .hmi-equipment-shell {
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-widget-host[data-style-variant='outline'] .hmi-equipment-shell,
+.hmi-widget-host[data-style-variant='outline'] .hmi-equipment-caption {
+  background: transparent;
+}
+
+.hmi-widget-host[data-style-variant='ghost'] .hmi-equipment-shell,
+.hmi-widget-host[data-style-variant='ghost'] .hmi-equipment-caption {
+  border-color: transparent;
+  background: transparent;
+}
+
+/* 故障描边优先于 ghost/outline 的透明边框，危险状态在任何主题/样式下都保留。 */
+.hmi-equipment-image[data-fault='true'] .hmi-equipment-shell,
+.hmi-state-equipment[data-fault='true'] .hmi-equipment-shell {
+  border-color: var(--hmi-alarm-high);
 }
 
 .hmi-text-label {
@@ -793,42 +939,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 多状态设备图：旋转只作用在图片帧，位号与副标题保持水平。 */
-.hmi-state-equipment {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-.hmi-state-equipment-frame {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-}
-
-.hmi-state-equipment[data-spin='true'] .hmi-state-equipment-frame {
+/* 多状态设备图：旋转只作用在媒体区内的图片，位号、规格与读数保持水平。 */
+.hmi-state-equipment[data-spin='true'] .hmi-equipment-media-image {
   animation: hmi-equipment-spin 1.2s linear infinite;
-}
-
-.hmi-state-equipment[data-spin='true'] .hmi-state-equipment-media {
   transform-origin: center;
-}
-
-.hmi-state-equipment-media {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-.hmi-state-equipment-placeholder {
-  border-radius: var(--hmi-radius-md);
 }
 
 @keyframes hmi-equipment-spin {
@@ -837,7 +951,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hmi-status-badge[data-blink='true'],
-  .hmi-state-equipment[data-spin='true'] .hmi-state-equipment-frame {
+  .hmi-state-equipment[data-spin='true'] .hmi-equipment-media-image {
     animation: none;
   }
 }
