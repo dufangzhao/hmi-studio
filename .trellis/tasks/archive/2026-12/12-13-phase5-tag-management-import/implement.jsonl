@@ -1,0 +1,9 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"Package ownership and independent review"}
+{"file":".trellis/spec/guides/index.md","reason":"Project scope, communication and data protection"}
+{"file":".trellis/spec/shared/index.md","reason":"Shared project and signal conventions"}
+{"file":".trellis/spec/frontend/index.md","reason":"Offline UI, change tracking and session protection"}
+{"file":".trellis/spec/backend/index.md","reason":"Tag catalog validation, endpoints and persistence"}
+{"file":".trellis/tasks/archive/2026-12/12-13-phase5-tag-management-import/research/catalog.md","reason":"Current API behavior, legacy files and reader selection"}
+{"file":".trellis/tasks/archive/2026-12/12-13-phase5-tag-management-import/research/import-conventions.md","reason":"Workbook and CSV conventions, signal identity and device addressing"}
+{"file":".trellis/tasks/archive/2026-12/12-13-phase5-tag-management-import/research/interfaces.md","reason":"Shared integration contracts and ownership for the import, editor and server packages"}
+{"file":".trellis/tasks/archive/2026-12/12-13-phase5-tag-management-import/research/beckhoff.md","reason":"Primary Beckhoff Modbus requirements, type aliases and addressing examples"}
