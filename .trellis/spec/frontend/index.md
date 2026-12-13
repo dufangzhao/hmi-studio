@@ -19,6 +19,7 @@
 | `frontend/src/editor/` | Edit-mode 3-pane UI (`EditorShell`, `EditorToolbar`, `WidgetLibrary`, `Inspector`, `PropsForm`, `TagBindingPanel`, `SwapWidgetDialog`). |
 | `frontend/src/panels/` | Login and user management, alarm and audit drawers, and a locally bundled lazy ECharts trend dialog. |
 | `frontend/src/ai/` | Docked AI assistant, editor tab, masked settings, model connection test, proposal diff and version validation. |
+| `frontend/src/tags/` | Signal and device drafts, references, import previews and CSV exports. Follow the [tag catalog contract](../shared/tag-catalog.md) for identifier handling, validation and saves. |
 | `frontend/src/app/` | Main shell (`App.tsx`), `useProjectSession`, `screenSync`, `TopBar`, `banners`, `SimulatorDrawer`, `FaceplateHost`, `embedBridge`. |
 
 ---

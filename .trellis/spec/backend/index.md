@@ -13,6 +13,7 @@
 | `backend/Hmi.Storage/` | Async historian, audit, alarm and user repositories backed by SQLite WAL in the server. Retains the Phase 1 `JsonlAuditSink` implementation. |
 | `backend/Hmi.Runtime/` | Thread-safe `InMemoryTagStore`, simulator feedback and rollback, `CommandGateway`, `HistorianCollector` for interval/change sampling and retention, and the hosted `AlarmEngine` state machine. |
 | `backend/Hmi.Server/` | ASP.NET Core minimal API host (default `http://127.0.0.1:5179`), session authentication and role gates, `ProjectSession`, WebSocket telemetry and alarm events, file hot reload, SPA hosting and AI endpoint wiring. |
+| `backend/Hmi.Server/TagEndpoints.cs` | Local workbook parsing and draft validation. See the [tag catalog contract](../shared/tag-catalog.md) for limits, response formats, version checks and audit behavior. |
 | `backend/Hmi.Ai/` | References `Hmi.Core` only. Handles OpenAI-compatible configuration, conversation and eight editor tools for read, validate and propose operations. |
 | `backend/Hmi.Cli/` | `hmi check <projectDir> [--json] [--manifests <path>]` and `hmi refs <projectDir> <tagId> [--json]`. |
 | `backend/tests/Hmi.Core.Tests/` | xUnit unit and real Kestrel HTTP/WebSocket integration tests, including SQLite persistence, role gates, hosted telemetry and the AI proxy. |

@@ -1,0 +1,5 @@
+﻿信号编号,信号名称,设备编号,数据类型,读写权限,分组,单位,初始值,Modbus 区域,Modbus 偏移,字节序
+BCDEMO.Run,模拟风机运行,sim-1,bool,ro,BCDEMO,,FALSE,discreteInput,0x8000,
+BCDEMO.Temp,模拟温度,sim-1,float,ro,BCDEMO,℃,25,inputRegister,0x8000,ABCD
+BCDEMO.Speed,模拟转速,sim-1,uint16,ro,BCDEMO,rpm,1500,inputRegister,0x8002,ABCD
+BCDEMO.Count,模拟累计件数,sim-1,uint32,ro,BCDEMO,件,123456,inputRegister,0x8003,ABCD
