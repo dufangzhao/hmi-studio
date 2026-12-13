@@ -5,7 +5,7 @@ import type { ConnectionStatus } from '../services/wsClient'
 import { roleAllows } from '../contracts'
 import { roleLabel } from '../panels/format'
 import {
-  IconAudit, IconBell, IconEdit, IconError, IconLogo, IconMoon, IconMute, IconPulse,
+  IconAudit, IconBell, IconEdit, IconError, IconGrid, IconLogo, IconMoon, IconMute, IconPulse,
   IconSliders, IconSound, IconSparkle, IconSun, IconUser, IconWarning,
 } from './icons'
 
@@ -50,6 +50,7 @@ export interface TopBarProps {
   aiAvailable: boolean
   aiOpen: boolean
   onToggleAi: () => void
+  onOpenTagManager?: () => void
   onSelectScreen: (screenId: string) => void
   onToggleTheme: () => void
   onToggleEdit: () => void
@@ -188,6 +189,24 @@ export function TopBar(props: TopBarProps) {
             </button>
           )
           : null}
+
+        {props.onOpenTagManager && (
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--ghost"
+            aria-label="点表管理"
+            aria-haspopup="dialog"
+            title="点表管理"
+            disabled={switching || saving}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              props.onOpenTagManager?.()
+            }}
+          >
+            <IconGrid size={14} />
+            <span>点表管理</span>
+          </button>
+        )}
 
         {props.aiAvailable
           ? (

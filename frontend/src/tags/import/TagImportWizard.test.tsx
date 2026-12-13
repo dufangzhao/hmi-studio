@@ -1,0 +1,394 @@
+import type { ReactElement, ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DiagnosticsReport } from '../../contracts'
+import { HmiApiError } from '../../services/apiClient'
+import { demoCatalog, sheet } from './fixtures'
+import { TagImportWizard } from './TagImportWizard'
+import type { ParsedTagSheet } from './types'
+import { createHookRenderer, findElement } from '../../test/renderHooks'
+
+vi.mock('react', async (importOriginal) => (await import('../../test/renderHooks')).mockReactHooks(await importOriginal()))
+
+type ButtonProps = {
+  children?: ReactNode
+  disabled?: boolean
+  onClick?: () => void
+  'aria-label'?: string
+  'aria-pressed'?: boolean
+}
+type InputProps = {
+  'aria-label'?: string
+  value?: string
+  disabled?: boolean
+  onChange?: (event: { target: { value?: string; files?: File[] } }) => void
+}
+type SelectProps = {
+  'aria-label'?: string
+  value?: string | number
+  disabled?: boolean
+  children?: ReactNode
+  onChange?: (event: { target: { value: string } }) => void
+}
+
+const fileCsv = { name: 'beckhoff.csv', size: 120, type: 'text/csv' } as File
+
+let renderer: ReturnType<typeof createHookRenderer>
+
+beforeEach(() => { renderer = createHookRenderer() })
+afterEach(() => {
+  renderer.unmount()
+  vi.restoreAllMocks()
+})
+
+function flush(times = 20): Promise<void> {
+  return (async () => {
+    for (let index = 0; index < times; index += 1) await Promise.resolve()
+  })()
+}
+
+const report = (over: Partial<DiagnosticsReport> = {}): DiagnosticsReport => ({
+  diagnostics: [], errorCount: 0, warningCount: 0, valid: true, ...over,
+})
+
+const passingSheet = (): ParsedTagSheet => sheet(
+  ['信号编号', '信号名称', '数据类型', '读写权限', '设备编号', 'Modbus 区域', 'Modbus 偏移', '字节序'],
+  [
+    ['T02.Temp1', 'T02 主变油温', '', '', '', '', '', ''],
+    ['BCDEMO.Run', '模拟风机运行', 'bool', 'ro', 'sim-1', 'Digital inputs', '16#8000', ''],
+    ['BCDEMO.Temp', '模拟温度', 'REAL', 'ro', 'sim-1', 'Input registers', '0x8000', 'ABCD'],
+  ],
+)
+
+function setup(options: {
+  sheet?: ParsedTagSheet
+  catalog?: () => typeof demoCatalog
+  parse?: (file: File, sheetIndex: number, encoding: string, signal: AbortSignal) => Promise<ParsedTagSheet>
+  validate?: (catalog: unknown, signal: AbortSignal) => Promise<DiagnosticsReport>
+} = {}) {
+  const parseFile = vi.fn<(file: File, sheetIndex: number, encoding: string, signal: AbortSignal) =>
+    Promise<ParsedTagSheet>>(options.parse ?? (async () => options.sheet ?? passingSheet()))
+  const validate = vi.fn<(catalog: unknown, signal: AbortSignal) => Promise<DiagnosticsReport>>(
+    options.validate ?? (async () => report()),
+  )
+  const onApply = vi.fn()
+  const onCancel = vi.fn()
+  const draw = (): ReactNode => renderer.render(() => TagImportWizard({
+    catalog: options.catalog ? options.catalog() : demoCatalog,
+    parseFile,
+    validate,
+    onApply,
+    onCancel,
+  }) as ReactElement) as ReactNode
+  return { parseFile, validate, onApply, onCancel, draw }
+}
+
+const byLabel = <T,>(tree: ReactNode, label: string) => findElement<T>(tree, (element) =>
+  element.props['aria-label'] === label)
+const byText = (tree: ReactNode, text: string) => findElement<ButtonProps>(tree, (element) =>
+  element.type === 'button' && element.props.children === text)
+
+function selectFile(tree: ReactNode, file: File | null): void {
+  const input = findElement<InputProps>(tree, (element) =>
+    element.type === 'input' && element.props['aria-label'] === '选择点表文件')
+  input!.props.onChange!({ target: { files: file ? [file] : undefined } })
+}
+
+async function drawParsed(draw: () => ReactNode): Promise<ReactNode> {
+  let tree = draw()
+  selectFile(tree, fileCsv)
+  tree = draw()
+  await flush()
+  return draw()
+}
+
+describe('TagImportWizard', () => {
+  it('首个工作表有错误时仍可换页，整批候选只含手动选中的有效工作表', async () => {
+    const workbook = { ...fileCsv, name: 'workbook.xlsx' } as File
+    const names = ['说明', '正式点表']
+    const message = '工作表「说明」第 2 行第 2 列有 Excel 错误值 #N/A。'
+    const failedSheet = new HmiApiError(400, {
+      code: 'INVALID_TAG_CELL', message,
+      sheets: names, sheetIndex: 0,
+    })
+    const catalog = { ...demoCatalog, tags: ['001', "'001"].map((id) => ({
+      ...demoCatalog.tags[2], id, name: id, address: undefined,
+    })) }
+    const { draw, parseFile, validate, onApply } = setup({
+      catalog: () => catalog,
+      parse: async (file, index) => {
+        if (file !== workbook) throw new Error('新文件无法读取')
+        if (index === 0) throw failedSheet
+        return { ...sheet(['信号编号', '信号名称'], [["'001", '只改单引号点']]), sheets: names, sheetIndex: 1 }
+      },
+    })
+    let tree = draw()
+    selectFile(tree, workbook)
+    draw()
+    await flush()
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain(message)
+    expect(byText(tree, '下一步：核对列匹配')!.props.disabled).toBe(true)
+    expect(validate).not.toHaveBeenCalled()
+    const picker = byLabel<SelectProps>(tree, '工作表')!
+    expect(picker.props.disabled).toBe(false)
+    expect(picker.props.value).toBe(0)
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('正式点表')
+
+    picker.props.onChange!({ target: { value: '1' } })
+    tree = draw()
+    expect(byText(tree, '下一步：核对列匹配')!.props.disabled).toBe(true)
+    await flush()
+    tree = draw()
+    expect(parseFile.mock.calls.map(([file, index]) => [file.name, index])).toEqual([['workbook.xlsx', 0], ['workbook.xlsx', 1]])
+    expect(byLabel<SelectProps>(tree, '工作表')!.props.value).toBe(1)
+    expect(renderToStaticMarkup(tree as ReactElement)).not.toContain('#N/A')
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    byText(draw(), '下一步：预览差异')!.props.onClick!()
+    byText(draw(), '应用 1 条到草稿')!.props.onClick!()
+    await flush()
+    expect(onApply).toHaveBeenCalledTimes(1)
+    expect(onApply.mock.calls[0][0].tags.map(({ id, name }: { id: string; name: string }) => [id, name])).toEqual([
+      ['001', '001'], ["'001", '只改单引号点'],
+    ])
+
+    tree = draw()
+    byText(tree, '返回修改')!.props.onClick!()
+    byText(draw(), '返回选择文件')!.props.onClick!()
+    selectFile(draw(), { ...fileCsv, name: 'replacement.xlsx' } as File)
+    draw()
+    await flush()
+    tree = draw()
+    expect(byLabel<SelectProps>(tree, '工作表')!.props.disabled).toBe(true)
+    expect(byLabel<SelectProps>(tree, '工作表')!.props.value).toBe(0)
+    expect(byText(tree, '下一步：核对列匹配')!.props.disabled).toBe(true)
+    const nextMarkup = renderToStaticMarkup(tree as ReactElement)
+    expect(nextMarkup).toContain('新文件无法读取')
+    expect(nextMarkup).not.toMatch(/正式点表|只改单引号点|#N\/A/)
+  })
+
+  it('解析文件、自动匹配中文/倍福表头并显示十六进制偏移结果', async () => {
+    const { draw, parseFile } = setup()
+    let tree = await drawParsed(draw)
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(parseFile).toHaveBeenCalledTimes(1)
+    expect(parseFile.mock.calls[0][0].name).toBe('beckhoff.csv')
+    expect(parseFile.mock.calls[0][1]).toBe(0)
+    expect(parseFile.mock.calls[0][2]).toBe('auto')
+    expect(markup).toContain('已读取 4 行，表头行之后有 3 行候选数据')
+
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('列匹配')
+    const columnSelect = byLabel<SelectProps>(tree, '第 1 列（信号编号）的导入字段')
+    expect(columnSelect!.props.value).toBe('id')
+    expect(byLabel<SelectProps>(tree, '第 6 列（Modbus 区域）的导入字段')!.props.value).toBe('modbusArea')
+    expect(byLabel<SelectProps>(tree, '第 7 列（Modbus 偏移）的导入字段')!.props.value).toBe('modbusOffset')
+
+    const mode = byLabel<SelectProps>(tree, 'Modbus 地址编号方式')
+    mode!.props.onChange!({ target: { value: 'offset' } })
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('零基偏移 32768，区域 离散输入')
+  })
+
+  it('生成预览并仅在服务端完整校验通过后把候选草稿交给调用方', async () => {
+    const { draw, validate, onApply, onCancel } = setup()
+    let tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+
+    let markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('新增 2')
+    expect(markup).toContain('修改 1')
+    expect(markup).toContain('16#8000')
+    expect(markup).toContain('T02 主变油温')
+    const apply = byText(tree, '应用 3 条到草稿')!
+    expect(apply.props.disabled).toBe(false)
+    apply.props.onClick!()
+    await flush()
+    tree = draw()
+
+    expect(validate).toHaveBeenCalledTimes(1)
+    expect(onApply).toHaveBeenCalledTimes(1)
+    const candidate = onApply.mock.calls[0][0] as typeof demoCatalog
+    expect(candidate.tags).toHaveLength(5)
+    expect(candidate.tags.find((tag) => tag.id === 'BCDEMO.Temp')?.dataType).toBe('float32')
+    expect(candidate.tags.find((tag) => tag.id === 'BCDEMO.Temp')?.address?.modbus)
+      .toMatchObject({ area: 'inputRegister', offset: 32768, byteOrder: 'ABCD' })
+    expect(candidate.tags.find((tag) => tag.id === 'T02.Temp1')?.name).toBe('T02 主变油温')
+    expect(onCancel).not.toHaveBeenCalled()
+    markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('已应用到草稿')
+  })
+
+  it('服务端完整校验报错时阻止应用且不调用 onApply', async () => {
+    const { draw, onApply } = setup({
+      validate: async () => report({
+        valid: false, errorCount: 1, warningCount: 0,
+        diagnostics: [{
+          code: 'HMI007', severity: 'error', message: '画面绑定类型不兼容',
+          file: 'screens/main.json', path: 'nodes[0].tagBindings.value', line: 12,
+        }],
+      }),
+    })
+    let tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+    byText(tree, '应用 3 条到草稿')!.props.onClick!()
+    await flush()
+    tree = draw()
+
+    expect(onApply).not.toHaveBeenCalled()
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('完整校验发现阻断错误')
+    expect(markup).toContain('画面绑定类型不兼容')
+  })
+
+  it('校验期间草稿被其他编辑更新时放弃应用', async () => {
+    const gate = deferred<DiagnosticsReport>()
+    let catalog = demoCatalog
+    const { draw, onApply, validate } = setup({
+      catalog: () => catalog,
+      validate: () => gate.promise,
+    })
+    let tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+    byText(tree, '应用 3 条到草稿')!.props.onClick!()
+    await flush()
+    expect(validate).toHaveBeenCalledTimes(1)
+
+    catalog = structuredClone(demoCatalog)
+    catalog.tags.push({
+      id: 'LOCAL.EDIT', name: '其他编辑', dataType: 'bool', access: 'ro', deviceId: 'sim-1',
+    })
+    tree = draw()
+    gate.resolve(report())
+    await flush()
+    tree = draw()
+
+    expect(onApply).not.toHaveBeenCalled()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('草稿在校验期间已更新')
+  })
+
+  it('本地错误阻止整批应用，应用按钮不可用', async () => {
+    const bad = sheet(['信号编号', '信号名称', '数据类型'], [
+      ['BCDEMO.Bad', '缺设备权限', 'BYTE'],
+    ])
+    const { draw, onApply, validate } = setup({ sheet: bad })
+    let tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('错误 1')
+    expect(markup).toContain('不会按位宽静默强转')
+    const apply = findElement<ButtonProps>(tree, (element) =>
+      element.type === 'button' && String(element.props.children).startsWith('应用'))
+    expect(apply?.props.disabled).toBe(true)
+    expect(onApply).not.toHaveBeenCalled()
+    expect(validate).not.toHaveBeenCalled()
+  })
+
+  it('重新选择文件后丢弃旧文件的未完成解析结果', async () => {
+    const first = deferred<ParsedTagSheet>()
+    const second = deferred<ParsedTagSheet>()
+    const { draw, parseFile } = setup({
+      parse: (_file, _sheet, _encoding, _signal) => {
+        const call = parseFile.mock.calls.length - 1
+        return call === 0 ? first.promise : second.promise
+      },
+    })
+    let tree = draw()
+    selectFile(tree, fileCsv)
+    tree = draw()
+    const firstSignal = parseFile.mock.calls[0][3]
+    expect(firstSignal.aborted).toBe(false)
+
+    selectFile(tree, { ...fileCsv, name: 'new.csv' } as File)
+    tree = draw()
+    expect(parseFile).toHaveBeenCalledTimes(2)
+    expect(firstSignal.aborted).toBe(true)
+
+    second.resolve(sheet(['信号编号', '信号名称'], [['NEW.2', '新文件行']]))
+    await flush()
+    tree = draw()
+    expect(JSON.stringify(tree)).toContain('新文件行')
+
+    first.resolve(sheet(['信号编号', '信号名称'], [['OLD.1', '旧文件行']]))
+    await flush()
+    tree = draw()
+    expect(JSON.stringify(tree)).not.toContain('旧文件行')
+    expect(JSON.stringify(tree)).toContain('新文件行')
+  })
+
+  it('解析失败显示错误并可重试', async () => {
+    const { draw, parseFile } = setup()
+    parseFile
+      .mockRejectedValueOnce(new Error('无法读取工作簿'))
+      .mockResolvedValueOnce(passingSheet())
+    let tree = draw()
+    selectFile(tree, fileCsv)
+    tree = draw()
+    await flush()
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('无法读取工作簿')
+    byText(tree, '重试解析')!.props.onClick!()
+    tree = draw()
+    await flush()
+    tree = draw()
+    expect(parseFile).toHaveBeenCalledTimes(2)
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('已读取 4 行')
+  })
+
+  it('空表给出明确提示且不能继续', async () => {
+    const { draw } = setup({
+      sheet: { sheets: ['空表'], sheetIndex: 0, rows: [], warnings: [] },
+    })
+    const tree = await drawParsed(draw)
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('该工作表为空或没有数据行')
+    expect(byText(tree, '下一步：核对列匹配')?.props.disabled).toBe(true)
+  })
+
+  it('取消、返回修改和非法扩展名不触发应用', async () => {
+    const { draw, onCancel, onApply } = setup()
+    let tree = draw()
+    selectFile(tree, { ...fileCsv, name: '点表.txt' } as File)
+    tree = draw()
+    await flush()
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('仅支持 .xls、.xlsx 和 .csv')
+    byText(tree, '取消导入')!.props.onClick!()
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onApply).not.toHaveBeenCalled()
+
+    tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+    byText(tree, '返回修改')!.props.onClick!()
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('列匹配')
+    expect(onApply).not.toHaveBeenCalled()
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}

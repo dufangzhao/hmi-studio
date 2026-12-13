@@ -1,0 +1,419 @@
+import type { TagAccess, TagDataType, TagQuality, TagValue } from '../contracts'
+import { classifyS7Address, parseInteger, parseModbusOffset, parseOptionalNumber } from './tagAddress'
+import type {
+  EditableDevice, EditableTag, ModbusArea, ModbusByteOrder, ModbusWriteFunc, TagPatch,
+} from './tagDraft'
+import { deviceDefaults, switchDeviceProtocol } from './tagDraft'
+
+export interface FormIssue {
+  field: string
+  message: string
+}
+
+export interface TagFormState {
+  name: string
+  group: string
+  deviceId: string
+  dataType: TagDataType
+  access: TagAccess
+  unit: string
+  format: string
+  initialQuality: '' | TagQuality
+  initialValue: string
+  initialValueCleared: boolean
+  s7: string
+  modbusArea: '' | ModbusArea
+  modbusOffset: string
+  modbusByteOrder: '' | ModbusByteOrder
+  modbusScale: string
+  modbusBias: string
+  modbusWriteFunc: '' | ModbusWriteFunc
+  alarmConfigured: boolean
+  alarmEnabled: boolean
+  alarmHh: string
+  alarmH: string
+  alarmL: string
+  alarmLl: string
+  alarmOnState: '' | 'true' | 'false'
+  alarmDeadband: string
+  alarmDelaySec: string
+  alarmPriority: '' | 'low' | 'medium' | 'high' | 'critical'
+  alarmSound: string
+  historyConfigured: boolean
+  historyEnabled: boolean
+  historyMode: 'cov' | 'interval'
+  historyIntervalSec: string
+  historyDeadband: string
+  historyRetentionDays: string
+}
+
+function text(value: string | number | null | undefined): string {
+  return value === null || value === undefined ? '' : String(value)
+}
+
+function initialValueText(value: TagValue | undefined): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  return String(value)
+}
+
+export function tagFormFromTag(tag: EditableTag): TagFormState {
+  return {
+    name: tag.name,
+    group: tag.group ?? '',
+    deviceId: tag.deviceId,
+    dataType: tag.dataType,
+    access: tag.access,
+    unit: tag.unit ?? '',
+    format: tag.format ?? '',
+    initialQuality: tag.initialQuality ?? '',
+    initialValue: initialValueText(tag.initialValue),
+    initialValueCleared: tag.initialValue === null,
+    s7: tag.address?.s7?.spec ?? '',
+    modbusArea: tag.address?.modbus?.area ?? '',
+    modbusOffset: text(tag.address?.modbus?.offset),
+    modbusByteOrder: tag.address?.modbus?.byteOrder ?? '',
+    modbusScale: text(tag.address?.modbus?.scale),
+    modbusBias: text(tag.address?.modbus?.bias),
+    modbusWriteFunc: tag.address?.modbus?.writeFunc ?? '',
+    alarmConfigured: tag.alarm !== undefined,
+    alarmEnabled: tag.alarm?.enabled ?? false,
+    alarmHh: text(tag.alarm?.hh),
+    alarmH: text(tag.alarm?.h),
+    alarmL: text(tag.alarm?.l),
+    alarmLl: text(tag.alarm?.ll),
+    alarmOnState: tag.alarm?.onState === true ? 'true' : tag.alarm?.onState === false ? 'false' : '',
+    alarmDeadband: text(tag.alarm?.deadband),
+    alarmDelaySec: text(tag.alarm?.delaySec),
+    alarmPriority: tag.alarm?.priority ?? '',
+    alarmSound: tag.alarm?.sound ?? '',
+    historyConfigured: tag.history !== undefined,
+    historyEnabled: tag.history?.enabled ?? false,
+    historyMode: tag.history?.mode ?? 'cov',
+    historyIntervalSec: text(tag.history?.intervalSec),
+    historyDeadband: text(tag.history?.deadband),
+    historyRetentionDays: text(tag.history?.retentionDays),
+  }
+}
+
+function parseInitialValue(form: TagFormState, tag: EditableTag): { value: TagValue | undefined; issue?: FormIssue } {
+  if (form.initialValueCleared) return { value: null }
+  const raw = form.initialValue
+  if (tag.dataType === 'bool') {
+    if (!raw.trim()) return { value: null }
+    if (raw === 'true' || raw === '1' || raw === '是') return { value: true }
+    if (raw === 'false' || raw === '0' || raw === '否') return { value: false }
+    return { value: undefined, issue: { field: 'initialValue', message: '开关量初始值只能选择合（true）、分（false）或未设置。' } }
+  }
+  if (tag.dataType === 'string') return { value: raw }
+  const parsed = parseOptionalNumber(raw, '初始值')
+  if (!parsed.ok) return { value: undefined, issue: { field: 'initialValue', message: parsed.message ?? '初始值无效。' } }
+  return { value: parsed.value }
+}
+
+function initialValueEqual(original: TagValue | undefined, next: TagValue | undefined): boolean {
+  if (original === undefined && next === null) return true
+  return Object.is(original, next)
+}
+
+function numberEqual(original: number | undefined | null, next: number | null, absentIsNull = true): boolean {
+  if (absentIsNull && original === undefined) return next === null
+  return Object.is(original ?? null, next)
+}
+
+/**
+ * 表单 → 字段补丁。只有与原始数据不同的字段才进入补丁；
+ * 失焦和下拉选择本身不会调用本函数，详情区需要用户明确点击“应用修改”。
+ */
+export function patchFromForm(form: TagFormState, tag: EditableTag): { patch: TagPatch; errors: FormIssue[]; warnings: string[] } {
+  const errors: FormIssue[] = []
+  const warnings: string[] = []
+  const patch: TagPatch = {}
+
+  const name = form.name.trim()
+  if (!name) errors.push({ field: 'name', message: '信号名称不能为空。' })
+  else if (form.name !== tag.name) patch.name = name
+
+  if (form.group !== (tag.group ?? '')) patch.group = form.group.trim() || null
+  if (form.deviceId !== tag.deviceId) patch.deviceId = form.deviceId
+  if (form.dataType !== tag.dataType) patch.dataType = form.dataType
+  if (form.access !== tag.access) patch.access = form.access
+
+  if (form.unit !== (tag.unit ?? '')) patch.unit = form.unit.trim() || null
+  if (form.format !== (tag.format ?? '')) patch.format = form.format.trim() || null
+  if (form.initialQuality !== (tag.initialQuality ?? '')) {
+    patch.initialQuality = form.initialQuality || null
+  }
+
+  const initial = parseInitialValue(form, { ...tag, dataType: form.dataType })
+  if (initial.issue) errors.push(initial.issue)
+  else if (!initialValueEqual(tag.initialValue, initial.value)) patch.initialValue = initial.value
+
+  const s7 = form.s7.trim()
+  const originalS7 = tag.address?.s7?.spec?.trim() ?? ''
+  if (s7 !== originalS7) {
+    const classification = classifyS7Address(s7)
+    if (classification.kind === 'invalid') errors.push({ field: 's7', message: classification.message })
+    else if (classification.kind === 'symbolic') warnings.push(classification.message)
+    patch.address = { s7: s7 ? { spec: s7 } : null }
+  } else if (s7) {
+    const classification = classifyS7Address(s7)
+    if (classification.kind === 'invalid') errors.push({ field: 's7', message: classification.message })
+    else if (classification.kind === 'symbolic') warnings.push(classification.message)
+  }
+
+  const originalModbus = tag.address?.modbus
+  if (!form.modbusArea) {
+    if (originalModbus) patch.address = { ...(patch.address ?? {}), modbus: null }
+  } else {
+    const offset = parseModbusOffset(form.modbusOffset)
+    if (offset.value === null && !offset.ok) {
+      errors.push({ field: 'modbusOffset', message: offset.message ?? 'Modbus 偏移无效。' })
+    } else if (offset.value === null) {
+      errors.push({ field: 'modbusOffset', message: '选择 Modbus 区域后必须填写从 0 起的偏移。' })
+    } else if (offset.source === 'hex') {
+      warnings.push(
+        `十六进制 ${offset.raw} 按零基偏移解析为 ${offset.value}；若该值来自 4xxxx/3xxxx 参考编号，请勿再减一次，本窗口不会双重换算。`,
+      )
+    }
+    const modbusPatch: NonNullable<NonNullable<TagPatch['address']>['modbus']> = {}
+    if (offset.ok && offset.value !== null && originalModbus?.area !== form.modbusArea) {
+      modbusPatch.area = form.modbusArea
+    }
+    if (offset.ok && offset.value !== null && originalModbus?.offset !== offset.value) {
+      modbusPatch.offset = offset.value
+    }
+    const byteOrder = form.modbusByteOrder || (originalModbus?.byteOrder ?? '')
+    if ((originalModbus?.byteOrder ?? '') !== byteOrder) modbusPatch.byteOrder = form.modbusByteOrder || null
+    const scale = parseOptionalNumber(form.modbusScale, 'Modbus 比例')
+    if (!scale.ok) errors.push({ field: 'modbusScale', message: scale.message ?? 'Modbus 比例无效。' })
+    else if (!numberEqual(originalModbus?.scale, scale.value)) modbusPatch.scale = scale.value
+    const bias = parseOptionalNumber(form.modbusBias, 'Modbus 偏置')
+    if (!bias.ok) errors.push({ field: 'modbusBias', message: bias.message ?? 'Modbus 偏置无效。' })
+    else if (!numberEqual(originalModbus?.bias, bias.value)) modbusPatch.bias = bias.value
+    if ((originalModbus?.writeFunc ?? '') !== form.modbusWriteFunc) {
+      modbusPatch.writeFunc = form.modbusWriteFunc || null
+    }
+    if (!originalModbus) {
+      modbusPatch.area = form.modbusArea
+      if (offset.value !== null) modbusPatch.offset = offset.value
+    }
+    if (Object.keys(modbusPatch).length > 0) {
+      patch.address = { ...(patch.address ?? {}), modbus: modbusPatch }
+    }
+  }
+
+  if (!form.alarmConfigured) {
+    if (tag.alarm) patch.alarm = null
+  } else {
+    const alarmPatch: NonNullable<TagPatch['alarm']> = {}
+    const original = tag.alarm
+    if (!original || original.enabled !== form.alarmEnabled) alarmPatch.enabled = form.alarmEnabled
+    const setNumber = (field: 'hh' | 'h' | 'l' | 'll', raw: string) => {
+      const parsed = parseOptionalNumber(raw, `报警 ${field.toUpperCase()}`)
+      if (!parsed.ok) {
+        errors.push({ field: `alarm.${field}`, message: parsed.message ?? '报警阈值无效。' })
+        return
+      }
+      if (!numberEqual(original?.[field], parsed.value)) alarmPatch[field] = parsed.value
+    }
+    setNumber('hh', form.alarmHh)
+    setNumber('h', form.alarmH)
+    setNumber('l', form.alarmL)
+    setNumber('ll', form.alarmLl)
+    const onState = form.alarmOnState === '' ? null : form.alarmOnState === 'true'
+    if ((original?.onState ?? null) !== onState) alarmPatch.onState = onState
+    const deadband = parseOptionalNumber(form.alarmDeadband, '报警死区')
+    if (!deadband.ok) errors.push({ field: 'alarm.deadband', message: deadband.message ?? '报警死区无效。' })
+    else if (deadband.value !== null && deadband.value < 0) errors.push({ field: 'alarm.deadband', message: '报警死区不能为负数。' })
+    else if (!numberEqual(original?.deadband, deadband.value)) alarmPatch.deadband = deadband.value
+    const delay = parseOptionalNumber(form.alarmDelaySec, '报警延时')
+    if (!delay.ok) errors.push({ field: 'alarm.delaySec', message: delay.message ?? '报警延时无效。' })
+    else if (delay.value !== null && delay.value < 0) errors.push({ field: 'alarm.delaySec', message: '报警延时不能为负数。' })
+    else if (!numberEqual(original?.delaySec, delay.value)) alarmPatch.delaySec = delay.value
+    if ((original?.priority ?? '') !== form.alarmPriority) alarmPatch.priority = form.alarmPriority || undefined
+    if ((original?.sound ?? '') !== form.alarmSound.trim()) alarmPatch.sound = form.alarmSound.trim() || null
+    if (!original) {
+      alarmPatch.enabled = form.alarmEnabled
+      patch.alarm = alarmPatch
+    } else if (Object.keys(alarmPatch).length > 0) {
+      patch.alarm = alarmPatch
+    }
+    if (form.dataType === 'string' && form.alarmEnabled) {
+      warnings.push('字符串信号没有数值阈值；报警仅作为状态记录使用。')
+    }
+    const numeric = form.dataType !== 'bool' && form.dataType !== 'string'
+    if (numeric && form.alarmEnabled) {
+      const values = [form.alarmHh, form.alarmH, form.alarmL, form.alarmLl].map((raw) => Number(raw.trim()))
+      const [hh, h, l, ll] = values
+      if (Number.isFinite(hh) && Number.isFinite(h) && hh < h) {
+        warnings.push('高高限低于高限，请确认阈值顺序。')
+      }
+      if (Number.isFinite(l) && Number.isFinite(ll) && l < ll) {
+        warnings.push('低限低于低低限，请确认阈值顺序。')
+      }
+    }
+  }
+
+  if (!form.historyConfigured) {
+    if (tag.history) patch.history = null
+  } else {
+    const historyPatch: NonNullable<TagPatch['history']> = {}
+    const original = tag.history
+    if (!original || original.enabled !== form.historyEnabled) historyPatch.enabled = form.historyEnabled
+    if (!original || original.mode !== form.historyMode) historyPatch.mode = form.historyMode
+    const interval = parseInteger(form.historyIntervalSec, '历史采样周期', 1, 86400)
+    if (!interval.ok) errors.push({ field: 'history.interval', message: interval.message ?? '历史采样周期无效。' })
+    else if (form.historyEnabled && form.historyMode === 'interval' && interval.value === null) {
+      errors.push({ field: 'history.interval', message: '按固定周期记录时必须填写采样周期（秒）。' })
+    } else if (!numberEqual(original?.intervalSec, interval.value)) {
+      historyPatch.intervalSec = interval.value
+    }
+    const deadband = parseOptionalNumber(form.historyDeadband, '历史死区')
+    if (!deadband.ok) errors.push({ field: 'history.deadband', message: deadband.message ?? '历史死区无效。' })
+    else if (deadband.value !== null && deadband.value < 0) errors.push({ field: 'history.deadband', message: '历史死区不能为负数。' })
+    else if (!numberEqual(original?.deadband, deadband.value)) historyPatch.deadband = deadband.value
+    const retention = parseInteger(form.historyRetentionDays, '历史保留天数', 0, 36500)
+    if (!retention.ok) errors.push({ field: 'history.retention', message: retention.message ?? '历史保留天数无效。' })
+    else if (!numberEqual(original?.retentionDays, retention.value)) historyPatch.retentionDays = retention.value
+    if (!original) {
+      historyPatch.enabled = form.historyEnabled
+      historyPatch.mode = form.historyMode
+      patch.history = historyPatch
+    } else if (Object.keys(historyPatch).length > 0) {
+      patch.history = historyPatch
+    }
+  }
+
+  return { patch, errors, warnings }
+}
+
+export function formHasChanges(form: TagFormState, tag: EditableTag): boolean {
+  const { patch, errors } = patchFromForm(form, tag)
+  return errors.length > 0 || Object.keys(patch).length > 0
+}
+
+export interface DeviceFormState {
+  id: string
+  enabled: boolean
+  pollIntervalMs: string
+  protocol: EditableDevice['protocol']
+  s7cpu: string
+  s7host: string
+  s7rack: string
+  s7slot: string
+  modbusHost: string
+  modbusPort: string
+  modbusUnitId: string
+  serialPort: string
+  baudRate: string
+  dataBits: '7' | '8'
+  parity: 'none' | 'even' | 'odd'
+  stopBits: '1' | '2'
+}
+
+export function deviceFormFromDevice(device: EditableDevice): DeviceFormState {
+  return {
+    id: device.id,
+    enabled: device.enabled,
+    pollIntervalMs: text(device.pollIntervalMs),
+    protocol: device.protocol,
+    s7cpu: device.s7?.cpu ?? '',
+    s7host: device.s7?.host ?? '',
+    s7rack: text(device.s7?.rack),
+    s7slot: text(device.s7?.slot),
+    modbusHost: device.modbus?.host ?? '',
+    modbusPort: text(device.modbus?.port),
+    modbusUnitId: text(device.modbus?.unitId),
+    serialPort: device.modbus?.serialPort ?? '',
+    baudRate: text(device.modbus?.baudRate),
+    dataBits: String(device.modbus?.dataBits ?? 8) as '7' | '8',
+    parity: device.modbus?.parity ?? 'none',
+    stopBits: String(device.modbus?.stopBits ?? 1) as '1' | '2',
+  }
+}
+
+export function deviceFormWithProtocol(form: DeviceFormState, protocol: EditableDevice['protocol']): DeviceFormState {
+  if (protocol === form.protocol) return form
+  const base: EditableDevice = {
+    id: form.id.trim() || 'device',
+    enabled: form.enabled,
+    protocol: form.protocol,
+    pollIntervalMs: Number.isFinite(Number(form.pollIntervalMs)) && form.pollIntervalMs.trim()
+      ? Number(form.pollIntervalMs)
+      : undefined,
+  }
+  if (form.protocol === 's7') {
+    base.s7 = { cpu: form.s7cpu, host: form.s7host, rack: Number(form.s7rack) || 0, slot: Number(form.s7slot) || 0 }
+  } else if (form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu') {
+    base.modbus = {
+      host: form.modbusHost || undefined,
+      port: Number(form.modbusPort) || undefined,
+      unitId: Number(form.modbusUnitId) || undefined,
+      serialPort: form.serialPort || undefined,
+      baudRate: Number(form.baudRate) || undefined,
+      dataBits: Number(form.dataBits) as 7 | 8,
+      parity: form.parity,
+      stopBits: Number(form.stopBits) as 1 | 2,
+    }
+  }
+  return deviceFormFromDevice(switchDeviceProtocol(base, protocol))
+}
+
+export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { device: EditableDevice | null; errors: FormIssue[] } {
+  const errors: FormIssue[] = []
+  const id = (deviceId ?? form.id).trim()
+  if (!id) errors.push({ field: 'device.id', message: '设备编号不能为空。' })
+  const poll = parseInteger(form.pollIntervalMs, '轮询周期', 50, 60000)
+  if (!poll.ok) errors.push({ field: 'device.poll', message: poll.message ?? '轮询周期无效。' })
+  const device: EditableDevice = {
+    id,
+    enabled: form.enabled,
+    protocol: form.protocol,
+    pollIntervalMs: poll.value ?? undefined,
+  }
+  if (form.protocol === 's7') {
+    if (!form.s7cpu.trim()) errors.push({ field: 'device.s7cpu', message: '请填写 PLC 型号或 CPU 名称。' })
+    if (!form.s7host.trim()) errors.push({ field: 'device.s7host', message: '请填写 PLC 地址。' })
+    const rack = parseInteger(form.s7rack, '机架号', 0, 15)
+    const slot = parseInteger(form.s7slot, '槽号', 0, 63)
+    if (!rack.ok) errors.push({ field: 'device.s7rack', message: rack.message ?? '机架号无效。' })
+    if (!slot.ok) errors.push({ field: 'device.s7slot', message: slot.message ?? '槽号无效。' })
+    device.s7 = {
+      cpu: form.s7cpu.trim(),
+      host: form.s7host.trim(),
+      rack: rack.value ?? 0,
+      slot: slot.value ?? 0,
+    }
+  } else if (form.protocol === 'modbus-tcp') {
+    if (!form.modbusHost.trim()) errors.push({ field: 'device.modbusHost', message: '请填写 Modbus TCP 主机地址。' })
+    const port = parseInteger(form.modbusPort, '端口', 1, 65535)
+    const unit = parseInteger(form.modbusUnitId, '站号', 0, 255)
+    if (!port.ok) errors.push({ field: 'device.modbusPort', message: port.message ?? '端口无效。' })
+    if (!unit.ok) errors.push({ field: 'device.modbusUnitId', message: unit.message ?? '站号无效。' })
+    device.modbus = {
+      host: form.modbusHost.trim(),
+      port: port.value ?? 502,
+      unitId: unit.value ?? 1,
+    }
+  } else if (form.protocol === 'modbus-rtu') {
+    if (!form.serialPort.trim()) errors.push({ field: 'device.serialPort', message: '请填写串口名称。' })
+    const baud = parseInteger(form.baudRate, '波特率', 300, 115200)
+    const unit = parseInteger(form.modbusUnitId, '站号', 0, 255)
+    if (!baud.ok) errors.push({ field: 'device.baudRate', message: baud.message ?? '波特率无效。' })
+    if (!unit.ok) errors.push({ field: 'device.modbusUnitId', message: unit.message ?? '站号无效。' })
+    device.modbus = {
+      serialPort: form.serialPort.trim(),
+      baudRate: baud.value ?? 9600,
+      unitId: unit.value ?? 1,
+      dataBits: Number(form.dataBits) as 7 | 8,
+      parity: form.parity,
+      stopBits: Number(form.stopBits) as 1 | 2,
+    }
+  }
+  return { device: errors.length ? null : device, errors }
+}
+
+export function newDeviceForm(protocol: EditableDevice['protocol'] = 'simulator', id = ''): DeviceFormState {
+  return deviceFormFromDevice({ ...deviceDefaults(protocol, id), id })
+}

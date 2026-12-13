@@ -1,0 +1,909 @@
+import type {
+  TagAccess,
+  TagAddress,
+  TagAlarm,
+  TagDataType,
+  TagDefinition,
+  TagHistory,
+  TagQuality,
+  TagsJson,
+} from '../../contracts'
+import { buildMappingIssues, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
+import type {
+  ImportChange,
+  ImportFieldKey,
+  ImportIssue,
+  ImportRowResult,
+  ParsedTagRow,
+  TagImportDefaults,
+  TagImportPreview,
+} from './types'
+import {
+  cellText,
+  checkS7Spec,
+  describeModbusMode,
+  formatValue,
+  initialValueMatchesType,
+  isEmptyCell,
+  normalizeAccess,
+  normalizeByteOrder,
+  normalizeDataType,
+  normalizeModbusArea,
+  normalizePriority,
+  normalizeQuality,
+  normalizeWriteFunc,
+  parseBooleanText,
+  parseInitialValue,
+  parseIntegerText,
+  parseModbusAddress,
+  parseNumberText,
+  parseZeroBasedOffset,
+  tagTypeLabel,
+  token,
+} from './values'
+
+type ModbusArea = NonNullable<TagAddress['modbus']>['area']
+
+interface WorkingAddress {
+  s7?: { spec?: string }
+  modbus?: {
+    area?: ModbusArea
+    offset?: number
+    byteOrder?: 'ABCD' | 'BADC' | 'CDAB' | 'DCBA'
+    scale?: number
+    bias?: number
+    writeFunc?: 'fc05' | 'fc06' | 'fc16'
+  }
+}
+
+interface WorkingAlarm {
+  enabled?: boolean
+  hh?: number | null
+  h?: number | null
+  l?: number | null
+  ll?: number | null
+  onState?: boolean | null
+  deadband?: number
+  delaySec?: number
+  priority?: NonNullable<TagAlarm['priority']>
+  sound?: string
+}
+
+interface WorkingHistory {
+  enabled?: boolean
+  mode?: 'interval' | 'cov'
+  intervalSec?: number
+  deadband?: number
+  retentionDays?: number
+}
+
+interface WorkingTag {
+  id: string
+  name?: string
+  group?: string
+  dataType?: TagDataType
+  access?: TagAccess
+  deviceId?: string
+  unit?: string
+  format?: string
+  initialValue?: boolean | number | string | null
+  initialQuality?: TagQuality
+  address?: WorkingAddress
+  alarm?: WorkingAlarm
+  history?: WorkingHistory
+}
+
+export interface TagImportPreviewInput {
+  catalog: TagsJson
+  rows: readonly ParsedTagRow[]
+  headerRowIndex: number
+  mapping: Readonly<Record<number, ImportFieldKey | null>>
+  defaults?: TagImportDefaults
+}
+
+const ALARM_TEXT_FIELDS: ImportFieldKey[] = [
+  'alarmEnabled', 'alarmHH', 'alarmH', 'alarmL', 'alarmLL', 'alarmOnState',
+  'alarmDeadband', 'alarmDelaySec', 'alarmPriority', 'alarmSound',
+]
+
+const HISTORY_TEXT_FIELDS: ImportFieldKey[] = [
+  'historyEnabled', 'historyMode', 'historyIntervalSec', 'historyDeadband', 'historyRetentionDays',
+]
+
+const MODBUS_PROPERTY_FIELDS: ImportFieldKey[] = [
+  'modbusByteOrder', 'modbusScale', 'modbusBias', 'modbusWriteFunc',
+]
+
+/**
+ * 以完整当前草稿为基础，按信号编号（区分大小写）逐字段合并导入行。
+ * 新增、修改、未变化和错误分别标记；有任一错误时 `applicable` 为 false，
+ * 调用方不得应用候选。
+ */
+export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPreview {
+  const { catalog, rows, headerRowIndex, mapping, defaults = {} } = input
+  const header = rows[headerRowIndex]
+  const headers = headersOf(rows, headerRowIndex)
+  const blockers = buildMappingIssues(headers, mapping)
+  if (!header) blockers.push('请选择有效的表头行。')
+  const dataRows = header ? rows.slice(headerRowIndex + 1) : []
+  if (header && dataRows.length === 0) {
+    blockers.push('所选表头行之后没有数据行；请调整表头行或工作表。')
+  }
+
+  const columns = new Map<ImportFieldKey, number>()
+  for (const [columnText, key] of Object.entries(mapping)) {
+    if (!key || IMPORT_FIELD_LABEL[key] === undefined) continue
+    const column = Number(columnText)
+    if (!columns.has(key)) columns.set(key, column)
+  }
+
+  const devices = new Map(catalog.devices.map((device) => [device.id, device]))
+  const tags = new Map(catalog.tags.map((tag) => [tag.id, tag]))
+  const results: ImportRowResult[] = []
+  const firstRows = new Map<string, ImportRowResult>()
+  const committed = new Map<string, { added: boolean; before?: TagDefinition }>()
+  const newTags: WorkingTag[] = []
+  const updates = new Map<string, TagDefinition>()
+
+  const columnName = (field: ImportFieldKey): string => {
+    const column = columns.get(field)
+    return column === undefined ? '—' : columnLabel(headers, column)
+  }
+
+  if (columns.has('id')) {
+    for (const row of dataRows) {
+      if (rowIsBlank(row, columns)) continue
+      const outcome = processRow(row)
+      results.push(outcome.result)
+      if (!outcome.tag) continue
+
+      const id = outcome.result.id
+      if (!id) continue
+      const first = firstRows.get(id)
+      if (first && first !== outcome.result) {
+        const message = `信号编号「${id}」与第 ${first.rowNumber} 行重复；整批不会应用，请删除或改正重复行。`
+        outcome.result.errors.push({
+          code: 'DUPLICATE_ID',
+          severity: 'error',
+          message,
+          rowNumber: outcome.result.rowNumber,
+          column: columnName('id'),
+          field: 'id',
+        })
+        outcome.result.status = 'error'
+        if (!first.errors.some((issue) => issue.code === 'DUPLICATE_ID')) {
+          first.errors.push({
+            code: 'DUPLICATE_ID',
+            severity: 'error',
+            message: `信号编号「${id}」与第 ${outcome.result.rowNumber} 行重复；整批不会应用，请删除或改正重复行。`,
+            rowNumber: first.rowNumber,
+            column: columnName('id'),
+            field: 'id',
+          })
+        }
+        first.status = 'error'
+        revertCommit(id)
+        continue
+      }
+      if (!first) firstRows.set(id, outcome.result)
+
+      if (outcome.result.errors.length > 0) continue
+      const existing = tags.get(id)
+      if (!existing) {
+        outcome.result.status = 'added'
+        newTags.push(outcome.tag)
+        committed.set(id, { added: true })
+      } else if (outcome.result.changes.length > 0) {
+        outcome.result.status = 'modified'
+        updates.set(id, commitTag(outcome.tag))
+        committed.set(id, { added: false, before: existing })
+      } else {
+        outcome.result.status = 'unchanged'
+      }
+    }
+  }
+
+  const outTags = catalog.tags.map((tag) => {
+    const update = updates.get(tag.id)
+    return update ? structuredClone(update) : structuredClone(tag)
+  })
+  for (const tag of newTags) outTags.push(commitTag(tag))
+  const outCatalog: TagsJson = {
+    schemaVersion: '1.0',
+    devices: structuredClone(catalog.devices),
+    tags: outTags,
+  }
+
+  const errors = results.flatMap((row) => row.errors)
+  const warnings = results.flatMap((row) => row.warnings)
+  const counts = {
+    added: results.filter((row) => row.status === 'added').length,
+    modified: results.filter((row) => row.status === 'modified').length,
+    unchanged: results.filter((row) => row.status === 'unchanged').length,
+    errors: results.filter((row) => row.errors.length > 0).length,
+    warnings: warnings.length,
+  }
+
+  return {
+    rows: results,
+    catalog: outCatalog,
+    counts,
+    errors,
+    warnings,
+    blockers,
+    applicable: errors.length === 0 && blockers.length === 0,
+  }
+
+  function processRow(row: ParsedTagRow): { result: ImportRowResult; tag?: WorkingTag } {
+    const result: ImportRowResult = {
+      rowNumber: row.rowNumber,
+      id: null,
+      status: 'error',
+      changes: [],
+      errors: [],
+      warnings: [],
+    }
+
+    const source = (field: ImportFieldKey): string | undefined => {
+      const column = columns.get(field)
+      if (column === undefined) return undefined
+      const cell = row.cells[column]
+      if (isEmptyCell(cell)) return undefined
+      return cellText(cell)
+    }
+
+    function addIssue(
+      severity: 'error' | 'warn',
+      code: string,
+      message: string,
+      field?: ImportFieldKey,
+    ): void {
+      const issue: ImportIssue = {
+        code,
+        severity,
+        message,
+        rowNumber: row.rowNumber,
+        column: field ? columnLabelOf(field) : '—',
+      }
+      if (field) issue.field = field
+      if (severity === 'error') result.errors.push(issue)
+      else result.warnings.push(issue)
+    }
+
+    function columnLabelOf(field: ImportFieldKey): string {
+      const column = columns.get(field)
+      return column === undefined ? '—' : columnLabel(headers, column)
+    }
+
+    function pushChange(
+      field: ImportFieldKey,
+      before: unknown,
+      after: unknown,
+      detail?: string,
+    ): void {
+      const change: ImportChange = {
+        field,
+        label: IMPORT_FIELD_LABEL[field],
+        before: formatValue(before),
+        after: formatValue(after),
+      }
+      if (detail) change.detail = detail
+      result.changes.push(change)
+    }
+
+    const idColumn = columns.get('id')
+    if (idColumn === undefined) {
+      addIssue('error', 'MISSING_ID_MAPPING', '未映射「信号编号」列，无法匹配信号。')
+      return { result }
+    }
+    const idCell = row.cells[idColumn]
+    const id = cellText(idCell)
+    if (!id) {
+      addIssue('error', 'MISSING_ID', '本行缺少信号编号；新信号和更新都必须有编号。', 'id')
+      return { result }
+    }
+    if (typeof idCell === 'boolean') {
+      addIssue('error', 'INVALID_ID', '信号编号不能是布尔值。', 'id')
+      return { result }
+    }
+    result.id = id
+    if (typeof idCell === 'number') {
+      addIssue(
+        'warn',
+        'ID_NUMERIC',
+        `信号编号「${id}」在表格中是数字类型，前导零可能已被表格软件去掉；请核对是否应使用文本格式。`,
+        'id',
+      )
+    }
+
+    const existing = tags.get(id)
+    const tag: WorkingTag = existing
+      ? structuredClone(existing) as unknown as WorkingTag
+      : { id }
+
+    // 数据类型优先解析，后续初始值与地址检查都依赖它。
+    const dataTypeRaw = source('dataType')
+    if (dataTypeRaw !== undefined) {
+      const parsed = normalizeDataType(dataTypeRaw)
+      if (!parsed.ok) addIssue('error', 'INVALID_DATA_TYPE', parsed.message, 'dataType')
+      else {
+        if (existing && existing.dataType !== parsed.value) {
+          addIssue(
+            'warn',
+            'DATA_TYPE_CHANGED',
+            `数据类型由 ${tagTypeLabel(existing.dataType)} 改为 ${tagTypeLabel(parsed.value)}，保存前会再次校验画面绑定兼容性。`,
+            'dataType',
+          )
+        }
+        if (tag.dataType !== parsed.value) {
+          pushChange('dataType', existing ? tagTypeLabel(existing.dataType) : undefined, tagTypeLabel(parsed.value))
+          tag.dataType = parsed.value
+        }
+      }
+    }
+
+    applyText('name', 'name')
+    applyText('group', 'group')
+    applyText('unit', 'unit')
+    applyText('format', 'format')
+
+    const accessRaw = source('access')
+    if (accessRaw !== undefined) {
+      const parsed = normalizeAccess(accessRaw)
+      if (!parsed.ok) addIssue('error', 'INVALID_ACCESS', parsed.message, 'access')
+      else if (tag.access !== parsed.value) {
+        pushChange('access', existing?.access, parsed.value)
+        tag.access = parsed.value
+      }
+    }
+
+    const deviceRaw = source('deviceId')
+    if (deviceRaw !== undefined) {
+      if (!devices.has(deviceRaw)) {
+        addIssue(
+          'error',
+          'UNKNOWN_DEVICE',
+          `设备编号「${deviceRaw}」不在当前工程设备清单中；请先在设备视图建立设备。`,
+          'deviceId',
+        )
+      } else if (tag.deviceId !== deviceRaw) {
+        pushChange('deviceId', existing?.deviceId, deviceRaw)
+        tag.deviceId = deviceRaw
+      }
+    }
+
+    const qualityRaw = source('initialQuality')
+    if (qualityRaw !== undefined) {
+      const parsed = normalizeQuality(qualityRaw)
+      if (!parsed.ok) addIssue('error', 'INVALID_INITIAL_QUALITY', parsed.message, 'initialQuality')
+      else if (tag.initialQuality !== parsed.value) {
+        pushChange('initialQuality', existing?.initialQuality, parsed.value)
+        tag.initialQuality = parsed.value
+      }
+    }
+
+    const initialRaw = source('initialValue')
+    if (initialRaw !== undefined) {
+      if (!tag.dataType) {
+        addIssue(
+          'error',
+          'INITIAL_VALUE_NEEDS_TYPE',
+          '提供了初始值但无法确定数据类型；请先映射或填写「数据类型」。',
+          'initialValue',
+        )
+      } else {
+        const parsed = parseInitialValue(initialRaw, tag.dataType)
+        if (!parsed.ok) addIssue('error', 'INVALID_INITIAL_VALUE', parsed.message, 'initialValue')
+        else if (!Object.is(existing?.initialValue, parsed.value)) {
+          pushChange('initialValue', existing?.initialValue, parsed.value)
+          tag.initialValue = parsed.value
+        }
+      }
+    }
+
+    if (existing && tag.dataType && !initialValueMatchesType(tag.initialValue, tag.dataType)) {
+      addIssue(
+        'error',
+        'INITIAL_VALUE_TYPE_MISMATCH',
+        `初始值 ${formatValue(tag.initialValue)} 与数据类型 ${tagTypeLabel(tag.dataType)} 不兼容；请同时修改初始值或保持原类型。`,
+        'initialValue',
+      )
+    }
+
+    // 统一默认值只补新增信号的必填项；已有信号的空白单元格保持原值。
+    if (!existing) {
+      if (tag.access === undefined && defaults.access) {
+        tag.access = defaults.access
+        pushChange('access', undefined, defaults.access)
+      }
+      if (tag.deviceId === undefined && defaults.deviceId) {
+        if (!devices.has(defaults.deviceId)) {
+          addIssue(
+            'error',
+            'DEFAULT_DEVICE_UNKNOWN',
+            `统一默认设备「${defaults.deviceId}」不在当前工程设备清单中。`,
+            'deviceId',
+          )
+        } else {
+          tag.deviceId = defaults.deviceId
+          pushChange('deviceId', undefined, defaults.deviceId)
+        }
+      }
+    }
+
+    let address: WorkingAddress | undefined
+    let addressTouched = false
+    const ensureAddress = (): WorkingAddress => {
+      if (!address) address = structuredClone(tag.address ?? {}) as WorkingAddress
+      return address
+    }
+
+    const s7Raw = source('s7Spec')
+    if (s7Raw !== undefined) {
+      const check = checkS7Spec(s7Raw, tag.dataType ?? 'string')
+      if (check.error) addIssue('error', 'INVALID_S7_ADDRESS', check.error, 's7Spec')
+      else {
+        if (check.warning) addIssue('warn', 'S7_ADDRESS_UNVERIFIED', check.warning, 's7Spec')
+        const before = existing?.address?.s7?.spec
+        if (before !== s7Raw) {
+          const next = ensureAddress()
+          next.s7 = { ...(next.s7 ?? {}), spec: s7Raw }
+          addressTouched = true
+          pushChange('s7Spec', before, s7Raw)
+        }
+      }
+    }
+
+    applyModbus()
+
+    if (addressTouched && address) {
+      if (address.modbus && (address.modbus.area === undefined || address.modbus.offset === undefined)) {
+        addIssue(
+          'error',
+          'MODBUS_INCOMPLETE',
+          'Modbus 地址必须同时包含区域和从 0 起的偏移，当前配置不完整。',
+          address.modbus.offset === undefined ? 'modbusOffset' : 'modbusArea',
+        )
+      } else if (!address.s7 && !address.modbus) {
+        addIssue('error', 'ADDRESS_EMPTY', '地址配置为空；请提供 S7 或 Modbus 地址。', 's7Spec')
+      } else {
+        tag.address = address as TagAddress
+      }
+    }
+
+    applyAlarm()
+    applyHistory()
+
+    if (!existing) {
+      if (!tag.name) {
+        addIssue('error', 'MISSING_NAME', '新增信号缺少名称；请映射「信号名称」或填写该单元格。', 'name')
+      }
+      if (!tag.dataType) {
+        addIssue('error', 'MISSING_DATA_TYPE', '新增信号缺少数据类型。', 'dataType')
+      }
+      if (!tag.access) {
+        addIssue(
+          'error',
+          'MISSING_ACCESS',
+          '新增信号缺少读写权限；请映射该列或在上方明确选择统一默认值（不会自动授予写权限）。',
+          'access',
+        )
+      }
+      if (!tag.deviceId) {
+        addIssue(
+          'error',
+          'MISSING_DEVICE',
+          '新增信号缺少设备编号；请映射该列或在上方明确选择统一默认设备。',
+          'deviceId',
+        )
+      }
+    }
+
+    return result.errors.length > 0 ? { result } : { result, tag }
+
+    function applyText(field: ImportFieldKey, key: 'name' | 'group' | 'unit' | 'format'): void {
+      const value = source(field)
+      if (value === undefined) return
+      const before = existing?.[key]
+      if (before === value && tag[key] === value) return
+      if (tag[key] !== value) {
+        pushChange(field, before, value)
+        tag[key] = value
+      }
+    }
+
+    function applyModbus(): void {
+      const areaRaw = source('modbusArea')
+      const addressRaw = source('modbusAddress')
+      const offsetRaw = source('modbusOffset')
+      const propertyValues = new Map<ImportFieldKey, string>()
+      for (const field of MODBUS_PROPERTY_FIELDS) {
+        const value = source(field)
+        if (value !== undefined) propertyValues.set(field, value)
+      }
+      if (areaRaw === undefined && addressRaw === undefined && offsetRaw === undefined
+        && propertyValues.size === 0) {
+        return
+      }
+
+      const existingModbus = existing?.address?.modbus
+      let offset: number | undefined
+      let derivedArea: ModbusArea | undefined
+      let area: ModbusArea | undefined
+      let detail: string | undefined
+      let blocked = false
+
+      if (addressRaw !== undefined) {
+        if (!defaults.modbusMode) {
+          addIssue(
+            'error',
+            'MODBUS_MODE_REQUIRED',
+            `检测到 Modbus 地址「${addressRaw}」，但未选择编号方式；请在上方明确选择（例如 40001 → 保持寄存器偏移 0），不会自动换算。`,
+            'modbusAddress',
+          )
+          blocked = true
+        } else {
+          const parsed = parseModbusAddress(addressRaw, defaults.modbusMode)
+          if (!parsed.ok) {
+            addIssue('error', 'INVALID_MODBUS_ADDRESS', parsed.message, 'modbusAddress')
+            blocked = true
+          } else {
+            offset = parsed.value.offset
+            derivedArea = parsed.value.area
+            detail = `原文 ${addressRaw} · ${describeModbusMode(defaults.modbusMode)} → 偏移 ${offset}`
+          }
+        }
+      }
+
+      if (offsetRaw !== undefined) {
+        const parsed = parseZeroBasedOffset(offsetRaw)
+        if (!parsed.ok) {
+          addIssue('error', 'INVALID_MODBUS_OFFSET', parsed.message, 'modbusOffset')
+          blocked = true
+        } else if (offset !== undefined && offset !== parsed.value) {
+          addIssue(
+            'error',
+            'MODBUS_ADDRESS_CONFLICT',
+            `地址列解释为偏移 ${offset}，偏移列却是 ${parsed.value}；两者不一致，整行不会应用。`,
+            'modbusOffset',
+          )
+          blocked = true
+        } else {
+          offset = parsed.value
+          if (!detail) detail = `原文 ${offsetRaw} · 从 0 起的偏移 ${offset}`
+        }
+      }
+
+      if (areaRaw !== undefined) {
+        const parsed = normalizeModbusArea(areaRaw)
+        if (!parsed.ok) {
+          addIssue('error', 'INVALID_MODBUS_AREA', parsed.message, 'modbusArea')
+          blocked = true
+        } else {
+          area = parsed.value
+        }
+      }
+      if (derivedArea !== undefined) {
+        if (area !== undefined && area !== derivedArea) {
+          addIssue(
+            'error',
+            'MODBUS_AREA_CONFLICT',
+            `区域列是「${area}」，但地址按所选编号规则属于「${derivedArea}」；请改正其一。`,
+            'modbusArea',
+          )
+          blocked = true
+        } else {
+          area = derivedArea
+        }
+      }
+      if (area === undefined) area = existingModbus?.area ?? defaults.modbusArea ?? undefined
+
+      if (!blocked && offset !== undefined) {
+        if (area === undefined) {
+          addIssue(
+            'error',
+            'MODBUS_AREA_REQUIRED',
+            '无法确定 Modbus 区域；请映射「Modbus 区域」或在上方明确选择统一默认区域。',
+            'modbusArea',
+          )
+          blocked = true
+        } else {
+          const next = ensureAddress()
+          const modbus = next.modbus ? { ...next.modbus } : {}
+          if (modbus.area !== area) {
+            pushChange('modbusArea', existingModbus?.area, area)
+            modbus.area = area
+          }
+          if (modbus.offset !== offset) {
+            pushChange('modbusOffset', existingModbus?.offset, offset, detail)
+            modbus.offset = offset
+          }
+          next.modbus = modbus as NonNullable<WorkingAddress['modbus']>
+          addressTouched = true
+        }
+      } else if (!blocked && areaRaw !== undefined) {
+        if (!existingModbus) {
+          addIssue(
+            'error',
+            'MODBUS_OFFSET_REQUIRED',
+            '新信号只提供了 Modbus 区域，缺少地址或偏移；无法建立不完整地址。',
+            'modbusOffset',
+          )
+          blocked = true
+        } else if (area !== undefined && area !== existingModbus.area) {
+          const next = ensureAddress()
+          next.modbus = { ...(next.modbus ?? existingModbus), area }
+          addressTouched = true
+          pushChange('modbusArea', existingModbus.area, area)
+        }
+      }
+
+      const hasModbus = Boolean(address?.modbus ?? existingModbus)
+      if (!blocked && propertyValues.size > 0) {
+        if (!hasModbus) {
+          addIssue(
+            'error',
+            'MODBUS_INCOMPLETE',
+            '提供了 Modbus 字节序/比例/偏置/写功能码，但没有可用的 Modbus 地址与区域。',
+            propertyValues.keys().next().value,
+          )
+          return
+        }
+        const next = ensureAddress()
+        const modbus = next.modbus ? { ...next.modbus } : { ...(existingModbus ?? {}) }
+        for (const [field, text] of propertyValues) {
+          if (field === 'modbusByteOrder') {
+            const parsed = normalizeByteOrder(text)
+            if (!parsed.ok) addIssue('error', 'INVALID_BYTE_ORDER', parsed.message, field)
+            else if (modbus.byteOrder !== parsed.value) {
+              pushChange(field, existingModbus?.byteOrder, parsed.value)
+              modbus.byteOrder = parsed.value
+              addressTouched = true
+            }
+          } else if (field === 'modbusScale') {
+            const parsed = parseNumberText(text)
+            if (!parsed.ok) addIssue('error', 'INVALID_MODBUS_SCALE', parsed.message, field)
+            else if (parsed.value === 0) {
+              addIssue('error', 'INVALID_MODBUS_SCALE', 'Modbus 比例不能为 0。', field)
+            } else if (modbus.scale !== parsed.value) {
+              pushChange(field, existingModbus?.scale, parsed.value)
+              modbus.scale = parsed.value
+              addressTouched = true
+            }
+          } else if (field === 'modbusBias') {
+            const parsed = parseNumberText(text)
+            if (!parsed.ok) addIssue('error', 'INVALID_MODBUS_BIAS', parsed.message, field)
+            else if (modbus.bias !== parsed.value) {
+              pushChange(field, existingModbus?.bias, parsed.value)
+              modbus.bias = parsed.value
+              addressTouched = true
+            }
+          } else if (field === 'modbusWriteFunc') {
+            const parsed = normalizeWriteFunc(text)
+            if (!parsed.ok) addIssue('error', 'INVALID_WRITE_FUNC', parsed.message, field)
+            else if (modbus.writeFunc !== parsed.value) {
+              pushChange(field, existingModbus?.writeFunc, parsed.value)
+              modbus.writeFunc = parsed.value
+              addressTouched = true
+            }
+          }
+        }
+        if (addressTouched) next.modbus = modbus
+      }
+    }
+
+    function applyAlarm(): void {
+      const involved = ALARM_TEXT_FIELDS.some((field) => source(field) !== undefined)
+      if (!involved) return
+      let alarm: WorkingAlarm = existing?.alarm ? { ...existing.alarm } : {}
+      let touched = false
+
+      const setAlarm = <K extends keyof WorkingAlarm>(field: ImportFieldKey, key: K, value: WorkingAlarm[K]) => {
+        if (Object.is(alarm[key], value)) return
+        pushChange(field, existing?.alarm?.[key], value)
+        alarm = { ...alarm, [key]: value }
+        touched = true
+      }
+
+      const enabledRaw = source('alarmEnabled')
+      if (enabledRaw !== undefined) {
+        const parsed = parseBooleanText(enabledRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_ALARM_ENABLED', parsed.message, 'alarmEnabled')
+        else setAlarm('alarmEnabled', 'enabled', parsed.value)
+      }
+      for (const [field, key] of [
+        ['alarmHH', 'hh'], ['alarmH', 'h'], ['alarmL', 'l'], ['alarmLL', 'll'],
+      ] as const) {
+        const raw = source(field)
+        if (raw === undefined) continue
+        const parsed = parseNumberText(raw)
+        if (!parsed.ok) addIssue('error', `INVALID_${field.toUpperCase()}`, parsed.message, field)
+        else setAlarm(field, key, parsed.value)
+      }
+      const onStateRaw = source('alarmOnState')
+      if (onStateRaw !== undefined) {
+        const parsed = parseBooleanText(onStateRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_ALARM_ON_STATE', parsed.message, 'alarmOnState')
+        else setAlarm('alarmOnState', 'onState', parsed.value)
+      }
+      for (const [field, key, label] of [
+        ['alarmDeadband', 'deadband', '报警死区'],
+        ['alarmDelaySec', 'delaySec', '报警延时'],
+      ] as const) {
+        const raw = source(field)
+        if (raw === undefined) continue
+        const parsed = parseNumberText(raw)
+        if (!parsed.ok) addIssue('error', `INVALID_${field.toUpperCase()}`, parsed.message, field)
+        else if (parsed.value < 0) {
+          addIssue('error', `INVALID_${field.toUpperCase()}`, `${label}不能为负数。`, field)
+        } else setAlarm(field, key, parsed.value)
+      }
+      const priorityRaw = source('alarmPriority')
+      if (priorityRaw !== undefined) {
+        const parsed = normalizePriority(priorityRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_ALARM_PRIORITY', parsed.message, 'alarmPriority')
+        else setAlarm('alarmPriority', 'priority', parsed.value)
+      }
+      const soundRaw = source('alarmSound')
+      if (soundRaw !== undefined) setAlarm('alarmSound', 'sound', soundRaw)
+
+      if (touched) {
+        if (alarm.enabled === undefined) {
+          addIssue(
+            'error',
+            'ALARM_ENABLED_REQUIRED',
+            '提供了报警配置，但缺少「报警启用」开关；请明确填写 是/否。',
+            'alarmEnabled',
+          )
+        } else {
+          tag.alarm = alarm as TagAlarm
+          if (alarm.enabled) {
+            const hh = alarm.hh
+            const h = alarm.h
+            const l = alarm.l
+            const ll = alarm.ll
+            if ((hh !== null && hh !== undefined && h !== null && h !== undefined && hh < h)
+              || (h !== null && h !== undefined && l !== null && l !== undefined && h < l)
+              || (l !== null && l !== undefined && ll !== null && ll !== undefined && l < ll)) {
+              addIssue(
+                'warn',
+                'ALARM_ORDER',
+                '报警阈值顺序应为 高高限 ≥ 高限 ≥ 低限 ≥ 低低限；请核对配置。',
+                'alarmHH',
+              )
+            }
+            if (alarm.hh == null && alarm.h == null && alarm.l == null && alarm.ll == null
+              && alarm.onState == null) {
+              addIssue(
+                'warn',
+                'ALARM_WITHOUT_TRIGGER',
+                '报警已启用，但没有阈值或开关量触发状态；该报警不会触发。',
+                'alarmEnabled',
+              )
+            }
+          }
+        }
+      }
+    }
+
+    function applyHistory(): void {
+      const involved = HISTORY_TEXT_FIELDS.some((field) => source(field) !== undefined)
+      if (!involved) return
+      let history: WorkingHistory = existing?.history ? { ...existing.history } : {}
+      let touched = false
+
+      const setHistory = <K extends keyof WorkingHistory>(
+        field: ImportFieldKey,
+        key: K,
+        value: WorkingHistory[K],
+      ) => {
+        if (Object.is(history[key], value)) return
+        pushChange(field, existing?.history?.[key], value)
+        history = { ...history, [key]: value }
+        touched = true
+      }
+
+      const enabledRaw = source('historyEnabled')
+      if (enabledRaw !== undefined) {
+        const parsed = parseBooleanText(enabledRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_HISTORY_ENABLED', parsed.message, 'historyEnabled')
+        else setHistory('historyEnabled', 'enabled', parsed.value)
+      }
+      const modeRaw = source('historyMode')
+      if (modeRaw !== undefined) {
+        const mode = token(modeRaw)
+        if (mode === 'cov' || mode === '变化' || mode === '变化采样' || mode === '按变化') {
+          setHistory('historyMode', 'mode', 'cov')
+        } else if (mode === 'interval' || mode === '定时' || mode === '周期' || mode === '按周期' || mode === '定时采样') {
+          setHistory('historyMode', 'mode', 'interval')
+        } else {
+          addIssue('error', 'INVALID_HISTORY_MODE', `历史模式「${modeRaw}」无法识别；可用 cov（变化采样）或 interval（定时采样）。`, 'historyMode')
+        }
+      }
+      const intervalRaw = source('historyIntervalSec')
+      if (intervalRaw !== undefined) {
+        const parsed = parseNumberText(intervalRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_HISTORY_INTERVAL', parsed.message, 'historyIntervalSec')
+        else if (parsed.value <= 0) addIssue('error', 'INVALID_HISTORY_INTERVAL', '历史周期必须大于 0 秒。', 'historyIntervalSec')
+        else setHistory('historyIntervalSec', 'intervalSec', parsed.value)
+      }
+      const deadbandRaw = source('historyDeadband')
+      if (deadbandRaw !== undefined) {
+        const parsed = parseNumberText(deadbandRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_HISTORY_DEADBAND', parsed.message, 'historyDeadband')
+        else if (parsed.value < 0) addIssue('error', 'INVALID_HISTORY_DEADBAND', '历史死区不能为负数。', 'historyDeadband')
+        else setHistory('historyDeadband', 'deadband', parsed.value)
+      }
+      const retentionRaw = source('historyRetentionDays')
+      if (retentionRaw !== undefined) {
+        const parsed = parseIntegerText(retentionRaw)
+        if (!parsed.ok) addIssue('error', 'INVALID_HISTORY_RETENTION', parsed.message, 'historyRetentionDays')
+        else if (parsed.value < 1) addIssue('error', 'INVALID_HISTORY_RETENTION', '保留天数必须是不小于 1 的整数。', 'historyRetentionDays')
+        else setHistory('historyRetentionDays', 'retentionDays', parsed.value)
+      }
+
+      if (!touched) return
+      if (history.enabled === undefined) {
+        addIssue(
+          'error',
+          'HISTORY_ENABLED_REQUIRED',
+          '提供了历史记录配置，但缺少「历史启用」开关；请明确填写 是/否。',
+          'historyEnabled',
+        )
+        return
+      }
+      if (history.enabled) {
+        if (!history.mode) {
+          addIssue(
+            'error',
+            'HISTORY_MODE_REQUIRED',
+            '历史记录已启用，但缺少采样方式；请填写 cov（变化采样）或 interval（定时采样）。',
+            'historyMode',
+          )
+        } else if (history.mode === 'interval' && (!history.intervalSec || history.intervalSec <= 0)) {
+          addIssue(
+            'error',
+            'HISTORY_INTERVAL_REQUIRED',
+            '定时历史记录需要大于 0 的采样周期。',
+            'historyIntervalSec',
+          )
+        }
+      }
+      if (result.errors.length === 0) tag.history = history as TagHistory
+    }
+  }
+
+  function revertCommit(id: string): void {
+    const record = committed.get(id)
+    if (!record) return
+    if (record.added) {
+      const index = newTags.findIndex((tag) => tag.id === id)
+      if (index >= 0) newTags.splice(index, 1)
+    } else if (record.before) {
+      updates.delete(id)
+    }
+    committed.delete(id)
+  }
+}
+
+function rowIsBlank(row: ParsedTagRow, columns: ReadonlyMap<ImportFieldKey, number>): boolean {
+  for (const [field, column] of columns) {
+    const cell = row.cells[column]
+    if (field === 'id' ? cellText(cell) !== '' : !isEmptyCell(cell)) return false
+  }
+  return true
+}
+
+function commitTag(tag: WorkingTag): TagDefinition {
+  const output: Record<string, unknown> = {
+    id: tag.id,
+    name: tag.name,
+    dataType: tag.dataType,
+    access: tag.access,
+    deviceId: tag.deviceId,
+  }
+  for (const key of ['group', 'unit', 'format', 'initialValue', 'initialQuality', 'address', 'alarm', 'history'] as const) {
+    if (tag[key] !== undefined) output[key] = tag[key]
+  }
+  return output as unknown as TagDefinition
+}

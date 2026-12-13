@@ -1,0 +1,372 @@
+/* 点表导入视图：颜色只取 --hmi-* Token，随明暗主题切换。 */
+
+.hmi-tag-import {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  color: var(--hmi-text-primary);
+  font: 400 12px/1.45 var(--hmi-font-sans);
+}
+
+.hmi-tag-import__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-tag-import__title {
+  margin: 0 0 3px;
+  font: 600 15px/1.2 var(--hmi-font-sans);
+}
+
+.hmi-tag-import__intro {
+  max-width: 680px;
+  margin: 0;
+  color: var(--hmi-text-muted);
+  font-size: 11.5px;
+}
+
+.hmi-tag-import__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hmi-tag-import__steps li {
+  padding: 4px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-pill);
+  color: var(--hmi-text-muted);
+  font: 600 11px/1 var(--hmi-font-mono);
+  white-space: nowrap;
+}
+
+.hmi-tag-import__steps li[data-active='true'] {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-tag-import__steps li[data-done='true'] {
+  border-color: var(--hmi-good);
+  color: var(--hmi-good);
+}
+
+.hmi-tag-import__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.hmi-tag-import__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+}
+
+.hmi-tag-import__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 12px;
+}
+
+.hmi-tag-import__grid .hmi-form__row {
+  min-width: 0;
+}
+
+.hmi-tag-import__file {
+  height: auto;
+  padding: 5px 7px;
+  font-size: 11.5px;
+}
+
+.hmi-tag-import__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-tag-import__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-tag-import__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hmi-tag-import__section-head .hmi-section-title {
+  margin: 0;
+}
+
+.hmi-tag-import__mapping-scroll,
+.hmi-tag-import__preview-scroll {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  scrollbar-color: var(--hmi-scrollbar) transparent;
+}
+
+.hmi-tag-import__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.hmi-tag-import__table th,
+.hmi-tag-import__table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hmi-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.hmi-tag-import__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hmi-tag-import__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.hmi-tag-import__table tr[data-ignored='true'] td {
+  color: var(--hmi-text-muted);
+}
+
+.hmi-tag-import__sample {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--hmi-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-tag-import__table select {
+  min-width: 180px;
+}
+
+.hmi-tag-import__defaults {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--hmi-border);
+}
+
+.hmi-tag-import__defaults .hmi-section-title {
+  margin: 0;
+}
+
+.hmi-tag-import__rule {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+}
+
+.hmi-tag-import__rule .hmi-form__hint {
+  margin: 0;
+}
+
+.hmi-tag-import__example {
+  margin: 0;
+  font: 500 11.5px/1.5 var(--hmi-font-mono);
+}
+
+.hmi-tag-import__example[data-tone='ok'] {
+  color: var(--hmi-good);
+}
+
+.hmi-tag-import__example[data-tone='warn'] {
+  color: var(--hmi-unknown);
+}
+
+.hmi-tag-import__example[data-tone='error'] {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-tag-import__example[data-tone='muted'] {
+  color: var(--hmi-text-muted);
+}
+
+.hmi-tag-import__list {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.hmi-tag-import__list li + li {
+  margin-top: 2px;
+}
+
+.hmi-tag-import__list--error {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-tag-import__list--warn {
+  color: var(--hmi-unknown);
+}
+
+.hmi-tag-import__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hmi-tag-import__counts .hmi-badge[data-status='added'],
+.hmi-tag-import__status[data-status='added'] {
+  border-color: var(--hmi-good);
+  color: var(--hmi-good);
+}
+
+.hmi-tag-import__counts .hmi-badge[data-status='modified'],
+.hmi-tag-import__status[data-status='modified'] {
+  border-color: var(--hmi-accent);
+  color: var(--hmi-accent);
+}
+
+.hmi-tag-import__counts .hmi-badge[data-status='unchanged'],
+.hmi-tag-import__status[data-status='unchanged'] {
+  color: var(--hmi-text-muted);
+}
+
+.hmi-tag-import__counts .hmi-badge[data-status='error'],
+.hmi-tag-import__status[data-status='error'] {
+  border-color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-tag-import__counts .hmi-badge[data-status='warn'] {
+  border-color: var(--hmi-unknown);
+  color: var(--hmi-unknown);
+}
+
+.hmi-tag-import__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hmi-tag-import__filters .hmi-btn[data-active='true'] {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-tag-import__status {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  font: 600 10.5px/1 var(--hmi-font-sans);
+  white-space: nowrap;
+}
+
+.hmi-tag-import__preview tr[data-status='error'] {
+  background: color-mix(in srgb, var(--hmi-alarm-high) 5%, transparent);
+}
+
+.hmi-tag-import__id {
+  max-width: 220px;
+  word-break: break-all;
+  font-family: var(--hmi-font-mono);
+}
+
+.hmi-tag-import__changes {
+  margin: 0;
+  padding-left: 14px;
+}
+
+.hmi-tag-import__changes li + li {
+  margin-top: 2px;
+}
+
+.hmi-tag-import__changes code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--hmi-surface-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 11px;
+}
+
+.hmi-tag-import__detail {
+  color: var(--hmi-text-muted);
+}
+
+.hmi-tag-import__warnings {
+  padding: 6px 9px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  color: var(--hmi-unknown);
+}
+
+.hmi-tag-import__warnings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.hmi-tag-import__warnings .hmi-tag-import__list {
+  margin-top: 4px;
+  color: var(--hmi-text-primary);
+}
+
+@media (max-width: 900px) {
+  .hmi-tag-import__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hmi-tag-import__mapping-scroll,
+  .hmi-tag-import__preview-scroll {
+    max-height: 300px;
+  }
+
+  .hmi-tag-import__foot {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .hmi-tag-import__table th,
+  .hmi-tag-import__table td {
+    padding: 5px 6px;
+  }
+}

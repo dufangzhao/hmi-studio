@@ -4,10 +4,11 @@ import type {
   AiModelsRequest, AiModelsResponse,
   AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
   CommandWriteResponse, CreateUserRequest, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
-  LoginResponse, ProjectResponse, ScreenConflict, ScreenJson, ScreenVersion, SimulatorDriftResponse,
-  SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsResponse, TagsVersion, UpdateUserRequest,
+  LoginResponse, ProjectResponse, SavedTagCatalog, ScreenConflict, ScreenJson, ScreenVersion, SimulatorDriftResponse,
+  SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsJson, TagsResponse, TagsVersion, UpdateUserRequest,
   UserSummary, WidgetBundle,
 } from '../contracts'
+import type { ParsedTagSheet } from '../tags/import'
 
 export class HmiApiError extends Error {
   constructor(readonly status: number, readonly detail: unknown) {
@@ -116,17 +117,24 @@ export class MissingTagsEtagError extends Error {
  * 与 `getTags` 共用同一端点，只是额外暴露版本标识；`ETag` 缺失时抛
  * `MissingTagsEtagError`（而不是返回空串），避免后续保存用错误凭据覆盖磁盘。
  */
-export async function getTagsVersion(group?: string): Promise<TagsVersion> {
-  const query = group === undefined ? '' : `?group=${encodeURIComponent(group)}`
-  const response = await request(`/api/tags${query}`)
-  const tags = await json<TagsResponse>(response)
+async function readTagsVersion<T>(response: Response): Promise<{ tags: T; etag: string }> {
+  const tags = await json<T>(response)
   const etag = response.headers.get('ETag')
   if (!etag) throw new MissingTagsEtagError()
   return { tags, etag }
 }
 
-export async function getTagRefs(tagId: string): Promise<TagRefsResponse> {
-  return json(await request(`/api/tags/${encodeURIComponent(tagId)}/refs`))
+export async function getTagsVersion(group?: string, signal?: AbortSignal): Promise<TagsVersion> {
+  const query = group === undefined ? '' : `?group=${encodeURIComponent(group)}`
+  return readTagsVersion(await request(`/api/tags${query}`, { cache: 'no-cache', signal }))
+}
+
+export async function getTagRefs(tagId: string, signal?: AbortSignal): Promise<TagRefsResponse> {
+  // Browsers remove dot segments from URL paths.
+  const url = tagId === '.' || tagId === '..'
+    ? `/api/tags/refs${queryString({ tagId })}`
+    : `/api/tags/${encodeURIComponent(tagId)}/refs`
+  return json(await request(url, { signal }))
 }
 
 async function readScreenVersion(response: Response): Promise<ScreenVersion> {
@@ -275,15 +283,40 @@ export async function ackAllAlarms(): Promise<AckAllResponse> {
 
 /* ---------- 点表 ---------- */
 
+export async function parseTagFile(
+  file: File, sheetIndex: number, encoding: 'auto' | 'utf-8' | 'gb18030', signal: AbortSignal,
+): Promise<ParsedTagSheet> {
+  const body = new FormData()
+  body.set('file', file)
+  body.set('sheetIndex', String(sheetIndex))
+  body.set('encoding', encoding)
+  return json(await request('/api/tags/import/parse', { method: 'POST', body, signal }))
+}
+
+export async function validateTagCatalog(
+  catalog: TagsJson, draftScreen: ScreenJson | undefined, signal: AbortSignal,
+): Promise<DiagnosticsReport> {
+  return json(await request('/api/tags/validate', { ...jsonBody('POST', { catalog, draftScreen }), signal }))
+}
+
 /**
  * `PUT /api/tags`：带 `If-Match` 乐观锁与 `.bak` 安全落盘。
  * 冲突以 `HmiApiError(409)` + `REVISION_CONFLICT` 结构化返回，由调用方决定是否重载。
  */
-export async function saveTags(tags: unknown, etag: string, action?: string, signal?: AbortSignal): Promise<void> {
+function putTags(tags: unknown, etag: string, action?: string, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { 'If-Match': etag }
   if (action) headers['X-Hmi-Action'] = action
-  const response = await request('/api/tags', { ...jsonBody('PUT', tags, headers), signal })
-  if (!response.ok) throw new HmiApiError(response.status, await response.json().catch(() => undefined))
+  return request('/api/tags', { ...jsonBody('PUT', tags, headers), signal })
+}
+
+export async function saveTags(tags: unknown, etag: string, action?: string, signal?: AbortSignal): Promise<void> {
+  const response = await putTags(tags, etag, action, signal)
+  if (!response.ok) await json(response)
+}
+
+export async function saveTagCatalog(catalog: TagsJson, etag: string, signal: AbortSignal): Promise<SavedTagCatalog> {
+  const { schemaVersion, devices, tags } = catalog
+  return readTagsVersion(await putTags({ schemaVersion, devices, tags }, etag, undefined, signal))
 }
 
 export function getAssetUrl(path: string): string {
@@ -342,6 +375,6 @@ export const apiClient = {
   getProject, getWidgets, getTags, getTagsVersion, getTagRefs, getScreen, saveScreen, getDiagnostics,
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
-  getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags,
+  getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, validateTagCatalog,
   getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,
 }

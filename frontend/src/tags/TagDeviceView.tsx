@@ -1,0 +1,364 @@
+import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { IconLock, IconPlus, IconTrash } from '../app/icons'
+import type { EditableDevice, EditableTag } from './tagDraft'
+import { formatDeviceEndpoint, protocolLabel, tagsUsingDevice } from './tagDraft'
+import type { DeviceFormState } from './tagForm'
+import { deviceFormFromDevice, deviceFormWithProtocol, parseDeviceForm } from './tagForm'
+import { MODBUS_BECKHOFF_HINT } from './tagType'
+
+function Field({ label, hint, error, children }: {
+  label: string
+  hint?: string
+  error?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="hmi-form__row">
+      <span className="hmi-form__label">{label}</span>
+      {children}
+      {error ? <span className="hmi-form__error" role="alert">{error}</span> : null}
+      {!error && hint ? <span className="hmi-form__hint">{hint}</span> : null}
+    </div>
+  )
+}
+
+export interface TagDeviceViewProps {
+  devices: readonly EditableDevice[]
+  tags: readonly EditableTag[]
+  selectedId: string | null
+  mode: 'existing' | 'new' | null
+  busy: boolean
+  onSelect: (id: string) => void
+  onAdd: () => void
+  onCreate: (device: EditableDevice) => void
+  onApply: (device: EditableDevice) => void
+  onDelete: () => void
+  onBack: () => void
+  onCancelCreate: () => void
+}
+
+function DeviceTable({
+  devices, tags, selectedId, onSelect, onAdd, busy,
+}: Pick<TagDeviceViewProps, 'devices' | 'tags' | 'selectedId' | 'onSelect' | 'onAdd' | 'busy'>) {
+  return (
+    <section className="hmi-tagmanager__main" aria-label="设备表">
+      <div className="hmi-tagmanager__toolbar">
+        <span className="hmi-section-title">设备与通信参数</span>
+        <span className="hmi-muted">编辑参数不会连接现场设备；真实通信在后续阶段接入。</span>
+        <span className="hmi-muted hmi-tagmanager__toolbar-hint">{MODBUS_BECKHOFF_HINT}</span>
+        <div className="hmi-tagmanager__toolbar-actions">
+          <button type="button" className="hmi-btn hmi-btn--primary" onClick={onAdd} disabled={busy}>
+            <IconPlus size={13} /> 新增设备
+          </button>
+        </div>
+      </div>
+      <div className="hmi-tagmanager__table-wrap">
+        <table className="hmi-tagmanager__table">
+          <thead>
+            <tr>
+              <th scope="col">设备编号</th>
+              <th scope="col">协议</th>
+              <th scope="col">启用</th>
+              <th scope="col">通信参数</th>
+              <th scope="col">轮询</th>
+              <th scope="col">引用信号</th>
+            </tr>
+          </thead>
+          <tbody>
+            {devices.map((device) => {
+              const count = tagsUsingDevice(tags, device.id).length
+              const selected = device.id === selectedId
+              return (
+                <tr
+                  key={device.id}
+                  data-device-row="true"
+                  aria-selected={selected}
+                  tabIndex={selected || devices[0]?.id === device.id ? 0 : -1}
+                  onClick={() => onSelect(device.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onSelect(device.id)
+                    }
+                  }}
+                >
+                  <td className="tabular-nums hmi-tagmanager__id">{device.id}</td>
+                  <td>{protocolLabel(device.protocol)}</td>
+                  <td><span className="hmi-badge hmi-badge--micro" data-on={device.enabled}>{device.enabled ? '启用' : '停用'}</span></td>
+                  <td className="hmi-tagmanager__address" title={formatDeviceEndpoint(device)}>{formatDeviceEndpoint(device)}</td>
+                  <td className="tabular-nums">{device.pollIntervalMs ? `${device.pollIntervalMs} ms` : '默认'}</td>
+                  <td className="tabular-nums">{count}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="hmi-tagmanager__pager">
+        <span className="hmi-muted">共 {devices.length} 个设备；被信号引用的设备不能删除。</span>
+      </div>
+    </section>
+  )
+}
+
+function DeviceForm({
+  device, tags, isNew, busy, onCreate, onApply, onDelete, onCancel, onBack,
+}: {
+  device: EditableDevice
+  tags: readonly EditableTag[]
+  isNew: boolean
+  busy: boolean
+  onCreate: (device: EditableDevice) => void
+  onApply: (device: EditableDevice) => void
+  onDelete: () => void
+  onCancel: () => void
+  onBack: () => void
+}) {
+  const [form, setForm] = useState<DeviceFormState>(() => deviceFormFromDevice(device))
+  const [errors, setErrors] = useState<ReturnType<typeof parseDeviceForm>['errors']>([])
+  const usage = useMemo(() => tagsUsingDevice(tags, device.id), [tags, device.id])
+
+  function patch<K extends keyof DeviceFormState>(key: K, value: DeviceFormState[K]): void {
+    setForm((current) => ({ ...current, [key]: value }))
+    setErrors([])
+  }
+
+  function submit(): void {
+    const result = parseDeviceForm(form, isNew ? undefined : device.id)
+    setErrors(result.errors)
+    if (!result.device) return
+    if (isNew) onCreate(result.device)
+    else onApply(result.device)
+  }
+
+  const error = (field: string) => errors.find((issue) => issue.field === field)?.message
+
+  return (
+    <aside className="hmi-tagmanager__detail" aria-label={isNew ? '新增设备' : '设备属性'}>
+      <header className="hmi-tagmanager__detail-head">
+        <button type="button" className="hmi-btn hmi-btn--tiny hmi-tagmanager__back" onClick={onBack}>返回列表</button>
+        <div className="hmi-tagmanager__detail-title">
+          <span className="hmi-tagmanager__detail-name">{isNew ? '新增设备' : device.id}</span>
+          <span className="hmi-tagmanager__detail-id">{isNew ? '选择协议并填写通信参数' : protocolLabel(device.protocol)}</span>
+        </div>
+        {!isNew
+          ? (
+            <button
+              type="button"
+              className="hmi-icon-btn"
+              title={usage.length ? `被 ${usage.length} 个信号引用，不能删除` : '删除设备'}
+              aria-label="删除设备"
+              onClick={onDelete}
+              disabled={busy || usage.length > 0}
+            >
+              <IconTrash size={14} />
+            </button>
+          )
+          : null}
+      </header>
+      <div className="hmi-tagmanager__detail-scroll">
+        {!isNew ? (
+          <div className="hmi-tagmanager__lock">
+            <IconLock size={13} />
+            <span>设备编号保存后不可修改；被信号引用的设备不能删除。</span>
+          </div>
+        ) : null}
+        <div className="hmi-tagmanager__grid2">
+          <Field label="设备编号" error={error('device.id')} hint="同一工程内唯一。">
+            <input
+              className="hmi-input hmi-input--code"
+              value={form.id}
+              autoFocus={isNew}
+              disabled={!isNew}
+              spellCheck={false}
+              placeholder="例如 plc-s7-2"
+              onChange={(event) => patch('id', event.target.value)}
+            />
+          </Field>
+          <Field label="协议" hint="倍福 TwinCAT 优先选择 Modbus TCP；切换协议会清空旧协议的地址段。">
+            <select
+              className="hmi-input"
+              value={form.protocol}
+              onChange={(event) => {
+                setForm(deviceFormWithProtocol(form, event.target.value as DeviceFormState['protocol']))
+                setErrors([])
+              }}
+            >
+              <option value="modbus-tcp">Modbus TCP</option>
+              <option value="modbus-rtu">Modbus RTU</option>
+              <option value="s7">西门子 S7</option>
+              <option value="simulator">模拟器</option>
+            </select>
+          </Field>
+          <Field label="轮询周期（毫秒）" error={error('device.poll')} hint="留空使用默认值；不低于 50 ms。">
+            <input className="hmi-input hmi-input--num" value={form.pollIntervalMs} onChange={(event) => patch('pollIntervalMs', event.target.value)} />
+          </Field>
+          <div className="hmi-tagmanager__inline">
+            <label className="hmi-tagmanager__check">
+              <input type="checkbox" checked={form.enabled} onChange={(event) => patch('enabled', event.target.checked)} />
+              启用设备
+            </label>
+            <span className="hmi-muted">启用只表示允许后续采集，不会在点表页面发起连接。</span>
+          </div>
+        </div>
+
+        {form.protocol === 'simulator'
+          ? <p className="hmi-muted">模拟器使用工程内置数据，不需要主机或串口参数。</p>
+          : null}
+
+        {form.protocol === 's7'
+          ? (
+            <div className="hmi-tagmanager__grid2">
+              <Field label="CPU / 型号" error={error('device.s7cpu')}>
+                <input className="hmi-input" value={form.s7cpu} placeholder="S71500" onChange={(event) => patch('s7cpu', event.target.value)} />
+              </Field>
+              <Field label="PLC 地址" error={error('device.s7host')}>
+                <input className="hmi-input" value={form.s7host} placeholder="192.168.1.10" onChange={(event) => patch('s7host', event.target.value)} />
+              </Field>
+              <Field label="机架号" error={error('device.s7rack')}>
+                <input className="hmi-input hmi-input--num" value={form.s7rack} onChange={(event) => patch('s7rack', event.target.value)} />
+              </Field>
+              <Field label="槽号" error={error('device.s7slot')}>
+                <input className="hmi-input hmi-input--num" value={form.s7slot} onChange={(event) => patch('s7slot', event.target.value)} />
+              </Field>
+            </div>
+          )
+          : null}
+
+        {form.protocol === 'modbus-tcp'
+          ? (
+            <div className="hmi-tagmanager__grid2">
+              <Field label="主机地址" error={error('device.modbusHost')}>
+                <input className="hmi-input" value={form.modbusHost} placeholder="192.168.1.20" onChange={(event) => patch('modbusHost', event.target.value)} />
+              </Field>
+              <Field label="端口" error={error('device.modbusPort')}>
+                <input className="hmi-input hmi-input--num" value={form.modbusPort} onChange={(event) => patch('modbusPort', event.target.value)} />
+              </Field>
+              <Field label="站号（Unit ID）" error={error('device.modbusUnitId')}>
+                <input className="hmi-input hmi-input--num" value={form.modbusUnitId} onChange={(event) => patch('modbusUnitId', event.target.value)} />
+              </Field>
+            </div>
+          )
+          : null}
+
+        {form.protocol === 'modbus-rtu'
+          ? (
+            <div className="hmi-tagmanager__grid2">
+              <Field label="串口" error={error('device.serialPort')}>
+                <input className="hmi-input" value={form.serialPort} placeholder="COM1" onChange={(event) => patch('serialPort', event.target.value)} />
+              </Field>
+              <Field label="波特率" error={error('device.baudRate')}>
+                <input className="hmi-input hmi-input--num" value={form.baudRate} onChange={(event) => patch('baudRate', event.target.value)} />
+              </Field>
+              <Field label="站号（Unit ID）" error={error('device.modbusUnitId')}>
+                <input className="hmi-input hmi-input--num" value={form.modbusUnitId} onChange={(event) => patch('modbusUnitId', event.target.value)} />
+              </Field>
+              <Field label="数据位">
+                <select className="hmi-input" value={form.dataBits} onChange={(event) => patch('dataBits', event.target.value as '7' | '8')}>
+                  <option value="8">8</option>
+                  <option value="7">7</option>
+                </select>
+              </Field>
+              <Field label="校验">
+                <select className="hmi-input" value={form.parity} onChange={(event) => patch('parity', event.target.value as DeviceFormState['parity'])}>
+                  <option value="none">无</option>
+                  <option value="even">偶校验</option>
+                  <option value="odd">奇校验</option>
+                </select>
+              </Field>
+              <Field label="停止位">
+                <select className="hmi-input" value={form.stopBits} onChange={(event) => patch('stopBits', event.target.value as '1' | '2')}>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                </select>
+              </Field>
+            </div>
+          )
+          : null}
+
+        {!isNew && usage.length > 0
+          ? (
+            <div className="hmi-tagmanager__usage">
+              <span>被 {usage.length} 个信号引用，不能删除：</span>
+              <span className="tabular-nums">{usage.slice(0, 8).map((tag) => tag.id).join('、')}{usage.length > 8 ? '…' : ''}</span>
+            </div>
+          )
+          : null}
+        <p className="hmi-form__hint">地址和通信参数仅写入点表。真实 PLC、串口和网关连接不在本窗口建立。</p>
+        {errors.length > 0
+          ? <ul className="hmi-tagmanager__error-list" role="alert">{errors.map((issue) => <li key={`${issue.field}-${issue.message}`}>{issue.message}</li>)}</ul>
+          : null}
+      </div>
+      <footer className="hmi-tagmanager__detail-foot">
+        <button
+          type="button"
+          className="hmi-btn"
+          onClick={() => {
+            if (isNew) onCancel()
+            else {
+              setForm(deviceFormFromDevice(device))
+              setErrors([])
+            }
+          }}
+        >
+          {isNew ? '取消' : '重置'}
+        </button>
+        <button type="button" className="hmi-btn hmi-btn--primary" onClick={submit} disabled={busy}>
+          {isNew ? '创建设备' : '应用修改'}
+        </button>
+      </footer>
+    </aside>
+  )
+}
+
+export function TagDeviceView(props: TagDeviceViewProps) {
+  const selected = props.devices.find((device) => device.id === props.selectedId)
+  return (
+    <div className="hmi-tagmanager__split">
+      <DeviceTable
+        devices={props.devices}
+        tags={props.tags}
+        selectedId={props.selectedId}
+        onSelect={props.onSelect}
+        onAdd={props.onAdd}
+        busy={props.busy}
+      />
+      {props.mode === 'new'
+        ? (
+          <DeviceForm
+            key="new-device"
+            device={{ id: '', protocol: 'modbus-tcp', enabled: false, pollIntervalMs: 1000, modbus: { host: '', port: 502, unitId: 1 } }}
+            tags={props.tags}
+            isNew
+            busy={props.busy}
+            onCreate={props.onCreate}
+            onApply={props.onApply}
+            onDelete={props.onDelete}
+            onCancel={props.onCancelCreate}
+            onBack={props.onCancelCreate}
+          />
+        )
+        : selected
+          ? (
+            <DeviceForm
+              key={`${selected.id}:${JSON.stringify(selected)}`}
+              device={selected}
+              tags={props.tags}
+              isNew={false}
+              busy={props.busy}
+              onCreate={props.onCreate}
+              onApply={props.onApply}
+              onDelete={props.onDelete}
+              onCancel={props.onBack}
+              onBack={props.onBack}
+            />
+          )
+          : (
+            <aside className="hmi-tagmanager__detail hmi-tagmanager__detail--empty" aria-label="设备属性">
+              <p className="hmi-muted">从左侧设备表选择设备，或新增一个设备。</p>
+            </aside>
+          )}
+    </div>
+  )
+}

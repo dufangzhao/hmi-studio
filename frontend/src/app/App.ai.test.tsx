@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AiChatResponse, AiConfigView, AuthMeResponse, AuthUser, HmiRole,
-  ProjectResponse, ScreenJson, ScreenProposal, ScreenVersion, TagsProposal,
+  ProjectResponse, ScreenJson, ScreenProposal, ScreenVersion, TagsJson, TagsProposal,
 } from '../contracts'
 import { HmiCanvas } from '../canvas/HmiCanvas'
 import type { HmiCanvasHandle, HmiCanvasProps } from '../canvas/HmiCanvas'
@@ -16,7 +16,9 @@ import { AiSidebar } from '../ai/AiSidebar'
 import type { AiPendingAttachment } from '../ai/attachments'
 import { AiSettingsModal } from '../ai/AiSettingsModal'
 import { screenBaselineSignature } from '../ai/proposalBaseline'
+import { TagManager } from '../tags/TagManager'
 import App from './App'
+import { TagManagementDialog } from './TagManagementDialog'
 import { TopBar } from './TopBar'
 
 const notify = vi.hoisted(() => vi.fn())
@@ -90,8 +92,10 @@ afterEach(() => {
 
 function setup(options: {
   role?: HmiRole | null; mode?: 'dev' | 'production'; embed?: boolean
+  readonly?: boolean
   mountCanvas?: (props: HmiCanvasProps) => Partial<HmiCanvasHandle>
   extraScreen?: ScreenJson
+  intercept?: (url: string, init: RequestInit) => Response | Promise<Response> | undefined
 } = {}) {
   let role = options.role === undefined ? 'engineer' : options.role
   let tagsEtag = '"tags-1"'
@@ -106,11 +110,13 @@ function setup(options: {
     }]
     : project.project.screens
   const browser = Object.assign(new EventTarget(), {
-    location: { search: options.embed ? '?mode=embed&readonly=1' : '' },
+    location: { search: options.embed ? '?mode=embed&readonly=1' : options.readonly ? '?readonly=1' : '' },
   })
   vi.stubGlobal('window', browser)
   vi.stubGlobal('document', { querySelector: vi.fn(() => null) })
-  const fetch = vi.fn(async (url: string) => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const intercepted = options.intercept?.(url, init)
+    if (intercepted !== undefined) return intercepted
     const user = () => role === null ? null : { id: 1, username: role, role }
     if (url === '/api/auth/me') return Response.json({ authenticated: role !== null, user: user() })
     if (url === '/api/project') return Response.json({ ...project, project: { ...project.project, screens }, mode })
@@ -146,7 +152,7 @@ function setup(options: {
     }) })
   }
   return {
-    render, settle, browser, emitReload, setRole: (next: HmiRole | null) => { role = next },
+    render, settle, browser, fetch, emitReload, setRole: (next: HmiRole | null) => { role = next },
     reloadTags(etag: string) {
       tagsEtag = `"${etag}"`
       emitReload({ scope: 'tags', etag })
@@ -177,6 +183,254 @@ function keydown(key: string, modifiers: Partial<KeyboardEvent> = {}, target?: o
   if (target) Object.defineProperty(event, 'target', { value: target })
   return event
 }
+
+describe('point catalog entry and lifecycle', () => {
+  const catalog: TagsJson = {
+    schemaVersion: '1.0', devices: [{ id: 'sim', enabled: true, protocol: 'simulator' }],
+    tags: [{ id: 'temp', dataType: 'float32', name: '温度', deviceId: 'sim', access: 'ro', initialValue: 0 }],
+  }
+  const sendTags = (etag: string, data = catalog) => Response.json({ ...data, values: {
+    temp: { id: 'temp', value: 88, quality: 'simulated', tsMs: 1 },
+  } }, { headers: { ETag: etag } })
+  const readWindow = (app: ReturnType<typeof setup>) => getProps(app.render(), TagManagementDialog)
+  const settleCalls = () => new Promise<void>((resolve) => setImmediate(resolve))
+  const drawWindow = (child: ReturnType<typeof createHookRenderer>, app: ReturnType<typeof setup>) => {
+    const props = readWindow(app)!
+    return child.render(() => TagManagementDialog(props))
+  }
+  const editorAi = (shell: ReactNode) => getProps(getProps(shell, EditorShell)?.aiPanel, AiSidebar)
+
+  it.each([
+    [{ role: 'engineer' }, true], [{ role: 'admin' }, true], [{ role: 'operator' }, false],
+    [{ role: 'viewer' }, false], [{ role: null }, false], [{ mode: 'production' }, false],
+    [{ readonly: true }, false], [{ embed: true }, false],
+  ] satisfies Array<[Parameters<typeof setup>[0], boolean]>)('gates the top bar entry for %j', async (options, visible) => {
+    const app = setup(options)
+    app.render()
+    const bar = getProps(await app.settle(), TopBar)
+    const markup = bar ? renderToStaticMarkup(<TopBar {...bar} />) : ''
+    expect(markup.includes('title="点表管理"')).toBe(visible)
+    expect(markup.includes('aria-label="点表管理"')).toBe(visible)
+    if (visible) {
+      bar!.onToggleEdit()
+      const editingBar = getProps(app.render(), TopBar)!
+      expect(editingBar.editing).toBe(true)
+      expect(editingBar.onOpenTagManager).toBeTypeOf('function')
+    }
+  })
+
+  it('cancels the initial load, retries after an error and opens only the new catalog', async () => {
+    const child = createHookRenderer()
+    let finishOld!: (response: Response) => void
+    const old = new Promise<Response>((resolve) => { finishOld = resolve })
+    let loads = 0
+    let oldSignal: AbortSignal | null | undefined
+    const app = setup({ intercept: (url, init) => {
+      if (url !== '/api/tags' || !init.signal) return undefined
+      loads += 1
+      if (loads === 1) { oldSignal = init.signal; return old }
+      if (loads === 2) return new Response(null, { status: 500 })
+      return sendTags('"fresh"')
+    } })
+    const renderDialog = () => drawWindow(child, app)
+    app.render()
+    const open = getProps(await app.settle(), TopBar)!.onOpenTagManager!
+    try {
+      open()
+      expect(renderDialog().props.error).toBeNull()
+      renderDialog().props.onClose()
+      expect(oldSignal?.aborted).toBe(true)
+      expect(readWindow(app)).toBeUndefined()
+      child.unmount()
+
+      open()
+      renderDialog()
+      finishOld(sendTags('"former-window"'))
+      await settleCalls()
+      const failed = renderDialog()
+      expect(failed.props.error).toContain('500')
+      failed.props.onRetry()
+      expect(renderDialog().props.error).toBeNull()
+      await settleCalls()
+      expect(getProps(renderDialog(), TagManager)?.initial.etag).toBe('"fresh"')
+    } finally {
+      child.unmount()
+    }
+  })
+
+  it.each(['new login', 'downgrade', 'expiry', 'unmount'] as const)(
+    'aborts every open request and discards late data on %s', async (endSession) => {
+      const child = createHookRenderer()
+      const pending: Array<{ signal?: AbortSignal | null; finish: (response: Response) => void }> = []
+      const app = setup({ intercept: (url, init) => {
+        if (url === '/api/auth/login') {
+          return Response.json({ user: { id: 1, username: 'engineer', role: 'engineer' } })
+        }
+        if (url.startsWith('/api/tags') && (url !== '/api/tags' || init.method === 'PUT')) {
+          return new Promise<Response>((finish) => pending.push({ signal: init.signal, finish }))
+        }
+        return url === '/api/tags' ? sendTags('"original"') : undefined
+      } })
+      app.render()
+      getProps(await app.settle(), TopBar)!.onOpenTagManager!()
+      const window = readWindow(app)!
+      try {
+        child.render(() => TagManagementDialog(window))
+        await settleCalls()
+        const manager = getProps(child.render(() => TagManagementDialog(window)), TagManager)!
+        const local = new AbortController().signal
+        const results = [manager.parseFile(new File(['csv'], 'points.csv'), 0, 'auto', local),
+          manager.getRefs('temp'), manager.validate(catalog, local), manager.onSave(catalog, '"original"', local),
+        ].map((task) => task.catch((cause: unknown) => cause))
+        expect(pending).toHaveLength(4)
+        if (endSession === 'new login') await authStore.login('engineer', 'test')
+        if (endSession === 'downgrade') { app.setRole('viewer'); await authStore.refresh() }
+        if (endSession === 'expiry') TestSocket.instances.at(-1)!.close(1008)
+        if (endSession === 'unmount') renderer.unmount()
+        expect(window.signal.aborted).toBe(true)
+        expect(pending.every(({ signal }) => signal?.aborted)).toBe(true)
+        if (endSession !== 'unmount') expect(readWindow(app)).toBeUndefined()
+        for (const { finish } of pending) finish(Response.json(catalog, { headers: { ETag: '"late"' } }))
+        for (const result of await Promise.all(results)) expect(result).toMatchObject({ name: 'AbortError' })
+        if (endSession === 'new login') {
+          child.unmount()
+          getProps(app.render(), TopBar)!.onOpenTagManager!()
+          drawWindow(child, app)
+          await settleCalls()
+          const reopened = getProps(drawWindow(child, app), TagManager)
+          expect(reopened?.initial.etag).toBe('"original"')
+        }
+      } finally {
+        child.unmount()
+      }
+    },
+  )
+
+  it('reads the latest real draft, preserves editor shortcuts and never treats HTTP values as telemetry', async () => {
+    const child = createHookRenderer()
+    const undo = vi.fn(), redo = vi.fn(), flushLabelEditor = vi.fn(() => true)
+    const node = { id: 'meter', widgetId: 'numeric-display', props: {}, tagBindings: { value: 'temp' },
+      x: 0, y: 0, width: 100, height: 30 }
+    let live = screen
+    const worksheetError = { code: 'INVALID_TAG_CELL', sheets: ['说明', '点表'], sheetIndex: 0, message: '说明页 B2 有错误值' }
+    const app = setup({
+      mountCanvas: () => ({ exportScreen: () => live, undo, redo, flushLabelEditor }),
+      intercept: (url) => {
+        if (url === '/api/tags') return sendTags('"original"')
+        if (url === '/api/tags/validate') return Response.json({ valid: true, diagnostics: [], errorCount: 0, warningCount: 0 })
+        if (url === '/api/tags/import/parse') return Response.json(worksheetError, { status: 400 })
+        if (url === '/api/tags/temp/refs') return Response.json({ tagId: 'temp', nodeRefs: [], alarmConfigured: false, alarmEnabled: false })
+      },
+    })
+    const manager = () => getProps(drawWindow(child, app), TagManager)
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    const edit = getProps(app.render(), EditorShell)!
+    edit.onMetaChange({ title: '未保存标题' })
+    edit.onRightPanelChange!('ai')
+    editorAi(app.render())!.onDraftChange!('未发送问题')
+    const canvas = getProps(app.render(), HmiCanvas)!
+    canvas.onEditorStateChange!({ selectedNodeId: null, selectedEdgeId: null, dirty: true, canUndo: true, canRedo: true },
+      { ...screen, nodes: [node] }, canvas.screen)
+    getProps(app.render(), TopBar)!.onOpenTagManager!()
+    try {
+      manager()
+      await settleCalls()
+      expect(manager()?.values).toEqual({})
+      const socket = TestSocket.instances.at(-1)!
+      socket.open()
+      realtimeStore.applyFrame({ type: 'tag_snapshot', tsMs: 2, payload: { values: {
+        temp: { id: 'temp', value: 0, quality: 'simulated', tsMs: 2 },
+      } } })
+      const opened = manager()!
+      expect(opened.values.temp.value).toBe(0)
+      expect(opened.draftScreen?.nodes).toEqual([node])
+      live = { ...screen, nodes: [{ ...node, id: 'latest' }] }
+      const local = new AbortController().signal
+      await opened.validate(catalog, local)
+      const validation = app.fetch.mock.calls.find(([url]) => url === '/api/tags/validate')![1]
+      expect(JSON.parse(String(validation.body))).toEqual({ catalog, draftScreen: { ...live, title: '未保存标题' } })
+      live = { ...screen, id: 'wrong' }
+      await expect(opened.validate(catalog, local)).rejects.toThrow('无法读取当前画面草稿')
+      expect(app.fetch.mock.calls.filter(([url]) => url === '/api/tags/validate')).toHaveLength(1)
+      const file = new File(['test'], 'point.xlsx')
+      const failure = await opened.parseFile(file, 0, 'auto', local).catch((cause: unknown) => cause)
+      expect(failure).toBeInstanceOf(HmiApiError)
+      expect(failure).toMatchObject({ status: 400, detail: worksheetError })
+      await expect(opened.getRefs('temp')).resolves.toMatchObject({ tagId: 'temp' })
+      for (const key of ['s', 'z', 'y']) app.browser.dispatchEvent(keydown(key))
+      expect(flushLabelEditor).not.toHaveBeenCalled()
+      expect(undo).not.toHaveBeenCalled()
+      expect(redo).not.toHaveBeenCalled()
+      socket.close()
+      expect(manager()?.values).toEqual({})
+      const shell = app.render()
+      expect(getProps(shell, EditorShell)?.editorState).toMatchObject({ dirty: true, canUndo: true, canRedo: true })
+      expect(editorAi(shell)?.draft).toBe('未发送问题')
+      expect(app.fetch.mock.calls.some(([url, init]) => url === '/api/ai/chat' || url === '/api/commands/write' ||
+        url.startsWith('/api/screens/') && init.method === 'PUT')).toBe(false)
+    } finally {
+      child.unmount()
+    }
+  })
+
+  it('publishes the saved catalog without a following GET and keeps newer observations out of the save response', async () => {
+    const child = createHookRenderer()
+    let version = '"before"'
+    let finishOldGet!: (response: Response) => void
+    let finishPut!: (response: Response) => void
+    let delayRead = false
+    const manual = { ...catalog, tags: [{ ...catalog.tags[0], name: '已保存' }] }
+    const newer = { ...catalog, tags: [{ ...catalog.tags[0], name: '另一会话' }] }
+    const app = setup({ intercept: (url, init) => {
+      if (url !== '/api/tags') return undefined
+      if (init.method === 'PUT') return new Promise<Response>((resolve) => { finishPut = resolve })
+      if (delayRead) return new Promise<Response>((resolve) => { finishOldGet = resolve })
+      return sendTags(version, version === '"external"' ? newer : catalog)
+    } })
+    const manager = () => getProps(drawWindow(child, app), TagManager)!
+    app.render()
+    const toolbar = getProps(await app.settle(), TopBar)!
+    toolbar.onToggleEdit()
+    getProps(app.render(), EditorShell)!.onRightPanelChange!('ai')
+    getProps(app.render(), TopBar)!.onOpenTagManager!()
+    try {
+      manager()
+      await settleCalls()
+      const first = manager()
+      delayRead = true
+      app.emitReload({ scope: 'tags', etag: 'before' })
+      const signal = new AbortController().signal
+      const result = first.onSave(manual, first.initial.etag, signal)
+      finishPut(Response.json(manual, { headers: { ETag: '"saved"' } }))
+      expect((await result).etag).toBe('"saved"')
+      finishOldGet(sendTags('"before"'))
+      await settleCalls()
+      let shell = app.render()
+      expect(getProps(shell, EditorShell)?.tags).toEqual(manual.tags)
+      expect(editorAi(shell)?.tagsEtag).toBe('"saved"')
+      expect(app.fetch.mock.calls.filter(([url, init]) => url === '/api/tags' && !init.method)).toHaveLength(3)
+
+      delayRead = false
+      const second = manager().onSave(manual, '"saved"', signal)
+      version = '"external"'
+      app.emitReload({ scope: 'tags', etag: 'external' })
+      await settleCalls()
+      finishPut(Response.json(manual, { headers: { ETag: '"saved-again"' } }))
+      expect(await second).toMatchObject({ etag: '"saved-again"', tags: { tags: manual.tags } })
+      shell = app.render()
+      expect(getProps(shell, EditorShell)?.tags).toEqual(newer.tags)
+      expect(editorAi(shell)?.tagsEtag).toBe('"external"')
+      expect(manager().initial.etag).toBe('"before"') // External refresh never replaces the manager's initial snapshot.
+      expect(app.fetch.mock.calls.some(([url]) => url === '/api/ai/chat')).toBe(false)
+      const writes = app.fetch.mock.calls.filter(([url, init]) => url === '/api/tags' && init.method === 'PUT')
+      expect(writes.map(([, init]) => new Headers(init.headers).get('If-Match'))).toEqual(['"before"', '"saved"'])
+      expect(writes.every(([, init]) => !new Headers(init.headers).has('X-Hmi-Action'))).toBe(true)
+    } finally {
+      child.unmount()
+    }
+  })
+})
 
 describe('label editing in the editor', () => {
   it('switches from AI to label properties and forwards the owning node and clear action', async () => {

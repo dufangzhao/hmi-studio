@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScreenConflictError } from '../contracts'
 import type {
-  DiagnosticItem, ProjectResponse, ScreenJson, ScreenVersion, TagDefinition, TagsResponse,
+  DiagnosticItem, ProjectResponse, ScreenJson, ScreenVersion, TagDefinition, TagsJson, TagsResponse, TagsVersion,
 } from '../contracts'
 import { apiClient, HmiApiError, MissingTagsEtagError } from '../services/apiClient'
 import { realtimeStore } from '../services/realtimeStore'
@@ -59,6 +59,8 @@ export interface ProjectSession {
   switchScreen: (screenId: string) => Promise<boolean>
   reloadScreen: () => Promise<boolean>
   refreshTags: () => Promise<void>
+  readTagCatalog: (signal: AbortSignal) => Promise<TagsVersion>
+  saveTagCatalog: (catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>
   refreshProject: () => Promise<'ok' | 'unauthorized' | 'error'>
   beginSave: (saveStartSeq: number) => { etag: string; revision: number } | undefined
   endSave: (version?: ScreenVersion) => boolean
@@ -128,21 +130,51 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   }
   const sync = syncRef.current
 
-  const tagsRefresh = useRef(0)
+  const tagReads = useRef({ issued: 0, accepted: 0 })
   const projectRefresh = useRef(0)
+  const publishTags = useCallback((request: number, next: { tags: TagsResponse; etag: string | null }) => {
+    if (request <= tagReads.current.accepted) return false
+    tagReads.current.accepted = request
+    setTags(next.tags)
+    observeTagsEtag(next.etag)
+    return true
+  }, [observeTagsEtag])
+
   const refreshTags = useCallback(async () => {
-    const request = ++tagsRefresh.current
+    const request = ++tagReads.current.issued
     try {
       // 必须走带 `ETag` 的版本入口：点表提案应用依赖最新乐观锁凭据。
-      const next = await loadTagsVersion()
-      if (request === tagsRefresh.current) {
-        setTags(next.tags)
-        observeTagsEtag(next.etag)
-      }
+      publishTags(request, await loadTagsVersion())
     } catch {
       /* 静默刷新：失败时保留上一份点表，避免打断操作员。 */
     }
-  }, [observeTagsEtag])
+  }, [publishTags])
+
+  const readTagCatalog = useCallback(async (signal: AbortSignal) => {
+    for (;;) {
+      signal.throwIfAborted()
+      const request = ++tagReads.current.issued
+      const version = await apiClient.getTagsVersion(undefined, signal)
+      signal.throwIfAborted()
+      if (publishTags(request, version)) return version
+      // A save or reload superseded this read while it was in flight.
+      if (tagsEtagRef.current && sameEtag(tagsEtagRef.current, version.etag)) return version
+    }
+  }, [publishTags])
+
+  const saveTagCatalog = useCallback(async (catalog: TagsJson, etag: string, signal: AbortSignal) => {
+    const observedBeforeSave = tagsEtagRef.current
+    const saved = await apiClient.saveTagCatalog(catalog, etag, signal)
+    signal.throwIfAborted()
+    const version = { tags: { ...saved.tags, values: {} }, etag: saved.etag }
+    const observed = tagsEtagRef.current
+    // A newer notice or read can arrive after the write and before its HTTP response.
+    // Keep that observation in the app, but give the dialog the version it actually saved.
+    if (!observed || observed === observedBeforeSave || sameEtag(observed, etag) || sameEtag(observed, version.etag)) {
+      publishTags(++tagReads.current.issued, version)
+    }
+    return version
+  }, [publishTags])
 
   const refreshProject = useCallback(async (): Promise<'ok' | 'unauthorized' | 'error'> => {
     const request = ++projectRefresh.current
@@ -155,6 +187,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       return 'ok'
     } catch (cause) {
       if (request === projectRefresh.current && cause instanceof HmiApiError && cause.status === 401) {
+        tagReads.current.accepted = tagReads.current.issued
         setProject(null)
         setTags(null)
         observeTagsEtag(null)
@@ -196,14 +229,14 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
         const initialId = requestedScreenId && screens.some(({ id }) => id === requestedScreenId)
           ? requestedScreenId
           : projectResponse.project.defaultScreen
+        const tagsRequest = ++tagReads.current.issued
         const [tagsVersion, version] = await Promise.all([
           loadTagsVersion(),
           apiClient.getScreen(initialId),
         ])
         if (cancelled) return
         setProject(projectResponse)
-        setTags(tagsVersion.tags)
-        observeTagsEtag(tagsVersion.etag)
+        publishTags(tagsRequest, tagsVersion)
         sync.adoptScreen(version)
         wsClient.subscribeScreen(initialId)
         initialized = true
@@ -225,12 +258,12 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       cancelled = true
       offStatus()
       sync.cancelAutoReloads()
-      tagsRefresh.current += 1
+      tagReads.current.accepted = tagReads.current.issued
       projectRefresh.current += 1
       unbind()
       wsClient.disconnect()
     }
-  }, [requestedScreenId, attempt, observeTagsEtag, refreshProject, refreshTags, sync])
+  }, [requestedScreenId, attempt, publishTags, refreshProject, refreshTags, sync])
 
   const reloadScreen = useCallback(async () => {
     const screenId = sync.activeScreenId()
@@ -286,7 +319,13 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       return
     }
     if (payload.scope === 'tags') {
-      if (typeof payload.etag === 'string') observeTagsEtag(payload.etag)
+      if (typeof payload.etag === 'string') {
+        const observed = tagsEtagRef.current
+        if (!observed || !sameEtag(observed, payload.etag)) {
+          tagReads.current.accepted = tagReads.current.issued
+          observeTagsEtag(payload.etag)
+        }
+      }
       void refreshTags()
       return
     }
@@ -308,7 +347,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     activeScreenId: baseline?.screen.id ?? null,
     reloadingScreen,
     pendingReload, reloadError, reconnectUnverified,
-    retry, switchScreen, reloadScreen, refreshTags, refreshProject,
+    retry, switchScreen, reloadScreen, refreshTags, readTagCatalog, saveTagCatalog, refreshProject,
     beginSave: sync.beginSave, endSave: sync.endSave,
     dismissPendingReload, dismissReloadError, autoSyncCount,
   }

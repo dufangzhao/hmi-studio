@@ -335,6 +335,12 @@ export interface TagsVersion {
   etag: string
 }
 
+/** `PUT /api/tags` 返回本次保存的完整配置与版本。实时值由 WebSocket 提供。 */
+export interface SavedTagCatalog {
+  tags: TagsJson
+  etag: string
+}
+
 /** 提案诊断中是否存在阻断性 `error`。 */
 export function hasBlockingDiagnostics(diagnostics: readonly DiagnosticItem[] | undefined): boolean {
   return (diagnostics ?? []).some((diagnostic) => diagnostic.severity === 'error')

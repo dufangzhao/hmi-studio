@@ -2334,6 +2334,16 @@
   width: 400px;
 }
 
+.hmi-dialog.hmi-tag-loading {
+  padding: 0;
+  max-width: calc(100vw - 48px);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-tag-loading:not([open]) { display: none; }
+.hmi-tag-loading::backdrop,
+.hmi-tagmanager::backdrop { background: var(--hmi-backdrop); }
+
 /* 趋势弹窗沿用自身的信息密度宽度，不被通用对话框宽度限制。 */
 .hmi-trend {
   width: min(820px, calc(100vw - 48px));

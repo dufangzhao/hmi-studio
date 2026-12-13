@@ -1,0 +1,441 @@
+import type {
+  DeviceDefinition, TagAccess, TagAddress, TagAlarm, TagDataType, TagDefinition, TagHistory,
+  TagQuality, TagRuntimeValue, TagValue, TagsJson, TagsVersion,
+} from '../contracts'
+
+/** 草稿里的设备：协议字段允许缺省，便于表单在切换协议时保留公共字段。 */
+export interface EditableDevice {
+  id: string
+  enabled: boolean
+  pollIntervalMs?: number
+  protocol: DeviceDefinition['protocol']
+  s7?: { cpu: string; host: string; rack: number; slot: number }
+  modbus?: {
+    host?: string
+    port?: number
+    unitId?: number
+    serialPort?: string
+    baudRate?: number
+    dataBits?: 7 | 8
+    parity?: 'none' | 'even' | 'odd'
+    stopBits?: 1 | 2
+  }
+}
+
+/** 可编辑信号：`initialValue` 使用完整的 `TagValue`，保存前由校验保证与 `dataType` 一致。 */
+export interface EditableTag {
+  id: string
+  name: string
+  group?: string
+  dataType: TagDataType
+  access: TagAccess
+  deviceId: string
+  unit?: string
+  format?: string
+  initialQuality?: TagQuality
+  initialValue?: TagValue
+  address?: TagAddress
+  alarm?: TagAlarm
+  history?: TagHistory
+}
+
+export interface CatalogDraft {
+  schemaVersion: '1.0'
+  devices: EditableDevice[]
+  tags: EditableTag[]
+}
+
+export interface DraftState {
+  catalog: CatalogDraft
+  etag: string
+}
+
+export type ModbusAddress = NonNullable<TagAddress['modbus']>
+export type ModbusArea = ModbusAddress['area']
+export type ModbusByteOrder = NonNullable<ModbusAddress['byteOrder']>
+export type ModbusWriteFunc = NonNullable<ModbusAddress['writeFunc']>
+
+export interface TagAddressPatch {
+  s7?: { spec: string } | null
+  modbus?: {
+    area?: ModbusArea
+    offset?: number
+    byteOrder?: ModbusByteOrder | null
+    scale?: number | null
+    bias?: number | null
+    writeFunc?: ModbusWriteFunc | null
+  } | null
+}
+
+export interface TagAlarmPatch {
+  enabled?: boolean
+  hh?: number | null
+  h?: number | null
+  l?: number | null
+  ll?: number | null
+  onState?: boolean | null
+  deadband?: number | null
+  delaySec?: number | null
+  priority?: TagAlarm['priority']
+  sound?: string | null
+}
+
+export interface TagHistoryPatch {
+  enabled?: boolean
+  mode?: 'interval' | 'cov'
+  intervalSec?: number | null
+  deadband?: number | null
+  retentionDays?: number | null
+}
+
+/**
+ * 字段级补丁。`undefined` 表示不改；`null` 按字段语义表示清除：
+ * - 可选文本/对象：删除字段；
+ * - 可空数字（报警阈值、初始值）：写入 `null`；
+ * - 可空的 Modbus 子项：删除子项。
+ */
+export interface TagPatch {
+  name?: string
+  group?: string | null
+  deviceId?: string
+  dataType?: TagDataType
+  access?: TagAccess
+  unit?: string | null
+  format?: string | null
+  initialQuality?: TagQuality | null
+  initialValue?: TagValue
+  address?: TagAddressPatch | null
+  alarm?: TagAlarmPatch | null
+  history?: TagHistoryPatch | null
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function dropUndefined<T extends object>(value: T): T {
+  for (const key of Object.keys(value) as (keyof T)[]) {
+    if (value[key] === undefined) delete value[key]
+  }
+  return value
+}
+
+export function catalogFromVersion(version: TagsVersion): CatalogDraft {
+  return {
+    schemaVersion: '1.0',
+    devices: clone(version.tags.devices) as EditableDevice[],
+    tags: clone(version.tags.tags) as EditableTag[],
+  }
+}
+
+export function cloneCatalog(catalog: CatalogDraft): CatalogDraft {
+  return clone(catalog)
+}
+
+/** 保存边界：校验后的草稿转为正式 `TagsJson`，实时值不进入目录。 */
+export function toTagsJson(catalog: CatalogDraft): TagsJson {
+  return {
+    schemaVersion: '1.0',
+    devices: clone(catalog.devices) as DeviceDefinition[],
+    tags: clone(catalog.tags) as TagDefinition[],
+  }
+}
+
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value ?? null)
+}
+
+export function isCatalogDirty(catalog: CatalogDraft, base: CatalogDraft): boolean {
+  return canonicalJson(catalog) !== canonicalJson(base)
+}
+
+export function hasTagId(tags: readonly EditableTag[], id: string, exceptId?: string): boolean {
+  const needle = id.trim()
+  return tags.some((tag) => tag.id === needle && tag.id !== exceptId)
+}
+
+/** 复制时给出唯一候选编号；只做简单后缀递增，最终仍以表单校验为准。 */
+export function suggestCopyId(items: readonly { id: string }[], sourceId: string): string {
+  const base = `${sourceId}.copy`
+  if (!items.some((item) => item.id === base)) return base
+  let index = 2
+  while (items.some((item) => item.id === `${base}${index}`)) index += 1
+  return `${base}${index}`
+}
+
+export function createTag(
+  input: Pick<EditableTag, 'id' | 'deviceId'> & Partial<Pick<EditableTag, 'name' | 'dataType' | 'access'>>,
+): EditableTag {
+  return {
+    id: input.id.trim(),
+    name: input.name?.trim() || '新信号',
+    dataType: input.dataType ?? 'bool',
+    access: input.access ?? 'ro',
+    deviceId: input.deviceId,
+  }
+}
+
+export function copyTag(source: EditableTag, id: string): EditableTag {
+  return { ...clone(source), id: id.trim(), name: `${source.name}（副本）` }
+}
+
+export function upsertTag(tags: readonly EditableTag[], tag: EditableTag): EditableTag[] {
+  const index = tags.findIndex((item) => item.id === tag.id)
+  if (index < 0) return [...tags, clone(tag)]
+  const next = [...tags]
+  next[index] = clone(tag)
+  return next
+}
+
+export function upsertDevice(devices: readonly EditableDevice[], device: EditableDevice): EditableDevice[] {
+  const index = devices.findIndex((item) => item.id === device.id)
+  if (index < 0) return [...devices, clone(device)]
+  const next = [...devices]
+  next[index] = clone(device)
+  return next
+}
+
+export function removeTag(tags: readonly EditableTag[], id: string): EditableTag[] {
+  return tags.filter((tag) => tag.id !== id)
+}
+
+export function removeDevice(devices: readonly EditableDevice[], id: string): EditableDevice[] {
+  return devices.filter((device) => device.id !== id)
+}
+
+export function tagsUsingDevice(tags: readonly EditableTag[], deviceId: string): EditableTag[] {
+  return tags.filter((tag) => tag.deviceId === deviceId)
+}
+
+export function protocolLabel(protocol: DeviceDefinition['protocol']): string {
+  switch (protocol) {
+    case 'simulator': return '模拟器'
+    case 's7': return '西门子 S7'
+    case 'modbus-tcp': return 'Modbus TCP'
+    case 'modbus-rtu': return 'Modbus RTU'
+  }
+}
+
+export function accessLabel(access: TagAccess): string {
+  switch (access) {
+    case 'ro': return '只读'
+    case 'rw': return '读写'
+    case 'wo': return '只写'
+  }
+}
+
+export function deviceDefaults(protocol: DeviceDefinition['protocol'], id: string): EditableDevice {
+  switch (protocol) {
+    case 'simulator':
+      return { id, protocol, enabled: true, pollIntervalMs: 500 }
+    case 's7':
+      return {
+        id, protocol, enabled: false, pollIntervalMs: 1000,
+        s7: { cpu: '', host: '', rack: 0, slot: 1 },
+      }
+    case 'modbus-tcp':
+      return {
+        id, protocol, enabled: false, pollIntervalMs: 1000,
+        modbus: { host: '', port: 502, unitId: 1 },
+      }
+    case 'modbus-rtu':
+      return {
+        id, protocol, enabled: false, pollIntervalMs: 1000,
+        modbus: { serialPort: '', baudRate: 9600, unitId: 1, dataBits: 8, parity: 'none', stopBits: 1 },
+      }
+  }
+}
+
+/**
+ * 切换协议只换协议私有段，保留编号、启用状态和轮询周期。
+ * 原协议的字段立即丢弃，避免把 S7 主机写进 Modbus 设备。
+ */
+export function switchDeviceProtocol(
+  device: EditableDevice,
+  protocol: DeviceDefinition['protocol'],
+): EditableDevice {
+  const next: EditableDevice = { id: device.id, enabled: device.enabled, protocol }
+  if (device.pollIntervalMs !== undefined) next.pollIntervalMs = device.pollIntervalMs
+  const defaults = deviceDefaults(protocol, device.id)
+  if (defaults.s7) next.s7 = clone(defaults.s7)
+  if (defaults.modbus) next.modbus = clone(defaults.modbus)
+  return next
+}
+
+export function formatDeviceEndpoint(device: EditableDevice): string {
+  switch (device.protocol) {
+    case 'simulator': return '本地模拟'
+    case 's7': return device.s7 ? `${device.s7.host} · CPU ${device.s7.cpu} · 机架 ${device.s7.rack} / 槽 ${device.s7.slot}` : '未填写 S7 参数'
+    case 'modbus-tcp': return device.modbus ? `${device.modbus.host ?? '未填写主机'}:${device.modbus.port ?? 502} · 站号 ${device.modbus.unitId ?? 1}` : '未填写 Modbus 参数'
+    case 'modbus-rtu': {
+      if (!device.modbus) return '未填写串口参数'
+      const { serialPort, baudRate, dataBits, parity, stopBits, unitId } = device.modbus
+      return `${serialPort ?? '未填写串口'} · ${baudRate ?? 9600} ${dataBits ?? 8}${parity === 'even' ? 'E' : parity === 'odd' ? 'O' : 'N'}${stopBits ?? 1} · 站号 ${unitId ?? 1}`
+    }
+  }
+}
+
+function mergeModbus(
+  current: ModbusAddress | undefined,
+  patch: NonNullable<TagAddressPatch['modbus']>,
+): ModbusAddress {
+  const next: ModbusAddress = { ...(current ?? { area: 'holdingRegister', offset: 0 }) }
+  if (patch.area !== undefined) next.area = patch.area
+  if (patch.offset !== undefined) next.offset = patch.offset
+  for (const key of ['byteOrder', 'scale', 'bias', 'writeFunc'] as const) {
+    if (!(key in patch)) continue
+    const value = patch[key]
+    if (value === null || value === undefined) delete next[key]
+    else if (key === 'byteOrder') next.byteOrder = value as ModbusByteOrder
+    else if (key === 'writeFunc') next.writeFunc = value as ModbusWriteFunc
+    else if (key === 'scale') next.scale = value as number
+    else next.bias = value as number
+  }
+  return next
+}
+
+function mergeAddress(current: TagAddress | undefined, patch: TagAddressPatch): TagAddress | undefined {
+  if (!current && !patch.s7 && !patch.modbus) return undefined
+  const next: TagAddress = { ...(current ?? {}) }
+  if (patch.s7 === null) delete next.s7
+  else if (patch.s7 !== undefined) next.s7 = { ...patch.s7 }
+  if (patch.modbus === null) delete next.modbus
+  else if (patch.modbus !== undefined) next.modbus = mergeModbus(next.modbus, patch.modbus)
+  return next.s7 || next.modbus ? next : undefined
+}
+
+function mergeAlarm(current: TagAlarm | undefined, patch: TagAlarmPatch): TagAlarm {
+  const next: TagAlarm = { ...(current ?? { enabled: patch.enabled ?? true }) }
+  if (patch.enabled !== undefined) next.enabled = patch.enabled
+  if ('hh' in patch) next.hh = patch.hh ?? null
+  if ('h' in patch) next.h = patch.h ?? null
+  if ('l' in patch) next.l = patch.l ?? null
+  if ('ll' in patch) next.ll = patch.ll ?? null
+  if ('onState' in patch) next.onState = patch.onState ?? null
+  if ('deadband' in patch) {
+    if (patch.deadband === null || patch.deadband === undefined) delete next.deadband
+    else next.deadband = patch.deadband
+  }
+  if ('delaySec' in patch) {
+    if (patch.delaySec === null || patch.delaySec === undefined) delete next.delaySec
+    else next.delaySec = patch.delaySec
+  }
+  if ('priority' in patch) {
+    if (patch.priority === undefined) delete next.priority
+    else next.priority = patch.priority
+  }
+  if ('sound' in patch) {
+    if (patch.sound === null || patch.sound === undefined) delete next.sound
+    else next.sound = patch.sound
+  }
+  return next
+}
+
+function mergeHistory(current: TagHistory | undefined, patch: TagHistoryPatch): TagHistory {
+  const next = {
+    ...(current ?? { enabled: patch.enabled ?? false, mode: patch.mode ?? 'cov' }),
+  } as { enabled: boolean; mode?: 'interval' | 'cov'; intervalSec?: number; deadband?: number; retentionDays?: number }
+  if (patch.enabled !== undefined) next.enabled = patch.enabled
+  if (patch.mode !== undefined) next.mode = patch.mode
+  if ('intervalSec' in patch) {
+    if (patch.intervalSec === null || patch.intervalSec === undefined) delete next.intervalSec
+    else next.intervalSec = patch.intervalSec
+  }
+  if ('deadband' in patch) {
+    if (patch.deadband === null || patch.deadband === undefined) delete next.deadband
+    else next.deadband = patch.deadband
+  }
+  if ('retentionDays' in patch) {
+    if (patch.retentionDays === null || patch.retentionDays === undefined) delete next.retentionDays
+    else next.retentionDays = patch.retentionDays
+  }
+  return next as TagHistory
+}
+
+/**
+ * 深合并字段补丁：未出现在补丁里的可选字段、嵌套地址、报警与历史配置全部保留。
+ * `dataType` 与 `initialValue` 的一致性由保存前校验负责，不在合并时静默改写数据。
+ */
+export function applyTagPatch(tag: EditableTag, patch: TagPatch): EditableTag {
+  const next: EditableTag = clone(tag)
+  if (patch.name !== undefined) next.name = patch.name
+  if (patch.deviceId !== undefined) next.deviceId = patch.deviceId
+  if (patch.dataType !== undefined) next.dataType = patch.dataType
+  if (patch.access !== undefined) next.access = patch.access
+  for (const key of ['group', 'unit', 'format', 'initialQuality'] as const) {
+    if (!(key in patch)) continue
+    const value = patch[key]
+    if (value === null || value === undefined) delete next[key]
+    else next[key] = value as never
+  }
+  if ('initialValue' in patch) next.initialValue = patch.initialValue
+  if ('address' in patch) {
+    const address = patch.address === null ? undefined : patch.address
+    if (!address) delete next.address
+    else {
+      const merged = mergeAddress(next.address, address)
+      if (merged) next.address = merged
+      else delete next.address
+    }
+  }
+  if ('alarm' in patch) {
+    if (patch.alarm === null) delete next.alarm
+    else if (patch.alarm) next.alarm = dropUndefined(mergeAlarm(next.alarm, patch.alarm))
+  }
+  if ('history' in patch) {
+    if (patch.history === null) delete next.history
+    else if (patch.history) next.history = dropUndefined(mergeHistory(next.history, patch.history))
+  }
+  return next
+}
+
+export function runtimeFor(values: Readonly<Record<string, TagRuntimeValue>>, tagId: string): TagRuntimeValue | undefined {
+  return Object.hasOwn(values, tagId) ? values[tagId] : undefined
+}
+
+export interface CatalogDiff {
+  addedTags: string[]
+  modifiedTags: string[]
+  removedTags: string[]
+  addedDevices: string[]
+  modifiedDevices: string[]
+  removedDevices: string[]
+}
+
+export function diffCatalog(base: CatalogDraft, next: CatalogDraft): CatalogDiff {
+  const compare = <T extends { id: string }>(before: readonly T[], after: readonly T[]) => {
+    const beforeMap = new Map(before.map((item) => [item.id, canonicalJson(item)]))
+    const afterMap = new Map(after.map((item) => [item.id, canonicalJson(item)]))
+    const added: string[] = []
+    const modified: string[] = []
+    const removed: string[] = []
+    for (const [id, value] of afterMap) {
+      if (!beforeMap.has(id)) added.push(id)
+      else if (beforeMap.get(id) !== value) modified.push(id)
+    }
+    for (const id of beforeMap.keys()) if (!afterMap.has(id)) removed.push(id)
+    return { added, modified, removed }
+  }
+  const tags = compare(base.tags, next.tags)
+  const devices = compare(base.devices, next.devices)
+  return {
+    addedTags: tags.added,
+    modifiedTags: tags.modified,
+    removedTags: tags.removed,
+    addedDevices: devices.added,
+    modifiedDevices: devices.modified,
+    removedDevices: devices.removed,
+  }
+}
+
+export function diffTotal(diff: CatalogDiff): number {
+  return diff.addedTags.length + diff.modifiedTags.length + diff.removedTags.length +
+    diff.addedDevices.length + diff.modifiedDevices.length + diff.removedDevices.length
+}

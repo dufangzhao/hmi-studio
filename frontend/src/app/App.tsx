@@ -22,6 +22,7 @@ import { EmbedStatusDot } from './EmbedStatusDot'
 import { FaceplateHost } from './FaceplateHost'
 import type { OpenFaceplate } from './FaceplateHost'
 import { SimulatorDrawer } from './SimulatorDrawer'
+import { TagManagementDialog } from './TagManagementDialog'
 import { TopBar } from './TopBar'
 import { ZoomBar } from './ZoomBar'
 import { ScreenOverlays } from './banners'
@@ -123,6 +124,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const driftSeqRef = useRef(0)
   const driftSyncingSeqRef = useRef<number | null>(null)
   const loggingOutRef = useRef(false)
+  const tagManagerLifetime = useRef<AbortController | null>(null)
+  const [tagManagerSession, setTagManagerSession] = useState<{ version: number; signal: AbortSignal } | null>(null)
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null)
   const [gridVisible, setGridVisible] = useState(true)
   const [snapEnabled, setSnapEnabled] = useState(true)
@@ -219,6 +222,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const embedOrReadonly = params.embed || params.readonly
   const canEdit = !embedOrReadonly && devMode && hasEditRole(auth)
   const editing = mode === 'edit' && canEdit
+  const tagManagerAvailable = canEdit && projectReadyForRealtime
+  const tagManagerOpen = tagManagerAvailable && tagManagerSession?.version === auth.sessionVersion
   const simulatorAvailable = canEdit && project?.project.dataSourceMode === 'simulator'
   const canAck = roleAllows(auth.user?.role, 'operator')
   const canAudit = roleAllows(auth.user?.role, 'operator')
@@ -271,6 +276,46 @@ function AppShell({ params }: { params: AppUrlParams }) {
   )
 
   useEffect(() => { applyTheme(theme) }, [theme])
+
+  const closeTagManager = useCallback(() => {
+    tagManagerLifetime.current?.abort()
+    tagManagerLifetime.current = null
+    setTagManagerSession(null)
+  }, [])
+
+  const openTagManager = useCallback(() => {
+    const currentAuth = authStore.getState()
+    if (!tagManagerAvailable || !hasEditRole(currentAuth) || loggingOutRef.current ||
+      tagManagerLifetime.current || saving || session.switching) return
+    const controller = new AbortController()
+    tagManagerLifetime.current = controller
+    setTagManagerSession({ version: currentAuth.sessionVersion, signal: controller.signal })
+  }, [saving, session.switching, tagManagerAvailable])
+
+  useLayoutEffect(() => {
+    if (!tagManagerAvailable) closeTagManager()
+  }, [closeTagManager, tagManagerAvailable])
+
+  useLayoutEffect(() => {
+    let version = authStore.getState().sessionVersion
+    const unsubscribe = authStore.subscribe(() => {
+      const current = authStore.getState()
+      if (version !== current.sessionVersion || !hasEditRole(current)) closeTagManager()
+      version = current.sessionVersion
+    })
+    return () => {
+      unsubscribe()
+      tagManagerLifetime.current?.abort()
+      tagManagerLifetime.current = null
+    }
+  }, [closeTagManager])
+
+  const onTagManagerAccessDenied = useCallback(() => {
+    closeTagManager()
+    notify('当前账号已无法管理点表。', 'warn')
+    void authStore.refresh()
+    void session.refreshProject()
+  }, [closeTagManager, notify, session.refreshProject])
 
   /* ---------- Phase 2A · 启动加载登录态 ---------- */
 
@@ -641,6 +686,20 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [aiAvailable, editing, notify])
 
   const { readScreenVersions } = session
+  const readTagDraftScreen = useCallback(() => {
+    if (!readEdits().dirty && !session.retainedDraft) return undefined
+    const activeId = readScreenVersions().screenId
+    const live = canvas.current?.exportScreen()
+    if (!editing || !live || live.id !== activeId || canvasBaseline.current !== screen ||
+      !project?.project.screens.some(({ id }) => id === activeId)) {
+      throw new Error('无法读取当前画面草稿，请关闭点表管理并确认画面后重试。')
+    }
+    return applyScreenMeta(live, metaRef.current)
+  }, [editing, project, readEdits, readScreenVersions, screen, session.retainedDraft])
+  const tagDraftScreen = useMemo(() =>
+    tagManagerOpen && editing && dirty && draft?.id === screen?.id && draft
+      ? applyScreenMeta(draft, meta) : undefined, [draft, dirty, editing, meta, screen?.id, tagManagerOpen])
+
   const readAiScreen = useCallback(() => {
     const version = readScreenVersions()
     if (!screen || canvasBaseline.current !== screen || version.screenId !== screen.id) return null
@@ -774,7 +833,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   // 保存中、脏草稿确认与只读校验，未知目标静默忽略。
   useEffect(() => {
     const onNavigate = (event: Event) => {
-      if (editing) return
+      if (editing || tagManagerLifetime.current) return
       const screenId = navScreenId(project?.project.screens, (event as CustomEvent<{ screenId?: unknown }>).detail?.screenId)
       if (screenId === null) return
       void switchScreen(screenId)
@@ -921,6 +980,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return
       const key = event.key.toLowerCase()
       if (key !== 's' && key !== 'z' && key !== 'y') return
+      if (tagManagerLifetime.current) {
+        if (key === 's') event.preventDefault()
+        return
+      }
       if (confirmRequest || document.querySelector('[role="dialog"][aria-modal="true"]')) return
       if (key === 's') {
         event.preventDefault()
@@ -1075,6 +1138,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const logout = useCallback(async () => {
     loggingOutRef.current = true
+    closeTagManager()
     closeAiForSession()
     try {
       // 先主动断开 WS，避免服务端吊销会话瞬间发出的 1008 竞态误触「会话已失效」弹窗。
@@ -1089,7 +1153,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     } finally {
       loggingOutRef.current = false
     }
-  }, [closeAiForSession, notify, session])
+  }, [closeAiForSession, closeTagManager, notify, session])
 
   const onLoginSuccess = useCallback((username: string) => {
     notify(`已登录：${username}`, 'success')
@@ -1294,6 +1358,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
             aiAvailable={aiAvailable}
             aiOpen={editing ? rightPanel === 'ai' : aiOpen}
             onToggleAi={toggleAi}
+            onOpenTagManager={tagManagerAvailable ? openTagManager : undefined}
             onSelectScreen={(id) => { void switchScreen(id) }}
             onToggleTheme={() => setThemeChoice(theme === 'control-dark' ? 'engineering-light' : 'control-dark')}
             onToggleEdit={toggleEditWithAuth}
@@ -1448,6 +1513,19 @@ function AppShell({ params }: { params: AppUrlParams }) {
       />
 
       {loginModal}
+
+      {tagManagerOpen && tagManagerSession && (
+        <TagManagementDialog
+          signal={tagManagerSession.signal}
+          tagIds={simulatorTagIds}
+          draftScreen={tagDraftScreen}
+          readDraftScreen={readTagDraftScreen}
+          readCatalog={session.readTagCatalog}
+          saveCatalog={session.saveTagCatalog}
+          onClose={closeTagManager}
+          onAccessDenied={onTagManagerAccessDenied}
+        />
+      )}
 
       {!params.embed && usersOpen && roleAllows(auth.user?.role, 'admin')
         ? <UserManagementModal open={usersOpen} onClose={() => setUsersOpen(false)} onNotify={notify} />

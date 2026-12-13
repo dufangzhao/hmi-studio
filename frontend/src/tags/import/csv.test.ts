@@ -1,0 +1,288 @@
+import { describe, expect, it } from 'vitest'
+import type { TagDefinition, TagsJson } from '../../contracts'
+import { buildAutoMapping } from './columns'
+import {
+  buildTagCatalogCsv,
+  buildTagTemplateCsv,
+  CSV_HEADERS,
+  downloadTagCatalog,
+  downloadTagTemplate,
+  restoreTagCsvText,
+} from './csv'
+import { autoMapping, clone, demoCatalog } from './fixtures'
+import { buildTagImportPreview } from './merge'
+import type { ParsedTagRow } from './types'
+
+/** 测试用最小 RFC 4180 解析器，只用于验证导出的回读安全。 */
+function parseCsv(text: string): string[][] {
+  const source = text.replace(/^\uFEFF/, '')
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]
+    if (quoted) {
+      if (char === '"') {
+        if (source[index + 1] === '"') {
+          cell += '"'
+          index += 1
+        } else {
+          quoted = false
+        }
+      } else {
+        cell += char
+      }
+      continue
+    }
+    if (char === '"') {
+      quoted = true
+    } else if (char === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (char === '\r' || char === '\n') {
+      if (char === '\r' && source[index + 1] === '\n') index += 1
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else {
+      cell += char
+    }
+  }
+  if (cell !== '' || row.length > 0) {
+    row.push(cell)
+    rows.push(row)
+  }
+  return rows.filter((line) => line.length > 1 || (line.length === 1 && line[0] !== ''))
+}
+
+function asSheet(csv: string) {
+  const lines = parseCsv(csv)
+  const rows: ParsedTagRow[] = lines.map((cells, index) => ({ rowNumber: index + 1, cells }))
+  return { sheets: ['CSV'], sheetIndex: 0, rows, warnings: [] }
+}
+
+function roundTrip(catalog: TagsJson) {
+  const csv = buildTagCatalogCsv(catalog)
+  const parsed = restoreTagCsvText(asSheet(csv))
+  const mapping = buildAutoMapping(parsed.rows, 0, parsed.sheets, 0)
+  const preview = buildTagImportPreview({
+    catalog,
+    rows: parsed.rows,
+    headerRowIndex: 0,
+    mapping,
+  })
+  return { csv, preview }
+}
+
+function extendedCatalog(): TagsJson {
+  const catalog = clone(demoCatalog)
+  const extra: TagDefinition[] = [
+    {
+      id: '001', name: '引号","逗号"\n换行', dataType: 'string', access: 'rw', deviceId: 'mb-1',
+      unit: '℃', format: '0.0', initialValue: '=1+1',
+      address: {
+        s7: { spec: '%DB1.DBW8' },
+        modbus: { area: 'holdingRegister', offset: 32768, byteOrder: 'BADC', scale: 2.5, bias: -1, writeFunc: 'fc06' },
+      },
+      alarm: {
+        enabled: false, hh: null, h: null, l: null, ll: null, onState: null,
+        deadband: 0, delaySec: 0, priority: 'low', sound: 'beep',
+      },
+      history: { enabled: false, retentionDays: 30 },
+    },
+    {
+      id: 'DBL.1', name: '双精度', dataType: 'float64', access: 'ro', deviceId: 'sim-1',
+      initialValue: -5.5, address: { modbus: { area: 'inputRegister', offset: 9, byteOrder: 'CDAB' } },
+      history: { enabled: true, mode: 'interval', intervalSec: 10, deadband: 0.1, retentionDays: 90 },
+    },
+    {
+      id: 'INT.1', name: '整数', dataType: 'int32', access: 'ro', deviceId: 'sim-1',
+      initialValue: -1, address: { modbus: { area: 'inputRegister', offset: 11, byteOrder: 'DCBA' } },
+    },
+  ]
+  catalog.tags = [...catalog.tags, ...extra]
+  return catalog
+}
+
+describe('中文 CSV 模板', () => {
+  it('带 BOM、中文表头、英文短类型与 40001 示例，并可被表格软件安全识别', () => {
+    const csv = buildTagTemplateCsv('sim-1')
+    expect(csv.startsWith('\uFEFF')).toBe(true)
+    expect(csv).toContain('\r\n')
+    const [header, ...dataLines] = parseCsv(csv)
+    expect(header.slice(0, CSV_HEADERS.length)).toEqual(CSV_HEADERS)
+    expect(header).toContain('HMI CSV v1 文本保护 · 信号编号')
+    expect(dataLines).toHaveLength(3)
+    for (const line of dataLines) expect(line).toHaveLength(header.length)
+    expect(header.slice(0, 8)).toEqual([
+      '信号编号', '信号名称', '分组', '设备编号', '数据类型', '读写权限', '单位', '显示格式',
+    ])
+    expect(csv).toContain('信号编号,信号名称')
+    expect(csv).toContain(",float,")
+    expect(csv).toContain(',40001,')
+    expect(csv).toContain('HMI文本:001')
+    expect(csv).toContain('""A相""')
+    expect(csv).not.toContain('float32')
+    expect(csv).not.toContain('float64')
+  })
+
+  it('下载函数返回模板内容且不依赖 DOM', () => {
+    const csv = downloadTagTemplate('mb-1')
+    expect(csv).toContain('mb-1')
+    expect(csv).toContain('Output registers')
+  })
+
+  it('模板本身可被完整识别并导入，覆盖全部中文表头与倍福区域名', () => {
+    const parsed = restoreTagCsvText(asSheet(buildTagTemplateCsv('sim-1')))
+    const mapping = buildAutoMapping(parsed.rows, 0, parsed.sheets, 0)
+    expect(Object.values(mapping).filter(Boolean)).toHaveLength(CSV_HEADERS.length)
+    const preview = buildTagImportPreview({
+      catalog: demoCatalog,
+      rows: parsed.rows,
+      headerRowIndex: 0,
+      mapping,
+      defaults: { modbusMode: 'modbus-area' },
+    })
+    expect(preview.blockers).toEqual([])
+    expect(preview.errors).toEqual([])
+    expect(preview.warnings).toEqual([])
+    expect(preview.counts.added).toBe(3)
+    expect(preview.catalog.tags.find((tag) => tag.id === '001')?.address?.modbus?.offset).toBe(0)
+  })
+})
+
+describe('当前点表全量导出', () => {
+  it('导出英文短类型、设备编号引用与全部配置，不含实时值和设备通信参数', () => {
+    const catalog = extendedCatalog()
+    const csv = buildTagCatalogCsv(catalog)
+    expect(csv.startsWith('\uFEFF')).toBe(true)
+    expect(csv).toContain(',float,')
+    expect(csv).toContain(',double,')
+    expect(csv).toContain(',string,')
+    expect(csv).toContain(',int32,')
+    expect(csv).toContain('BADC')
+    expect(csv).toContain('CDAB')
+    expect(csv).toContain('DCBA')
+    expect(csv).toContain(',32768,')
+    expect(csv).not.toContain('0x8000')
+    expect(csv).not.toContain('127.0.0.1')
+    expect(csv).not.toContain('987.654')
+  })
+
+  it('公式、引号、换行、逗号与前导零回读安全', () => {
+    const catalog = extendedCatalog()
+    const csv = buildTagCatalogCsv(catalog)
+    expect(csv).toContain('HMI文本:001')
+    expect(csv).toContain('HMI文本:=1+1')
+    expect(csv).toContain('"引号"",""逗号""')
+    const { preview } = roundTrip(catalog)
+    expect(preview.blockers).toEqual([])
+    expect(preview.errors).toEqual([])
+    expect(preview.counts.added).toBe(0)
+    expect(preview.counts.modified).toBe(0)
+    expect(preview.counts.unchanged).toBe(catalog.tags.length)
+    expect(preview.catalog.tags).toEqual(catalog.tags)
+    expect(preview.catalog.tags.find((tag) => tag.id === '001')?.initialValue).toBe('=1+1')
+  })
+
+  it('可逆保存公式、数字、日期、字面保护记号和原始空格，重导出结果稳定', () => {
+    const texts = [
+      '001', "'001", '００１', '2026-01-02', 'Jan 2', '=1+1', '+cmd', '@text', '-1',
+      '＝1+1', '\t=1+1', '\n=1+1', ' =1+1 ', 'false', '#N/A', 'HMI文本:001',
+    ]
+    const catalog: TagsJson = {
+      ...demoCatalog,
+      tags: texts.map((value) => ({
+        id: value, name: value, group: value, initialValue: value,
+        dataType: 'string', access: 'ro', deviceId: 'sim-1',
+      })),
+    }
+    const { csv, preview } = roundTrip(catalog)
+    for (const row of parseCsv(csv).slice(1)) {
+      for (const column of [0, 1, 2, 8]) expect(row[column]).toMatch(/^HMI文本:/)
+      expect(row.some((value) => /^[\s=+@\-']/.test(value))).toBe(false)
+    }
+    expect(preview.counts).toMatchObject({ added: 0, modified: 0, unchanged: texts.length, errors: 0 })
+    expect(preview.catalog).toEqual(catalog)
+    expect(buildTagCatalogCsv(preview.catalog)).toBe(csv)
+  })
+
+  it('复制模板后可覆盖保护行、填新行和清空字段，只还原完全匹配的同行保护格', () => {
+    const raw = asSheet(buildTagTemplateCsv())
+    const row = raw.rows.at(-1)!
+    const literals = ["'001", 'HMI文本:另一个编号', '002']
+    row.cells[0] = literals[0]       // 覆盖已有保护值，保留右侧旧副本。
+    row.cells[1] = '  用户新名称  '
+    row.cells[8] = null               // 初始值留空。
+    raw.rows.push(
+      { rowNumber: 5, cells: [literals[1], '字面值', '', 'sim-1', 'bool', 'ro', '', '', false] },
+      { rowNumber: 6, cells: [literals[2], '偏移零', '', 'sim-1', 'float', 'ro', '', '', 0] },
+    )
+    const parsed = restoreTagCsvText(raw)
+    const preview = buildTagImportPreview({
+      catalog: demoCatalog, rows: parsed.rows, headerRowIndex: 0,
+      mapping: buildAutoMapping(parsed.rows, 0), defaults: { modbusMode: 'modbus-area' },
+    })
+    expect(preview.errors).toEqual([])
+    expect(preview.counts.added).toBe(5)
+    expect(preview.catalog.tags.find((tag) => tag.id === literals[0])).toMatchObject({ name: '  用户新名称  ' })
+    expect(preview.catalog.tags.find((tag) => tag.id === literals[0])?.initialValue).toBeUndefined()
+    expect(preview.catalog.tags.find((tag) => tag.id === literals[1])?.initialValue).toBe(false)
+    expect(preview.catalog.tags.find((tag) => tag.id === literals[2])?.initialValue).toBe(0)
+    expect(raw.rows[2].cells[7]).toBe('HMI文本:0.0')
+    expect(parsed.rows[2].cells[7]).toBe('0.0')
+
+    row.cells[0] = 'HMI文本:001'
+    const protectionColumn = raw.rows[0].cells.indexOf('HMI CSV v1 文本保护 · 信号编号')
+    row.cells[protectionColumn] = null
+    expect(restoreTagCsvText(raw).rows[3].cells[0]).toBe('HMI文本:001')
+  })
+
+  it('普通 CSV 中同样的保护字样仍是原文，受保护 CSV 用还原后的真编号查重', () => {
+    const ordinary = asSheet('信号编号,信号名称,备注\r\nHMI文本:001,点,HMI文本:001')
+    expect(restoreTagCsvText(ordinary)).toBe(ordinary)
+
+    const catalog = extendedCatalog()
+    const raw = asSheet(buildTagCatalogCsv(catalog))
+    const original = raw.rows.find((row) => row.cells[0] === 'HMI文本:001')!
+    const duplicate = original.cells.slice(0, CSV_HEADERS.length)
+    duplicate[0] = '001' // 用户输入相同的真实编号，新行没有保护格。
+    raw.rows.push({ rowNumber: raw.rows.length + 1, cells: duplicate })
+    const parsed = restoreTagCsvText(raw)
+    const preview = buildTagImportPreview({ catalog, rows: parsed.rows, headerRowIndex: 0, mapping: buildAutoMapping(parsed.rows, 0) })
+    expect(preview.applicable).toBe(false)
+    expect(preview.rows.filter((row) => row.id === '001').map((row) => row.status)).toEqual(['error', 'error'])
+  })
+
+  it('四种字节序与大小写混合经导出再导入保持不变', () => {
+    const catalog = extendedCatalog()
+    const { preview } = roundTrip(catalog)
+    expect(preview.applicable).toBe(true)
+    const orders = preview.catalog.tags
+      .map((tag) => tag.address?.modbus?.byteOrder)
+      .filter(Boolean)
+    expect(orders).toEqual(expect.arrayContaining(['ABCD', 'BADC', 'CDAB', 'DCBA']))
+  })
+
+  it('导出只引用设备编号，不写入设备清单', () => {
+    const { csv, preview } = roundTrip(demoCatalog)
+    const [header] = parseCsv(csv)
+    expect(header).not.toContain('设备地址')
+    expect(preview.counts.unchanged).toBe(demoCatalog.tags.length)
+    for (const device of demoCatalog.devices) {
+      if (device.protocol === 'modbus-tcp') {
+        expect(csv).not.toContain(device.modbus.host)
+        expect(csv).not.toContain(String(device.modbus.port))
+      }
+    }
+  })
+
+  it('下载当前点表返回完整内容', () => {
+    const content = downloadTagCatalog(demoCatalog)
+    expect(content).toContain('T02.Temp1')
+    expect(content).toContain('T02 上层油温')
+    expect(autoMapping(asSheet(content).rows, '点表')).toBeDefined()
+  })
+})
