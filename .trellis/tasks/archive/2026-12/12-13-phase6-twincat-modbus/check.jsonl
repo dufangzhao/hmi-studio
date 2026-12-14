@@ -1,0 +1,10 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"Read-only verification, review decisions and unchanged-workspace evidence"}
+{"file":".trellis/spec/guides/index.md","reason":"Protection of user changes, historical assets and running previews"}
+{"file":".trellis/spec/shared/index.md","reason":"Compatibility of schema, references and screen drafts"}
+{"file":".trellis/spec/shared/tag-catalog.md","reason":"Original identifiers, partial updates, access, version conflict and save protections"}
+{"file":".trellis/spec/frontend/index.md","reason":"Actual browser workflow, theme, modal and stale-state regression checks"}
+{"file":".trellis/spec/backend/index.md","reason":"Prove read-only behavior, quality handling, history integrity and control isolation"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/twincat.md","reason":"Independent TwinCAT import and re-export instead of relying on synthetic XML"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/modbus.md","reason":"Expected wire values, valid operation codes, disconnect and recovery checks"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/codebase.md","reason":"Baseline behavior and risks by source file"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/interfaces.md","reason":"Verify success and failure contracts across the real app and server"}

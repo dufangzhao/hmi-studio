@@ -1,0 +1,10 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"Ownership, authorized scope and independent Codex review gates"}
+{"file":".trellis/spec/guides/index.md","reason":"Project scope and original file protection"}
+{"file":".trellis/spec/shared/index.md","reason":"Existing screen and schema contracts"}
+{"file":".trellis/spec/shared/tag-catalog.md","reason":"Tag identity, draft merges, validation, permissions and persistence"}
+{"file":".trellis/spec/frontend/index.md","reason":"Reuse the current tag management UI, themes and offline assets"}
+{"file":".trellis/spec/backend/index.md","reason":"Role gates, simulator, telemetry, alarms, historian and command boundary"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/twincat.md","reason":"Native TwinCAT samples and actual offline exchange experiment"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/modbus.md","reason":"Modbus read limits, test addresses, vendor mapping and isolation"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/codebase.md","reason":"Locate current implementation, extension points and fault propagation"}
+{"file":".trellis/tasks/12-13-phase6-twincat-modbus/research/interfaces.md","reason":"Shared protocol and file contracts between work packages"}
