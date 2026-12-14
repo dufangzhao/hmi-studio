@@ -1,7 +1,7 @@
 import type { DiagnosticItem, ScreenJson } from '../contracts'
 import { classifyS7Address } from './tagAddress'
 import type { CatalogDraft, CatalogDiff, EditableDevice, EditableTag } from './tagDraft'
-import { MODBUS_AREAS, MODBUS_BYTE_ORDERS, MODBUS_WRITE_FUNCS } from './tagAddress'
+import { describeModbusOverlap, findModbusOverlaps, modbusAddressProblems } from './modbusMapping'
 
 export interface CatalogIssue {
   severity: 'error' | 'warn'
@@ -17,13 +17,16 @@ const ACCESS = new Set(['ro', 'rw', 'wo'])
 const PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
 const HISTORY_MODES = new Set(['cov', 'interval'])
 const PROTOCOLS = new Set(['simulator', 's7', 'modbus-tcp', 'modbus-rtu'])
-const WRITE_FUNCS = new Set(MODBUS_WRITE_FUNCS.map((item) => item.value))
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function checkTag(tag: EditableTag, deviceIds: ReadonlySet<string>, issues: CatalogIssue[]): void {
+function checkTag(
+  tag: EditableTag,
+  devices: ReadonlyMap<string, EditableDevice>,
+  issues: CatalogIssue[],
+): void {
   const where = tag.id ? `信号 ${tag.id}` : '信号'
   if (!tag.id || !tag.id.trim()) {
     issues.push({ severity: 'error', code: 'TAG_ID', message: `${where}：编号不能为空或只包含空白字符。`, tagId: tag.id, field: 'id' })
@@ -39,7 +42,7 @@ function checkTag(tag: EditableTag, deviceIds: ReadonlySet<string>, issues: Cata
   }
   if (!tag.deviceId) {
     issues.push({ severity: 'error', code: 'TAG_DEVICE', message: `${where}：必须选择设备。`, tagId: tag.id, field: 'deviceId' })
-  } else if (!deviceIds.has(tag.deviceId)) {
+  } else if (!devices.has(tag.deviceId)) {
     issues.push({ severity: 'error', code: 'TAG_DEVICE_MISSING', message: `${where}：设备 ${tag.deviceId} 不存在，请先在设备页建立。`, tagId: tag.id, field: 'deviceId' })
   }
 
@@ -74,23 +77,30 @@ function checkTag(tag: EditableTag, deviceIds: ReadonlySet<string>, issues: Cata
 
   const modbus = tag.address?.modbus
   if (modbus) {
-    if (!MODBUS_AREAS.includes(modbus.area)) {
-      issues.push({ severity: 'error', code: 'TAG_MODBUS_AREA', message: `${where}：Modbus 区域 ${String(modbus.area)} 无效。`, tagId: tag.id, field: 'address.modbus.area' })
+    const codeByField: Record<string, string> = {
+      area: 'TAG_MODBUS_AREA',
+      offset: 'TAG_MODBUS_OFFSET',
+      rawType: 'TAG_MODBUS_RAW_TYPE',
+      byteOrder: 'TAG_MODBUS_BYTE_ORDER',
+      scale: 'TAG_MODBUS_SCALE',
+      bias: 'TAG_MODBUS_BIAS',
+      writeFunc: 'TAG_MODBUS_WRITE_FUNC',
+      dataType: 'TAG_MODBUS_DATA_TYPE',
     }
-    if (!Number.isInteger(modbus.offset) || modbus.offset < 0 || modbus.offset > 65535) {
-      issues.push({ severity: 'error', code: 'TAG_MODBUS_OFFSET', message: `${where}：Modbus 偏移必须是从 0 起、0–65535 的整数。`, tagId: tag.id, field: 'address.modbus.offset' })
-    }
-    if (modbus.byteOrder !== undefined && !MODBUS_BYTE_ORDERS.includes(modbus.byteOrder)) {
-      issues.push({ severity: 'error', code: 'TAG_MODBUS_BYTE_ORDER', message: `${where}：Modbus 字节序 ${String(modbus.byteOrder)} 无效。`, tagId: tag.id, field: 'address.modbus.byteOrder' })
-    }
-    if (modbus.scale !== undefined && !finite(modbus.scale)) {
-      issues.push({ severity: 'error', code: 'TAG_MODBUS_SCALE', message: `${where}：Modbus 比例必须是有效数字。`, tagId: tag.id, field: 'address.modbus.scale' })
-    }
-    if (modbus.bias !== undefined && !finite(modbus.bias)) {
-      issues.push({ severity: 'error', code: 'TAG_MODBUS_BIAS', message: `${where}：Modbus 偏置必须是有效数字。`, tagId: tag.id, field: 'address.modbus.bias' })
-    }
-    if (modbus.writeFunc !== undefined && !WRITE_FUNCS.has(modbus.writeFunc)) {
-      issues.push({ severity: 'error', code: 'TAG_MODBUS_WRITE_FUNC', message: `${where}：写入功能码 ${String(modbus.writeFunc)} 无效。`, tagId: tag.id, field: 'address.modbus.writeFunc' })
+    // 与后端校验一致：只做结构/区域/跨度错误，读取建议留给详情和导入预览。
+    for (const problem of modbusAddressProblems({
+      address: modbus,
+      dataType: tag.dataType,
+      device: devices.get(tag.deviceId),
+      includeReadAdvice: false,
+    })) {
+      issues.push({
+        severity: problem.severity,
+        code: codeByField[problem.field] ?? 'TAG_MODBUS_ADDRESS',
+        message: `${where}：${problem.message}`,
+        tagId: tag.id,
+        field: `address.modbus.${problem.field}`,
+      })
     }
     if (tag.access === 'ro' && modbus.writeFunc) {
       issues.push({ severity: 'warn', code: 'TAG_MODBUS_READONLY_WRITE', message: `${where}：只读信号配置了写入功能码，保存后仍不会下发写入。`, tagId: tag.id, field: 'address.modbus.writeFunc' })
@@ -201,12 +211,12 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
   if (catalog.schemaVersion !== '1.0') {
     issues.push({ severity: 'error', code: 'SCHEMA_VERSION', message: '点表版本必须为 1.0。' })
   }
-  const deviceIds = new Set<string>()
+  const devices = new Map<string, EditableDevice>()
   for (const device of catalog.devices) {
-    if (deviceIds.has(device.id)) {
+    if (devices.has(device.id)) {
       issues.push({ severity: 'error', code: 'DEVICE_DUPLICATE', message: `设备编号 ${device.id} 重复。`, deviceId: device.id, field: 'id' })
     }
-    deviceIds.add(device.id)
+    devices.set(device.id, device)
     checkDevice(device, issues)
   }
   const tagIds = new Set<string>()
@@ -215,7 +225,16 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
       issues.push({ severity: 'error', code: 'TAG_DUPLICATE', message: `信号编号 ${tag.id} 重复；编号区分大小写，但同一编号只能出现一次。`, tagId: tag.id, field: 'id' })
     }
     tagIds.add(tag.id)
-    checkTag(tag, deviceIds, issues)
+    checkTag(tag, devices, issues)
+  }
+  for (const overlap of findModbusOverlaps(catalog.tags, catalog.devices)) {
+    issues.push({
+      severity: 'warn',
+      code: 'HMI013',
+      message: describeModbusOverlap(overlap),
+      tagId: overlap.secondId,
+      field: 'address.modbus.offset',
+    })
   }
   return issues
 }

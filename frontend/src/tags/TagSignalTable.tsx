@@ -5,6 +5,7 @@ import { formatTagValue, isQualityReliable } from '../core/quality'
 import { describeAddress, formatModbusOffset, MODBUS_AREA_LABELS } from './tagAddress'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { accessLabel, runtimeFor } from './tagDraft'
+import { modbusOccupancy, rawTypeLabel } from './modbusMapping'
 import type { PageSize, PageSlice, TagFilterState, TagSort, TagSortKey } from './tagFilters'
 import { groupOptions, hasActiveFilters, PAGE_SIZES } from './tagFilters'
 import { tagTypeHint, tagTypeLabel, VISIBLE_TAG_TYPES } from './tagType'
@@ -231,6 +232,9 @@ export function TagSignalTable(props: TagSignalTableProps) {
                 const changed = changedIds.has(tag.id)
                 const reliable = runtime ? isQualityReliable(runtime.quality) : false
                 const modbus = tag.address?.modbus
+                const occupancy = modbus
+                  ? modbusOccupancy(modbus, tag.dataType, deviceMap.get(tag.deviceId))
+                  : null
                 const fullAddress = describeAddress(tag.address)
                 return (
                   <tr
@@ -254,7 +258,24 @@ export function TagSignalTable(props: TagSignalTableProps) {
                     <td>{accessLabel(tag.access)}</td>
                     <td className="hmi-tagmanager__address" title={fullAddress}>
                       {modbus
-                        ? <>{MODBUS_AREA_LABELS[modbus.area]}<br />偏移 {formatModbusOffset(modbus.offset)}</>
+                        ? (
+                          <>
+                            {MODBUS_AREA_LABELS[modbus.area]}<br />偏移 {formatModbusOffset(modbus.offset)}
+                            {occupancy
+                              ? (
+                                <span className="hmi-tagmanager__range">
+                                  {occupancy.unit === '位'
+                                    ? '按位 · 占 1 位'
+                                    : occupancy.reservation
+                                      ? `原始未确认 · 起点 ${occupancy.start}`
+                                      : modbus.rawType
+                                        ? `原始 ${rawTypeLabel(modbus.rawType)} · 占 ${occupancy.compactText}`
+                                        : `原始随类型 · 占 ${occupancy.compactText}`}
+                                </span>
+                              )
+                              : null}
+                          </>
+                        )
                         : fullAddress}
                     </td>
                     <td className="hmi-muted">{tag.unit || '—'}</td>

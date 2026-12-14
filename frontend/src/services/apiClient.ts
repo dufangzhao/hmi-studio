@@ -3,8 +3,9 @@ import type {
   AckAllResponse, AiChatRequest, AiChatResponse, AiConfigUpdate, AiConfigView, AiConnectionResult,
   AiModelsRequest, AiModelsResponse,
   AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
-  CommandWriteResponse, CreateUserRequest, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
-  LoginResponse, ProjectResponse, SavedTagCatalog, ScreenConflict, ScreenJson, ScreenVersion, SimulatorDriftResponse,
+  CommandWriteResponse, CreateUserRequest, DeviceStatusResponse, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
+  LoginResponse, PlcopenExportFile, PlcopenExportRequest, ProjectResponse, SavedTagCatalog, ScreenConflict,
+  ScreenJson, ScreenVersion, SimulatorDriftResponse,
   SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsJson, TagsResponse, TagsVersion, UpdateUserRequest,
   UserSummary, WidgetBundle,
 } from '../contracts'
@@ -30,6 +31,12 @@ export class HmiApiError extends Error {
 const unauthorizedListeners = new Set<() => void>()
 let cookieVersion = 0
 
+function requireCurrentCookie(sentWithCookieVersion: number): void {
+  if (sentWithCookieVersion !== cookieVersion) {
+    throw new DOMException('The request belongs to a previous login session.', 'AbortError')
+  }
+}
+
 export function onUnauthorized(listener: () => void): () => void {
   unauthorizedListeners.add(listener)
   return () => { unauthorizedListeners.delete(listener) }
@@ -48,9 +55,7 @@ async function request(input: string, init: RequestInit = {}): Promise<Response>
   // A successful login or logout has changed the browser's session cookie.
   if (response.ok && (input === '/api/auth/login' || input === '/api/auth/logout')) cookieVersion += 1
   if (response.status === 401 && input !== '/api/auth/login' && input !== '/api/auth/me') {
-    if (sentWithCookieVersion !== cookieVersion) {
-      throw new DOMException('The request belongs to a previous login session.', 'AbortError')
-    }
+    requireCurrentCookie(sentWithCookieVersion)
     unauthorizedListeners.forEach((listener) => listener())
   }
   return response
@@ -127,6 +132,10 @@ async function readTagsVersion<T>(response: Response): Promise<{ tags: T; etag: 
 export async function getTagsVersion(group?: string, signal?: AbortSignal): Promise<TagsVersion> {
   const query = group === undefined ? '' : `?group=${encodeURIComponent(group)}`
   return readTagsVersion(await request(`/api/tags${query}`, { cache: 'no-cache', signal }))
+}
+
+export async function getDeviceStatus(signal: AbortSignal): Promise<DeviceStatusResponse> {
+  return json(await request('/api/devices/status', { cache: 'no-store', signal }))
 }
 
 export async function getTagRefs(tagId: string, signal?: AbortSignal): Promise<TagRefsResponse> {
@@ -290,7 +299,40 @@ export async function parseTagFile(
   body.set('file', file)
   body.set('sheetIndex', String(sheetIndex))
   body.set('encoding', encoding)
-  return json(await request('/api/tags/import/parse', { method: 'POST', body, signal }))
+  return readTagFileResponse(signal, async () =>
+    json(await request('/api/tags/import/parse', { method: 'POST', body, signal })))
+}
+
+// A browser login can complete while a file response body is still being read.
+async function readTagFileResponse<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
+  const sentWithCookieVersion = cookieVersion
+  signal.throwIfAborted()
+  try {
+    return await read()
+  } finally {
+    signal.throwIfAborted()
+    requireCurrentCookie(sentWithCookieVersion)
+  }
+}
+
+export function exportPlcopenTags(input: PlcopenExportRequest, signal: AbortSignal): Promise<PlcopenExportFile> {
+  const { groupName, variables } = input
+  const body: PlcopenExportRequest = {
+    groupName,
+    variables: variables.map(({ name, dataType, description, initialValue }) => ({
+      name, dataType, description, initialValue,
+    })),
+  }
+  return readTagFileResponse(signal, async () => {
+    const response = await request('/api/tags/export/plcopen', { ...jsonBody('POST', body), signal })
+    if (!response.ok) throw new HmiApiError(response.status, await response.json().catch(() => undefined))
+    if (response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/xml') {
+      throw new Error('HMI 服务未返回 XML 文件。')
+    }
+    const disposition = response.headers.get('Content-Disposition')
+    const filename = disposition?.match(/(?:^|;)\s*filename\s*=\s*"?([a-z0-9_-]+\.xml)"?\s*(?:;|$)/i)?.[1]
+    return { blob: await response.blob(), filename: filename ?? 'TwinCAT.xml' }
+  })
 }
 
 export async function validateTagCatalog(
@@ -372,9 +414,10 @@ export async function chatWithAi(request_: AiChatRequest, signal?: AbortSignal):
 }
 
 export const apiClient = {
-  getProject, getWidgets, getTags, getTagsVersion, getTagRefs, getScreen, saveScreen, getDiagnostics,
+  getProject, getWidgets, getTags, getTagsVersion, getDeviceStatus, getTagRefs, getScreen, saveScreen, getDiagnostics,
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
-  getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, validateTagCatalog,
+  getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,
+  validateTagCatalog,
   getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,
 }

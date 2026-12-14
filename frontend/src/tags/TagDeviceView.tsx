@@ -1,11 +1,86 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconLock, IconPlus, IconTrash } from '../app/icons'
+import type { DeviceReadState, DeviceReadStatus } from '../contracts'
 import type { EditableDevice, EditableTag } from './tagDraft'
-import { formatDeviceEndpoint, protocolLabel, tagsUsingDevice } from './tagDraft'
+import { canonicalJson, formatDeviceEndpoint, protocolLabel, tagsUsingDevice } from './tagDraft'
 import type { DeviceFormState } from './tagForm'
 import { deviceFormFromDevice, deviceFormWithProtocol, parseDeviceForm } from './tagForm'
 import { MODBUS_BECKHOFF_HINT } from './tagType'
+import { useDeviceStatus, type DeviceStatusSource } from './useDeviceStatus'
+
+const STATE_LABELS: Record<DeviceReadState, string> = {
+  simulated: '仿真',
+  disabled: '已停用',
+  unconfigured: '待配置',
+  blocked: '目标未获允许',
+  connecting: '连接中',
+  connected: '正常',
+  partial: '部分无效',
+  disconnected: '已断开',
+  retrying: '正在重试',
+  unsupported: '协议暂不支持',
+}
+
+interface DeviceStatusView {
+  reading?: DeviceReadStatus
+  unsaved: boolean
+}
+
+function StatusBadge({ reading, unsaved }: DeviceStatusView) {
+  const state = reading?.state
+  const known = state !== undefined && Object.hasOwn(STATE_LABELS, state)
+  return (
+    <span className="hmi-badge hmi-badge--micro hmi-tagmanager__device-state" data-state={known ? state : 'unknown'}>
+      {unsaved ? '草稿未保存' : known ? STATE_LABELS[state] : '状态未知'}
+    </span>
+  )
+}
+
+function DeviceStatusDetail({ reading, unsaved }: DeviceStatusView) {
+  const stamp = reading?.lastSuccessMs
+  return (
+    <section className="hmi-tagmanager__device-read" aria-label="设备读取状态">
+      <div className="hmi-tagmanager__inline">
+        <strong>设备读取状态</strong>
+        <StatusBadge reading={reading} unsaved={unsaved} />
+      </div>
+      {unsaved ? <p>设备参数有未保存的修改。保存后才可查看这份配置的状态。</p> : null}
+      {reading ? (
+        <>
+          <p>{reading.message}</p>
+          <p className="tabular-nums hmi-tagmanager__device-timing">
+            <span>最近成功读取 {typeof stamp === 'number' ? new Date(stamp).toLocaleString('zh-CN', { hour12: false }) : '暂无记录'}</span>
+            <span>连续失败 {reading.failureCount} 次</span>
+          </p>
+          {reading.issues.length > 0 ? (
+            <details>
+              <summary>未读取的信号及其他问题（{reading.issues.length} 项）</summary>
+              <ul>
+                {reading.issues.map(({ tagId, code, message }, index) =>
+                  <li key={`${tagId ?? reading.deviceId}:${code}:${index}`}>{tagId ? `${tagId}：` : ''}{message}</li>)}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+function DeviceServiceStatus({ mode, connected, message }: {
+  mode: DeviceStatusSource['mode']
+  connected: boolean
+  message?: string
+}) {
+  return (
+    <div className="hmi-tagmanager__device-service">
+      <span>{connected ? '浏览器已连接上位机服务' : '浏览器与上位机服务未连接'}</span>
+      <span className="hmi-muted">{mode === 'live' ? '现场数据 · 只读' : '仿真模式'}</span>
+      {message ? <span className="hmi-tagmanager__device-message">{message}</span> : null}
+    </div>
+  )
+}
 
 function Field({ label, hint, error, children }: {
   label: string
@@ -26,6 +101,8 @@ function Field({ label, hint, error, children }: {
 export interface TagDeviceViewProps {
   devices: readonly EditableDevice[]
   tags: readonly EditableTag[]
+  statusSource: DeviceStatusSource
+  unsavedDeviceIds: readonly string[]
   selectedId: string | null
   mode: 'existing' | 'new' | null
   busy: boolean
@@ -39,27 +116,31 @@ export interface TagDeviceViewProps {
 }
 
 function DeviceTable({
-  devices, tags, selectedId, onSelect, onAdd, busy,
-}: Pick<TagDeviceViewProps, 'devices' | 'tags' | 'selectedId' | 'onSelect' | 'onAdd' | 'busy'>) {
+  devices, tags, selectedId, onSelect, onAdd, busy, statusFor, serviceStatus,
+}: Pick<TagDeviceViewProps, 'devices' | 'tags' | 'selectedId' | 'onSelect' | 'onAdd' | 'busy'> & {
+  statusFor: (id: string) => DeviceStatusView
+  serviceStatus: ReactNode
+}) {
   return (
     <section className="hmi-tagmanager__main" aria-label="设备表">
       <div className="hmi-tagmanager__toolbar">
         <span className="hmi-section-title">设备与通信参数</span>
-        <span className="hmi-muted">编辑参数不会连接现场设备；真实通信在后续阶段接入。</span>
-        <span className="hmi-muted hmi-tagmanager__toolbar-hint">{MODBUS_BECKHOFF_HINT}</span>
         <div className="hmi-tagmanager__toolbar-actions">
           <button type="button" className="hmi-btn hmi-btn--primary" onClick={onAdd} disabled={busy}>
             <IconPlus size={13} /> 新增设备
           </button>
         </div>
       </div>
+      {serviceStatus}
+      <span className="hmi-muted hmi-tagmanager__device-hint">状态来自已保存的点表。选择设备查看详情。</span>
       <div className="hmi-tagmanager__table-wrap">
-        <table className="hmi-tagmanager__table">
+        <table className="hmi-tagmanager__table hmi-tagmanager__device-table">
           <thead>
             <tr>
               <th scope="col">设备编号</th>
               <th scope="col">协议</th>
               <th scope="col">启用</th>
+              <th scope="col">读取状态</th>
               <th scope="col">通信参数</th>
               <th scope="col">轮询</th>
               <th scope="col">引用信号</th>
@@ -86,6 +167,7 @@ function DeviceTable({
                   <td className="tabular-nums hmi-tagmanager__id">{device.id}</td>
                   <td>{protocolLabel(device.protocol)}</td>
                   <td><span className="hmi-badge hmi-badge--micro" data-on={device.enabled}>{device.enabled ? '启用' : '停用'}</span></td>
+                  <td><StatusBadge {...statusFor(device.id)} /></td>
                   <td className="hmi-tagmanager__address" title={formatDeviceEndpoint(device)}>{formatDeviceEndpoint(device)}</td>
                   <td className="tabular-nums">{device.pollIntervalMs ? `${device.pollIntervalMs} ms` : '默认'}</td>
                   <td className="tabular-nums">{count}</td>
@@ -103,12 +185,15 @@ function DeviceTable({
 }
 
 function DeviceForm({
-  device, tags, isNew, busy, onCreate, onApply, onDelete, onCancel, onBack,
+  device, tags, isNew, busy, status, serviceStatus, onEdited, onCreate, onApply, onDelete, onCancel, onBack,
 }: {
   device: EditableDevice
   tags: readonly EditableTag[]
   isNew: boolean
   busy: boolean
+  status: DeviceStatusView
+  serviceStatus: ReactNode
+  onEdited?: (edited: boolean) => void
   onCreate: (device: EditableDevice) => void
   onApply: (device: EditableDevice) => void
   onDelete: () => void
@@ -119,9 +204,14 @@ function DeviceForm({
   const [errors, setErrors] = useState<ReturnType<typeof parseDeviceForm>['errors']>([])
   const usage = useMemo(() => tagsUsingDevice(tags, device.id), [tags, device.id])
 
-  function patch<K extends keyof DeviceFormState>(key: K, value: DeviceFormState[K]): void {
-    setForm((current) => ({ ...current, [key]: value }))
+  function updateForm(next: DeviceFormState): void {
+    setForm(next)
     setErrors([])
+    onEdited?.(canonicalJson(next) !== canonicalJson(deviceFormFromDevice(device)))
+  }
+
+  function patch<K extends keyof DeviceFormState>(key: K, value: DeviceFormState[K]): void {
+    updateForm({ ...form, [key]: value })
   }
 
   function submit(): void {
@@ -158,6 +248,8 @@ function DeviceForm({
           : null}
       </header>
       <div className="hmi-tagmanager__detail-scroll">
+        <div className="hmi-tagmanager__device-service-mobile">{serviceStatus}</div>
+        <DeviceStatusDetail {...status} />
         {!isNew ? (
           <div className="hmi-tagmanager__lock">
             <IconLock size={13} />
@@ -180,10 +272,7 @@ function DeviceForm({
             <select
               className="hmi-input"
               value={form.protocol}
-              onChange={(event) => {
-                setForm(deviceFormWithProtocol(form, event.target.value as DeviceFormState['protocol']))
-                setErrors([])
-              }}
+              onChange={(event) => updateForm(deviceFormWithProtocol(form, event.target.value as DeviceFormState['protocol']))}
             >
               <option value="modbus-tcp">Modbus TCP</option>
               <option value="modbus-rtu">Modbus RTU</option>
@@ -199,7 +288,7 @@ function DeviceForm({
               <input type="checkbox" checked={form.enabled} onChange={(event) => patch('enabled', event.target.checked)} />
               启用设备
             </label>
-            <span className="hmi-muted">启用只表示允许后续采集，不会在点表页面发起连接。</span>
+            <span className="hmi-muted">保存后，上位机服务才会按新配置读取。</span>
           </div>
         </div>
 
@@ -285,7 +374,7 @@ function DeviceForm({
             </div>
           )
           : null}
-        <p className="hmi-form__hint">地址和通信参数仅写入点表。真实 PLC、串口和网关连接不在本窗口建立。</p>
+        {form.protocol === 'modbus-tcp' ? <p className="hmi-form__hint">{MODBUS_BECKHOFF_HINT}</p> : null}
         {errors.length > 0
           ? <ul className="hmi-tagmanager__error-list" role="alert">{errors.map((issue) => <li key={`${issue.field}-${issue.message}`}>{issue.message}</li>)}</ul>
           : null}
@@ -296,10 +385,7 @@ function DeviceForm({
           className="hmi-btn"
           onClick={() => {
             if (isNew) onCancel()
-            else {
-              setForm(deviceFormFromDevice(device))
-              setErrors([])
-            }
+            else updateForm(deviceFormFromDevice(device))
           }}
         >
           {isNew ? '取消' : '重置'}
@@ -314,15 +400,29 @@ function DeviceForm({
 
 export function TagDeviceView(props: TagDeviceViewProps) {
   const selected = props.devices.find((device) => device.id === props.selectedId)
+  const formKey = selected ? `${selected.id}:${canonicalJson(selected)}` : null
+  const [editedFormKey, setEditedFormKey] = useState<string | null>(null)
+  const { data, connected, message } = useDeviceStatus(props.statusSource)
+  const statusFor = (id: string): DeviceStatusView => {
+    const unsaved = props.unsavedDeviceIds.includes(id) ||
+      (id === selected?.id && formKey !== null && editedFormKey === formKey)
+    return { unsaved, reading: unsaved ? undefined : data?.devices.find((item) => item.deviceId === id) }
+  }
+  const serviceStatus = <DeviceServiceStatus mode={props.statusSource.mode} connected={connected} message={message} />
   return (
     <div className="hmi-tagmanager__split">
       <DeviceTable
         devices={props.devices}
         tags={props.tags}
         selectedId={props.selectedId}
-        onSelect={props.onSelect}
+        onSelect={(id) => {
+          if (id !== selected?.id) setEditedFormKey(null)
+          props.onSelect(id)
+        }}
         onAdd={props.onAdd}
         busy={props.busy}
+        serviceStatus={serviceStatus}
+        statusFor={statusFor}
       />
       {props.mode === 'new'
         ? (
@@ -332,6 +432,8 @@ export function TagDeviceView(props: TagDeviceViewProps) {
             tags={props.tags}
             isNew
             busy={props.busy}
+            status={{ unsaved: true }}
+            serviceStatus={serviceStatus}
             onCreate={props.onCreate}
             onApply={props.onApply}
             onDelete={props.onDelete}
@@ -342,16 +444,25 @@ export function TagDeviceView(props: TagDeviceViewProps) {
         : selected
           ? (
             <DeviceForm
-              key={`${selected.id}:${JSON.stringify(selected)}`}
+              key={formKey}
               device={selected}
               tags={props.tags}
               isNew={false}
               busy={props.busy}
+              status={statusFor(selected.id)}
+              serviceStatus={serviceStatus}
+              onEdited={(edited) => setEditedFormKey(edited ? formKey : null)}
               onCreate={props.onCreate}
-              onApply={props.onApply}
+              onApply={(device) => {
+                setEditedFormKey(null)
+                props.onApply(device)
+              }}
               onDelete={props.onDelete}
               onCancel={props.onBack}
-              onBack={props.onBack}
+              onBack={() => {
+                setEditedFormKey(null)
+                props.onBack()
+              }}
             />
           )
           : (

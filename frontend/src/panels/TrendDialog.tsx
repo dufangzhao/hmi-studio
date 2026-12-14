@@ -150,7 +150,7 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
   if (!target) return null
 
   const title = series?.name ?? target.label ?? target.tagId
-  const reliable = current !== undefined && isQualityReliable(current.quality)
+  const currentDisplay = formatTagValue(current, { unit: series?.unit ?? undefined })
   const hasData = (series?.points.length ?? 0) > 0
 
   return (
@@ -166,10 +166,10 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
           </div>
           <span className="hmi-trend__live tabular-nums" data-quality={current?.quality ?? 'bad'}>
             <span className="hmi-trend__live-value">
-              {formatTagValue(current, { unit: series?.unit ?? undefined })}
+              {currentDisplay}
             </span>
             <span className="hmi-badge hmi-badge--micro" data-quality={current?.quality ?? 'bad'}>
-              {reliable ? current?.quality : 'no data'}
+              {currentDisplay === '----' ? '读数未知' : current?.quality}
             </span>
           </span>
           <button type="button" className="hmi-icon-btn" aria-label="刷新趋势数据" onClick={refresh}>
@@ -212,7 +212,7 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
               <div className="hmi-trend__empty">
                 <strong>该时间窗内没有历史数据</strong>
                 <span className="hmi-muted">
-                  确认点位已在 `tags.json` 开启 `history.enabled`，并在仿真面板打开「演示微波动」后等待采样。
+                  请在点表管理中确认该信号已开启历史记录，然后等待有效读数。
                 </span>
               </div>
             )
@@ -246,9 +246,8 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
   const accent = cssToken('--hmi-accent', '#1D6FA5')
   const alarmHigh = cssToken('--hmi-alarm-high', '#B91C1C')
   const alarmWarn = cssToken('--hmi-alarm-warn', '#C2410C')
-  const unknown = cssToken('--hmi-unknown', '#B45309')
-  const data = series.points.map((point) => [point.tsMs, numeric(point.value), point.quality] as const)
   const bounds = computeTrendYBounds(series.points, series.alarm)
+  const data = series.points.map((point) => [point.tsMs, trendValue(point)] as const)
 
   return {
     animation: false,
@@ -294,17 +293,17 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
       {
         name: series.name,
         type: 'line',
-        showSymbol: false,
+        // A lone valid sample between gaps has no line segment to draw.
+        showSymbol: true,
+        symbolSize: 6,
+        symbol: (_value: unknown, { dataIndex: i }: { dataIndex: number }) =>
+          data[i]?.[1] != null && data[i - 1]?.[1] == null && data[i + 1]?.[1] == null ? 'circle' : 'none',
         connectNulls: false,
         lineStyle: { width: 1.6, color: accent },
         itemStyle: { color: accent },
         areaStyle: { color: accent, opacity: 0.06 },
-        // 质量异常点用琥珀色标出，避免把 bad 数据当成可信曲线读数。
         markLine: alarmMarkLines(series.alarm, alarmHigh, alarmWarn),
-        data: data.map(([tsMs, value, quality]) => ({
-          value: [tsMs, value],
-          itemStyle: isQualityReliable(quality) ? undefined : { color: unknown },
-        })),
+        data,
       },
     ],
   } as echarts.EChartsCoreOption
@@ -345,7 +344,7 @@ export function computeTrendYBounds(
   let min = Math.min(...limits)
   let max = Math.max(...limits)
   for (const point of points) {
-    const value = numeric(point.value)
+    const value = trendValue(point)
     if (value === null) continue
     min = Math.min(min, value)
     max = Math.max(max, value)
@@ -354,17 +353,11 @@ export function computeTrendYBounds(
   return { min: Math.max(-Number.MAX_VALUE, min - padding), max: Math.min(Number.MAX_VALUE, max + padding) }
 }
 
-/** 只保留有限数值；`bool` / `string` 点位在趋势图里没有可比曲线，直接断开。 */
-function numeric(value: unknown): number | null {
+function trendValue({ value, quality }: HistoryPoint): number | null {
+  if (!isQualityReliable(quality)) return null
   if (typeof value === 'number' && Number.isFinite(value)) return value
   if (typeof value === 'boolean') return value ? 1 : 0
   return null
-}
-
-function formatNumber(value: unknown): string {
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  if (value === null || value === undefined) return '----'
-  return String(value)
 }
 
 function escapeHtml(text: string): string {
@@ -378,8 +371,10 @@ export function formatTrendTooltip(
   point: Pick<HistoryPoint, 'value' | 'quality'>,
   muted: string,
 ): string {
-  const unit = series.unit ? ` ${escapeHtml(series.unit)}` : ''
-  return `${escapeHtml(stamp)}<br/>${escapeHtml(series.name)}: <b>${escapeHtml(formatNumber(point.value))}${unit}</b>` +
+  const { value, quality } = point
+  const valid = isQualityReliable(quality) && value !== null && (typeof value !== 'number' || Number.isFinite(value))
+  const display = valid ? escapeHtml(series.unit ? `${value} ${series.unit}` : String(value)) : '未知'
+  return `${escapeHtml(stamp)}<br/>${escapeHtml(series.name)}: <b>${display}</b>` +
     `<br/><span style="color:${escapeHtml(muted)}">质量 ${escapeHtml(point.quality)}</span>`
 }
 

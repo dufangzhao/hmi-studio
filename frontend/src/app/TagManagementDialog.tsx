@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ScreenJson, TagsJson, TagsVersion } from '../contracts'
+import type { DataSourceMode, ScreenJson, TagsJson, TagsVersion } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { useConnectionStatus } from '../services/realtimeStore'
 import { TagManager } from '../tags/TagManager'
@@ -8,6 +8,8 @@ import { useTagSnapshot } from './useTagSnapshot'
 
 interface TagManagementDialogProps {
   signal: AbortSignal
+  dataSourceMode: DataSourceMode
+  observedTagsEtag: string | null
   tagIds: readonly string[]
   draftScreen?: ScreenJson
   readDraftScreen: () => ScreenJson | undefined
@@ -18,7 +20,8 @@ interface TagManagementDialogProps {
 }
 
 export function TagManagementDialog({
-  signal, tagIds, draftScreen, readDraftScreen, readCatalog, saveCatalog, onAccessDenied, onClose,
+  signal, dataSourceMode, observedTagsEtag, tagIds, draftScreen, readDraftScreen, readCatalog, saveCatalog,
+  onAccessDenied, onClose,
 }: TagManagementDialogProps) {
   const [initial, setInitial] = useState<TagsVersion | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,6 +45,11 @@ export function TagManagementDialog({
     }
   }, [signal, onAccessDenied])
 
+  const readDeviceStatus = useCallback(
+    (local: AbortSignal) => run(apiClient.getDeviceStatus, local),
+    [run],
+  )
+
   useEffect(() => {
     const load = new AbortController()
     void run(readCatalog, load.signal).then((version) => {
@@ -64,10 +72,15 @@ export function TagManagementDialog({
   return (
     <TagManager
       initial={initial}
+      signal={signal}
+      dataSourceMode={dataSourceMode}
+      observedTagsEtag={observedTagsEtag}
+      readDeviceStatus={readDeviceStatus}
       values={values}
       draftScreen={draftScreen}
       parseFile={(file, sheetIndex, encoding, local) =>
         run((active) => apiClient.parseTagFile(file, sheetIndex, encoding, active), local)}
+      exportFile={(input, local) => run((active) => apiClient.exportPlcopenTags(input, active), local)}
       validate={(catalog, local) => run((active) => apiClient.validateTagCatalog(catalog, readDraftScreen(), active), local)}
       getRefs={(id) => run((active) => apiClient.getTagRefs(id, active))}
       onSave={(catalog: TagsJson, etag, local) => run((active) => saveCatalog(catalog, etag, active), local)}

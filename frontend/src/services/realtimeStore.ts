@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { AlarmEvent, TagRuntimeValue, TopologyState, WsServerFrame } from '../contracts'
+import { isQualityReliable } from '../core/quality'
 import type { ConnectionStatus, WsClient } from './wsClient'
 
 type Listener = () => void
@@ -15,7 +16,16 @@ function subscribeKey(map: Map<string, Set<Listener>>, key: string, listener: Li
 }
 
 function sameValue(left: TagRuntimeValue | undefined, right: TagRuntimeValue): boolean {
-  return left?.value === right.value && left.quality === right.quality && left.tsMs === right.tsMs
+  return left?.value === right.value && left.quality === right.quality && left.tsMs === right.tsMs &&
+    left.continuityId === right.continuityId
+}
+
+// A local break (disconnect, removal or an invalid legacy frame) can also be hidden by React batching.
+const localSegment = Symbol()
+type StoredTag = TagRuntimeValue & { [localSegment]?: symbol }
+
+export function trendSegment(value: StoredTag | undefined) {
+  return value?.[localSegment] ?? value?.continuityId
 }
 
 /** 报警按 `id` 去重：`alarm_event` 是增改语义，同一条状态迁移只保留最新一份。 */
@@ -28,7 +38,7 @@ function sameAlarm(left: AlarmEvent, right: AlarmEvent): boolean {
 const EMPTY_ALARMS: readonly AlarmEvent[] = Object.freeze([])
 
 export class RealtimeStore {
-  private readonly tags = new Map<string, TagRuntimeValue>()
+  private readonly tags = new Map<string, StoredTag>()
   private readonly topology = new Map<string, TopologyState>()
   private readonly tagListeners = new Map<string, Set<Listener>>()
   private readonly topologyListeners = new Map<string, Set<Listener>>()
@@ -154,8 +164,14 @@ export class RealtimeStore {
       }
     }
     for (const value of values) {
-      if (sameValue(this.tags.get(value.id), value)) continue
-      this.tags.set(value.id, value)
+      const previous = this.tags.get(value.id)
+      if (sameValue(previous, value)) continue
+      if (isQualityReliable(value.quality) && typeof value.value === 'number' && Number.isFinite(value.value)) {
+        const segment = previous?.continuityId === value.continuityId ? previous?.[localSegment] : undefined
+        this.tags.set(value.id, { ...value, [localSegment]: segment ?? Symbol() })
+      } else {
+        this.tags.set(value.id, value)
+      }
       changed.add(value.id)
     }
     const listeners = new Set<Listener>()

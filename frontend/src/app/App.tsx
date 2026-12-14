@@ -1337,6 +1337,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         ? null
         : (
           <TopBar
+            dataSourceMode={project.project.dataSourceMode}
             projectName={project.project.name}
             screens={project.project.screens}
             activeScreenId={session.activeScreenId ?? screen.id}
@@ -1498,7 +1499,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         open={faceplate}
         screen={screen}
         tagTypes={tagTypes}
-        readonly={params.readonly || session.reconnectUnverified}
+        readonly={params.readonly || session.reconnectUnverified || project.project.dataSourceMode === 'live'}
         reloading={session.reloadingScreen}
         onClose={closeFaceplate}
         onNotify={notify}
@@ -1517,6 +1518,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
       {tagManagerOpen && tagManagerSession && (
         <TagManagementDialog
           signal={tagManagerSession.signal}
+          dataSourceMode={project.project.dataSourceMode}
+          observedTagsEtag={session.tagsEtag}
           tagIds={simulatorTagIds}
           draftScreen={tagDraftScreen}
           readDraftScreen={readTagDraftScreen}

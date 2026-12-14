@@ -11,6 +11,7 @@ import { catalogFromVersion, toTagsJson } from './tagDraft'
 import { managerProps } from './tagFixtures'
 import { screenReferencesForTag } from './tagRefs'
 import { TagImportWizard, type TagImportWizardProps } from './import'
+import { TagTwinCatExport, type TagTwinCatExportProps } from './TagTwinCatExport'
 
 vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
 
@@ -182,6 +183,33 @@ describe('tag manager window', () => {
     const html = renderToStaticMarkup(<TagManager {...managerProps()} />)
     expect(html).toContain('>导入</button>')
     expect(html).not.toContain('尚未接入')
+  })
+
+  it('opens export over the current draft and returns without a save or change to the screen draft', () => {
+    const renderer = createHookRenderer()
+    const props = managerProps()
+    const screen = structuredClone(props.draftScreen)
+    const onSave = vi.fn(props.onSave)
+    const draw = () => renderer.render(() => TagManager({ ...props, onSave }))
+    const wizard = () => findElement<TagImportWizardProps>(draw(), el => el.type === TagImportWizard)!.props
+    try {
+      managerButton(draw(), '导入').onClick()
+      const candidate = structuredClone(wizard().catalog)
+      candidate.tags[0].name = '未保存的名称'
+      wizard().onApply(candidate)
+      managerButton(draw(), '导出 TwinCAT 变量表').onClick()
+      const exportView = findElement<TagTwinCatExportProps>(draw(), el => el.type === TagTwinCatExport)!.props
+      expect(exportView.catalog).toEqual(candidate)
+      expect(managerButton(draw(), '保存…').disabled).toBe(true)
+      exportView.onCancel()
+      expect(renderToStaticMarkup(draw())).toContain('未保存 · 1 项')
+      managerButton(draw(), '导入').onClick()
+      expect(wizard().catalog).toEqual(candidate)
+      expect(props.draftScreen).toEqual(screen)
+      expect(onSave).not.toHaveBeenCalled()
+    } finally {
+      renderer.unmount()
+    }
   })
 
   it('passes the current draft to the shared import wizard without a second full-screen modal', () => {

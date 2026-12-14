@@ -203,11 +203,11 @@ describe('Modbus 规则、区域与十六进制', () => {
   it('零基偏移列接受 0x8000 与 16#8000，统一保存为 32768', () => {
     for (const raw of ['0x8000', '16#8000']) {
       const parsed = run(demoCatalog, headers, [
-        ['NEW.8000', '倍福信号', 'uint16', 'ro', 'sim-1', 'Digital outputs (coils)', '', raw],
+        ['NEW.8000', '倍福信号', 'uint16', 'ro', 'sim-1', 'Input registers', '', raw],
       ]).preview
       expect(parsed.applicable).toBe(true)
       expect(tag(parsed.catalog, 'NEW.8000')?.address?.modbus).toEqual({
-        area: 'coil', offset: 32768,
+        area: 'inputRegister', offset: 32768,
       })
     }
   })
@@ -321,8 +321,8 @@ describe('错误定位、阻断与警告', () => {
     expect(badType.errors[0].code).toBe('INVALID_DATA_TYPE')
     expect(badType.errors[0].message).toContain('不会按位宽静默强转')
 
-    const missing = run(demoCatalog, ['信号编号', '信号名称'], [
-      ['ERR.3', '缺类型权限设备'],
+    const missing = run(demoCatalog, ['信号编号', '信号名称', '数据类型'], [
+      ['ERR.3', '缺类型权限设备', ''],
     ]).preview
     expect(missing.applicable).toBe(false)
     const codes = missing.errors.map((issue) => issue.code)
@@ -369,7 +369,7 @@ describe('错误定位、阻断与警告', () => {
     const preview = run(demoCatalog, ['信号编号', '信号名称', '数据类型', 'Modbus偏移'], [
       ['T02.Temp1', '', '', '500'],
       ['NEW.DEFAULT', '默认值新信号', 'int16', '6'],
-    ], { deviceId: 'mb-1', access: 'ro', modbusArea: 'coil', modbusMode: 'offset' }).preview
+    ], { deviceId: 'mb-1', access: 'ro', modbusArea: 'inputRegister', modbusMode: 'offset' }).preview
     expect(preview.applicable).toBe(true)
     expect(tag(preview.catalog, 'T02.Temp1')?.deviceId).toBe('sim-1')
     expect(tag(preview.catalog, 'T02.Temp1')?.access).toBe('ro')
@@ -378,7 +378,7 @@ describe('错误定位、阻断与警告', () => {
     })
     const added = tag(preview.catalog, 'NEW.DEFAULT')!
     expect(added).toMatchObject({ deviceId: 'mb-1', access: 'ro', dataType: 'int16' })
-    expect(added.address?.modbus).toMatchObject({ area: 'coil', offset: 6 })
+    expect(added.address?.modbus).toMatchObject({ area: 'inputRegister', offset: 6 })
   })
 
   it('无效的统一默认设备明确报错', () => {
@@ -432,5 +432,290 @@ describe('错误定位、阻断与警告', () => {
     ])
     expect(preview.applicable).toBe(false)
     expect(demoCatalog).toEqual(before)
+  })
+})
+
+describe('寄存器原始类型与地址补充', () => {
+  const modbusCatalog: TagsJson = {
+    schemaVersion: '1.0',
+    devices: [
+      { id: 'mb-1', protocol: 'modbus-tcp', enabled: true, modbus: { host: '127.0.0.1', port: 502, unitId: 1 } },
+      { id: 'sim-1', protocol: 'simulator', enabled: true },
+    ],
+    tags: [
+      {
+        id: 'A', name: 'A', dataType: 'float32', access: 'ro', deviceId: 'mb-1',
+        address: { modbus: { area: 'inputRegister', offset: 10, byteOrder: 'ABCD' } },
+      },
+      {
+        id: 'B', name: 'B', dataType: 'uint16', access: 'ro', deviceId: 'mb-1',
+        address: { modbus: { area: 'inputRegister', offset: 20, rawType: 'uint16', byteOrder: 'ABCD' } },
+      },
+    ],
+  }
+  const fullHeaders = [
+    '信号编号', '信号名称', '数据类型', '读写权限', '设备编号',
+    'Modbus区域', 'Modbus偏移', '寄存器原始类型', '字节序',
+  ]
+
+  it('接受 UINT/REAL，空白保留旧值，显式“随信号类型”才清除', () => {
+    const first = run(modbusCatalog, fullHeaders, [
+      ['A', 'A', 'float', 'ro', 'mb-1', '', '', 'UINT', ''],
+      ['C', 'C', 'float', 'ro', 'mb-1', 'Input registers', '30', 'REAL', 'ABCD'],
+    ]).preview
+    expect(first.applicable).toBe(true)
+    expect(tag(first.catalog, 'A')?.address?.modbus?.rawType).toBe('uint16')
+    expect(tag(first.catalog, 'A')?.address?.modbus?.offset).toBe(10)
+    expect(tag(first.catalog, 'C')?.address?.modbus?.rawType).toBe('float32')
+    expect(tag(first.catalog, 'C')?.address?.modbus?.byteOrder).toBe('ABCD')
+    expect(tag(first.catalog, 'B')?.address?.modbus?.rawType).toBe('uint16')
+    const change = first.rows[0].changes.find((item) => item.field === 'modbusRawType')
+    expect(change?.after).toBe('uint16')
+    expect(change?.detail).toContain('占用')
+
+    const blank = run(first.catalog, fullHeaders, [
+      ['A', 'A', 'float', 'ro', 'mb-1', '', '', '', ''],
+    ]).preview
+    expect(blank.applicable).toBe(true)
+    expect(blank.counts.unchanged).toBe(1)
+    expect(tag(blank.catalog, 'A')?.address?.modbus?.rawType).toBe('uint16')
+
+    const cleared = run(first.catalog, fullHeaders, [
+      ['A', 'A', 'float', 'ro', 'mb-1', '', '', '随信号类型', ''],
+    ]).preview
+    expect(cleared.applicable).toBe(true)
+    expect(tag(cleared.catalog, 'A')?.address?.modbus?.rawType).toBeUndefined()
+    expect(cleared.rows[0].changes.find((item) => item.field === 'modbusRawType')?.after).toBe('随信号类型')
+  })
+
+  it('拒绝不支持的原始类型与数字量区原始类型', () => {
+    const lreal = run(modbusCatalog, fullHeaders, [
+      ['A', 'A', 'float', 'ro', 'mb-1', '', '', 'LREAL', ''],
+    ]).preview
+    expect(lreal.applicable).toBe(false)
+    expect(lreal.errors[0].code).toBe('INVALID_MODBUS_RAW_TYPE')
+    expect(lreal.errors[0].message).toContain('暂不支持')
+
+    const coil = run(modbusCatalog, fullHeaders, [
+      ['B', 'B', 'bool', 'ro', 'mb-1', '线圈', '5', 'UINT', ''],
+    ]).preview
+    expect(coil.applicable).toBe(false)
+    expect(coil.errors.some((item) => item.code === 'INVALID_MODBUS_RAW_TYPE')).toBe(true)
+  })
+
+  it('数字量区的非 bool 与非恒等换算被明确拦截', () => {
+    const type = run(modbusCatalog, fullHeaders, [
+      ['A', 'A', 'float', 'ro', 'mb-1', '线圈', '5', '', ''],
+    ]).preview
+    expect(type.applicable).toBe(false)
+    expect(type.errors.some((item) => item.code === 'MODBUS_DATA_TYPE')).toBe(true)
+
+    const scale = run(modbusCatalog, [
+      '信号编号', 'Modbus区域', 'Modbus偏移', '比例', '偏置',
+    ], [
+      ['B', '离散输入', '6', '0.5', '1'],
+    ]).preview
+    expect(scale.applicable).toBe(false)
+    expect(scale.errors.some((item) => item.code === 'MODBUS_SCALE')).toBe(true)
+    expect(scale.errors.some((item) => item.code === 'MODBUS_BIAS')).toBe(true)
+  })
+
+  it('32 位值跨过 65535 时阻止整批应用', () => {
+    const preview = run(modbusCatalog, fullHeaders, [
+      ['A', 'A', 'float', 'ro', 'mb-1', 'Input registers', '65535', 'UDINT', 'ABCD'],
+    ]).preview
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors.some((item) => item.code === 'MODBUS_OFFSET'
+      && item.message.includes('65535'))).toBe(true)
+  })
+
+  it('补充地址表只改已匹配编号，未匹配不新建信号并给出明确说明', () => {
+    const catalog: TagsJson = {
+      schemaVersion: '1.0',
+      devices: modbusCatalog.devices,
+      tags: modbusCatalog.tags.map((item) => ({ ...item, address: undefined })),
+    }
+    const headers = ['信号编号', 'Modbus区域', 'Modbus偏移', '寄存器原始类型']
+    const preview = run(catalog, headers, [
+      ['A', 'Input registers', '100', 'UINT'],
+      ['B', '', '', ''],
+      ['MISSING.1', 'Input registers', '200', 'UINT'],
+    ]).preview
+    expect(preview.applicable).toBe(false)
+    expect(preview.catalog.tags).toHaveLength(2)
+    expect(tag(preview.catalog, 'MISSING.1')).toBeUndefined()
+    expect(tag(preview.catalog, 'A')?.address?.modbus).toMatchObject({
+      area: 'inputRegister', offset: 100, rawType: 'uint16',
+    })
+    expect(preview.rows.find((row) => row.id === 'MISSING.1')?.errors)
+      .toEqual([expect.objectContaining({ code: 'UNMATCHED_ID', message: expect.stringContaining('不会自动新建信号') })])
+    expect(preview.summary).toMatchObject({ matched: 2, pendingAddress: 1, unmatched: 1, conflicts: 0 })
+  })
+
+  it('寄存器原始类型与 S7 地址互不影响，同名信号仍按完整编号区分', () => {
+    const catalog: TagsJson = {
+      schemaVersion: '1.0',
+      devices: modbusCatalog.devices,
+      tags: [
+        {
+          id: 'A', name: '同名信号', dataType: 'float32', access: 'ro', deviceId: 'mb-1',
+          address: {
+            s7: { spec: 'DB1.DBW6' },
+            modbus: { area: 'inputRegister', offset: 10, byteOrder: 'ABCD' },
+          },
+        },
+        {
+          id: 'B', name: '同名信号', dataType: 'uint16', access: 'ro', deviceId: 'mb-1',
+          address: { modbus: { area: 'inputRegister', offset: 20, rawType: 'uint16', byteOrder: 'ABCD' } },
+        },
+      ],
+    }
+    const s7Only = run(catalog, ['信号编号', 'S7地址'], [
+      ['A', 'DB2.DBX0.0'],
+    ]).preview
+    expect(tag(s7Only.catalog, 'A')?.address?.s7?.spec).toBe('DB2.DBX0.0')
+    expect(tag(s7Only.catalog, 'A')?.address?.modbus).toEqual(catalog.tags[0].address!.modbus)
+    expect(tag(s7Only.catalog, 'B')?.name).toBe('同名信号')
+
+    const rawOnly = run(catalog, ['信号编号', '寄存器原始类型'], [
+      ['A', 'REAL'],
+    ]).preview
+    expect(tag(rawOnly.catalog, 'A')?.address?.modbus?.rawType).toBe('float32')
+    expect(tag(rawOnly.catalog, 'A')?.address?.s7?.spec).toBe('DB1.DBW6')
+    expect(tag(rawOnly.catalog, 'B')?.address?.modbus?.rawType).toBe('uint16')
+    expect(tag(rawOnly.catalog, 'B')?.name).toBe('同名信号')
+  })
+
+  it('同一变量分两步合并地址与原始类型，第三步无变化', () => {    const catalog: TagsJson = {
+      schemaVersion: '1.0',
+      devices: modbusCatalog.devices,
+      tags: [{ id: 'A', name: 'A', dataType: 'float32', access: 'ro', deviceId: 'mb-1' }],
+    }
+    const first = run(catalog, ['信号编号', 'Modbus区域', 'Modbus偏移'], [
+      ['A', 'Input registers', '100'],
+    ]).preview
+    expect(first.applicable).toBe(true)
+    expect(tag(first.catalog, 'A')?.address?.modbus).toEqual({
+      area: 'inputRegister', offset: 100,
+    })
+
+    const second = run(first.catalog, ['信号编号', '寄存器原始类型', '字节序'], [
+      ['A', 'UINT', 'ABCD'],
+    ]).preview
+    expect(second.applicable).toBe(true)
+    expect(tag(second.catalog, 'A')?.address?.modbus).toEqual({
+      area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+    })
+
+    const third = run(second.catalog, ['信号编号', '寄存器原始类型', '字节序'], [
+      ['A', 'UINT', 'ABCD'],
+    ]).preview
+    expect(third.counts).toMatchObject({ modified: 0, unchanged: 1, errors: 0 })
+  })
+
+  it('同设备同区域重叠提示双方编号、范围和源行，跨区同偏移不冲突', () => {
+    const catalog: TagsJson = {
+      schemaVersion: '1.0',
+      devices: modbusCatalog.devices,
+      tags: [
+        {
+          id: 'A', name: 'A', dataType: 'float32', access: 'ro', deviceId: 'mb-1',
+          address: { modbus: { area: 'inputRegister', offset: 100, rawType: 'float32', byteOrder: 'ABCD' } },
+        },
+        {
+          id: 'B', name: 'B', dataType: 'uint16', access: 'ro', deviceId: 'mb-1',
+          address: { modbus: { area: 'inputRegister', offset: 101, rawType: 'uint16', byteOrder: 'ABCD' } },
+        },
+        {
+          id: 'C', name: 'C', dataType: 'float32', access: 'ro', deviceId: 'mb-1',
+          address: { modbus: { area: 'holdingRegister', offset: 100, rawType: 'float32', byteOrder: 'ABCD' } },
+        },
+      ],
+    }
+    const preview = run(catalog, fullHeaders, [
+      ['A', 'A 改名', 'float', 'ro', 'mb-1', '', '', '', ''],
+      ['C', 'C 改名', 'float', 'ro', 'mb-1', '', '', '', ''],
+    ]).preview
+    expect(preview.applicable).toBe(true)
+    expect(preview.summary.conflicts).toBe(1)
+    const warning = preview.rows.find((row) => row.id === 'A')?.warnings
+      .find((item) => item.code === 'MODBUS_OVERLAP')
+    expect(warning?.message).toContain('HMI013')
+    expect(warning?.message).toContain('A')
+    expect(warning?.message).toContain('B')
+    expect(warning?.message).toContain('100–101')
+    expect(warning?.message).toContain('101')
+    expect(warning?.message).toContain('源表第 2 行')
+    expect(warning?.message).toContain('现有信号')
+    expect(preview.rows.find((row) => row.id === 'C')?.warnings.some(
+      (item) => item.code === 'MODBUS_OVERLAP',
+    )).toBe(false)
+  })
+
+  it('无法确定寄存器宽度时仍检查已知起点，但不推测下一个地址', () => {
+    const headers = ['信号编号', '数据类型', 'Modbus偏移']
+    const same = run(modbusCatalog, headers, [['A', 'double', 33000], ['B', 'uint16', 33000]]).preview
+    expect(same.applicable).toBe(true)
+    expect(same.summary.conflicts).toBe(1)
+    for (const row of same.rows) {
+      const message = row.warnings.find(issue => issue.code === 'MODBUS_OVERLAP')?.message
+      expect(message).toContain('33000')
+      expect(message).toContain('源表第 2 行')
+      expect(message).toContain('源表第 3 行')
+    }
+    const adjacent = run(modbusCatalog, headers, [['A', 'double', 33000], ['B', 'uint16', 33001]]).preview
+    expect(adjacent.summary.conflicts).toBe(0)
+  })
+
+  it('重导相同地址表仍显示冲突，不把无变化计为修改，也不报告表外冲突', () => {
+    const headers = ['信号编号', 'Modbus偏移']
+    const first = run(modbusCatalog, headers, [['B', 11]]).preview
+    expect(first.summary.conflicts).toBe(1)
+    const repeat = run(first.catalog, headers, [['B', 11]]).preview
+    expect(repeat.counts).toMatchObject({ added: 0, modified: 0, unchanged: 1 })
+    expect(repeat.summary.conflicts).toBe(1)
+    expect(repeat.rows[0].warnings.find(issue => issue.code === 'MODBUS_OVERLAP')?.message).toContain('现有信号')
+    expect(repeat.catalog).toEqual(first.catalog)
+    const unrelated = run(first.catalog, basicHeaders, [['C', '新信号', '', 'bool', 'ro', 'sim-1']]).preview
+    expect(unrelated.summary.conflicts).toBe(0)
+  })
+
+  it('移动模拟预留地址时提示可能与相邻信号重叠，未确认跨度不计作实际冲突', () => {
+    const catalog: TagsJson = {
+      ...modbusCatalog,
+      tags: [
+        { id: 'Temp', name: '温度', deviceId: 'sim-1', dataType: 'float32', access: 'ro',
+          address: { modbus: { area: 'inputRegister', offset: 32768 } } },
+        { id: 'Speed', name: '转速', deviceId: 'sim-1', dataType: 'uint16', access: 'ro',
+          address: { modbus: { area: 'inputRegister', offset: 32771 } } },
+      ],
+    }
+    const preview = run(catalog, ['信号编号', 'Modbus偏移'], [['Temp', 32770]]).preview
+    expect(preview.applicable).toBe(true)
+    expect(preview.summary.conflicts).toBe(0)
+    expect(preview.rows[0].warnings.some(issue => issue.message.includes('可能与相邻信号重叠'))).toBe(true)
+    expect(tag(preview.catalog, 'Temp')?.address?.modbus).toEqual({ area: 'inputRegister', offset: 32770 })
+  })
+
+  it('未触碰的旧预留地址不产生重叠警告', () => {
+    const tags: TagDefinition[] = Array.from({ length: 6 }, (_, index) => ({
+      id: `GEN.WindingTemp${index + 1}`,
+      name: `绕组温度 ${index + 1}`,
+      dataType: 'float32',
+      access: 'ro',
+      deviceId: 'sim-1',
+      address: { modbus: { area: 'inputRegister', offset: 420 + index, byteOrder: 'ABCD', scale: 0.1, bias: 0 } },
+    }))
+    const catalog: TagsJson = {
+      schemaVersion: '1.0',
+      devices: modbusCatalog.devices,
+      tags,
+    }
+    const preview = run(catalog, ['信号编号', '信号名称'], [
+      ['GEN.WindingTemp1', '绕组温度 1（改名）'],
+    ]).preview
+    expect(preview.applicable).toBe(true)
+    expect(preview.summary.conflicts).toBe(0)
+    expect(preview.warnings.filter((item) => item.code === 'MODBUS_OVERLAP')).toEqual([])
   })
 })

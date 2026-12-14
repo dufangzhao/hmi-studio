@@ -76,6 +76,60 @@ describe('local catalog validation', () => {
     expect(hasBlockingIssue(issues)).toBe(false)
   })
 
+  it('validates register raw type and area combinations without rewriting old data', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[0].address = {
+      modbus: { area: 'inputRegister', offset: 10, rawType: 'uint16', byteOrder: 'ABCD' },
+    }
+    expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+
+    catalog.tags[0].address = {
+      modbus: { area: 'coil', offset: 10, rawType: 'uint16' },
+    }
+    const issues = validateCatalog(catalog)
+    expect(issues).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'TAG_MODBUS_RAW_TYPE',
+    }))
+    expect(issues).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'TAG_MODBUS_DATA_TYPE',
+    }))
+  })
+
+  it('blocks a 32-bit value crossing the last Modbus address', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[0].address = {
+      modbus: { area: 'inputRegister', offset: 65535, rawType: 'uint32', byteOrder: 'ABCD' },
+    }
+    const issues = validateCatalog(catalog)
+    expect(issues).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'TAG_MODBUS_OFFSET',
+      message: expect.stringContaining('65535'),
+    }))
+  })
+
+  it('warns HMI013 with both IDs and ranges for a real overlap', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[0].deviceId = 'meter-mb-1'
+    catalog.tags[0].dataType = 'float32'
+    catalog.tags[0].address = {
+      modbus: { area: 'inputRegister', offset: 100, rawType: 'float32', byteOrder: 'ABCD' },
+    }
+    catalog.tags[1].deviceId = 'meter-mb-1'
+    catalog.tags[1].dataType = 'uint16'
+    catalog.tags[1].initialValue = 1
+    catalog.tags[1].address = {
+      modbus: { area: 'inputRegister', offset: 101, rawType: 'uint16', byteOrder: 'ABCD' },
+    }
+    const issues = validateCatalog(catalog)
+    const overlap = issues.find((issue) => issue.code === 'HMI013')
+    expect(overlap).toMatchObject({ severity: 'warn' })
+    expect(overlap?.message).toContain('T02.Temp1')
+    expect(overlap?.message).toContain('T02.PressureOk')
+    expect(overlap?.message).toContain('100–101')
+    expect(hasBlockingIssue(issues)).toBe(false)
+  })
+
   it('blocks saving a draft screen that still binds a removed tag', () => {
     const catalog = catalogFromVersion(tagsVersion())
     catalog.tags = catalog.tags.filter((tag) => tag.id !== 'T02.Temp1')

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { DiagnosticsReport } from '../../contracts'
 import { HmiApiError } from '../../services/apiClient'
@@ -25,6 +25,7 @@ import type {
   TagImportDefaults,
   TagImportPreview,
   TagImportWizardProps,
+  TwinCatUpdateField,
 } from './types'
 import {
   cellText,
@@ -38,13 +39,18 @@ import './import.css'
 type WizardStep = 'source' | 'mapping' | 'preview'
 type ParsePhase = 'idle' | 'loading' | 'ready' | 'error'
 type ValidatePhase = 'idle' | 'loading' | 'ready' | 'error'
-type RowFilter = 'all' | 'added' | 'modified' | 'unchanged' | 'error'
+type RowFilter = 'all' | 'added' | 'modified' | 'unchanged' | 'error' | 'unmatched' | 'conflict'
 
 const ROW_STATUS_LABEL: Record<ImportRowResult['status'], string> = {
   added: '新增',
   modified: '修改',
   unchanged: '无变化',
   error: '错误',
+}
+
+function rowStatusLabel(row: ImportRowResult): string {
+  if (row.errors.some((issue) => issue.code === 'UNMATCHED_ID')) return '未匹配'
+  return ROW_STATUS_LABEL[row.status]
 }
 
 const ACCESS_LABEL = { ro: 'ro 只读', rw: 'rw 读写', wo: 'wo 只写' } as const
@@ -55,7 +61,13 @@ const AREA_LABEL = {
   inputRegister: '输入寄存器（Input registers）',
 } as const
 const MODBUS_MODES: readonly ModbusNumberingMode[] = ['offset', 'modbus-area', 'modbus-1-based']
-const SUPPORTED_EXTENSIONS = ['.xls', '.xlsx', '.csv']
+const SUPPORTED_EXTENSIONS = ['.xls', '.xlsx', '.csv', '.xml', '.tcgvl']
+const TWINCAT_SOURCE = { plcopen: 'TwinCAT · PLCopen XML', tcgvl: 'TwinCAT · TcGVL' }
+const TWINCAT_COLUMNS = ['信号编号', '信号名称', '分组', '数据类型', '初始值']
+const TWINCAT_MAPPING = { 0: 'id', 1: 'name', 2: 'group', 3: 'dataType', 4: 'initialValue' } as const
+const TWINCAT_FIELDS: readonly [TwinCatUpdateField, string][] = [
+  ['name', '名称'], ['group', '分组'], ['dataType', '数据类型'], ['initialValue', '初始值'],
+]
 
 /** 点表管理窗口内的表格导入视图。文件解析与完整校验均由调用方注入的本地服务完成。 */
 export function TagImportWizard(props: TagImportWizardProps) {
@@ -74,6 +86,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
   const [headerRowIndex, setHeaderRowIndex] = useState(0)
   const [mapping, setMapping] = useState<Record<number, ImportFieldKey | null>>({})
   const [defaults, setDefaults] = useState<TagImportDefaults>({})
+  const [preserveExisting, setPreserveExisting] = useState<ReadonlySet<TwinCatUpdateField>>(new Set())
   const [filter, setFilter] = useState<RowFilter>('all')
   const [validatePhase, setValidatePhase] = useState<ValidatePhase>('idle')
   const [validateReport, setValidateReport] = useState<DiagnosticsReport | null>(null)
@@ -86,8 +99,13 @@ export function TagImportWizard(props: TagImportWizardProps) {
   const parseToken = useRef(0)
   const validateToken = useRef(0)
   const alive = useRef(true)
+  const stepHeading = useRef<HTMLHeadingElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const lastStep = useRef<WizardStep>('source')
+  const sourceKind = twinCatSource(file?.name)
+  const sheetLabel = sourceKind ? '变量表' : '工作表'
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true
     return () => {
       alive.current = false
@@ -95,6 +113,13 @@ export function TagImportWizard(props: TagImportWizardProps) {
       validateAbort.current?.abort()
     }
   }, [])
+
+  useLayoutEffect(() => {
+    if (step === lastStep.current) return
+    lastStep.current = step
+    if (step === 'source') fileInput.current?.focus()
+    else stepHeading.current?.focus()
+  }, [step])
 
   useEffect(() => {
     if (!file) {
@@ -105,7 +130,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
     if (!hasSupportedExtension(file.name)) {
       setParsed(null)
       setParsePhase('error')
-      setParseError('仅支持 .xls、.xlsx 和 .csv 文件，请重新选择。')
+      setParseError('请选择 .xls、.xlsx、.csv、.xml 或 .TcGVL 文件。')
       return
     }
     const token = ++parseToken.current
@@ -116,19 +141,25 @@ export function TagImportWizard(props: TagImportWizardProps) {
     setParsePhase('loading')
     setParseError('')
     resetValidation()
-    latest.current.parseFile(file, sheetIndex, encoding, controller.signal).then(
+    latest.current.parseFile(file, sheetIndex, sourceKind ? 'auto' : encoding, controller.signal).then(
       (result) => {
         if (!alive.current || controller.signal.aborted || token !== parseToken.current) return
+        if (sourceKind && !isTwinCatSheet(result, sourceKind, sheetIndex)) {
+          setParsePhase('error')
+          setParseError('HMI 服务返回的变量表格式不符。请重试解析或重新选择文件。')
+          return
+        }
         const sheet = file.name.toLowerCase().endsWith('.csv') ? restoreTagCsvText(result) : result
         setSheetNames(sheet.sheets)
         setParsed(sheet)
         setParsePhase('ready')
-        const header = defaultHeaderIndex(sheet.rows)
+        const header = sourceKind ? 0 : defaultHeaderIndex(sheet.rows)
         setHeaderRowIndex(header)
-        setMapping(buildAutoMapping(sheet.rows, header, sheet.sheets, sheet.sheetIndex))
+        setMapping(sourceKind ? TWINCAT_MAPPING : buildAutoMapping(sheet.rows, header, sheet.sheets, sheet.sheetIndex))
       },
       (cause) => {
-        if (!alive.current || controller.signal.aborted || token !== parseToken.current) return
+        if (!alive.current || controller.signal.aborted || token !== parseToken.current
+          || (cause instanceof Error && cause.name === 'AbortError')) return
         setParsed(null)
         setParsePhase('error')
         const failure = getWorksheetFailure(cause, sheetIndex)
@@ -139,7 +170,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
     return () => controller.abort()
     // parseFile 由 ref 读取，避免调用方内联回调导致重复解析。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, sheetIndex, encoding, retryToken])
+  }, [file, sheetIndex, encoding, retryToken, sourceKind])
 
   const headers = parsed ? headersOf(parsed.rows, headerRowIndex) : []
   const headerContext = useMemo(
@@ -160,10 +191,19 @@ export function TagImportWizard(props: TagImportWizardProps) {
       headerRowIndex,
       mapping,
       defaults,
+      twinCat: sourceKind ? { preserveExisting } : undefined,
     })
     // latest.current 只保存回调；预览必须随当前草稿一起更新。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, parsed, headerRowIndex, mapping, defaults, props.catalog])
+  }, [step, parsed, headerRowIndex, mapping, defaults, props.catalog, sourceKind, preserveExisting])
+
+  const existingIds = useMemo(() => new Set(props.catalog.tags.map(tag => tag.id)), [props.catalog])
+  const nativeRows = useMemo(() => new Map(sourceKind
+    ? parsed?.rows.slice(1).map(row => [cellText(row.cells[0]), row.cells])
+    : undefined), [parsed, sourceKind])
+  const nativeExistingCount = [...nativeRows.keys()].filter(id => existingIds.has(id)).length
+  const nativeAddedCount = nativeRows.size - nativeExistingCount
+  const nativeDeviceSelected = props.catalog.devices.some(device => device.id === defaults.deviceId)
 
   const dataRowCount = parsed ? Math.max(0, parsed.rows.length - headerRowIndex - 1) : 0
   const modbusExample = useMemo(() => {
@@ -235,6 +275,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
     setHeaderRowIndex(0)
     setMapping({})
     setDefaults({})
+    setPreserveExisting(new Set())
     setStep('source')
     setFilter('all')
     setApplied(false)
@@ -248,6 +289,10 @@ export function TagImportWizard(props: TagImportWizardProps) {
     setParsed(null)
     setParsePhase('loading')
     setStep('source')
+    if (sourceKind) {
+      setDefaults({})
+      setPreserveExisting(new Set())
+    }
     setApplied(false)
     resetValidation()
   }
@@ -269,6 +314,17 @@ export function TagImportWizard(props: TagImportWizardProps) {
 
   function updateDefaults(patch: Partial<TagImportDefaults>): void {
     setDefaults((current) => ({ ...current, ...patch }))
+    setApplied(false)
+    resetValidation()
+  }
+
+  function toggleExistingUpdate(field: TwinCatUpdateField): void {
+    setPreserveExisting((current) => {
+      const next = new Set(current)
+      if (next.has(field)) next.delete(field)
+      else next.add(field)
+      return next
+    })
     setApplied(false)
     resetValidation()
   }
@@ -295,6 +351,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
       headerRowIndex,
       mapping,
       defaults,
+      twinCat: sourceKind ? { preserveExisting } : undefined,
     }
     return buildTagImportPreview(input)
   }
@@ -341,7 +398,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
     }
   }
 
-  const canLeaveSource = Boolean(parsed && parsePhase === 'ready' && parsed.rows.length > 0)
+  const canLeaveSource = Boolean(parsed && parsePhase === 'ready' && (sourceKind ? dataRowCount : parsed.rows.length) > 0)
   const filteredRows = preview ? rowsForDisplay(preview.rows, filter) : []
   const shownRows = filteredRows.slice(0, 500)
   const hiddenCount = filteredRows.length - shownRows.length
@@ -353,14 +410,14 @@ export function TagImportWizard(props: TagImportWizardProps) {
         <div>
           <h3 className="hmi-tag-import__title" id="hmi-tag-import-title">从表格导入点表</h3>
           <p className="hmi-tag-import__intro">
-            支持 .xlsx、.xls 和 .csv。文件只交给本地 HMI 服务解析，不执行宏或公式。
+            支持 Excel、CSV、TwinCAT PLCopen XML 和 TcGVL。文件只交给本地 HMI 服务读取。
             导入先按信号编号合并并显示差异，应用后仍需在点表窗口点击保存。
           </p>
         </div>
         <ol className="hmi-tag-import__steps" aria-label="导入步骤">
           {([
             ['source', '1 选择文件'],
-            ['mapping', '2 核对列'],
+            ['mapping', sourceKind ? '2 核对导入设置' : '2 核对列'],
             ['preview', '3 预览差异'],
           ] as const).map(([key, label]) => (
             <li key={key} data-active={step === key} data-done={stepIndex(step) > stepIndex(key)}>
@@ -378,81 +435,94 @@ export function TagImportWizard(props: TagImportWizardProps) {
               <input
                 className="hmi-input hmi-tag-import__file"
                 type="file"
-                accept=".xls,.xlsx,.csv"
+                ref={fileInput}
+                accept={SUPPORTED_EXTENSIONS.join(',')}
                 aria-label="选择点表文件"
                 onChange={selectFile}
               />
             </label>
-            <p className="hmi-form__hint">
-              模板包含中文表头和示例；支持 Siemens PLCTags 英文表头与倍福 TF6250 区域名称。
-              文件格式无需安装 Office。
-            </p>
-            <div className="hmi-tag-import__actions">
-              <button
-                type="button" className="hmi-btn hmi-btn--outline"
-                onClick={() => { downloadTagTemplate(props.catalog.devices[0]?.id ?? 'sim-1') }}
-              >
-                下载中文 CSV 模板
-              </button>
-              <button
-                type="button" className="hmi-btn"
-                onClick={() => { downloadTagCatalog(props.catalog) }}
-              >
-                导出当前点表配置
-              </button>
-            </div>
-            <p className="hmi-form__hint">
-              导出含 S7 与 Modbus 地址、报警和历史配置，不含实时值或设备通信参数，可直接重新导入。
-              {CSV_PROTECTION_HINT}
-            </p>
+            {sourceKind && <p className="hmi-form__hint">文件来源 · {TWINCAT_SOURCE[sourceKind]}</p>}
+            {!sourceKind && (
+              <>
+                <p className="hmi-form__hint">
+                  模板包含中文表头和示例；支持 Siemens PLCTags 英文表头与倍福 TF6250 区域名称。
+                  文件格式无需安装 Office。
+                </p>
+                <div className="hmi-tag-import__actions">
+                  <button
+                    type="button" className="hmi-btn hmi-btn--outline"
+                    onClick={() => { downloadTagTemplate(props.catalog.devices[0]?.id ?? 'sim-1') }}
+                  >
+                    下载中文 CSV 模板
+                  </button>
+                  <button
+                    type="button" className="hmi-btn"
+                    onClick={() => { downloadTagCatalog(props.catalog) }}
+                  >
+                    导出当前点表配置
+                  </button>
+                </div>
+                <p className="hmi-form__hint">
+                  导出含 S7 与 Modbus 地址、报警和历史配置，不含实时值或设备通信参数，可直接重新导入。
+                  {CSV_PROTECTION_HINT}
+                </p>
+              </>
+            )}
 
             <div className="hmi-tag-import__grid">
               <label className="hmi-form__row">
-                <span className="hmi-form__label">工作表</span>
+                <span className="hmi-form__label">{sheetLabel}</span>
                 <select
-                  className="hmi-input" aria-label="工作表"
+                  className="hmi-input" aria-label={sheetLabel}
                   value={sheetIndex}
-                  disabled={!sheetNames.length || parsePhase === 'loading'}
+                  disabled={!sheetNames.length}
                   onChange={(event) => selectSheet(Number(event.target.value))}
                 >
                   {sheetNames.map((name, index) => (
-                    <option key={`${name}-${index}`} value={index}>{name || `工作表 ${index + 1}`}</option>
-                  ))}
-                  {!sheetNames.length ? <option value={0}>解析后显示工作表</option> : null}
-                </select>
-              </label>
-              <label className="hmi-form__row">
-                <span className="hmi-form__label">CSV 编码（Excel 文件忽略）</span>
-                <select
-                  className="hmi-input" aria-label="CSV 编码"
-                  value={encoding}
-                  disabled={parsePhase === 'loading'}
-                  onChange={(event) => {
-                    setEncoding(event.target.value as typeof encoding)
-                    resetValidation()
-                  }}
-                >
-                  <option value="auto">自动识别（UTF-8 / GB18030）</option>
-                  <option value="utf-8">UTF-8</option>
-                  <option value="gb18030">GB18030 / GBK</option>
-                </select>
-              </label>
-              <label className="hmi-form__row">
-                <span className="hmi-form__label">表头所在行</span>
-                <select
-                  className="hmi-input" aria-label="表头所在行"
-                  value={headerRowIndex}
-                  disabled={!parsed || parsePhase === 'loading' || parsed.rows.length === 0}
-                  onChange={(event) => selectHeader(Number(event.target.value))}
-                >
-                  {(parsed?.rows ?? []).slice(0, 100).map((row, index) => (
-                    <option key={`${row.rowNumber}-${index}`} value={index}>
-                      第 {row.rowNumber} 行 · {headerPreview(row.cells)}
+                    <option key={`${name}-${index}`} value={index}>
+                      {sourceKind && sheetNames.indexOf(name) !== sheetNames.lastIndexOf(name)
+                        ? `${name}（第 ${index + 1} 个表）` : name || `${sheetLabel} ${index + 1}`}
                     </option>
                   ))}
-                  {parsed && parsed.rows.length === 0 ? <option value={0}>没有可用的表头行</option> : null}
+                  {!sheetNames.length ? <option value={0}>解析后显示{sheetLabel}</option> : null}
                 </select>
               </label>
+              {!sourceKind && (
+                <>
+                  <label className="hmi-form__row">
+                    <span className="hmi-form__label">CSV 编码（Excel 文件忽略）</span>
+                    <select
+                      className="hmi-input" aria-label="CSV 编码"
+                      value={encoding}
+                      disabled={parsePhase === 'loading'}
+                      onChange={(event) => {
+                        setEncoding(event.target.value as typeof encoding)
+                        resetValidation()
+                      }}
+                    >
+                      <option value="auto">自动识别（UTF-8 / GB18030）</option>
+                      <option value="utf-8">UTF-8</option>
+                      <option value="gb18030">GB18030 / GBK</option>
+                    </select>
+                  </label>
+                  <label className="hmi-form__row">
+                    <span className="hmi-form__label">表头所在行</span>
+                    <select
+                      className="hmi-input" aria-label="表头所在行"
+                      value={headerRowIndex}
+                      disabled={!parsed || parsePhase === 'loading' || parsed.rows.length === 0}
+                      onChange={(event) => selectHeader(Number(event.target.value))}
+                    >
+                      {(parsed?.rows ?? []).slice(0, 100).map((row, index) => (
+                        <option key={`${row.rowNumber}-${index}`} value={index}>
+                          第 {row.rowNumber} 行 · {headerPreview(row.cells)}
+                        </option>
+                      ))}
+                      {parsed && parsed.rows.length === 0 ? <option value={0}>没有可用的表头行</option> : null}
+                    </select>
+                  </label>
+                </>
+              )}
             </div>
 
             {parsePhase === 'loading' ? (
@@ -478,14 +548,16 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 </ul>
               </div>
             ) : null}
-            {parsed && parsed.rows.length === 0 ? (
+            {parsed && (sourceKind ? dataRowCount === 0 : parsed.rows.length === 0) ? (
               <p className="hmi-alert hmi-alert--warn hmi-alert--inline" role="status">
-                该工作表为空或没有数据行。可切换工作表或重新选择文件；空表不会修改草稿。
+                该{sheetLabel}为空或没有数据行。可切换{sheetLabel}或重新选择文件。
               </p>
             ) : null}
-            {parsed && parsed.rows.length > 0 ? (
+            {parsed && canLeaveSource ? (
               <p className="hmi-form__hint">
-                已读取 {parsed.rows.length} 行，表头行之后有 {dataRowCount} 行候选数据。
+                {sourceKind
+                  ? `已读取 ${dataRowCount} 个变量。`
+                  : `已读取 ${parsed.rows.length} 行，表头行之后有 ${dataRowCount} 行候选数据。`}
               </p>
             ) : null}
           </section>
@@ -499,19 +571,60 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 disabled={!canLeaveSource}
                 onClick={() => goTo('mapping')}
               >
-                下一步：核对列匹配
+                {sourceKind ? '下一步：核对导入设置' : '下一步：核对列匹配'}
               </button>
             </div>
           </footer>
         </div>
       ) : null}
 
-      {step === 'mapping' && parsed ? (
+      {step === 'mapping' && parsed && sourceKind ? (
+        <div className="hmi-tag-import__body">
+          <section className="hmi-tag-import__panel" aria-label="TwinCAT 导入设置">
+            <h4 className="hmi-section-title" ref={stepHeading} tabIndex={-1}>核对导入设置</h4>
+            <p className="hmi-form__hint">
+              {TWINCAT_SOURCE[sourceKind]} · {parsed.sheets[parsed.sheetIndex]} · 新增 {nativeAddedCount} 个 · 编号匹配 {nativeExistingCount} 个
+            </p>
+            {nativeAddedCount > 0 && (
+              <div className="hmi-tag-import__grid">
+                <label className="hmi-form__row">
+                  <span className="hmi-form__label">新增信号的设备</span>
+                  <select
+                    className="hmi-input" value={defaults.deviceId ?? ''}
+                    onChange={(event) => updateDefaults({ deviceId: event.target.value || null })}
+                  >
+                    <option value="">{props.catalog.devices.length ? '请选择已有设备' : '请先在「设备」页添加设备'}</option>
+                    {props.catalog.devices.map((device) => (
+                      <option key={device.id} value={device.id}>{device.id} · {device.protocol}</option>
+                    ))}
+                  </select>
+                </label>
+                <p className="hmi-form__hint">新增信号为只读（ro），通信地址待补。已有信号保留原设备、权限和地址。</p>
+              </div>
+            )}
+          </section>
+          <footer className="hmi-tag-import__foot">
+            <button type="button" className="hmi-btn" onClick={() => goTo('source')}>返回选择文件</button>
+            <div className="hmi-tag-import__actions">
+              <button type="button" className="hmi-btn" onClick={cancel}>取消导入</button>
+              <button
+                type="button" className="hmi-btn hmi-btn--primary"
+                disabled={nativeAddedCount > 0 && !nativeDeviceSelected}
+                onClick={() => goTo('preview')}
+              >
+                下一步：预览差异
+              </button>
+            </div>
+          </footer>
+        </div>
+      ) : null}
+
+      {step === 'mapping' && parsed && !sourceKind ? (
         <div className="hmi-tag-import__body">
           <section className="hmi-tag-import__panel" aria-label="列匹配">
             <div className="hmi-tag-import__section-head">
               <div>
-                <h4 className="hmi-section-title">列匹配</h4>
+                <h4 className="hmi-section-title" ref={stepHeading} tabIndex={-1}>列匹配</h4>
                 <p className="hmi-form__hint">
                   已按第 {parsed.rows[headerRowIndex]?.rowNumber ?? '—'} 行识别表头。未识别的列保持忽略，
                   不会写入点表；同一个字段只能映射一列。
@@ -698,7 +811,8 @@ export function TagImportWizard(props: TagImportWizardProps) {
           <section className="hmi-tag-import__panel" aria-label="导入预览">
             <div className="hmi-tag-import__section-head">
               <div>
-                <h4 className="hmi-section-title">导入预览</h4>
+                <h4 className="hmi-section-title" ref={stepHeading} tabIndex={-1}>导入预览</h4>
+                {sourceKind && <p className="hmi-form__hint">{TWINCAT_SOURCE[sourceKind]} · {parsed.sheets[parsed.sheetIndex]}</p>}
                 <p className="hmi-form__hint">
                   以当前点表草稿为基础、按信号编号精确匹配。所有错误都会阻止整批应用；
                   取消或返回不会改变草稿。
@@ -712,6 +826,39 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 <span className="hmi-badge" data-status="warn">警告 {preview.counts.warnings}</span>
               </div>
             </div>
+
+            <div className="hmi-tag-import__summary" role="status" aria-label="地址表核对结果">
+              <span data-tone="ok">匹配成功 {preview.summary.matched}</span>
+              <span data-tone={preview.summary.pendingAddress > 0 ? 'warn' : 'muted'}>
+                待补地址 {preview.summary.pendingAddress}
+              </span>
+              <span data-tone={preview.summary.unmatched > 0 ? 'error' : 'muted'}>
+                未匹配 {preview.summary.unmatched}
+              </span>
+              <span data-tone={preview.summary.conflicts > 0 ? 'warn' : 'muted'}>
+                冲突 {preview.summary.conflicts}
+              </span>
+            </div>
+            <p className="hmi-form__hint">
+              匹配成功 = 编号在当前草稿中找到；待补地址 = 本行仍没有 Modbus 地址；
+              未匹配 = 补充地址表里的编号当前不存在，不会据此新建信号；
+              冲突 = 同设备同区域占用交叠，HMI013 提示双方都不能进入本批采集。
+            </p>
+
+            {sourceKind && nativeExistingCount > 0 && (
+              <fieldset className="hmi-tag-import__existing">
+                <legend>已有信号使用文件中的字段</legend>
+                <p className="hmi-form__hint">取消勾选可为已有信号保留原值。文件里的空白值也会保留原值。</p>
+                <div className="hmi-tag-import__actions">
+                  {TWINCAT_FIELDS.map(([field, label]) => (
+                    <label key={field} className="hmi-tagmanager__check">
+                      <input type="checkbox" checked={!preserveExisting.has(field)} onChange={() => toggleExistingUpdate(field)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             {preview.blockers.length ? (
               <div className="hmi-alert hmi-alert--error hmi-alert--inline" role="alert">
@@ -748,6 +895,8 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 ['added', '新增'],
                 ['modified', '修改'],
                 ['unchanged', '无变化'],
+                ['unmatched', '未匹配'],
+                ['conflict', '冲突'],
                 ['error', '错误'],
               ] as const).map(([key, label]) => (
                 <button
@@ -765,22 +914,24 @@ export function TagImportWizard(props: TagImportWizardProps) {
               <table className="hmi-tag-import__table hmi-tag-import__preview">
                 <thead>
                   <tr>
-                    <th scope="col">源行</th>
+                    <th scope="col">{sourceKind ? '表内行' : '源行'}</th>
                     <th scope="col">信号编号</th>
                     <th scope="col">状态</th>
+                    {sourceKind && <th scope="col">文件内的变量定义</th>}
                     <th scope="col">字段变化 / 问题</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {shownRows.map((row) => (
-                    <tr key={row.rowNumber} data-status={row.status}>
+                  {shownRows.map((row, index) => (
+                    <tr key={`${row.rowNumber}:${index}`} data-status={row.status}>
                       <td className="tabular-nums">{row.rowNumber}</td>
                       <td className="hmi-tag-import__id">{row.id ?? '—'}</td>
                       <td>
                         <span className="hmi-tag-import__status" data-status={row.status}>
-                          {ROW_STATUS_LABEL[row.status]}
+                          {rowStatusLabel(row)}
                         </span>
                       </td>
+                      {sourceKind && <td><TwinCatVariablePreview cells={nativeRows.get(row.id ?? '')} /></td>}
                       <td>
                         {row.changes.length ? (
                           <ul className="hmi-tag-import__changes">
@@ -814,7 +965,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
                     </tr>
                   ))}
                   {shownRows.length === 0 ? (
-                    <tr><td colSpan={4} className="hmi-muted">当前筛选没有行。</td></tr>
+                    <tr><td colSpan={sourceKind ? 5 : 4} className="hmi-muted">当前筛选没有行。</td></tr>
                   ) : null}
                 </tbody>
               </table>
@@ -902,8 +1053,44 @@ function hasSupportedExtension(name: string): boolean {
   return SUPPORTED_EXTENSIONS.some((extension) => lower.endsWith(extension))
 }
 
+function twinCatSource(name?: string): ParsedTagSheet['sourceKind'] {
+  const lower = name?.toLowerCase()
+  if (lower?.endsWith('.xml')) return 'plcopen'
+  if (lower?.endsWith('.tcgvl')) return 'tcgvl'
+  return undefined
+}
+
+function isTwinCatSheet(
+  sheet: ParsedTagSheet, kind: NonNullable<ParsedTagSheet['sourceKind']>, index: number,
+): boolean {
+  const header = sheet?.rows?.[0]?.cells
+  return sheet?.sourceKind === kind && sheet.sheetIndex === index && typeof sheet.sheets?.[index] === 'string'
+    && Array.isArray(sheet.warnings)
+    && header?.length === TWINCAT_COLUMNS.length
+    && TWINCAT_COLUMNS.every((column, index) => column === header[index])
+    && sheet.rows.slice(1).every(row =>
+      row.cells?.length === TWINCAT_COLUMNS.length
+      && typeof row.cells[0] === 'string' && row.cells[0].trim() !== ''
+      && (row.cells[1] === null || typeof row.cells[1] === 'string')
+      && typeof row.cells[2] === 'string'
+      && typeof row.cells[3] === 'string' && /^(BOOL|INT|UINT|DINT|UDINT|REAL|LREAL)$/i.test(row.cells[3])
+      && (row.cells[4] === null || typeof row.cells[4] === 'string'),
+    )
+}
+
+function TwinCatVariablePreview({ cells }: { cells?: ParsedTagSheet['rows'][number]['cells'] }) {
+  if (!cells) return null
+  return (
+    <>
+      <code>{cells[3]}{cells[4] !== null ? ` · ${cells[4]}` : ''}</code>
+      <div className="hmi-tag-import__description">{cells[1] || '无说明'}</div>
+    </>
+  )
+}
+
 function getWorksheetFailure(cause: unknown, sheetIndex: number): { sheets: string[]; message: string } | null {
-  if (!(cause instanceof HmiApiError) || cause.status !== 400 || cause.code !== 'INVALID_TAG_CELL') return null
+  if (!(cause instanceof HmiApiError) || cause.status !== 400
+    || (cause.code !== 'INVALID_TAG_CELL' && cause.code !== 'INVALID_TWINCAT_VARIABLE')) return null
   const detail = cause.detail as { sheets?: unknown; sheetIndex?: unknown; message?: unknown }
   if (detail.sheetIndex !== sheetIndex || !Array.isArray(detail.sheets)
     || !detail.sheets.every((name) => typeof name === 'string') || typeof detail.message !== 'string') return null
@@ -949,7 +1136,14 @@ function headerPreview(cells: ParsedTagSheet['rows'][number]['cells']): string {
 }
 
 function rowsForDisplay(rows: readonly ImportRowResult[], filter: RowFilter): ImportRowResult[] {
-  return filter === 'all' ? [...rows] : rows.filter((row) => row.status === filter)
+  if (filter === 'all') return [...rows]
+  if (filter === 'unmatched') {
+    return rows.filter((row) => row.errors.some((issue) => issue.code === 'UNMATCHED_ID'))
+  }
+  if (filter === 'conflict') {
+    return rows.filter((row) => row.warnings.some((issue) => issue.code === 'MODBUS_OVERLAP'))
+  }
+  return rows.filter((row) => row.status === filter)
 }
 
 function stepIndex(step: WizardStep): number {
@@ -971,6 +1165,11 @@ function modeLabel(mode: ModbusNumberingMode): string {
 }
 
 function describeCause(cause: unknown, prefix: string): string {
+  if (cause instanceof HmiApiError) {
+    const detail = cause.detail as { message?: unknown } | undefined
+    if (typeof detail?.message === 'string') return detail.message
+  }
+  if (cause instanceof TypeError) return `${prefix}。无法连接 HMI 服务。`
   if (cause instanceof Error) {
     return cause.message ? `${prefix}：${cause.message}` : prefix
   }

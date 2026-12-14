@@ -56,8 +56,40 @@ describe('signal table', () => {
 
   it('把区域与完整偏移分行显示，悬停仍能核对另一套地址和字节序', () => {
     const html = markup(32768)
-    expect(html).toContain('>输入寄存器（只读字）<br/>偏移 32768（0x8000）</td>')
+    expect(html).toContain('>输入寄存器（只读字）<br/>偏移 32768（0x8000）')
+    expect(html).toContain('原始未确认 · 起点 32768')
     expect(html).toMatch(/title="输入寄存器[^"]*字节序 ABCD[^"]*S7 DB1\.DBW6"/)
+  })
+
+  it('shows the confirmed register raw type and occupied range', () => {
+    const tags = editableTags()
+    tags[0].address!.modbus!.rawType = 'uint16'
+    const html = renderToStaticMarkup(
+      <TagSignalTable
+        tags={tags}
+        page={paginate(tags, 1, 50)}
+        pageSize={50}
+        filters={EMPTY_TAG_FILTERS}
+        sort={DEFAULT_TAG_SORT}
+        devices={editableDevices()}
+        values={runtimeValues()}
+        selectedId="T02.Temp1"
+        changedIds={new Set()}
+        draftCount={3}
+        importAvailable={false}
+        busy={false}
+        onSelect={() => {}}
+        onSort={() => {}}
+        onFilters={() => {}}
+        onPage={() => {}}
+        onPageSize={() => {}}
+        onAdd={() => {}}
+        onCopy={() => {}}
+        onDelete={() => {}}
+        onOpenImport={() => {}}
+      />,
+    )
+    expect(html).toContain('原始 uint16 · 占 410')
   })
 
   it('states that filtering and paging never narrow the saved catalog', () => {

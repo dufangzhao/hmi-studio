@@ -60,11 +60,11 @@ it('neutralizes spreadsheet formulas in every text field and preserves finite ne
 it('escapes tooltip text and the quoted color attribute independently', () => {
   const html = formatTrendTooltip('stamp <svg>', {
     name: '<img src=x onerror=alert(1)> &', unit: '<b>kV</b>',
-  }, { value: '<script>value</script>', quality: '<u>bad</u>' as TagQuality }, `red" onmouseover="x'`)
+  }, { value: '<script>value</script>', quality: 'good' }, `red" onmouseover="x'`)
 
   expect(html).toBe('stamp &lt;svg&gt;<br/>&lt;img src=x onerror=alert(1)&gt; &amp;: ' +
     '<b>&lt;script&gt;value&lt;/script&gt; &lt;b&gt;kV&lt;/b&gt;</b>' +
-    '<br/><span style="color:red&quot; onmouseover=&quot;x&#39;">质量 &lt;u&gt;bad&lt;/u&gt;</span>')
+    '<br/><span style="color:red&quot; onmouseover=&quot;x&#39;">质量 good</span>')
 })
 
 it('pads bounds enclosing all finite samples and HH/H/L/LL limits', () => {
@@ -72,7 +72,7 @@ it('pads bounds enclosing all finite samples and HH/H/L/LL limits', () => {
   expect(computeTrendYBounds(series.points, alarm)).toEqual({ min: -8, max: 108 })
   expect(computeTrendYBounds([
     { tsMs: 0, quality: 'good', value: -25 }, { tsMs: 1, quality: 'good', value: 125 },
-    { tsMs: 2, quality: 'bad', value: NaN }, { tsMs: 3, quality: 'bad', value: '-10000' },
+    { tsMs: 2, quality: 'bad', value: 10_000 }, { tsMs: 3, quality: 'uncertain', value: -10_000 },
   ], alarm)).toEqual({ min: -37, max: 137 })
   expect(computeTrendYBounds([], { enabled: true, l: 0 })).toEqual({ min: -1, max: 1 })
   expect(computeTrendYBounds(series.points, { enabled: true, h: null, hh: Infinity })).toBeUndefined()

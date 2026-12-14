@@ -5,6 +5,7 @@ import {
   normalizeByteOrder,
   normalizeDataType,
   normalizeModbusArea,
+  normalizeRawType,
   parseModbusAddress,
   parseZeroBasedOffset,
   tagTypeLabel,
@@ -63,8 +64,36 @@ describe('可见类型短名与 TwinCAT 类型别名', () => {
   })
 })
 
-describe('Modbus 零基十六进制偏移', () => {
-  it('0x8000 与 16#8000 在零基模式解释为数值 32768', () => {
+describe('寄存器原始类型', () => {
+  it('接受英文短名与 TwinCAT 同义写法，float 统一为 float32', () => {
+    const cases: [string, string][] = [
+      ['INT', 'int16'], ['int16', 'int16'],
+      ['UINT', 'uint16'], ['uint16', 'uint16'],
+      ['DINT', 'int32'], ['int32', 'int32'],
+      ['UDINT', 'uint32'], ['uint32', 'uint32'],
+      ['REAL', 'float32'], ['float', 'float32'], ['float32', 'float32'],
+    ]
+    for (const [raw, expected] of cases) {
+      expect(normalizeRawType(raw)).toEqual({ ok: true, value: expected })
+    }
+  })
+
+  it('“随信号类型”表示显式清除；空单元格不会调用本函数', () => {
+    for (const raw of ['随信号类型', '跟随信号', '自动', 'auto', 'none', '未设置']) {
+      expect(normalizeRawType(raw)).toEqual({ ok: true, value: null })
+    }
+  })
+
+  it('拒绝 bool、字符串、64 位和位串，不静默截断', () => {
+    for (const raw of ['BOOL', 'STRING', 'LREAL', 'double', 'WORD', 'DWORD', 'BYTE']) {
+      const parsed = normalizeRawType(raw)
+      expect(parsed.ok).toBe(false)
+      if (!parsed.ok) expect(parsed.message).toMatch(/不适用|暂不支持|无法识别/)
+    }
+  })
+})
+
+describe('Modbus 零基十六进制偏移', () => {  it('0x8000 与 16#8000 在零基模式解释为数值 32768', () => {
     expect(parseModbusAddress('0x8000', 'offset')).toEqual({ ok: true, value: { offset: 32768 } })
     expect(parseModbusAddress('16#8000', 'offset')).toEqual({ ok: true, value: { offset: 32768 } })
     expect(parseZeroBasedOffset('0x8000')).toEqual({ ok: true, value: 32768 })
@@ -114,6 +143,15 @@ describe('倍福 TF6250 区域名称与中文表头', () => {
     expect(Object.values(mapping)).toEqual([
       'id', 'name', 'deviceId', 'dataType', 'access', 'group', 'unit', 'initialValue',
     ])
+  })
+
+  it('识别寄存器原始类型表头，且不会和 Modbus 区域混用', () => {
+    const rows = headerRow(['信号编号', '寄存器原始类型', 'Modbus 区域', 'rawType'])
+    const mapping = buildAutoMapping(rows, 0)
+    expect(mapping[1]).toBe('modbusRawType')
+    expect(mapping[2]).toBe('modbusArea')
+    // 同一字段只采用最左侧一列，重复列留给用户手动处理。
+    expect(mapping[3]).toBeNull()
   })
 
   it('西门子 PLCTags 的 Name/Comment/Path/Logical Address 有明确含义', () => {

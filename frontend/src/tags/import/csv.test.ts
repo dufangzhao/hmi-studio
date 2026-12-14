@@ -101,6 +101,20 @@ function extendedCatalog(): TagsJson {
       id: 'INT.1', name: '整数', dataType: 'int32', access: 'ro', deviceId: 'sim-1',
       initialValue: -1, address: { modbus: { area: 'inputRegister', offset: 11, byteOrder: 'DCBA' } },
     },
+    {
+      id: 'RAW.1', name: '整数温度', dataType: 'float32', access: 'ro', deviceId: 'mb-1',
+      initialValue: 62.4,
+      address: {
+        modbus: { area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD', scale: 0.1, bias: 0 },
+      },
+    },
+    {
+      id: 'RAW.2', name: '直接浮点温度', dataType: 'float32', access: 'ro', deviceId: 'mb-1',
+      initialValue: 62.4,
+      address: {
+        modbus: { area: 'inputRegister', offset: 110, rawType: 'float32', byteOrder: 'CDAB', scale: 1, bias: 0 },
+      },
+    },
   ]
   catalog.tags = [...catalog.tags, ...extra]
   return catalog
@@ -126,6 +140,9 @@ describe('中文 CSV 模板', () => {
     expect(csv).toContain('""A相""')
     expect(csv).not.toContain('float32')
     expect(csv).not.toContain('float64')
+    expect(header).toContain('寄存器原始类型')
+    expect(csv).toContain(',uint16,')
+    expect(csv).toContain(',40001,,float,ABCD,1,0,')
   })
 
   it('下载函数返回模板内容且不依赖 DOM', () => {
@@ -150,6 +167,8 @@ describe('中文 CSV 模板', () => {
     expect(preview.warnings).toEqual([])
     expect(preview.counts.added).toBe(3)
     expect(preview.catalog.tags.find((tag) => tag.id === '001')?.address?.modbus?.offset).toBe(0)
+    expect(preview.catalog.tags.find((tag) => tag.id === '示例.T02.Temp1')?.address?.modbus?.rawType).toBe('uint16')
+    expect(preview.catalog.tags.find((tag) => tag.id === '001')?.address?.modbus?.rawType).toBe('float32')
   })
 })
 
@@ -264,6 +283,54 @@ describe('当前点表全量导出', () => {
       .map((tag) => tag.address?.modbus?.byteOrder)
       .filter(Boolean)
     expect(orders).toEqual(expect.arrayContaining(['ABCD', 'BADC', 'CDAB', 'DCBA']))
+  })
+
+  it('寄存器原始类型导出为 float/uint16，回读保持同一套解码方式', () => {
+    const catalog = extendedCatalog()
+    const { csv, preview } = roundTrip(catalog)
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts.unchanged).toBe(catalog.tags.length)
+    expect(preview.catalog.tags.find((tag) => tag.id === 'RAW.1')?.address?.modbus).toMatchObject({
+      rawType: 'uint16', scale: 0.1, byteOrder: 'ABCD',
+    })
+    expect(preview.catalog.tags.find((tag) => tag.id === 'RAW.2')?.address?.modbus).toMatchObject({
+      rawType: 'float32', scale: 1, byteOrder: 'CDAB',
+    })
+    expect(preview.catalog.tags.find((tag) => tag.id === 'T02.Temp1')?.address?.modbus?.rawType).toBeUndefined()
+
+    const rows = parseCsv(csv)
+    const rawColumn = rows[0].indexOf('寄存器原始类型')
+    expect(rawColumn).toBeGreaterThan(0)
+    expect(rows.find((row) => row[0].endsWith('RAW.1'))?.[rawColumn]).toBe('uint16')
+    expect(rows.find((row) => row[0].endsWith('RAW.2'))?.[rawColumn]).toBe('float')
+    expect(rows.find((row) => row[0].endsWith('T02.Temp1'))?.[rawColumn]).toBe('')
+  })
+
+  it('旧表没有寄存器原始类型列时保留已有值，不补默认值', () => {
+    const catalog = extendedCatalog()
+    const csv = buildTagCatalogCsv(catalog)
+    const rows = parseCsv(csv)
+    const rawColumn = rows[0].indexOf('寄存器原始类型')
+    const sheet = {
+      sheets: ['CSV'],
+      sheetIndex: 0,
+      rows: rows.map((cells, index) => ({
+        rowNumber: index + 1,
+        cells: cells.filter((_, column) => column !== rawColumn),
+      })),
+      warnings: [],
+    }
+    const parsed = restoreTagCsvText(sheet)
+    const preview = buildTagImportPreview({
+      catalog,
+      rows: parsed.rows,
+      headerRowIndex: 0,
+      mapping: buildAutoMapping(parsed.rows, 0, parsed.sheets, 0),
+    })
+    expect(preview.errors).toEqual([])
+    expect(preview.counts.unchanged).toBe(catalog.tags.length)
+    expect(preview.catalog.tags.find((tag) => tag.id === 'RAW.1')?.address?.modbus?.rawType).toBe('uint16')
+    expect(preview.catalog.tags.find((tag) => tag.id === 'RAW.2')?.address?.modbus?.rawType).toBe('float32')
   })
 
   it('导出只引用设备编号，不写入设备清单', () => {

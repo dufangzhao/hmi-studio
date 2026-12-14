@@ -1,4 +1,4 @@
-import type { TagAccess, TagAddress, TagAlarm, TagDataType, TagQuality } from '../../contracts'
+import type { ModbusRawType, TagAccess, TagAddress, TagAlarm, TagDataType, TagQuality } from '../../contracts'
 import type { ParsedCell, ModbusNumberingMode } from './types'
 
 export type ParsedValue<T> = { ok: true; value: T } | { ok: false; message: string }
@@ -83,6 +83,48 @@ export function normalizeDataType(raw: string): ParsedValue<TagDataType> {
   return {
     ok: false,
     message: `数据类型「${raw}」无法识别；可用 bool、int16、uint16、int32、uint32、float、double、string（也接受 float32/float64 与 TwinCAT 的 BOOL/INT/UINT/DINT/UDINT/REAL/LREAL/STRING）。`,
+  }
+}
+
+const RAW_TYPE_ALIASES = new Map<string, ModbusRawType>([
+  ['int16', 'int16'], ['int', 'int16'], ['有符号16位', 'int16'], ['16位有符号整数', 'int16'],
+  ['uint16', 'uint16'], ['uint', 'uint16'], ['无符号16位', 'uint16'], ['16位无符号整数', 'uint16'],
+  ['int32', 'int32'], ['dint', 'int32'], ['32位有符号整数', 'int32'],
+  ['uint32', 'uint32'], ['udint', 'uint32'], ['32位无符号整数', 'uint32'],
+  ['float32', 'float32'], ['float', 'float32'], ['real', 'float32'], ['single', 'float32'],
+  ['浮点', 'float32'], ['浮点数', 'float32'], ['单精度', 'float32'], ['32位浮点', 'float32'],
+  ['32位浮点数', 'float32'],
+])
+
+const RAW_TYPE_CLEAR = new Set([
+  '随信号类型', '随信号', '跟随信号', '跟随信号类型', '自动', 'auto', 'none', '不设置', '未设置',
+])
+
+/**
+ * 寄存器原始类型。空单元格不调用本函数（保留旧值）；显式写“随信号类型”才清除。
+ * 显示和导出统一用 float，内部保存 float32。
+ */
+export function normalizeRawType(raw: string): ParsedValue<ModbusRawType | null> {
+  const value = token(raw)
+  if (RAW_TYPE_CLEAR.has(value)) return { ok: true, value: null }
+  const alias = RAW_TYPE_ALIASES.get(value)
+  if (alias) return { ok: true, value: alias }
+  if (['bool', 'boolean', 'bit', '布尔', '布尔量', '开关', '开关量', 'string', 'str', 'text', '字符串', '文本'].includes(value)) {
+    return {
+      ok: false,
+      message: `寄存器原始类型「${raw}」不适用：位区请把画面类型设为 bool，文本暂不支持寄存器数值解码。`,
+    }
+  }
+  if (['float64', 'double', 'lreal', '64位浮点', '64位浮点数', '64位', 'byte', 'sint', 'usint', 'word', 'dword', 'lword', 'bitstring'].includes(value)
+    || /byte|word|sint|usint|64位/.test(value)) {
+    return {
+      ok: false,
+      message: `寄存器原始类型「${raw}」暂不支持；本轮只支持 int16、uint16、int32、uint32、float（32 位），64 位和位串类型不会被静默截断。`,
+    }
+  }
+  return {
+    ok: false,
+    message: `寄存器原始类型「${raw}」无法识别；可用 int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL，或写“随信号类型”清除）。`,
   }
 }
 

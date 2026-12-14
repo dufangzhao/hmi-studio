@@ -206,6 +206,36 @@
   margin: 0;
 }
 
+.hmi-tag-import__existing {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+}
+
+.hmi-tag-import__existing .hmi-tag-import__actions {
+  gap: 6px 16px;
+}
+
+.hmi-tag-import__description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.hmi-tag-export__table td:nth-child(3) {
+  width: 28%;
+  min-width: 140px;
+}
+
+.hmi-tag-export__table td:nth-child(5) {
+  width: 28%;
+}
+
+.hmi-tag-export__table input:not([type='checkbox']) {
+  width: 100%;
+}
+
 .hmi-tag-import__example {
   margin: 0;
   font: 500 11.5px/1.5 var(--hmi-font-mono);
@@ -248,6 +278,37 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.hmi-tag-import__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 7px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  font: 600 11.5px/1.4 var(--hmi-font-sans);
+}
+
+.hmi-tag-import__summary span {
+  white-space: nowrap;
+}
+
+.hmi-tag-import__summary span[data-tone='ok'] {
+  color: var(--hmi-good);
+}
+
+.hmi-tag-import__summary span[data-tone='warn'] {
+  color: var(--hmi-unknown);
+}
+
+.hmi-tag-import__summary span[data-tone='error'] {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-tag-import__summary span[data-tone='muted'] {
+  color: var(--hmi-text-muted);
 }
 
 .hmi-tag-import__counts .hmi-badge[data-status='added'],

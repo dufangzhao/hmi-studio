@@ -19,6 +19,18 @@ function mockFetch(...responses: Response[]) {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('reads only the saved device state using a cancellable, uncached GET without target parameters', async () => {
+  const snapshot = { mode: 'live', tagsEtag: 'v1', devices: [
+    { deviceId: 'bench-1', state: 'connecting', failureCount: 0, message: '正在连接。', issues: [] },
+  ] }
+  const fetch = mockFetch(Response.json(snapshot))
+  const { signal } = new AbortController()
+  expect(await apiClient.getDeviceStatus(signal)).toEqual(snapshot)
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/devices/status', {
+    credentials: 'same-origin', cache: 'no-store', signal,
+  })
+})
+
 it.each([
   ['.', '/api/tags/refs?tagId=.'],
   ['..', '/api/tags/refs?tagId=..'],
@@ -64,6 +76,105 @@ it('uploads the selected file and page using FormData and preserves worksheet er
     expect(body.get('sheetIndex')).toBe(String(index))
     expect(body.get('encoding')).toBe(index === 0 ? 'auto' : 'gb18030')
   }
+})
+
+it.each([['PLC.XML', 'plcopen'], ['Signals.TcGVL', 'tcgvl']])('preserves raw TwinCAT fields from %s', async (name, sourceKind) => {
+  const result = { sourceKind, sheets: ['BCDEMO'], sheetIndex: 0, warnings: [],
+    rows: [
+      { rowNumber: 1, cells: ['信号编号', '信号名称', '分组', '数据类型', '初始值'] },
+      { rowNumber: 2, cells: ['BCDEMO.Temp', '模拟温度 [℃]', 'BCDEMO', 'REAL', '25.0'] },
+      { rowNumber: 3, cells: ['BCDEMO.Speed', null, 'BCDEMO', 'UINT', null] },
+    ],
+  }
+  const fetch = mockFetch(Response.json(result))
+  const file = new File(['xml data'], name)
+  const { signal } = new AbortController()
+  expect(await apiClient.parseTagFile(file, 0, 'auto', signal)).toEqual(result)
+  const [url, request] = fetch.mock.calls[0]
+  expect(url).toBe('/api/tags/import/parse')
+  expect(request).toMatchObject({ method: 'POST', signal })
+  expect((request.body as FormData).get('file')).toEqual(file)
+  expect((request.body as FormData).get('encoding')).toBe('auto')
+})
+
+const plcopen = {
+  groupName: 'BCDEMO',
+  variables: [
+    { name: 'Run', dataType: 'bool', description: '模拟风机运行', initialValue: false },
+    { name: 'Temp', dataType: 'float32', description: '模拟温度 [℃]', initialValue: 0 },
+    { name: 'Count', dataType: 'uint32' },
+  ],
+} satisfies Parameters<typeof apiClient.exportPlcopenTags>[0]
+
+it('posts only variable definitions, then reads XML bytes and the safe server filename', async () => {
+  const xml = '<?xml version="1.0" encoding="utf-8"?><project>模拟温度 [℃]</project>'
+  const fetch = mockFetch(new Response(xml, { headers: {
+    'Content-Type': 'application/xml; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="TwinCAT-BCDEMO.xml"; filename*=UTF-8\'\'TwinCAT-BCDEMO.xml',
+  } }))
+  const { signal } = new AbortController()
+  const extra = { ...plcopen, project: catalog, variables: plcopen.variables.map(variable => ({
+    ...variable, address: 'never send', credential: 'never send', value: 1234567,
+  })) }
+  const file = await apiClient.exportPlcopenTags(extra, signal)
+  expect(await file.blob.text()).toBe(xml)
+  expect(file.filename).toBe('TwinCAT-BCDEMO.xml')
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/tags/export/plcopen', {
+    credentials: 'same-origin', method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plcopen),
+  })
+})
+
+it('preserves Chinese export errors and normal authentication outcomes', async () => {
+  const errors = [
+    { status: 400, detail: { code: 'INVALID_TWINCAT_EXPORT', message: '第 2 个变量重名。' } },
+    { status: 401, detail: { code: 'AUTH_REQUIRED' } },
+    { status: 403, detail: { code: 'FORBIDDEN' } },
+  ]
+  mockFetch(...errors.map(({ detail, status }) => Response.json(detail, { status })))
+  const expired = vi.fn()
+  const unsubscribe = apiClient.onUnauthorized(expired)
+  try {
+    for (const error of errors) {
+      await expect(apiClient.exportPlcopenTags(plcopen, new AbortController().signal)).rejects.toMatchObject(error)
+    }
+    expect(expired).toHaveBeenCalledTimes(1)
+  } finally {
+    unsubscribe()
+  }
+})
+
+it('discards XML when canceled while reading the response body', async () => {
+  const response = new Response('<project/>', { headers: { 'Content-Type': 'application/xml' } })
+  const controller = new AbortController()
+  vi.spyOn(response, 'blob').mockImplementation(async () => {
+    controller.abort()
+    return new Blob(['<project/>'])
+  })
+  mockFetch(response)
+  await expect(apiClient.exportPlcopenTags(plcopen, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+})
+
+it('discards a former login’s successful file and denial when the response body finishes after login', async () => {
+  const denied = Response.json({ code: 'FORBIDDEN' }, { status: 403 })
+  let finishJson!: (value: unknown) => void
+  const json = vi.spyOn(denied, 'json').mockImplementation(() => new Promise(resolve => { finishJson = resolve }))
+  const xml = new Response('<project/>', { headers: { 'Content-Type': 'application/xml' } })
+  let finishBlob!: (value: Blob) => void
+  const blob = vi.spyOn(xml, 'blob').mockImplementation(() => new Promise(resolve => { finishBlob = resolve }))
+  mockFetch(denied, xml, Response.json({ user: { id: 1, username: 'engineer', role: 'engineer' } }))
+  const { signal } = new AbortController()
+  const parse = apiClient.parseTagFile(new File(['xml'], 'table.xml'), 0, 'auto', signal)
+  const download = apiClient.exportPlcopenTags(plcopen, signal)
+  await vi.waitFor(() => {
+    expect(json).toHaveBeenCalledTimes(1)
+    expect(blob).toHaveBeenCalledTimes(1)
+  })
+  await apiClient.login({ username: 'engineer', password: 'test' })
+  finishJson({ code: 'FORBIDDEN' })
+  finishBlob(new Blob(['<project/>']))
+  await expect(parse).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(download).rejects.toMatchObject({ name: 'AbortError' })
 })
 
 it('validates complete candidates and sends a draft only when one exists', async () => {

@@ -60,6 +60,16 @@ const passingSheet = (): ParsedTagSheet => sheet(
   ],
 )
 
+// Variable rows from the BCDEMO PLCopen XML and TcGVL research samples, after server parsing.
+function nativeSheet(sourceKind: NonNullable<ParsedTagSheet['sourceKind']> = 'plcopen'): ParsedTagSheet {
+  return { ...sheet(['信号编号', '信号名称', '分组', '数据类型', '初始值'], [
+    ['BCDEMO.Run', '模拟风机运行', 'BCDEMO', 'BOOL', 'FALSE'],
+    ['BCDEMO.Temp', '模拟温度 [℃]', 'BCDEMO', 'REAL', '25.0'],
+    ['BCDEMO.Speed', '模拟转速 [rpm]', 'BCDEMO', 'UINT', '1500'],
+    ['BCDEMO.Count', '模拟累计件数', 'BCDEMO', 'UDINT', '123456'],
+  ]), sourceKind, sheets: ['BCDEMO'] }
+}
+
 function setup(options: {
   sheet?: ParsedTagSheet
   catalog?: () => typeof demoCatalog
@@ -101,6 +111,134 @@ async function drawParsed(draw: () => ReactNode): Promise<ReactNode> {
   await flush()
   return draw()
 }
+
+describe('TwinCAT variable import', () => {
+  it.each([['TwinCAT-BCDEMO.XML', 'plcopen'], ['BCDEMO.TcGVL', 'tcgvl']] as const)(
+    'requires a device and adds four read-only, unmapped variables from %s', async (name, kind) => {
+      const { draw, parseFile, onApply, validate } = setup({ sheet: nativeSheet(kind) })
+      const input = new File(['fixture'], name)
+      selectFile(draw(), input)
+      draw()
+      await flush()
+      let tree = draw()
+      expect(parseFile).toHaveBeenCalledExactlyOnceWith(input, 0, 'auto', expect.any(AbortSignal))
+      expect(renderToStaticMarkup(tree as ReactElement)).toContain('文件来源 · TwinCAT')
+      expect(byLabel(tree, '变量表')).toBeDefined()
+      expect(byLabel(tree, 'CSV 编码')).toBeUndefined()
+      byText(tree, '下一步：核对导入设置')!.props.onClick!()
+      tree = draw()
+      expect(byText(tree, '下一步：预览差异')!.props.disabled).toBe(true)
+      const device = findElement<SelectProps>(tree, (element) => element.type === 'select')!
+      device.props.onChange!({ target: { value: 'sim-1' } })
+      byText(draw(), '下一步：预览差异')!.props.onClick!()
+      tree = draw()
+      const markup = renderToStaticMarkup(tree as ReactElement)
+      for (const item of ['BCDEMO.Temp', 'REAL · 25.0', '模拟温度 [℃]', '待补地址', '新增 4']) expect(markup).toContain(item)
+      expect(validate).not.toHaveBeenCalled()
+      byText(tree, '应用 4 条到草稿')!.props.onClick!()
+      await flush()
+      const candidate = onApply.mock.calls[0][0] as typeof demoCatalog
+      expect(validate).toHaveBeenCalledTimes(1)
+      expect(candidate.tags.slice(0, demoCatalog.tags.length)).toEqual(demoCatalog.tags)
+      const additions = candidate.tags.slice(demoCatalog.tags.length)
+      expect(additions.map(tag => [tag.id, tag.dataType, tag.initialValue])).toEqual([
+        ['BCDEMO.Run', 'bool', false], ['BCDEMO.Temp', 'float32', 25],
+        ['BCDEMO.Speed', 'uint16', 1500], ['BCDEMO.Count', 'uint32', 123456],
+      ])
+      expect(additions.every(tag => tag.access === 'ro' && tag.deviceId === 'sim-1' && tag.address === undefined)).toBe(true)
+      expect(additions[1]).toMatchObject({ group: 'BCDEMO', name: '模拟温度 [℃]' })
+      expect(additions[1].unit).toBeUndefined()
+    },
+  )
+
+  it('shows changed fields and retains selected old values, even when a new row uses the same defaults', async () => {
+    const old = { ...demoCatalog.tags[0], id: 'BCDEMO.Temp', name: '原来的名称', group: '原分组', access: 'rw' as const }
+    const oldWithoutDescription = { ...old, id: 'BCDEMO.Run', name: '原运行说明' }
+    const similar = { ...old, id: 'OTHER.Speed', name: '其他变量表的转速信号' }
+    const catalog = { ...demoCatalog, tags: [old, oldWithoutDescription, similar] }
+    const result = nativeSheet()
+    result.rows[1].cells[1] = null
+    result.rows[1].cells[3] = 'REAL'
+    result.rows[1].cells[4] = null
+    result.rows[3].cells[1] = null
+    result.rows[3].cells[4] = null
+    const { draw, onApply } = setup({ catalog: () => catalog, sheet: result })
+    selectFile(draw(), new File(['fixture'], 'sample.xml'))
+    draw()
+    await flush()
+    byText(draw(), '下一步：核对导入设置')!.props.onClick!()
+    findElement<SelectProps>(draw(), el => el.type === 'select')!.props.onChange!({ target: { value: 'sim-1' } })
+    byText(draw(), '下一步：预览差异')!.props.onClick!()
+    let tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('原来的名称</code> → <code>模拟温度 [℃]')
+    const field = (label: string) => findElement<{ onChange: () => void }>(tree, el =>
+      el.type === 'label' && Array.isArray(el.props.children) && el.props.children.includes(label),
+    )!
+    for (const label of ['名称', '分组', '初始值']) {
+      const input = findElement<{ onChange: () => void }>(field(label), el => el.type === 'input')!
+      input.props.onChange()
+      tree = draw()
+    }
+    byText(tree, '应用 2 条到草稿')!.props.onClick!()
+    await flush()
+    const candidate = onApply.mock.calls[0][0] as typeof demoCatalog
+    expect(candidate.tags.slice(0, 3)).toEqual(catalog.tags)
+    expect(candidate.tags[3]).toMatchObject({ id: 'BCDEMO.Speed', name: 'Speed', dataType: 'uint16', access: 'ro' })
+    expect(candidate.tags[3].initialValue).toBeUndefined()
+  })
+
+  it('locates a failing table, allows a valid selection and ignores a canceled parse', async () => {
+    const names = ['坏表', 'BCDEMO']
+    const failure = { code: 'INVALID_TWINCAT_VARIABLE', message: '变量表「坏表」XML 第 20 行：不支持数组。', sheets: names, sheetIndex: 0 }
+    const next = deferred<ParsedTagSheet>()
+    const { draw, parseFile, onApply, onCancel } = setup({
+      parse: async (_file, index) => {
+        if (index === 0) throw new HmiApiError(400, failure)
+        return next.promise
+      },
+    })
+    selectFile(draw(), new File(['fixture'], 'twin.xml'))
+    draw()
+    await flush()
+    let tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain(failure.message)
+    expect(byText(tree, '下一步：核对导入设置')!.props.disabled).toBe(true)
+    byLabel<SelectProps>(tree, '变量表')!.props.onChange!({ target: { value: '1' } })
+    draw()
+    next.resolve({ ...nativeSheet(), sheets: names, sheetIndex: 1 })
+    await flush()
+    tree = draw()
+    expect(byText(tree, '下一步：核对导入设置')!.props.disabled).toBe(false)
+
+    const late = deferred<ParsedTagSheet>()
+    parseFile.mockReturnValueOnce(late.promise)
+    selectFile(tree, new File(['replacement'], 'replacement.xml'))
+    byText(draw(), '取消导入')!.props.onClick!()
+    expect(parseFile.mock.lastCall?.[3].aborted).toBe(true)
+    late.resolve(nativeSheet())
+    await flush()
+    expect(byText(draw(), '下一步：核对导入设置')!.props.disabled).toBe(true)
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it('discards a response with the wrong source format or header', async () => {
+    const { draw, parseFile } = setup({ sheet: passingSheet() })
+    selectFile(draw(), new File(['fixture'], 'wrong.xml'))
+    draw()
+    await flush()
+    expect(byText(draw(), '下一步：核对导入设置')!.props.disabled).toBe(true)
+    const invalid = nativeSheet()
+    invalid.rows[0].cells[1] = '设备编号'
+    parseFile.mockResolvedValueOnce(invalid)
+    byText(draw(), '重试解析')!.props.onClick!()
+    draw()
+    await flush()
+    const tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('变量表格式不符')
+    expect(byText(tree, '下一步：核对导入设置')!.props.disabled).toBe(true)
+  })
+})
 
 describe('TagImportWizard', () => {
   it('首个工作表有错误时仍可换页，整批候选只含手动选中的有效工作表', async () => {
@@ -298,6 +436,38 @@ describe('TagImportWizard', () => {
     expect(validate).not.toHaveBeenCalled()
   })
 
+  it('补充地址表显示匹配成功、待补、未匹配和冲突口径，未匹配不建点', async () => {
+    const catalog = {
+      ...demoCatalog,
+      tags: demoCatalog.tags.map((tag) => ({ ...tag, address: undefined })),
+    }
+    const { draw, onApply, validate } = setup({
+      catalog: () => catalog,
+      sheet: sheet(['信号编号', 'Modbus区域', 'Modbus偏移'], [
+        ['T02.Temp1', 'Input registers', '100'],
+        ['MISSING.1', 'Input registers', '200'],
+      ]),
+    })
+    let tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('匹配成功 1')
+    expect(markup).toContain('待补地址 0')
+    expect(markup).toContain('未匹配 1')
+    expect(markup).toContain('冲突 0')
+    expect(markup).toContain('不会自动新建信号')
+    expect(markup).toContain('补充地址表')
+    const apply = findElement<ButtonProps>(tree, (element) =>
+      element.type === 'button' && String(element.props.children).startsWith('应用'))
+    expect(apply?.props.disabled).toBe(true)
+    expect(onApply).not.toHaveBeenCalled()
+    expect(validate).not.toHaveBeenCalled()
+  })
+
   it('重新选择文件后丢弃旧文件的未完成解析结果', async () => {
     const first = deferred<ParsedTagSheet>()
     const second = deferred<ParsedTagSheet>()
@@ -366,7 +536,7 @@ describe('TagImportWizard', () => {
     tree = draw()
     await flush()
     tree = draw()
-    expect(renderToStaticMarkup(tree as ReactElement)).toContain('仅支持 .xls、.xlsx 和 .csv')
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('请选择 .xls、.xlsx、.csv、.xml 或 .TcGVL 文件')
     byText(tree, '取消导入')!.props.onClick!()
     expect(onCancel).toHaveBeenCalledTimes(1)
     expect(onApply).not.toHaveBeenCalled()

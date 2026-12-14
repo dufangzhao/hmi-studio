@@ -38,7 +38,7 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
   },
   {
     key: 'dataType', label: '数据类型', group: '基础信息', requiredForNew: true,
-    hint: '常用英文短名：bool、int16、uint16、int32、uint32、float、double、string；也接受 TwinCAT 的 BOOL/INT/UINT/DINT/UDINT/REAL/LREAL/STRING。',
+    hint: '画面数据类型。常用英文短名：bool、int16、uint16、int32、uint32、float、double、string；也接受 TwinCAT 的 BOOL/INT/UINT/DINT/UDINT/REAL/LREAL/STRING。寄存器里的类型另用「寄存器原始类型」。',
     aliases: ['数据类型', '数据格式', '类型', 'datatype', 'type', 'datatypeid'],
   },
   {
@@ -89,6 +89,15 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
     key: 'modbusOffset', label: 'Modbus 偏移', group: '通信地址',
     hint: '从 0 起的偏移，直接采用，不做减一；支持十进制 32768 或十六进制 0x8000 / 16#8000。',
     aliases: ['modbus偏移', '偏移', '偏移量', 'offset', 'registeroffset', 'modbusoffset', '从0开始的偏移'],
+  },
+  {
+    key: 'modbusRawType', label: '寄存器原始类型', group: '通信地址',
+    hint: '仅寄存器区使用：int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL）。留空保留旧值，写“随信号类型”才清除；不会补默认值。',
+    aliases: [
+      '寄存器原始类型', '原始类型', '寄存器数据类型', '寄存器里的类型', '寄存器数值类型',
+      'rawtype', 'modbusrawtype', 'registerrawtype', 'rawdatatype', 'registerdatatype',
+      'plcrawtype', 'plc原始类型',
+    ],
   },
   {
     key: 'modbusByteOrder', label: '字节序', group: '通信地址',

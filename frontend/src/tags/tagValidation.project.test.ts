@@ -15,5 +15,14 @@ describe('existing 210-signal example catalog', () => {
     expect(issues.filter((issue) => issue.severity === 'error')).toEqual([])
     // Baseline data may produce non-blocking warnings; saving must still be possible.
     expect(issues.every((issue) => issue.severity === 'warn')).toBe(true)
+    // 420–425 的旧预留没有 rawType：不得被猜成两个字而互相重叠。
+    expect(issues.some((issue) => issue.code === 'HMI013')).toBe(false)
+    const winding = draft.tags.filter((tag) => tag.id.startsWith('GEN.WindingTemp'))
+    expect(winding).toHaveLength(6)
+    for (const tag of winding) {
+      expect(tag.address?.modbus?.rawType).toBeUndefined()
+      expect(tag.address?.modbus?.offset).toBeGreaterThanOrEqual(420)
+      expect(tag.address?.modbus?.offset).toBeLessThanOrEqual(425)
+    }
   })
 })

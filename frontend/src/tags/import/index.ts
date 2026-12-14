@@ -21,5 +21,6 @@ export type {
   ParsedTagSheet,
   TagImportDefaults,
   TagImportPreview,
+  TagImportSummary,
   TagImportWizardProps,
 } from './types'

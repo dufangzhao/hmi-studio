@@ -70,7 +70,17 @@ it('keeps history and chart stable during live updates, but refreshes for the wi
   vi.stubGlobal('MutationObserver', Observer)
   const history = vi.spyOn(apiClient, 'getHistory').mockImplementation(async ({ tagId, fromMs, toMs }) => ({
     tagId, fromMs, toMs, name: tagId, unit: 'kV', alarm: { enabled: true, hh: 100, h: 90, l: 10, ll: 0 },
-    points: [{ tsMs: 100, value: 50, quality: 'good' }],
+    points: [
+      { tsMs: 100, value: 50, quality: 'good' },
+      { tsMs: 200, value: 1000, quality: 'bad' },
+      { tsMs: 300, value: null, quality: 'good' },
+      { tsMs: 400, value: 60, quality: 'simulated' },
+      { tsMs: 500, value: false, quality: 'good' },
+      { tsMs: 600, value: null, quality: 'bad' },
+      { tsMs: 700, value: 78, quality: 'good' },
+      { tsMs: 800, value: 78, quality: 'uncertain' },
+      { tsMs: 900, value: 0, quality: 'good' },
+    ],
   }))
   const element = {} as HTMLDivElement
   const render = (tagId: string | null) => renderer.render(
@@ -89,8 +99,19 @@ it('keeps history and chart stable during live updates, but refreshes for the wi
     render('flow')
     const option = chart.setOption.mock.calls[0][0]
     expect(option.yAxis).toMatchObject({ min: -8, max: 108 })
+    expect(option.series[0].connectNulls).toBe(false)
+    expect(option.series[0].data).toEqual([
+      [100, 50], [200, null], [300, null], [400, 60], [500, 0],
+      [600, null], [700, 78], [800, null], [900, 0],
+    ])
+    expect(option.series[0].showSymbol).toBe(true)
+    expect(option.series[0].data.map((point: unknown, dataIndex: number) =>
+      option.series[0].symbol(point, { dataIndex }))).toEqual([
+      'circle', 'none', 'none', 'none', 'none', 'none', 'circle', 'none', 'circle',
+    ])
     expect(option.series[0].markLine.data.map(({ yAxis }: { yAxis: number }) => yAxis)).toEqual([100, 90, 10, 0])
     expect(option.tooltip.formatter([{ dataIndex: 0 }])).toContain('flow: <b>50 kV</b>')
+    expect(option.tooltip.formatter([{ dataIndex: 1 }])).toContain('flow: <b>未知</b>')
 
     const bindings = vi.mocked(useTagValues).mock.calls[0][0]
     for (let value = 60; value < 63; value++) {

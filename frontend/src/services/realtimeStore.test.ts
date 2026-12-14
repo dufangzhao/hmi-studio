@@ -45,6 +45,24 @@ it('notifies only subscribers to changed tags and drops removed values on a snap
   expect(listener).toHaveBeenCalledTimes(3)
 })
 
+it('delivers a continuity-only change to both subscribers once and ignores a duplicate snapshot', () => {
+  const store = new RealtimeStore()
+  const reading = { id: 'BCDEMO.Temp', value: 25, quality: 'good' as const, tsMs: 100, continuityId: 1 }
+  store.applyFrame({ type: 'tag_snapshot', tsMs: 100, payload: { values: { [reading.id]: reading } } })
+  const first = vi.fn()
+  const second = vi.fn()
+  store.subscribeTags([reading.id], first)
+  store.subscribeTags([reading.id], second)
+  const next = { ...reading, continuityId: 2 }
+  store.applyFrame({ type: 'tag_delta', tsMs: 101, payload: { changes: [next] } })
+  const delivered = store.getTag(reading.id)
+  expect(delivered?.continuityId).toBe(2)
+  store.applyFrame({ type: 'tag_snapshot', tsMs: 102, payload: { values: { [reading.id]: { ...next } } } })
+  expect(store.getTag(reading.id)).toBe(delivered)
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledTimes(1)
+})
+
 it('handles server frame payloads, clears stale values on disconnect and resubscribes after backoff', () => {
   vi.useFakeTimers()
   vi.stubGlobal('WebSocket', FakeSocket)
@@ -105,4 +123,59 @@ it('deserializes reload diagnostics with and without JSON error coordinates', ()
   FakeSocket.sockets[0].frame(frame)
   expect(onFrame).toHaveBeenCalledExactlyOnceWith(frame)
   client.disconnect()
+})
+
+it('keeps trying a reachable local HMI when the browser reports offline', () => {
+  vi.useFakeTimers()
+  const browser = new EventTarget()
+  vi.stubGlobal('window', browser)
+  vi.stubGlobal('navigator', { onLine: false })
+  vi.stubGlobal('WebSocket', FakeSocket)
+  const client = new WsClient('ws://localhost/ws')
+  client.connect()
+  expect(FakeSocket.sockets).toHaveLength(1)
+  FakeSocket.sockets[0].open()
+  browser.dispatchEvent(new Event('offline'))
+  expect(client.connectionStatus).toBe('reconnecting')
+  vi.advanceTimersByTime(500)
+  expect(FakeSocket.sockets).toHaveLength(2)
+  FakeSocket.sockets[1].open()
+  expect(client.connectionStatus).toBe('connected')
+  client.disconnect()
+  vi.runOnlyPendingTimers()
+  expect(FakeSocket.sockets).toHaveLength(2)
+})
+
+it('invalidates live values immediately when the browser goes offline even before socket close', () => {
+  vi.useFakeTimers()
+  const browser = new EventTarget()
+  const network = { onLine: true }
+  vi.stubGlobal('window', browser)
+  vi.stubGlobal('navigator', network)
+  vi.stubGlobal('WebSocket', FakeSocket)
+  const client = new WsClient('ws://localhost/ws')
+  const store = new RealtimeStore()
+  const unbind = store.bind(client)
+  client.connect()
+  const old = FakeSocket.sockets[0]
+  old.open()
+  const frame = { type: 'tag_snapshot', tsMs: 1, payload: { values: { [value.id]: value } } }
+  old.frame(frame)
+  expect(store.getTag(value.id)).toEqual(value)
+  network.onLine = false
+  browser.dispatchEvent(new Event('offline'))
+  old.frame(frame)
+  expect(store.getConnectionStatus()).toBe('reconnecting')
+  expect(store.getTag(value.id)).toBeUndefined()
+  network.onLine = true
+  browser.dispatchEvent(new Event('online'))
+  vi.advanceTimersByTime(500)
+  expect(FakeSocket.sockets).toHaveLength(2)
+  const latest = FakeSocket.sockets[1]
+  latest.open()
+  expect(store.getTag(value.id)).toBeUndefined()
+  latest.frame(frame)
+  expect(store.getTag(value.id)).toEqual(value)
+  client.disconnect()
+  unbind()
 })

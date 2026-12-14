@@ -83,18 +83,44 @@ export class WsClient {
   connect(): void {
     if (this.shouldConnect) return
     this.shouldConnect = true
+    if (typeof window !== 'undefined') {
+      window.addEventListener('offline', this.onOffline)
+      window.addEventListener('online', this.onOnline)
+    }
     this.open()
   }
 
   disconnect(): void {
     this.shouldConnect = false
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('offline', this.onOffline)
+      window.removeEventListener('online', this.onOnline)
+    }
+    this.closeSocket()
+    this.reconnectAttempts = 0
+    this.setStatus('disconnected')
+  }
+
+  private closeSocket(): void {
     clearTimeout(this.retryTimer)
     this.retryTimer = undefined
-    this.reconnectAttempts = 0
     const socket = this.socket
     this.socket = undefined
     socket?.close()
-    this.setStatus('disconnected')
+  }
+
+  private onOffline = (): void => {
+    // The browser can report offline while the HMI is still reachable on the LAN.
+    // Invalidate stale values now and let the actual connection determine recovery.
+    this.closeSocket()
+    this.retry()
+  }
+
+  private onOnline = (): void => {
+    if (!this.shouldConnect || this.socket) return
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    this.open()
   }
 
   subscribeScreen(screenId: string): void {
@@ -159,11 +185,7 @@ export class WsClient {
       // 部分测试替身/旧浏览器不传 `CloseEvent`：缺省按普通断开处理，避免读 `code` 抛错。
       if (event?.code === SESSION_EXPIRED_CLOSE_CODE) {
         // 会话失效：停止重连并交由壳层刷新登录态。
-        this.shouldConnect = false
-        this.reconnectAttempts = 0
-        clearTimeout(this.retryTimer)
-        this.retryTimer = undefined
-        this.setStatus('disconnected')
+        this.disconnect()
         this.sessionExpiredListeners.forEach((listener) => listener())
         return
       }

@@ -1,4 +1,6 @@
 export type NumericDataType = 'int16' | 'uint16' | 'int32' | 'uint32' | 'float32' | 'float64'
+/** 寄存器里实际存放的类型，只在保持寄存器/输入寄存器区可选。 */
+export type ModbusRawType = 'int16' | 'uint16' | 'int32' | 'uint32' | 'float32'
 export type TagDataType = 'bool' | NumericDataType | 'string'
 export type TagAccess = 'ro' | 'rw' | 'wo'
 export type TagQuality = 'good' | 'bad' | 'uncertain' | 'simulated'
@@ -41,6 +43,8 @@ export interface TagAddress {
   modbus?: {
     area: 'coil' | 'discreteInput' | 'holdingRegister' | 'inputRegister'
     offset: number
+    /** 寄存器原始类型；省略表示随信号类型，不写默认值。 */
+    rawType?: ModbusRawType
     byteOrder?: 'ABCD' | 'BADC' | 'CDAB' | 'DCBA'
     scale?: number
     bias?: number
@@ -96,9 +100,50 @@ export interface TagsJson {
   tags: TagDefinition[]
 }
 
+export type TwinCatDataType = Exclude<TagDataType, 'string'>
+
+export interface PlcopenExportRequest {
+  groupName: string
+  variables: {
+    name: string
+    dataType: TwinCatDataType
+    description?: string
+    initialValue?: boolean | number
+  }[]
+}
+
+export interface PlcopenExportFile {
+  blob: Blob
+  filename: string
+}
+
 export interface TagRuntimeValue {
   id: string
   value: TagValue
   quality: TagQuality
   tsMs: number
+  /** 服务端为同一信号的连续有效数值提供的标识。只在本次连接内比较是否相等。 */
+  continuityId?: number
+}
+import type { DataSourceMode } from './project'
+
+
+export type DeviceReadState =
+  | 'simulated' | 'disabled' | 'unconfigured' | 'blocked' | 'connecting'
+  | 'connected' | 'partial' | 'disconnected' | 'retrying' | 'unsupported'
+
+export interface DeviceReadStatus {
+  deviceId: string
+  state: DeviceReadState
+  lastSuccessMs?: number | null
+  lastAttemptMs?: number | null
+  failureCount: number
+  message: string
+  issues: { tagId?: string | null; code: string; message: string }[]
+}
+
+export interface DeviceStatusResponse {
+  mode: DataSourceMode
+  tagsEtag: string
+  devices: DeviceReadStatus[]
 }

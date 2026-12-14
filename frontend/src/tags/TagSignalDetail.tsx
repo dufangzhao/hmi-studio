@@ -8,11 +8,15 @@ import {
   MODBUS_AREAS, MODBUS_BYTE_ORDERS, MODBUS_WRITE_FUNCS, modbusNumberingHint, offsetToReference,
   parseModbusOffset, S7_ADDRESS_EXAMPLES,
 } from './tagAddress'
-import type { EditableDevice, EditableTag, ModbusArea, ModbusByteOrder, ModbusWriteFunc, TagPatch } from './tagDraft'
-import { copyTag, createTag, suggestCopyId } from './tagDraft'
+import type { EditableDevice, EditableTag, ModbusArea, ModbusByteOrder, ModbusRawType, ModbusWriteFunc, TagPatch } from './tagDraft'
+import { applyTagPatch, copyTag, createTag, suggestCopyId } from './tagDraft'
+import {
+  describeModbusOverlap, findModbusOverlaps, isBitArea, isRegisterArea, MODBUS_RAW_TYPES,
+  modbusOccupancy, rawTypeHint, rawTypeLabel,
+} from './modbusMapping'
 import type { FormIssue, TagFormState } from './tagForm'
 import { formHasChanges, patchFromForm, tagFormFromTag } from './tagForm'
-import { MODBUS_BECKHOFF_HINT, tagTypeHint, tagTypeLabel, VISIBLE_TAG_TYPES } from './tagType'
+import { MODBUS_BECKHOFF_HINT, tagTypeHint, tagTypeInfo, tagTypeLabel, VISIBLE_TAG_TYPES } from './tagType'
 import type { TagUsageReference } from './tagRefs'
 import { describeReferenceSource, referencesByScreen } from './tagRefs'
 
@@ -55,6 +59,7 @@ function fieldError(errors: readonly FormIssue[], field: string): string | undef
 
 export interface TagSignalDetailProps {
   tag: EditableTag
+  tags: readonly EditableTag[]
   devices: readonly EditableDevice[]
   values: Readonly<Record<string, TagRuntimeValue>>
   refs: readonly TagUsageReference[]
@@ -69,27 +74,41 @@ export interface TagSignalDetailProps {
 }
 
 export function TagSignalDetail({
-  tag, devices, values, refs, refsLoading, refsError, busy,
+  tag, tags, devices, values, refs, refsLoading, refsError, busy,
   onRetryRefs, onApply, onCopy, onDelete, onBack,
 }: TagSignalDetailProps) {
   const [form, setForm] = useState<TagFormState>(() => tagFormFromTag(tag))
   const [errors, setErrors] = useState<FormIssue[]>([])
   const [warnings, setWarnings] = useState<string[]>([])
 
-  const preview = useMemo(() => patchFromForm(form, tag), [form, tag])
-  const dirty = useMemo(() => formHasChanges(form, tag), [form, tag])
+  const device = devices.find((item) => item.id === form.deviceId)
+  const preview = useMemo(() => patchFromForm(form, tag, device), [form, tag, device])
+  const dirty = useMemo(() => formHasChanges(form, tag, device), [form, tag, device])
+  const previewTag = useMemo(() => applyTagPatch(tag, preview.patch), [tag, preview.patch])
+  const occupancy = previewTag.address?.modbus
+    ? modbusOccupancy(previewTag.address.modbus, previewTag.dataType, device)
+    : null
+  const overlapWarnings = useMemo(() => {
+    if (!previewTag.address?.modbus) return []
+    const hypothetical = tags.map((item) => item.id === tag.id ? previewTag : item)
+    return findModbusOverlaps(hypothetical, devices)
+      .filter((item) => item.firstId === tag.id || item.secondId === tag.id)
+      .map((item) => describeModbusOverlap(item))
+  }, [tags, devices, tag.id, previewTag])
   const shownWarnings = useMemo(
-    () => Array.from(new Set([...preview.warnings, ...warnings])),
-    [preview.warnings, warnings],
+    () => Array.from(new Set([...preview.warnings, ...warnings, ...overlapWarnings])),
+    [preview.warnings, warnings, overlapWarnings],
   )
   const runtime = values[tag.id]
   const reliable = runtime ? isQualityReliable(runtime.quality) : false
-  const device = devices.find((item) => item.id === form.deviceId)
   const s7Check = form.s7.trim() ? classifyS7Address(form.s7) : null
   const offsetParse = parseModbusOffset(form.modbusOffset)
   const offset = offsetParse.value
   const numberingHint = form.modbusArea ? modbusNumberingHint(form.modbusArea, offset, offsetParse.source) : null
   const refGroups = referencesByScreen(refs)
+  const registerArea = form.modbusArea ? isRegisterArea(form.modbusArea) : false
+  const bitArea = form.modbusArea ? isBitArea(form.modbusArea) : false
+  const rawTypeError = fieldError(preview.errors, 'modbusRawType')
 
   function patchField<K extends keyof TagFormState>(key: K, value: TagFormState[K]): void {
     setForm((current) => ({ ...current, [key]: value }))
@@ -98,7 +117,7 @@ export function TagSignalDetail({
   }
 
   function apply(): void {
-    const result = patchFromForm(form, tag)
+    const result = patchFromForm(form, tag, device)
     setErrors(result.errors)
     setWarnings(result.warnings)
     if (result.errors.length > 0) return
@@ -170,7 +189,11 @@ export function TagSignalDetail({
                 {devices.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
               </select>
             </Field>
-            <Field label="数据类型" error={fieldError(preview.errors, 'dataType')} hint={tagTypeHint(form.dataType)}>
+            <Field
+              label="画面数据类型"
+              error={fieldError(preview.errors, 'dataType')}
+              hint={`${tagTypeHint(form.dataType)} 这是画面显示类型，不是寄存器里的类型。`}
+            >
               <select
                 className="hmi-input"
                 title="float = TwinCAT REAL，double = LREAL，int16 = INT，int32 = DINT"
@@ -189,7 +212,7 @@ export function TagSignalDetail({
                 <option value="wo">只写（不显示读数）</option>
               </select>
             </Field>
-            <Field label="单位">
+            <Field label="单位" hint="只用于显示，不参与数值换算；换算用比例/偏置。">
               <input className="hmi-input" value={form.unit} placeholder="例如 ℃、kV" onChange={(event) => patchField('unit', event.target.value)} />
             </Field>
             <Field label="显示格式" hint="例如 0.0 表示保留一位小数">
@@ -273,7 +296,7 @@ export function TagSignalDetail({
                     label="偏移（从 0 起）"
                     error={fieldError(preview.errors, 'modbusOffset')}
                     hint={offset !== null
-                      ? `将保存为十进制 ${formatModbusOffset(offset)}${offsetParse.source === 'hex' ? '（十六进制按零基解析）' : ''}`
+                      ? `将保存为十进制 ${formatModbusOffset(offset)}${offsetParse.source === 'hex' ? '（十六进制按零基解析）' : ''}${occupancy ? `；占用 ${occupancy.rangeText}` : ''}`
                       : '支持十进制 32768 或 0x8000 / 16#8000'}
                   >
                     <input
@@ -284,7 +307,34 @@ export function TagSignalDetail({
                       onChange={(event) => patchField('modbusOffset', event.target.value)}
                     />
                   </Field>
-                  <Field label="字节序">
+                  {registerArea
+                    ? (
+                      <Field
+                        label="寄存器原始类型"
+                        error={fieldError(preview.errors, 'modbusRawType')}
+                        hint="按设备实际存储的类型选择。右侧为 TwinCAT 类型名。"
+                      >
+                        <select
+                          className="hmi-input"
+                          value={form.modbusRawType}
+                          onChange={(event) => patchField('modbusRawType', event.target.value as '' | ModbusRawType)}
+                        >
+                          <option value="">随信号类型</option>
+                          {MODBUS_RAW_TYPES.map((type) => (
+                            <option key={type} value={type} title={rawTypeHint(type)}>
+                              {rawTypeLabel(type)} · {tagTypeInfo(type).tcType}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    )
+                    : null}
+                  <Field
+                    label="字节序"
+                    hint={occupancy && !occupancy.reservation && occupancy.width === 2
+                      ? '占两个寄存器，必须按设备映射表确认；留空不会被当作 ABCD。'
+                      : occupancy && !occupancy.reservation && occupancy.width === 1 ? '单字值不需要高低字顺序。' : undefined}
+                  >
                     <select
                       className="hmi-input"
                       value={form.modbusByteOrder}
@@ -294,7 +344,7 @@ export function TagSignalDetail({
                       {MODBUS_BYTE_ORDERS.map((order) => <option key={order} value={order}>{order}</option>)}
                     </select>
                   </Field>
-                  <Field label="比例" error={fieldError(preview.errors, 'modbusScale')}>
+                  <Field label="比例" error={fieldError(preview.errors, 'modbusScale')} hint="原始值 × 比例 + 偏置；624 × 0.1 = 62.4。">
                     <input
                       className="hmi-input hmi-input--num"
                       value={form.modbusScale}
@@ -321,11 +371,57 @@ export function TagSignalDetail({
                     </select>
                   </Field>
                 </div>
+                {bitArea
+                  ? (
+                    <>
+                      <p className="hmi-form__hint">
+                        数字量区只接受 bool，按位读取；不配置寄存器原始类型，比例按 1、偏置按 0。
+                        需要缩放或 16/32 位数值时请改用寄存器区。
+                      </p>
+                      {form.modbusRawType
+                        ? (
+                          <div className="hmi-tagmanager__inline">
+                            <span className="hmi-form__error" role="alert">
+                              {rawTypeError ?? '数字量区不能设置寄存器原始类型。'}
+                            </span>
+                            <button
+                              type="button"
+                              className="hmi-btn hmi-btn--tiny"
+                              onClick={() => patchField('modbusRawType', '')}
+                            >
+                              清除寄存器原始类型
+                            </button>
+                          </div>
+                        )
+                        : null}
+                    </>
+                  )
+                  : null}
+                {registerArea
+                  ? (
+                    <>
+                      <p className="hmi-form__hint">
+                        设备发送整数 624 时，选 uint16，比例填 0.1。设备直接发送 62.4 时，选 float，比例填 1。
+                        两种情况都显示 62.4。修改单位不会换算数值。
+                      </p>
+                      {occupancy?.reservation
+                        ? (
+                          <p className="hmi-form__hint">
+                            未设置寄存器原始类型。这个预留地址仅确定了起点，采集前请核对占用的寄存器数量。
+                          </p>
+                        )
+                        : null}
+                    </>
+                  )
+                  : null}
                 {numberingHint ? <p className="hmi-form__hint hmi-tagmanager__warn">{numberingHint}</p> : null}
                 {offset !== null
                   ? <p className="hmi-form__hint">参考编号对照（仅当手册使用 3xxxx/4xxxx 规则）：{offsetToReference(form.modbusArea, offset)}。仅作核对，不会自动改写地址。</p>
                   : null}
-                <p className="hmi-form__hint">系统按从 0 起的偏移保存；40001→0 之类的换算只在明确采用该手册规则时由你确认。32 位值的高低字顺序需按设备手册选择字节序，系统不会猜测。</p>
+                <p className="hmi-form__hint">
+                  系统按从 0 起的偏移保存；40001→0 之类的换算只在明确采用该手册规则时由你确认。
+                  多字值未填字节序时只提示核对，不会自动补 ABCD。
+                </p>
               </>
             )
             : null}
@@ -655,7 +751,7 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
               {devices.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
             </select>
           </Field>
-          <Field label="数据类型" hint={tagTypeHint(dataType)}>
+          <Field label="画面数据类型" hint={tagTypeHint(dataType)}>
             <select
               className="hmi-input"
               title="float = TwinCAT REAL，double = LREAL，int16 = INT，int32 = DINT"

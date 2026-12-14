@@ -1,4 +1,5 @@
 import type {
+  ModbusRawType,
   TagAccess,
   TagAddress,
   TagAlarm,
@@ -8,6 +9,10 @@ import type {
   TagQuality,
   TagsJson,
 } from '../../contracts'
+import {
+  describeModbusOverlap, findModbusOverlaps, isBitArea, isRegisterArea, modbusAddressProblems,
+  modbusOccupancy, rawTypeLabel,
+} from '../modbusMapping'
 import { buildMappingIssues, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
 import type {
   ImportChange,
@@ -17,6 +22,7 @@ import type {
   ParsedTagRow,
   TagImportDefaults,
   TagImportPreview,
+  TagImportSummary,
 } from './types'
 import {
   cellText,
@@ -31,6 +37,7 @@ import {
   normalizeModbusArea,
   normalizePriority,
   normalizeQuality,
+  normalizeRawType,
   normalizeWriteFunc,
   parseBooleanText,
   parseInitialValue,
@@ -49,6 +56,7 @@ interface WorkingAddress {
   modbus?: {
     area?: ModbusArea
     offset?: number
+    rawType?: ModbusRawType
     byteOrder?: 'ABCD' | 'BADC' | 'CDAB' | 'DCBA'
     scale?: number
     bias?: number
@@ -99,6 +107,7 @@ export interface TagImportPreviewInput {
   headerRowIndex: number
   mapping: Readonly<Record<number, ImportFieldKey | null>>
   defaults?: TagImportDefaults
+  twinCat?: { preserveExisting: ReadonlySet<ImportFieldKey> }
 }
 
 const ALARM_TEXT_FIELDS: ImportFieldKey[] = [
@@ -120,7 +129,7 @@ const MODBUS_PROPERTY_FIELDS: ImportFieldKey[] = [
  * 调用方不得应用候选。
  */
 export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPreview {
-  const { catalog, rows, headerRowIndex, mapping, defaults = {} } = input
+  const { catalog, rows, headerRowIndex, mapping, defaults = {}, twinCat } = input
   const header = rows[headerRowIndex]
   const headers = headersOf(rows, headerRowIndex)
   const blockers = buildMappingIssues(headers, mapping)
@@ -214,6 +223,32 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     tags: outTags,
   }
 
+  const rowById = new Map<string, ImportRowResult>()
+  for (const row of results) if (row.id) rowById.set(row.id, row)
+
+  // 重导无变化的行也须报告仍存在的冲突。与本次文件无关的信号不列入预览。
+  let conflicts = 0
+  for (const overlap of findModbusOverlaps(outCatalog.tags, outCatalog.devices)) {
+    const firstRow = rowById.get(overlap.firstId)
+    const secondRow = rowById.get(overlap.secondId)
+    if (!firstRow && !secondRow) continue
+    conflicts += 1
+    const sourceOf = (row: ImportRowResult | undefined) => row ? `源表第 ${row.rowNumber} 行` : '现有信号'
+    const message = describeModbusOverlap(overlap, (id) => sourceOf(rowById.get(id)))
+    for (const row of [firstRow, secondRow]) {
+      if (!row) continue
+      if (row.warnings.some((issue) => issue.code === 'MODBUS_OVERLAP' && issue.message === message)) continue
+      row.warnings.push({
+        code: 'MODBUS_OVERLAP',
+        severity: 'warn',
+        message,
+        rowNumber: row.rowNumber,
+        column: '通信地址',
+        field: 'modbusOffset',
+      })
+    }
+  }
+
   const errors = results.flatMap((row) => row.errors)
   const warnings = results.flatMap((row) => row.warnings)
   const counts = {
@@ -223,11 +258,22 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     errors: results.filter((row) => row.errors.length > 0).length,
     warnings: warnings.length,
   }
+  const summary: TagImportSummary = {
+    matched: results.filter((row) => row.id !== null && tags.has(row.id) && row.errors.length === 0).length,
+    pendingAddress: results.filter((row) => {
+      if (!row.id || row.errors.length > 0) return false
+      const tag = outCatalog.tags.find((item) => item.id === row.id)
+      return tag !== undefined && !tag.address?.modbus
+    }).length,
+    unmatched: results.filter((row) => row.errors.some((issue) => issue.code === 'UNMATCHED_ID')).length,
+    conflicts,
+  }
 
   return {
     rows: results,
     catalog: outCatalog,
     counts,
+    summary,
     errors,
     warnings,
     blockers,
@@ -245,6 +291,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     }
 
     const source = (field: ImportFieldKey): string | undefined => {
+      if (existing && twinCat?.preserveExisting.has(field)) return undefined
       const column = columns.get(field)
       if (column === undefined) return undefined
       const cell = row.cells[column]
@@ -317,6 +364,18 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     }
 
     const existing = tags.get(id)
+    // 补充地址表（没有数据类型列）不得用默认字段给未匹配编号新建信号。
+    // 完整点表仍按既有规则新增。
+    if (!existing && !columns.has('dataType')) {
+      addIssue(
+        'error',
+        'UNMATCHED_ID',
+        `当前点表没有编号「${id}」；这张表没有数据类型列，按补充地址表处理，不会自动新建信号。`
+        + '请先在点表中建立信号，或改用包含名称、类型、权限、设备的完整点表。',
+        'id',
+      )
+      return { result }
+    }
     const tag: WorkingTag = existing
       ? structuredClone(existing) as unknown as WorkingTag
       : { id }
@@ -384,7 +443,13 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
 
     const initialRaw = source('initialValue')
     if (initialRaw !== undefined) {
-      if (!tag.dataType) {
+      const incomingType = twinCat && existing && dataTypeRaw === undefined
+        ? normalizeDataType(cellText(row.cells[columns.get('dataType') ?? -1]))
+        : undefined
+      if (incomingType?.ok && incomingType.value !== tag.dataType) {
+        addIssue('error', 'INITIAL_VALUE_TYPE_MISMATCH',
+          '文件中的数据类型与保留的类型不同。请同时保留原初始值，或使用文件中的数据类型。', 'initialValue')
+      } else if (!tag.dataType) {
         addIssue(
           'error',
           'INITIAL_VALUE_NEEDS_TYPE',
@@ -412,9 +477,14 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
 
     // 统一默认值只补新增信号的必填项；已有信号的空白单元格保持原值。
     if (!existing) {
-      if (tag.access === undefined && defaults.access) {
-        tag.access = defaults.access
-        pushChange('access', undefined, defaults.access)
+      if (twinCat && !tag.name) {
+        tag.name = id.slice(id.lastIndexOf('.') + 1)
+        pushChange('name', undefined, tag.name, '文件没有说明，建议使用变量名')
+      }
+      const defaultAccess = twinCat ? 'ro' : defaults.access
+      if (tag.access === undefined && defaultAccess) {
+        tag.access = defaultAccess
+        pushChange('access', undefined, defaultAccess)
       }
       if (tag.deviceId === undefined && defaults.deviceId) {
         if (!devices.has(defaults.deviceId)) {
@@ -474,6 +544,10 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     applyAlarm()
     applyHistory()
 
+    if (twinCat && !tag.address?.modbus && !tag.address?.s7) {
+      addIssue('warn', 'ADDRESS_NOT_PROVIDED', '待补地址。变量文件未提供通信地址。')
+    }
+
     if (!existing) {
       if (!tag.name) {
         addIssue('error', 'MISSING_NAME', '新增信号缺少名称；请映射「信号名称」或填写该单元格。', 'name')
@@ -516,13 +590,14 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       const areaRaw = source('modbusArea')
       const addressRaw = source('modbusAddress')
       const offsetRaw = source('modbusOffset')
+      const rawTypeRaw = source('modbusRawType')
       const propertyValues = new Map<ImportFieldKey, string>()
       for (const field of MODBUS_PROPERTY_FIELDS) {
         const value = source(field)
         if (value !== undefined) propertyValues.set(field, value)
       }
       if (areaRaw === undefined && addressRaw === undefined && offsetRaw === undefined
-        && propertyValues.size === 0) {
+        && rawTypeRaw === undefined && propertyValues.size === 0) {
         return
       }
 
@@ -532,6 +607,22 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       let area: ModbusArea | undefined
       let detail: string | undefined
       let blocked = false
+      let rawTypeProvided = false
+      let rawTypeValue: ModbusRawType | undefined
+      let rawTypeClear = false
+
+      if (rawTypeRaw !== undefined) {
+        rawTypeProvided = true
+        const parsed = normalizeRawType(rawTypeRaw)
+        if (!parsed.ok) {
+          addIssue('error', 'INVALID_MODBUS_RAW_TYPE', parsed.message, 'modbusRawType')
+          blocked = true
+        } else if (parsed.value === null) {
+          rawTypeClear = true
+        } else {
+          rawTypeValue = parsed.value
+        }
+      }
 
       if (addressRaw !== undefined) {
         if (!defaults.modbusMode) {
@@ -598,6 +689,16 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       }
       if (area === undefined) area = existingModbus?.area ?? defaults.modbusArea ?? undefined
 
+      if (!blocked && rawTypeProvided && !rawTypeClear && area !== undefined && isBitArea(area)) {
+        addIssue(
+          'error',
+          'INVALID_MODBUS_RAW_TYPE',
+          '数字量区不能设置寄存器原始类型；请把该格留空/写“随信号类型”，或改用寄存器区。',
+          'modbusRawType',
+        )
+        blocked = true
+      }
+
       if (!blocked && offset !== undefined) {
         if (area === undefined) {
           addIssue(
@@ -639,7 +740,16 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       }
 
       const hasModbus = Boolean(address?.modbus ?? existingModbus)
-      if (!blocked && propertyValues.size > 0) {
+      if (!blocked && rawTypeProvided && !hasModbus) {
+        addIssue(
+          'error',
+          'MODBUS_INCOMPLETE',
+          '提供了寄存器原始类型，但没有可用的 Modbus 地址与区域；请同时提供区域和从 0 起的偏移。',
+          'modbusRawType',
+        )
+        blocked = true
+      }
+      if (!blocked && (rawTypeProvided || propertyValues.size > 0)) {
         if (!hasModbus) {
           addIssue(
             'error',
@@ -651,6 +761,23 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         }
         const next = ensureAddress()
         const modbus = next.modbus ? { ...next.modbus } : { ...(existingModbus ?? {}) }
+        if (rawTypeProvided) {
+          if (rawTypeClear) {
+            if (modbus.rawType !== undefined) {
+              pushChange('modbusRawType', rawTypeLabel(modbus.rawType), '随信号类型')
+              delete modbus.rawType
+              addressTouched = true
+            }
+          } else if (rawTypeValue !== undefined && modbus.rawType !== rawTypeValue) {
+            pushChange(
+              'modbusRawType',
+              modbus.rawType ? rawTypeLabel(modbus.rawType) : undefined,
+              rawTypeLabel(rawTypeValue),
+            )
+            modbus.rawType = rawTypeValue
+            addressTouched = true
+          }
+        }
         for (const [field, text] of propertyValues) {
           if (field === 'modbusByteOrder') {
             const parsed = normalizeByteOrder(text)
@@ -689,6 +816,83 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           }
         }
         if (addressTouched) next.modbus = modbus
+      }
+
+      // 区域切到位区时，已有 rawType 必须清除；文件明确提供 rawType 的情况已在上面拦截。
+      if (!blocked && area !== undefined && isBitArea(area)) {
+        const next = ensureAddress()
+        const modbus = next.modbus ? { ...next.modbus } : { ...(existingModbus ?? {}) }
+        if (modbus.rawType !== undefined) {
+          pushChange(
+            'modbusRawType',
+            rawTypeLabel(modbus.rawType),
+            '随信号类型',
+            '数字量区不配置寄存器原始类型，已随区域切换清除',
+          )
+          delete modbus.rawType
+          addressTouched = true
+          next.modbus = modbus
+        }
+      }
+
+      const effectiveModbus = address?.modbus ?? existingModbus
+      const addressAffected = addressTouched || dataTypeRaw !== undefined || deviceRaw !== undefined
+      if (!blocked && effectiveModbus && addressAffected
+        && effectiveModbus.area !== undefined && effectiveModbus.offset !== undefined) {
+        const effectiveType = tag.dataType ?? existing?.dataType
+        const effectiveDeviceId = tag.deviceId ?? existing?.deviceId
+        const effectiveDevice = effectiveDeviceId ? devices.get(effectiveDeviceId) : undefined
+        if (effectiveType && effectiveDeviceId) {
+          const occupancy = modbusOccupancy(
+            effectiveModbus as NonNullable<TagAddress['modbus']>,
+            effectiveType,
+            effectiveDevice,
+          )
+          for (const change of result.changes) {
+            if (change.field !== 'modbusArea' && change.field !== 'modbusOffset' && change.field !== 'modbusRawType') {
+              continue
+            }
+            const suffix = `占用 ${occupancy.rangeText}`
+            if (change.detail?.includes(suffix)) continue
+            change.detail = change.detail ? `${change.detail} · ${suffix}` : suffix
+          }
+          const importFieldByProblem: Record<string, ImportFieldKey> = {
+            area: 'modbusArea',
+            offset: 'modbusOffset',
+            rawType: 'modbusRawType',
+            byteOrder: 'modbusByteOrder',
+            scale: 'modbusScale',
+            bias: 'modbusBias',
+            writeFunc: 'modbusWriteFunc',
+            dataType: 'dataType',
+          }
+          const codeByProblem: Record<string, string> = {
+            area: 'MODBUS_AREA',
+            offset: 'MODBUS_OFFSET',
+            rawType: 'MODBUS_RAW_TYPE',
+            byteOrder: 'MODBUS_BYTE_ORDER',
+            scale: 'MODBUS_SCALE',
+            bias: 'MODBUS_BIAS',
+            writeFunc: 'MODBUS_WRITE_FUNC',
+            dataType: 'MODBUS_DATA_TYPE',
+          }
+          for (const problem of modbusAddressProblems({
+            address: effectiveModbus as NonNullable<TagAddress['modbus']>,
+            dataType: effectiveType,
+            device: effectiveDevice,
+          })) {
+            const field = importFieldByProblem[problem.field]
+            if (!field) continue
+            const already = result.errors.some((issue) => issue.field === field)
+            if (problem.severity === 'error') {
+              if (!already) {
+                addIssue('error', codeByProblem[problem.field] ?? 'MODBUS_ADDRESS', problem.message, field)
+              }
+            } else if (!result.warnings.some((issue) => issue.message === problem.message)) {
+              addIssue('warn', `MODBUS_ADVICE_${problem.field.toUpperCase()}`, problem.message, field)
+            }
+          }
+        }
       }
     }
 

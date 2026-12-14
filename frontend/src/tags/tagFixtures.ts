@@ -117,9 +117,14 @@ export function draftScreen(): ScreenJson {
 export function managerProps() {
   return {
     initial: tagsVersion(),
+    signal: new AbortController().signal,
+    dataSourceMode: 'simulator' as const,
+    observedTagsEtag: null,
+    readDeviceStatus: async () => ({ mode: 'simulator' as const, tagsEtag: 'tags-v1', devices: [] }),
     values: runtimeValues(),
     draftScreen: draftScreen(),
     parseFile: async () => ({ sheets: ['Sheet1'], sheetIndex: 0, rows: [], warnings: [] }),
+    exportFile: async () => ({ blob: new Blob(), filename: 'test.xml' }),
     validate: async () => ({ diagnostics: [], errorCount: 0, warningCount: 0, valid: true }),
     getRefs: async (id: string) => ({ tagId: id, nodeRefs: [], alarmConfigured: false, alarmEnabled: false }),
     onSave: async () => tagsVersion(),

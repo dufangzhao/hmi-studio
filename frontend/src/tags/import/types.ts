@@ -11,11 +11,14 @@ export interface ParsedTagRow {
 
 /** `POST /api/tags/import/parse` 的成功返回，只包含当前选中的工作表。 */
 export interface ParsedTagSheet {
+  sourceKind?: 'plcopen' | 'tcgvl'
   sheets: string[]
   sheetIndex: number
   rows: ParsedTagRow[]
   warnings: string[]
 }
+
+export type TwinCatUpdateField = 'name' | 'group' | 'dataType' | 'initialValue'
 
 /** 可被 CSV/Excel 表头映射的点表字段。 */
 export type ImportFieldKey =
@@ -33,6 +36,7 @@ export type ImportFieldKey =
   | 'modbusArea'
   | 'modbusAddress'
   | 'modbusOffset'
+  | 'modbusRawType'
   | 'modbusByteOrder'
   | 'modbusScale'
   | 'modbusBias'
@@ -117,11 +121,24 @@ export interface ImportCounts {
   warnings: number
 }
 
+/** 地址表预览的四个核对口径：匹配成功、待补地址、未匹配、冲突。 */
+export interface TagImportSummary {
+  /** 编号在当前草稿中匹配成功且本行没有错误的行数。 */
+  matched: number
+  /** 本行最终仍没有 Modbus 地址的行数。 */
+  pendingAddress: number
+  /** 补充地址表里当前点表没有的编号；不会据此新建信号。 */
+  unmatched: number
+  /** 涉及本次新增/修改行的同设备同区域重叠对数。 */
+  conflicts: number
+}
+
 export interface TagImportPreview {
   rows: ImportRowResult[]
   /** 无错误时返回完整候选点表；有错误时不会交给调用方应用。 */
   catalog: TagsJson
   counts: ImportCounts
+  summary: TagImportSummary
   errors: ImportIssue[]
   warnings: ImportIssue[]
   /** 映射或表头层面的阻断项（无具体行）。 */
@@ -132,7 +149,7 @@ export interface TagImportPreview {
 export interface TagImportWizardProps {
   /** 当前完整点表草稿；向导只生成副本，不直接保存。 */
   catalog: TagsJson
-  /** Excel 单元格错误保留 HTTP 400 的 HmiApiError.detail（code、message、sheets、sheetIndex），供选择其他工作表。 */
+  /** 保留可定位的单表错误，供选择其他工作表或变量表。 */
   parseFile: (
     file: File,
     sheetIndex: number,

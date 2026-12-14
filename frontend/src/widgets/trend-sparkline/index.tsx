@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { WidgetRenderProps } from '../../contracts'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
+import { trendSegment } from '../../services/realtimeStore'
 import { booleanValue, numberValue, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -8,6 +9,12 @@ import '../_shared/widgets.css'
 export interface SparklineSample {
   tsMs: number
   value: number
+}
+
+interface SparklineSeries {
+  id: string
+  segment: ReturnType<typeof trendSegment>
+  samples: SparklineSample[]
 }
 
 export interface SparklineGeometry {
@@ -97,20 +104,28 @@ export default function TrendSparkline({ props, values, mode, width, height }: W
   const latest = reliable ? runtime.value as number : undefined
   const tsMs = runtime?.tsMs
   const seriesId = runtime?.id
+  const segment = trendSegment(runtime)
 
-  const [samples, setSamples] = useState<SparklineSample[]>([])
+  const [series, setSeries] = useState<SparklineSeries>()
   const windowMs = windowMinutes * 60_000
 
+  // 渲染时就排除上一段，避免新读数与旧折线同时出现一帧。
+  function currentSamples(current: SparklineSeries | undefined) {
+    return current && current.id === seriesId && current.segment === segment ? current.samples : []
+  }
+  const samples = mode === 'run' && reliable ? currentSamples(series) : []
+
   useEffect(() => {
-    if (mode !== 'run') return
-    if (!reliable || latest === undefined) {
-      // 断线/不可采样：清掉旧连续序列，恢复后首个有效样本不会跨断点连线。
-      setSamples((current) => current.length === 0 ? current : [])
+    if (mode !== 'run' || latest === undefined || seriesId === undefined) {
+      setSeries(undefined)
       return
     }
     const at = typeof tsMs === 'number' && Number.isFinite(tsMs) ? tsMs : Date.now()
-    setSamples((current) => pushSparklineSample(current, { tsMs: at, value: latest }, windowMs))
-  }, [mode, reliable, latest, tsMs, windowMs, seriesId])
+    setSeries((current) => ({
+      id: seriesId, segment,
+      samples: pushSparklineSample(currentSamples(current), { tsMs: at, value: latest }, windowMs),
+    }))
+  }, [mode, latest, tsMs, windowMs, seriesId, segment])
 
   const state = !bound ? 'unbound' : !reliable ? 'unknown' : 'ready'
   const w = Math.max(48, width)

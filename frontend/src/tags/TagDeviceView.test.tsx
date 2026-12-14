@@ -1,25 +1,49 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ReactElement } from 'react'
+import type { DeviceStatusResponse } from '../contracts'
+import { HmiApiError } from '../services/apiClient'
+import { realtimeStore } from '../services/realtimeStore'
+import { wsClient } from '../services/wsClient'
+import { createHookRenderer, findElement } from '../test/renderHooks'
 import { TagDeviceView } from './TagDeviceView'
+import type { TagDeviceViewProps } from './TagDeviceView'
 import { editableDevices, editableTags } from './tagFixtures'
 
+vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
+
+afterEach(() => {
+  realtimeStore.setConnectionStatus('disconnected')
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+function viewProps(selectedId: string | null = 'meter-mb-1'): TagDeviceViewProps {
+  const controller = new AbortController()
+  return {
+    devices: editableDevices(),
+    tags: editableTags(),
+    selectedId,
+    mode: selectedId ? 'existing' : null,
+    unsavedDeviceIds: [],
+    statusSource: {
+      signal: controller.signal, etag: '"v1"', observedEtag: 'v1', mode: 'simulator', paused: false,
+      read: async () => ({ mode: 'simulator', tagsEtag: 'v1', devices: [] }),
+    },
+    busy: false,
+    onSelect: () => {},
+    onAdd: () => {},
+    onCreate: () => {},
+    onApply: () => {},
+    onDelete: () => {},
+    onBack: () => {},
+    onCancelCreate: () => {},
+  }
+}
+
 function markup(selectedId: string | null = 'meter-mb-1'): string {
-  return renderToStaticMarkup(
-    <TagDeviceView
-      devices={editableDevices()}
-      tags={editableTags()}
-      selectedId={selectedId}
-      mode={selectedId ? 'existing' : null}
-      busy={false}
-      onSelect={() => {}}
-      onAdd={() => {}}
-      onCreate={() => {}}
-      onApply={() => {}}
-      onDelete={() => {}}
-      onBack={() => {}}
-      onCancelCreate={() => {}}
-    />,
-  )
+  return renderToStaticMarkup(<TagDeviceView {...viewProps(selectedId)} />)
 }
 
 describe('device view', () => {
@@ -29,7 +53,7 @@ describe('device view', () => {
     expect(html.indexOf('value="modbus-tcp"')).toBeLessThan(html.indexOf('value="simulator"'))
     expect(html).toContain('倍福 TwinCAT 通过实际 Modbus 映射表通信')
     expect(html).toContain('变量名不等于寄存器地址')
-    expect(html).toContain('编辑参数不会连接现场设备')
+    expect(html).toContain('保存后，上位机服务才会按新配置读取')
   })
 
   it('renders protocol labels and endpoints without adding a fake protocol', () => {
@@ -53,24 +77,179 @@ describe('device view', () => {
 
   it('offers an explicit new device form with an empty host instead of a fake address', () => {
     const html = renderToStaticMarkup(
-      <TagDeviceView
-        devices={editableDevices()}
-        tags={editableTags()}
-        selectedId={null}
-        mode="new"
-        busy={false}
-        onSelect={() => {}}
-        onAdd={() => {}}
-        onCreate={() => {}}
-        onApply={() => {}}
-        onDelete={() => {}}
-        onBack={() => {}}
-        onCancelCreate={() => {}}
-      />,
+      <TagDeviceView {...viewProps(null)} mode="new" />,
     )
     expect(html).toContain('新增设备')
     expect(html).toContain('<option value="modbus-tcp" selected="">Modbus TCP</option>')
     expect(html).toContain('placeholder="192.168.1.20"')
     expect(html).not.toContain('value="192.168.1.20"')
   })
+})
+
+const liveStatus = (state: DeviceStatusResponse['devices'][number]['state'], tagsEtag = 'v1'): DeviceStatusResponse => ({
+  mode: 'live', tagsEtag, devices: [{
+    deviceId: 'meter-mb-1', state, lastSuccessMs: 1_700_000_000_000, failureCount: state === 'connected' ? 0 : 2,
+    message: '上位机没有收到回复。',
+    issues: [{ tagId: 'BCDEMO.Temp', code: 'NO_VALUE', message: '本次未读取温度。' }],
+  }],
+})
+
+function mockDevicePage(props: TagDeviceViewProps) {
+  const page = createHookRenderer()
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  vi.stubGlobal('document', doc)
+  vi.useFakeTimers()
+  realtimeStore.setConnectionStatus('connected')
+  const tree = () => page.render(() => TagDeviceView(props))
+  const html = () => renderToStaticMarkup(tree())
+  return { doc, tree, html, dispose: () => page.unmount() }
+}
+
+it('shows only current saved status and preserves typed device parameters during status changes', async () => {
+  const props = viewProps()
+  const read = vi.fn()
+    .mockResolvedValueOnce(liveStatus('connected'))
+    .mockResolvedValueOnce(liveStatus('retrying'))
+    .mockResolvedValueOnce(liveStatus('partial', 'another-version'))
+  props.statusSource = { ...props.statusSource, mode: 'live', read }
+  const page = mockDevicePage(props)
+  const editor = createHookRenderer()
+  type FormProps = { device: unknown; onEdited: (edited: boolean) => void }
+  const form = () => {
+    const node = findElement<FormProps>(page.tree(), (element) => typeof element.type === 'function' && !!element.props.onEdited)!
+    return editor.render(() => (node.type as (props: FormProps) => ReactElement)(node.props))
+  }
+  const hostInput = (tree: ReactElement) => findElement<{ value: string; onChange: (event: unknown) => void }>(
+    tree, (element) => element.type === 'input' && element.props.placeholder === '192.168.1.20',
+  )!.props
+  try {
+    page.tree()
+    await Promise.resolve()
+    expect(page.html()).toContain('data-state="connected">正常')
+    expect(page.html()).toContain('浏览器已连接上位机服务')
+    expect(page.html()).toContain('现场数据 · 只读')
+
+    hostInput(form()).onChange({ target: { value: '127.0.0.2' } })
+    expect(page.html()).toContain('草稿未保存')
+    expect(page.html()).not.toContain('data-state="connected"')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(hostInput(form()).value).toBe('127.0.0.2')
+    expect(page.html()).not.toContain('data-state="retrying"')
+
+    findElement<{ onClick: () => void }>(form(), (element) => element.props.children === '重置')!.props.onClick()
+    expect(hostInput(form()).value).toBe('192.168.1.20')
+    expect(page.html()).toContain('data-state="retrying">正在重试')
+    expect(page.html()).toContain('连续失败 2 次')
+    expect(page.html()).toContain('BCDEMO.Temp：本次未读取温度。')
+    props.unsavedDeviceIds = ['meter-mb-1']
+    expect(page.html()).not.toContain('BCDEMO.Temp')
+    props.unsavedDeviceIds = []
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(page.html()).toContain('设备状态对应另一版点表')
+    expect(page.html()).not.toContain('data-state="partial"')
+  } finally {
+    editor.unmount()
+    page.dispose()
+  }
+})
+
+it('updates the older simulator with two disabled devices and invalidates data when the service disconnects', async () => {
+  const props = viewProps('sim-1')
+  props.statusSource.read = async () => ({
+    mode: 'simulator', tagsEtag: 'v1', devices: props.devices.map((device) => ({
+      deviceId: device.id, state: device.enabled ? 'simulated' : 'disabled',
+      failureCount: 0, message: device.enabled ? '使用模拟数据。' : '设备已停用。', issues: [],
+    })),
+  })
+  const page = mockDevicePage(props)
+  try {
+    page.tree()
+    await Promise.resolve()
+    expect(page.html()).toContain('data-state="simulated">仿真')
+    expect(page.html().match(/data-state="disabled">已停用/g)).toHaveLength(2)
+    realtimeStore.setConnectionStatus('reconnecting')
+    expect(page.html()).toContain('设备状态不可用')
+    expect(page.html()).not.toContain('data-state="simulated"')
+  } finally {
+    page.dispose()
+  }
+})
+
+it('aborts obsolete requests on reload, confirmation, visibility, tab exit and session cancellation', async () => {
+  const controller = new AbortController()
+  const props = viewProps()
+  const requests: { signal: AbortSignal; finish: (status: DeviceStatusResponse) => void }[] = []
+  const read = vi.fn((signal: AbortSignal) =>
+    new Promise<DeviceStatusResponse>((finish) => { requests.push({ signal, finish }) }))
+  props.statusSource = { ...props.statusSource, mode: 'live', signal: controller.signal, read }
+  const frames = vi.spyOn(wsClient, 'onFrame')
+  const page = mockDevicePage(props)
+  try {
+    page.tree()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(requests).toHaveLength(1)
+    frames.mock.calls[0][0]({ type: 'project_reloaded', tsMs: 0, payload: { scope: 'tags', etag: 'v1' } })
+    expect(requests[0].signal.aborted).toBe(true)
+    requests[0].finish(liveStatus('connected'))
+    await Promise.resolve()
+    expect(page.html()).not.toContain('data-state="connected"')
+    props.statusSource.paused = true
+    page.tree()
+    expect(requests[1].signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(requests).toHaveLength(2)
+
+    props.statusSource.paused = false
+    props.statusSource.observedEtag = 'v2'
+    expect(page.html()).toContain('点表已更新')
+    expect(requests).toHaveLength(2)
+    props.statusSource.etag = '"v2"'
+    page.tree()
+    expect(requests).toHaveLength(3)
+    page.doc.visibilityState = 'hidden'
+    page.doc.dispatchEvent(new Event('visibilitychange'))
+    expect(requests[2].signal.aborted).toBe(true)
+    page.doc.visibilityState = 'visible'
+    page.doc.dispatchEvent(new Event('visibilitychange'))
+    expect(requests).toHaveLength(4)
+    page.dispose()
+    expect(requests[3].signal.aborted).toBe(true)
+    page.tree()
+    expect(requests).toHaveLength(5)
+    controller.abort()
+    expect(requests[4].signal.aborted).toBe(true)
+    requests[4].finish(liveStatus('connected', 'v2'))
+    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(requests).toHaveLength(5)
+    expect(page.html()).not.toContain('data-state="connected"')
+  } finally {
+    page.dispose()
+  }
+})
+
+it('expires a successful snapshot when the next call times out or the status endpoint becomes unavailable', async () => {
+  const props = viewProps()
+  const read = vi.fn<(signal: AbortSignal) => Promise<DeviceStatusResponse>>()
+    .mockResolvedValueOnce(liveStatus('connected'))
+    .mockImplementationOnce((signal) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    .mockRejectedValueOnce(new HmiApiError(404, undefined))
+  props.statusSource = { ...props.statusSource, mode: 'live', read }
+  const page = mockDevicePage(props)
+  try {
+    page.tree()
+    await Promise.resolve()
+    expect(page.html()).toContain('data-state="connected"')
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(read.mock.calls[1][0].aborted).toBe(true)
+    expect(page.html()).toContain('等待上位机返回设备状态超时')
+    expect(page.html()).not.toContain('data-state="connected"')
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(page.html()).toContain('当前上位机服务未提供设备状态')
+  } finally {
+    page.dispose()
+  }
 })

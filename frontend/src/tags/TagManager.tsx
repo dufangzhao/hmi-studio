@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
 import type {
-  ScreenJson, TagRefsResponse, TagRuntimeValue, TagsJson, TagsVersion,
+  DataSourceMode, DeviceStatusResponse, ScreenJson, TagRefsResponse, TagRuntimeValue, TagsJson, TagsVersion,
 } from '../contracts'
 import { IconClose, IconRefresh, IconSave, IconWarning } from '../app/icons'
 import { HmiApiError } from '../services/apiClient'
@@ -29,6 +29,8 @@ import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
 import { TagSignalTable } from './TagSignalTable'
 import { TagImportWizard } from './import'
 import type { TagImportWizardProps } from './import'
+import { TagTwinCatExport } from './TagTwinCatExport'
+import type { TagTwinCatExportProps } from './TagTwinCatExport'
 import './tagManager.css'
 
 /** 导入解析与校验函数直接沿用 B 的导入向导契约，不另行声明替身类型。 */
@@ -37,9 +39,14 @@ export type TagManagerValidate = TagImportWizardProps['validate']
 
 export interface TagManagerProps {
   initial: TagsVersion
+  signal: AbortSignal
+  dataSourceMode: DataSourceMode
+  observedTagsEtag: string | null
+  readDeviceStatus: (signal: AbortSignal) => Promise<DeviceStatusResponse>
   values: Readonly<Record<string, TagRuntimeValue>>
   draftScreen?: ScreenJson
   parseFile: TagManagerParseFile
+  exportFile: TagTwinCatExportProps['exportFile']
   validate: TagManagerValidate
   getRefs: (id: string) => Promise<TagRefsResponse>
   onSave: (catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>
@@ -47,7 +54,7 @@ export interface TagManagerProps {
   onReload: (signal: AbortSignal) => Promise<TagsVersion>
 }
 
-type View = 'signals' | 'devices' | 'import'
+type View = 'signals' | 'devices' | 'import' | 'export'
 type EditorState = { kind: 'new-tag' } | { kind: 'copy-tag'; sourceId: string } | { kind: 'new-device' } | null
 type Tone = 'info' | 'success' | 'warn' | 'error'
 interface Notice { tone: Tone; message: string }
@@ -124,6 +131,7 @@ export function TagManager(props: TagManagerProps) {
   const [deleteChecking, setDeleteChecking] = useState(false)
 
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const signalsTabRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
   const catalogRef = useRef(catalog)
@@ -180,6 +188,7 @@ export function TagManager(props: TagManagerProps) {
   const refsError = selectedTag ? refsState[selectedTag.id]?.error ?? null : null
 
   const busy = saving || checking || reloading || deleteChecking
+  const fileView = view === 'import' || view === 'export'
 
   const notify = useCallback((message: string, tone: Tone = 'info') => setNotice({ tone, message }), [])
 
@@ -506,6 +515,11 @@ export function TagManager(props: TagManagerProps) {
     setDeleteConfirm(null)
   }
 
+  const closeFileView = () => {
+    changeView('signals')
+    signalsTabRef.current?.focus({ preventScroll: true })
+  }
+
   const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDialogElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -549,6 +563,7 @@ export function TagManager(props: TagManagerProps) {
           <button
             type="button"
             role="tab"
+            ref={signalsTabRef}
             className="hmi-tab"
             aria-selected={view === 'signals'}
             data-active={view === 'signals' ? 'true' : undefined}
@@ -576,6 +591,17 @@ export function TagManager(props: TagManagerProps) {
             onClick={() => changeView('import')}
           >
             导入
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="hmi-tab"
+            aria-selected={view === 'export'}
+            disabled={busy}
+            data-active={view === 'export' ? 'true' : undefined}
+            onClick={() => changeView('export')}
+          >
+            导出 TwinCAT 变量表
           </button>
         </div>
         <span className="hmi-badge hmi-tagmanager__dirty" data-dirty={dirty ? 'true' : 'false'}>
@@ -784,6 +810,15 @@ export function TagManager(props: TagManagerProps) {
             <TagDeviceView
               devices={catalog.devices}
               tags={catalog.tags}
+              unsavedDeviceIds={[...diff.addedDevices, ...diff.modifiedDevices]}
+              statusSource={{
+                signal: props.signal,
+                mode: props.dataSourceMode,
+                etag,
+                observedEtag: props.observedTagsEtag,
+                paused: busy || Boolean(pendingSave || deleteConfirm || conflict || closeConfirm || reloadConfirm),
+                read: props.readDeviceStatus,
+              }}
               selectedId={selectedDeviceId}
               mode={editor?.kind === 'new-device' ? 'new' : selectedDevice ? 'existing' : null}
               busy={busy}
@@ -826,7 +861,7 @@ export function TagManager(props: TagManagerProps) {
                 parseFile={props.parseFile}
                 validate={props.validate}
                 onApply={(next) => {
-                  if (saveAbort.current || reloadAbort.current) return
+                  if (props.signal.aborted || saveAbort.current || reloadAbort.current) return
                   setCatalog((current) => cloneCatalog({
                     schemaVersion: '1.0',
                     devices: current.devices,
@@ -840,13 +875,25 @@ export function TagManager(props: TagManagerProps) {
                   setFilters(EMPTY_TAG_FILTERS)
                   setPage(1)
                   setView('signals')
+                  signalsTabRef.current?.focus({ preventScroll: true })
                   notify(`导入结果已应用到草稿（共 ${next.tags.length} 条信号），尚未保存。`, 'success')
                 }}
-                onCancel={() => changeView('signals')}
+                onCancel={closeFileView}
               />
             </div>
           )
           : null}
+
+        {view === 'export' && (
+          <div className="hmi-tagmanager__import">
+            <TagTwinCatExport
+              catalog={importCatalog}
+              signal={props.signal}
+              exportFile={props.exportFile}
+              onCancel={closeFileView}
+            />
+          </div>
+        )}
 
         {view === 'signals' && editor?.kind === 'new-tag'
           ? (
@@ -884,6 +931,7 @@ export function TagManager(props: TagManagerProps) {
             <TagSignalDetail
               key={`${selectedTag.id}:${JSON.stringify(selectedTag)}`}
               tag={selectedTag}
+              tags={catalog.tags}
               devices={catalog.devices}
               values={props.values}
               refs={mergedRefs}
@@ -957,7 +1005,7 @@ export function TagManager(props: TagManagerProps) {
         <button
           type="button"
           className="hmi-btn"
-          disabled={busy || view === 'import'}
+          disabled={busy || fileView}
           onClick={() => {
             if (dirty) setReloadConfirm(true)
             else void doReload()
@@ -965,7 +1013,7 @@ export function TagManager(props: TagManagerProps) {
         >
           <IconRefresh size={13} /> 重新加载
         </button>
-        <button type="button" className="hmi-btn hmi-btn--primary" disabled={busy || view === 'import'} onClick={() => void prepareSave()}>
+        <button type="button" className="hmi-btn hmi-btn--primary" disabled={busy || fileView} onClick={() => void prepareSave()}>
           <IconSave size={13} /> {checking ? '校验中…' : '保存…'}
         </button>
         <button type="button" className="hmi-btn" disabled={saving || reloading} onClick={requestClose}>关闭</button>

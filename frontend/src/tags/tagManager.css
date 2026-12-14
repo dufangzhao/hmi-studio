@@ -110,13 +110,60 @@
   display: contents;
 }
 
-.hmi-tagmanager__body[data-view='import'] {
+.hmi-tagmanager__body[data-view='import'],
+.hmi-tagmanager__body[data-view='export'] {
   grid-template-columns: minmax(0, 1fr);
 }
 
 .hmi-tagmanager__body[data-view='devices'] {
   grid-template-columns: minmax(0, 1fr) 324px;
 }
+
+.hmi-tagmanager__device-service {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.hmi-tagmanager__device-service-mobile {
+  display: none;
+}
+
+.hmi-tagmanager__device-message,
+.hmi-tagmanager__device-state[data-state='unknown'],
+.hmi-tagmanager__device-state[data-state='partial'],
+.hmi-tagmanager__device-state[data-state='retrying'],
+.hmi-tagmanager__device-state[data-state='blocked'],
+.hmi-tagmanager__device-state[data-state='unconfigured'] {
+  color: var(--hmi-unknown);
+}
+
+.hmi-tagmanager__device-state[data-state='connected'] { color: var(--hmi-good); }
+.hmi-tagmanager__device-state[data-state='disconnected'] { color: var(--hmi-alarm-high); }
+.hmi-tagmanager__device-state { white-space: nowrap; }
+
+.hmi-tagmanager__device-hint {
+  flex: 0 0 auto;
+}
+
+.hmi-tagmanager__table.hmi-tagmanager__device-table {
+  min-width: 640px;
+}
+
+.hmi-tagmanager__device-read {
+  padding: 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hmi-tagmanager__device-read p { margin: 6px 0 0; }
+.hmi-tagmanager__device-timing { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.hmi-tagmanager__device-read details { margin-top: 6px; }
+.hmi-tagmanager__device-read ul { margin: 6px 0 0; padding-inline-start: 1.25em; }
 
 .hmi-tagmanager__import {
   min-width: 0;
@@ -193,13 +240,6 @@
   flex-wrap: wrap;
   gap: 6px;
   flex: 0 0 auto;
-}
-
-.hmi-tagmanager__toolbar-hint {
-  flex: 1 1 240px;
-  min-width: 0;
-  font-size: 10px;
-  line-height: 14px;
 }
 
 .hmi-tagmanager__search {
@@ -331,6 +371,14 @@
 .hmi-tagmanager__address {
   font-family: var(--hmi-font-mono);
   font-size: 10.5px;
+}
+
+.hmi-tagmanager__range {
+  display: block;
+  margin-top: 1px;
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .hmi-tagmanager__dot {
@@ -785,6 +833,11 @@
 
   .hmi-tagmanager__body[data-view='devices'] .hmi-tagmanager__detail {
     inset: 0;
+  }
+
+  .hmi-tagmanager__device-service-mobile {
+    display: block;
+    margin-bottom: 6px;
   }
 
   .hmi-tagmanager__detail--empty {

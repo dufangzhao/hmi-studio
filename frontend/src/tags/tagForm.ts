@@ -1,9 +1,11 @@
 import type { TagAccess, TagDataType, TagQuality, TagValue } from '../contracts'
 import { classifyS7Address, parseInteger, parseModbusOffset, parseOptionalNumber } from './tagAddress'
 import type {
-  EditableDevice, EditableTag, ModbusArea, ModbusByteOrder, ModbusWriteFunc, TagPatch,
+  EditableDevice, EditableTag, ModbusArea, ModbusAddress, ModbusByteOrder, ModbusRawType,
+  ModbusWriteFunc, TagPatch,
 } from './tagDraft'
 import { deviceDefaults, switchDeviceProtocol } from './tagDraft'
+import { isRegisterArea, modbusAddressProblems } from './modbusMapping'
 
 export interface FormIssue {
   field: string
@@ -24,6 +26,7 @@ export interface TagFormState {
   s7: string
   modbusArea: '' | ModbusArea
   modbusOffset: string
+  modbusRawType: '' | ModbusRawType
   modbusByteOrder: '' | ModbusByteOrder
   modbusScale: string
   modbusBias: string
@@ -72,6 +75,7 @@ export function tagFormFromTag(tag: EditableTag): TagFormState {
     s7: tag.address?.s7?.spec ?? '',
     modbusArea: tag.address?.modbus?.area ?? '',
     modbusOffset: text(tag.address?.modbus?.offset),
+    modbusRawType: tag.address?.modbus?.rawType ?? '',
     modbusByteOrder: tag.address?.modbus?.byteOrder ?? '',
     modbusScale: text(tag.address?.modbus?.scale),
     modbusBias: text(tag.address?.modbus?.bias),
@@ -125,7 +129,11 @@ function numberEqual(original: number | undefined | null, next: number | null, a
  * 表单 → 字段补丁。只有与原始数据不同的字段才进入补丁；
  * 失焦和下拉选择本身不会调用本函数，详情区需要用户明确点击“应用修改”。
  */
-export function patchFromForm(form: TagFormState, tag: EditableTag): { patch: TagPatch; errors: FormIssue[]; warnings: string[] } {
+export function patchFromForm(
+  form: TagFormState,
+  tag: EditableTag,
+  device?: Pick<EditableDevice, 'protocol'> | null,
+): { patch: TagPatch; errors: FormIssue[]; warnings: string[] } {
   const errors: FormIssue[] = []
   const warnings: string[] = []
   const patch: TagPatch = {}
@@ -167,30 +175,39 @@ export function patchFromForm(form: TagFormState, tag: EditableTag): { patch: Ta
     if (originalModbus) patch.address = { ...(patch.address ?? {}), modbus: null }
   } else {
     const offset = parseModbusOffset(form.modbusOffset)
+    let offsetValid = true
     if (offset.value === null && !offset.ok) {
       errors.push({ field: 'modbusOffset', message: offset.message ?? 'Modbus 偏移无效。' })
+      offsetValid = false
     } else if (offset.value === null) {
       errors.push({ field: 'modbusOffset', message: '选择 Modbus 区域后必须填写从 0 起的偏移。' })
+      offsetValid = false
     } else if (offset.source === 'hex') {
       warnings.push(
         `十六进制 ${offset.raw} 按零基偏移解析为 ${offset.value}；若该值来自 4xxxx/3xxxx 参考编号，请勿再减一次，本窗口不会双重换算。`,
       )
     }
-    const modbusPatch: NonNullable<NonNullable<TagPatch['address']>['modbus']> = {}
-    if (offset.ok && offset.value !== null && originalModbus?.area !== form.modbusArea) {
-      modbusPatch.area = form.modbusArea
-    }
-    if (offset.ok && offset.value !== null && originalModbus?.offset !== offset.value) {
-      modbusPatch.offset = offset.value
-    }
-    const byteOrder = form.modbusByteOrder || (originalModbus?.byteOrder ?? '')
-    if ((originalModbus?.byteOrder ?? '') !== byteOrder) modbusPatch.byteOrder = form.modbusByteOrder || null
     const scale = parseOptionalNumber(form.modbusScale, 'Modbus 比例')
     if (!scale.ok) errors.push({ field: 'modbusScale', message: scale.message ?? 'Modbus 比例无效。' })
-    else if (!numberEqual(originalModbus?.scale, scale.value)) modbusPatch.scale = scale.value
     const bias = parseOptionalNumber(form.modbusBias, 'Modbus 偏置')
     if (!bias.ok) errors.push({ field: 'modbusBias', message: bias.message ?? 'Modbus 偏置无效。' })
-    else if (!numberEqual(originalModbus?.bias, bias.value)) modbusPatch.bias = bias.value
+
+    const modbusPatch: NonNullable<NonNullable<TagPatch['address']>['modbus']> = {}
+    if (offset.value !== null && originalModbus?.area !== form.modbusArea) {
+      modbusPatch.area = form.modbusArea
+    }
+    if (offset.value !== null && originalModbus?.offset !== offset.value) {
+      modbusPatch.offset = offset.value
+    }
+    // 空选项表示“随信号类型/未设置”，只有用户明确清除时才写 null；打开表单不会补默认值。
+    if ((originalModbus?.rawType ?? '') !== form.modbusRawType) {
+      modbusPatch.rawType = form.modbusRawType || null
+    }
+    if ((originalModbus?.byteOrder ?? '') !== form.modbusByteOrder) {
+      modbusPatch.byteOrder = form.modbusByteOrder || null
+    }
+    if (scale.ok && !numberEqual(originalModbus?.scale, scale.value)) modbusPatch.scale = scale.value
+    if (bias.ok && !numberEqual(originalModbus?.bias, bias.value)) modbusPatch.bias = bias.value
     if ((originalModbus?.writeFunc ?? '') !== form.modbusWriteFunc) {
       modbusPatch.writeFunc = form.modbusWriteFunc || null
     }
@@ -200,6 +217,49 @@ export function patchFromForm(form: TagFormState, tag: EditableTag): { patch: Ta
     }
     if (Object.keys(modbusPatch).length > 0) {
       patch.address = { ...(patch.address ?? {}), modbus: modbusPatch }
+    }
+
+    // 单位只影响显示；改单位不能替代“整数 624 × 0.1”这类数值换算。
+    if (form.unit !== (tag.unit ?? '') && isRegisterArea(form.modbusArea)) {
+      const integerRaw = form.modbusRawType === 'int16' || form.modbusRawType === 'uint16'
+        || form.modbusRawType === 'int32' || form.modbusRawType === 'uint32'
+      if (integerRaw && scale.ok && (scale.value === null || scale.value === 1)
+        && (originalModbus?.scale === undefined || originalModbus?.scale === 1)) {
+        warnings.push(
+          '只改单位不会改变读数或换算。若设备用整数表示工程量（例如 624 表示 62.4），'
+          + '请把「寄存器原始类型」设为对应整数类型，并把比例设为 0.1。',
+        )
+      }
+    }
+
+    // 手工编辑与批量导入共用同一套区域/原始类型/跨度/字节序判定。
+    if (offsetValid && offset.value !== null && scale.ok && bias.ok) {
+      const effective: ModbusAddress = { area: form.modbusArea, offset: offset.value }
+      if (form.modbusRawType) effective.rawType = form.modbusRawType
+      if (form.modbusByteOrder) effective.byteOrder = form.modbusByteOrder
+      if (scale.value !== null) effective.scale = scale.value
+      if (bias.value !== null) effective.bias = bias.value
+      if (form.modbusWriteFunc) effective.writeFunc = form.modbusWriteFunc
+      const formFieldByProblem: Record<string, string> = {
+        area: 'modbusArea',
+        offset: 'modbusOffset',
+        rawType: 'modbusRawType',
+        byteOrder: 'modbusByteOrder',
+        scale: 'modbusScale',
+        bias: 'modbusBias',
+        writeFunc: 'modbusWriteFunc',
+        dataType: 'dataType',
+      }
+      for (const problem of modbusAddressProblems({ address: effective, dataType: form.dataType, device })) {
+        const field = formFieldByProblem[problem.field] ?? problem.field
+        if (problem.severity === 'error') {
+          if (!errors.some((issue) => issue.field === field)) {
+            errors.push({ field, message: problem.message })
+          }
+        } else if (!warnings.includes(problem.message)) {
+          warnings.push(problem.message)
+        }
+      }
     }
   }
 
@@ -288,8 +348,12 @@ export function patchFromForm(form: TagFormState, tag: EditableTag): { patch: Ta
   return { patch, errors, warnings }
 }
 
-export function formHasChanges(form: TagFormState, tag: EditableTag): boolean {
-  const { patch, errors } = patchFromForm(form, tag)
+export function formHasChanges(
+  form: TagFormState,
+  tag: EditableTag,
+  device?: Pick<EditableDevice, 'protocol'> | null,
+): boolean {
+  const { patch, errors } = patchFromForm(form, tag, device)
   return errors.length > 0 || Object.keys(patch).length > 0
 }
 

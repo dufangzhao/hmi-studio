@@ -1,5 +1,6 @@
 import type { TagAddress } from '../contracts'
 import type { ModbusArea, ModbusByteOrder, ModbusWriteFunc } from './tagDraft'
+import { rawTypeLabel } from './modbusMapping'
 
 export interface AddressExample {
   spec: string
@@ -108,6 +109,7 @@ export function describeModbusAddress(address: TagAddress | undefined): string {
   const modbus = address?.modbus
   if (!modbus) return ''
   const parts = [`${MODBUS_AREA_LABELS[modbus.area] ?? modbus.area} · 偏移 ${formatModbusOffset(modbus.offset)}`]
+  if (modbus.rawType) parts.push(`原始 ${rawTypeLabel(modbus.rawType)}`)
   if (modbus.byteOrder) parts.push(`字节序 ${modbus.byteOrder}`)
   if (modbus.scale !== undefined) parts.push(`比例 ×${modbus.scale}`)
   if (modbus.bias !== undefined) parts.push(`偏置 ${modbus.bias >= 0 ? '+' : ''}${modbus.bias}`)

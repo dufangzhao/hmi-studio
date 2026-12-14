@@ -53,6 +53,7 @@ export interface DraftState {
 export type ModbusAddress = NonNullable<TagAddress['modbus']>
 export type ModbusArea = ModbusAddress['area']
 export type ModbusByteOrder = NonNullable<ModbusAddress['byteOrder']>
+export type ModbusRawType = NonNullable<ModbusAddress['rawType']>
 export type ModbusWriteFunc = NonNullable<ModbusAddress['writeFunc']>
 
 export interface TagAddressPatch {
@@ -60,6 +61,7 @@ export interface TagAddressPatch {
   modbus?: {
     area?: ModbusArea
     offset?: number
+    rawType?: ModbusRawType | null
     byteOrder?: ModbusByteOrder | null
     scale?: number | null
     bias?: number | null
@@ -289,6 +291,10 @@ function mergeModbus(
   const next: ModbusAddress = { ...(current ?? { area: 'holdingRegister', offset: 0 }) }
   if (patch.area !== undefined) next.area = patch.area
   if (patch.offset !== undefined) next.offset = patch.offset
+  if ('rawType' in patch) {
+    if (patch.rawType === null || patch.rawType === undefined) delete next.rawType
+    else next.rawType = patch.rawType
+  }
   for (const key of ['byteOrder', 'scale', 'bias', 'writeFunc'] as const) {
     if (!(key in patch)) continue
     const value = patch[key]

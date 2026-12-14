@@ -2,7 +2,7 @@ import type { ComponentType, MutableRefObject, ReactElement, ReactNode } from 'r
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
-  AiChatResponse, AiConfigView, AuthMeResponse, AuthUser, HmiRole,
+  AiChatResponse, AiConfigView, AuthMeResponse, AuthUser, DataSourceMode, HmiRole,
   ProjectResponse, ScreenJson, ScreenProposal, ScreenVersion, TagsJson, TagsProposal,
 } from '../contracts'
 import { HmiCanvas } from '../canvas/HmiCanvas'
@@ -18,6 +18,7 @@ import { AiSettingsModal } from '../ai/AiSettingsModal'
 import { screenBaselineSignature } from '../ai/proposalBaseline'
 import { TagManager } from '../tags/TagManager'
 import App from './App'
+import { FaceplateHost } from './FaceplateHost'
 import { TagManagementDialog } from './TagManagementDialog'
 import { TopBar } from './TopBar'
 
@@ -92,6 +93,7 @@ afterEach(() => {
 
 function setup(options: {
   role?: HmiRole | null; mode?: 'dev' | 'production'; embed?: boolean
+  dataSourceMode?: DataSourceMode
   readonly?: boolean
   mountCanvas?: (props: HmiCanvasProps) => Partial<HmiCanvasHandle>
   extraScreen?: ScreenJson
@@ -119,7 +121,9 @@ function setup(options: {
     if (intercepted !== undefined) return intercepted
     const user = () => role === null ? null : { id: 1, username: role, role }
     if (url === '/api/auth/me') return Response.json({ authenticated: role !== null, user: user() })
-    if (url === '/api/project') return Response.json({ ...project, project: { ...project.project, screens }, mode })
+    if (url === '/api/project') return Response.json({
+      ...project, mode, project: { ...project.project, screens, dataSourceMode: options.dataSourceMode ?? 'simulator' },
+    })
     if (url === '/api/auth/logout') { role = null; return new Response(null, { status: 204 }) }
     if (url === '/api/tags') {
       return Response.json({ devices: [], tags: [], values: {} }, { headers: { ETag: tagsEtag } })
@@ -266,7 +270,7 @@ describe('point catalog entry and lifecycle', () => {
         if (url === '/api/auth/login') {
           return Response.json({ user: { id: 1, username: 'engineer', role: 'engineer' } })
         }
-        if (url.startsWith('/api/tags') && (url !== '/api/tags' || init.method === 'PUT')) {
+        if (url === '/api/devices/status' || url.startsWith('/api/tags') && (url !== '/api/tags' || init.method === 'PUT')) {
           return new Promise<Response>((finish) => pending.push({ signal: init.signal, finish }))
         }
         return url === '/api/tags' ? sendTags('"original"') : undefined
@@ -279,10 +283,12 @@ describe('point catalog entry and lifecycle', () => {
         await settleCalls()
         const manager = getProps(child.render(() => TagManagementDialog(window)), TagManager)!
         const local = new AbortController().signal
-        const results = [manager.parseFile(new File(['csv'], 'points.csv'), 0, 'auto', local),
+        const results = [manager.parseFile(new File(['xml'], 'points.xml'), 0, 'auto', local),
+          manager.exportFile({ groupName: 'Demo', variables: [{ name: 'Run', dataType: 'bool' }] }, local),
           manager.getRefs('temp'), manager.validate(catalog, local), manager.onSave(catalog, '"original"', local),
+          manager.readDeviceStatus(local),
         ].map((task) => task.catch((cause: unknown) => cause))
-        expect(pending).toHaveLength(4)
+        expect(pending).toHaveLength(6)
         if (endSession === 'new login') await authStore.login('engineer', 'test')
         if (endSession === 'downgrade') { app.setRole('viewer'); await authStore.refresh() }
         if (endSession === 'expiry') TestSocket.instances.at(-1)!.close(1008)
@@ -305,6 +311,40 @@ describe('point catalog entry and lifecycle', () => {
       }
     },
   )
+
+  it.each([401, 403])('closes point management on a status request HTTP %i without saving changes', async (status) => {
+    const child = createHookRenderer()
+    const app = setup({ intercept: (url) => {
+      if (url === '/api/devices/status') return new Response(null, { status })
+      if (url === '/api/tags') return sendTags('"original"')
+    } })
+    app.render()
+    getProps(await app.settle(), TopBar)!.onOpenTagManager!()
+    const opened = readWindow(app)!
+    try {
+      drawWindow(child, app)
+      await settleCalls()
+      const manager = getProps(drawWindow(child, app), TagManager)!
+      await expect(manager.readDeviceStatus(new AbortController().signal)).rejects.toMatchObject(
+        status === 401 ? { name: 'AbortError' } : { status: 403 },
+      )
+      expect(opened.signal.aborted).toBe(true)
+      expect(readWindow(app)).toBeUndefined()
+      expect(app.fetch.mock.calls.some(([, options]) => options.method === 'PUT')).toBe(false)
+    } finally {
+      child.unmount()
+    }
+  })
+
+  it.each(['simulator', 'live'] as const)('uses the existing readonly Faceplate gate for %s', async (dataSourceMode) => {
+    const app = setup({ dataSourceMode })
+    app.render()
+    const shell = await app.settle()
+    expect(getProps(shell, FaceplateHost)?.readonly).toBe(dataSourceMode === 'live')
+    const toolbar = getProps(shell, TopBar)!
+    expect(toolbar.onOpenTagManager).toBeTypeOf('function')
+    expect(renderToStaticMarkup(<TopBar {...toolbar} />).includes('现场只读')).toBe(dataSourceMode === 'live')
+  })
 
   it('reads the latest real draft, preserves editor shortcuts and never treats HTTP values as telemetry', async () => {
     const child = createHookRenderer()

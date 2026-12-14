@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ScreenIndexEntry } from '../contracts'
+import type { DataSourceMode, ScreenIndexEntry } from '../contracts'
 import type { AuthState } from '../services/authStore'
 import type { ConnectionStatus } from '../services/wsClient'
 import { roleAllows } from '../contracts'
@@ -28,6 +28,7 @@ export interface TopBarProps {
   screens: readonly ScreenIndexEntry[]
   activeScreenId: string
   status: ConnectionStatus
+  dataSourceMode: DataSourceMode
   theme: 'engineering-light' | 'control-dark'
   editing: boolean
   canEdit: boolean
@@ -67,7 +68,7 @@ export interface TopBarProps {
 
 export function TopBar(props: TopBarProps) {
   const {
-    projectName, screens, activeScreenId, status, theme, editing, canEdit,
+    projectName, screens, activeScreenId, status, dataSourceMode, theme, editing, canEdit,
     simulatorAvailable, simulatorOpen, diagnosticErrors, switching, saving, auth,
   } = props
   const diagnosticsTone = diagnosticErrors === null
@@ -124,11 +125,12 @@ export function TopBar(props: TopBarProps) {
         <span
           className="hmi-status-pill"
           data-tone={STATUS_TONE[status]}
-          title={`WebSocket ${STATUS_TEXT[status]} · 最近同步 ${props.lastSyncLabel}`}
+          title={`浏览器与上位机服务 · ${STATUS_TEXT[status]} · 最近同步 ${props.lastSyncLabel}`}
         >
           <span className="hmi-status-pill__dot" aria-hidden="true" />
           {STATUS_TEXT[status]}
         </span>
+        {dataSourceMode === 'live' ? <span className="hmi-badge">现场只读</span> : null}
 
         <button
           type="button"
