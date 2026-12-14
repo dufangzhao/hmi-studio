@@ -79,7 +79,7 @@ public static partial class ProjectValidator
         CheckDuplicates(results, catalog.Devices, item => item.Id, file, "/devices");
         CheckDuplicates(results, catalog.Tags, item => item.Id, file, "/tags");
         var devices = catalog.Devices.Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
-        var addresses = new Dictionary<(string Device, string Protocol, string Area, string Offset), string>();
+        var s7Addresses = new Dictionary<(string Device, string Address), string>();
         for (var index = 0; index < catalog.Tags.Count; index++)
         {
             var tag = catalog.Tags[index];
@@ -100,27 +100,19 @@ public static partial class ProjectValidator
             if (tag.History is { } history && (InvalidNonnegative(history.Deadband) ||
                 history.Mode == "interval" && (history.IntervalSec is not double interval || !double.IsFinite(interval) || interval <= 0)))
                 Add("HMI001", path + "/history", "History deadband and interval must be finite and valid for the sampling mode.");
-            if (tag.Address?.Modbus is { } modbus)
+            if (tag.Address?.S7 is { } s7)
             {
-                if (modbus.Scale == 0 || !double.IsFinite(modbus.Scale) || !double.IsFinite(modbus.Bias) ||
-                    modbus.ByteOrder is not ("ABCD" or "BADC" or "CDAB" or "DCBA") ||
-                    modbus.WriteFunc is not (null or "fc05" or "fc06" or "fc16") ||
-                    modbus.WriteFunc == "fc05" && modbus.Area != "coil" ||
-                    modbus.WriteFunc is "fc06" or "fc16" && modbus.Area != "holdingRegister")
-                    Add("HMI011", path + "/address/modbus",
-                        "Modbus scale, byte order or write function is incompatible with the address.");
-                CheckAddress("modbus", modbus.Area, modbus.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            if (tag.Address?.S7 is { } s7) CheckAddress("s7", "", s7.Spec.Trim().ToUpperInvariant());
-
-            void CheckAddress(string protocol, string area, string offset)
-            {
-                var key = (tag.DeviceId, protocol, area, offset);
-                if (!addresses.TryAdd(key, tag.Id) && addresses[key] != tag.Id)
-                    results.Add(new("HMI013", "warn", file, path + "/address/" + protocol,
-                        $"Hardware address already used by '{addresses[key]}'."));
+                var key = (tag.DeviceId, s7.Spec.Trim().ToUpperInvariant());
+                if (!s7Addresses.TryAdd(key, tag.Id) && s7Addresses[key] != tag.Id)
+                    results.Add(new("HMI013", "warn", file, path + "/address/s7",
+                        $"Hardware address already used by '{s7Addresses[key]}'."));
             }
         }
+
+        var mappings = ModbusMapping.FromCatalog(candidate).ToArray();
+        foreach (var mapping in mappings) results.AddRange(mapping.AddressErrors(file));
+        foreach (var (first, second, diagnostic) in ModbusMapping.FindOverlaps(mappings, file))
+            if (first.Tag.Id != second.Tag.Id) results.Add(diagnostic);
 
         return results;
 

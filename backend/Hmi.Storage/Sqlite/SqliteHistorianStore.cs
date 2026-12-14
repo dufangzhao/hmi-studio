@@ -88,11 +88,12 @@ public sealed class SqliteHistorianStore(SqliteDatabase database) : IHistorianSt
         reader.Read();
         var first = Point(reader);
         var points = new List<HistoryPoint> { first };
-        // Reserve two slots for the endpoints and two for each bucket's minimum and maximum.
+        // Reserve two slots for the endpoints and two per bucket for extrema or a gap.
         var buckets = (maxPoints - 2) / 2;
         var span = (decimal)end - start;
         var bucket = -1;
         HistoryPoint? min = null, max = null, bucketFirst = null, bucketLast = null;
+        HistoryPoint? firstGap = null, lastGap = null;
         double? low = null, high = null;
 
         while (reader.Read())
@@ -113,6 +114,14 @@ public sealed class SqliteHistorianStore(SqliteDatabase database) : IHistorianSt
                 bucketFirst = point;
             }
             bucketLast = point;
+            if (!HmiJson.IsUsableQuality(point.Quality) || point.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            {
+                firstGap ??= point;
+                lastGap = point;
+                continue;
+            }
+            // After the first gap, an interior valid run may have missing data on both sides.
+            if (firstGap is not null) continue;
             if (Number(point.Value) is not { } number) continue;
             if (low is null || number < low) { min = point; low = number; }
             if (high is null || number >= high) { max = point; high = number; }
@@ -122,14 +131,35 @@ public sealed class SqliteHistorianStore(SqliteDatabase database) : IHistorianSt
         void Flush()
         {
             if (bucketFirst is null) return;
-            var a = min ?? bucketFirst;
-            var b = max ?? bucketLast!;
-            if (a.TsMs > b.TsMs) (a, b) = (b, a);
-            points.Add(a);
-            if (a.TsMs != b.TsMs) points.Add(b);
+            if (firstGap is null)
+            {
+                var a = min ?? bucketFirst;
+                var b = max ?? bucketLast!;
+                if (a.TsMs > b.TsMs) (a, b) = (b, a);
+                points.Add(a);
+                if (a.TsMs != b.TsMs) points.Add(b);
+            }
+            else if (bucketFirst.TsMs < firstGap.TsMs)
+            {
+                // Use one sample before all gaps. Omitting the rest leaves the gap
+                // between this sample and the next retained valid run.
+                points.Add(FurthestFromZero() ?? bucketFirst);
+                points.Add(firstGap);
+            }
+            else
+            {
+                points.Add(firstGap);
+                // A valid tail after the final gap can safely join the following bucket.
+                var tail = bucketLast!.TsMs > lastGap!.TsMs ? bucketLast : lastGap;
+                if (tail.TsMs != firstGap.TsMs) points.Add(tail);
+            }
             min = max = bucketFirst = bucketLast = null;
+            firstGap = lastGap = null;
             low = high = null;
         }
+
+        HistoryPoint? FurthestFromZero() => low is { } minimum && high is { } maximum && Math.Abs(minimum) >= Math.Abs(maximum)
+            ? min : max;
     }
 
     private static HistoryPoint Point(SqliteDataReader reader) => new(reader.GetInt64(0),

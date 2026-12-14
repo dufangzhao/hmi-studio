@@ -104,7 +104,7 @@ public static class ProjectLoader
             }
             else
             {
-                Validate(Schemas[typeof(T)], root, "", file);
+                Validate(Schemas[typeof(T)], root, "", file, isTagCatalog: typeof(T) == typeof(TagCatalog));
             }
 
             var model = root.Deserialize<T>(HmiJson.Options)!;
@@ -153,15 +153,22 @@ public static class ProjectLoader
         return JsonSchema.FromText(reader.ReadToEnd());
     }
 
-    private static void Validate(JsonSchema schema, JsonElement data, string prefix, string file)
+    private static void Validate(JsonSchema schema, JsonElement data, string prefix, string file, bool isTagCatalog = false)
     {
-        var results = schema.Evaluate(JsonNode.Parse(data.GetRawText()),
-            new EvaluationOptions { OutputFormat = OutputFormat.Hierarchical, RequireFormatValidation = true });
-        if (results.IsValid) return;
+        var input = JsonNode.Parse(data.GetRawText());
+        if (isTagCatalog) PrepareModbusNumbers(input, file);
+        // JsonSchema.Net caches evaluation state on each shared schema. Keep evaluation
+        // and diagnostic materialization together while other schema types run independently.
+        lock (schema)
+        {
+            var results = schema.Evaluate(input,
+                new EvaluationOptions { OutputFormat = OutputFormat.Hierarchical, RequireFormatValidation = true });
+            if (results.IsValid) return;
 
-        var errors = Failures(results).Distinct().ToList();
-        if (errors.Count == 0) errors.Add(Create("", "JSON violates the HMI schema."));
-        throw new ProjectFileException(errors);
+            var errors = Failures(results).Distinct().ToList();
+            if (errors.Count == 0) errors.Add(Create("", "JSON violates the HMI schema."));
+            throw new ProjectFileException(errors);
+        }
 
         IEnumerable<Diagnostic> Failures(EvaluationResults result)
         {
@@ -184,8 +191,37 @@ public static class ProjectLoader
                        path.EndsWith("/alarm/delaySec", StringComparison.Ordinal) ? "HMI010" :
                        path.EndsWith("/address/modbus/scale", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/byteOrder", StringComparison.Ordinal) ||
+                       path.EndsWith("/address/modbus/rawType", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/writeFunc", StringComparison.Ordinal) ? "HMI011" : "HMI001";
             return Diagnostic.Error(code, file, prefix + path, message);
+        }
+    }
+
+    private static void PrepareModbusNumbers(JsonNode? input, string file)
+    {
+        if (input is not JsonObject catalog || catalog["tags"] is not JsonArray tags) return;
+        for (var index = 0; index < tags.Count; index++)
+        {
+            if (tags[index] is not JsonObject tag || tag["address"] is not JsonObject address ||
+                address["modbus"] is not JsonObject modbus) continue;
+            if (Number(modbus, "offset", out var offset) && !offset.TryGetDecimal(out _))
+                throw new ProjectFileException([Diagnostic.Error("HMI001", file, $"/tags/{index}/address/modbus/offset",
+                    "Modbus offset must be an integer between 0 and 65535.")]);
+            if (!Number(modbus, "scale", out var scale)) continue;
+            if (!scale.TryGetDouble(out var number) || !double.IsFinite(number) || number == 0)
+                throw new ProjectFileException([Diagnostic.Error("HMI011", file, $"/tags/{index}/address/modbus/scale",
+                    "Modbus scale must be a nonzero finite number.")]);
+
+            // The schema library uses decimal when comparing const values. For its zero check,
+            // a confirmed nonzero double outside decimal's range is equivalent to 1.
+            // The original JSON still supplies the model and file bytes.
+            if (!scale.TryGetDecimal(out var decimalScale) || decimalScale == 0) modbus["scale"] = 1;
+        }
+
+        static bool Number(JsonObject item, string field, out JsonElement value)
+        {
+            value = default;
+            return item[field] is JsonValue scalar && scalar.TryGetValue(out value) && value.ValueKind == JsonValueKind.Number;
         }
     }
 }

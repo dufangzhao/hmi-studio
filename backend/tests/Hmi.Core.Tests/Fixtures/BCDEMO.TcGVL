@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="BCDEMO" Id="{0b42ee3a-97a8-48a6-bfa3-bc722152b4a1}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL
+    Run : BOOL := FALSE; // 模拟风机运行
+    Temp : REAL := 25.0; // 模拟温度 [℃]
+    Speed : UINT := 1500; // 模拟转速 [rpm]
+    Count : UDINT := 123456; // 模拟累计件数
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

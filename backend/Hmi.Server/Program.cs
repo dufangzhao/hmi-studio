@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.StaticFiles;
 using System.Text.Json;
 using Hmi.Core;
 using Hmi.Runtime;
+using Hmi.Runtime.Modbus;
 using Hmi.Server;
 using Hmi.Storage;
 using Hmi.Storage.Sqlite;
@@ -33,6 +34,11 @@ namespace Hmi.Server
                 throw new ProjectFileException(load.Report.Diagnostics);
             var requireReadAuth = mode == "production" &&
                 bool.TryParse(config["HMI_REQUIRE_AUTH_FOR_READ"], out var requireAuth) && requireAuth;
+            // The project and appsettings files cannot grant permission to open a device connection.
+            const string modbusSetting = "HMI_MODBUS_TCP_TARGETS";
+            using var startup = new ConfigurationManager();
+            startup.AddCommandLine(args);
+            var modbusTargets = new ModbusTcpTargets(startup[modbusSetting] ?? Environment.GetEnvironmentVariable(modbusSetting));
 
             builder.Services.ConfigureHttpJsonOptions(options =>
             {
@@ -51,9 +57,10 @@ namespace Hmi.Server
             builder.Services.AddSingleton(services => new ProjectSession(directory, manifests, mode, load,
                 services.GetRequiredService<IAuditSink>(), services.GetRequiredService<IHistorianStore>(),
                 services.GetRequiredService<IAlarmStore>(),
-                services.GetRequiredService<ILogger<ProjectSession>>()));
+                services.GetRequiredService<ILogger<ProjectSession>>(), modbusTargets));
             builder.Services.AddHostedService<AlarmHostedService>();
             builder.Services.AddHostedService<HistorianHostedService>();
+            builder.Services.AddHostedService<ModbusHostedService>();
             if (mode == "dev") builder.Services.AddHostedService<ProjectWatcher>();
             builder.Services.AddHmiAi(directory, config["HMI_AI_CONFIG_PATH"]);
 
@@ -101,6 +108,11 @@ namespace Hmi.Server
             api.MapAuth();
             api.MapTelemetry(reads);
             api.MapAi();
+            api.MapGet("/devices/status", async (HttpContext context) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(await session.DeviceStatusAsync(context.RequestAborted));
+            }).RequireRole(HmiRoles.Engineer, devOnly: true);
             reads.MapGet("/project", async () =>
             {
                 var current = await session.CaptureAsync();

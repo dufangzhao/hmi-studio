@@ -13,6 +13,7 @@ public static partial class ProjectValidator
         var previous = TagsById(disk.Tags);
         var next = TagsById(candidate);
         CheckCandidateAddresses(candidate, previous, results, includeAddressAdvice, ct);
+        if (includeAddressAdvice) AddModbusAdvice(disk.Tags, candidate, results, ct);
         var widgets = disk.Widgets.Data.Widgets.DistinctBy(widget => widget.Id)
             .ToDictionary(widget => widget.Id, widget => new WidgetRules(widget), StringComparer.Ordinal);
         IEnumerable<ProjectFile<ScreenDefinition>> screens = disk.Screens.Values;
@@ -113,16 +114,41 @@ public static partial class ProjectValidator
                     Add("HMI_TAG_ADDRESS_ADVICE", "warn", "s7/spec",
                         "无法从地址文字确认 S7 地址的格式。请对照 PLC 点表核对。");
             }
-            if (includeAdvice && tag.Address?.Modbus is { } modbus &&
-                modbus.Area is "holdingRegister" or "inputRegister" &&
-                (modbus != oldTag?.Address?.Modbus || tag.DataType != oldTag?.DataType))
-                Add("HMI_TAG_ADDRESS_ADVICE", "warn", "modbus",
-                    "请对照设备手册核对从 0 开始的偏移、使用的寄存器数量和字节顺序。");
-
             void Add(string code, string severity, string field, string message) =>
                 results.Add(new(code, severity, candidate.File, $"/tags/{index}/address/{field}", $"信号「{tag.Id}」。{message}"));
         }
 
         static bool IsNumber(string number) => uint.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+    }
+
+    private static void AddModbusAdvice(ProjectFile<TagCatalog> previous, ProjectFile<TagCatalog> candidate,
+        List<Diagnostic> results, CancellationToken ct)
+    {
+        var oldMappings = ModbusMapping.FromCatalog(previous).DistinctBy(mapping => mapping.Tag.Id)
+            .ToDictionary(mapping => mapping.Tag.Id, StringComparer.Ordinal);
+        foreach (var mapping in ModbusMapping.FromCatalog(candidate))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (oldMappings.TryGetValue(mapping.Tag.Id, out var old) &&
+                mapping.Tag.DeviceId == old.Tag.DeviceId && mapping.Tag.DataType == old.Tag.DataType &&
+                mapping.Address == old.Address && mapping.HasByteOrder == old.HasByteOrder &&
+                mapping.IsReservation == old.IsReservation) continue;
+            if (mapping.AddressErrors(candidate.File).Any()) continue;
+
+            var advice = mapping.ReadAdvice(candidate.File);
+            var path = $"/tags/{mapping.Index}/address/modbus";
+            if (mapping.IsReservation)
+            {
+                const string reservation = "预留地址的寄存器数量尚未确认，可能与相邻信号重叠。请对照设备手册核对。";
+                advice = advice is null
+                    ? new("HMI_TAG_ADDRESS_ADVICE", "warn", candidate.File, path,
+                        $"信号「{mapping.Tag.Id}」。{reservation}")
+                    : advice with { Message = advice.Message + reservation };
+            }
+            else if (advice is null && mapping.FunctionCode is 3 or 4)
+                advice = new("HMI_TAG_ADDRESS_ADVICE", "warn", candidate.File, path,
+                    $"信号「{mapping.Tag.Id}」使用 {mapping.Width} 个寄存器。请对照设备手册核对偏移、数量和字节顺序。");
+            if (advice is not null) results.Add(advice);
+        }
     }
 }

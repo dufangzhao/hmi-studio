@@ -2,13 +2,15 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Xml;
 using ExcelDataReader;
 using ExcelDataReader.Exceptions;
 
 namespace Hmi.Server;
 
-internal sealed record ParsedTagSheet(string[] Sheets, int SheetIndex, List<ParsedTagRow> Rows, List<string> Warnings);
+internal sealed record ParsedTagSheet(string[] Sheets, int SheetIndex, List<ParsedTagRow> Rows, List<string> Warnings,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceKind = null);
 internal sealed record ParsedTagRow(int RowNumber, object?[] Cells);
 internal sealed record TagSheetSelection(string[] Sheets, int SheetIndex);
 internal sealed class TagSheetException(int status, string code, string message, TagSheetSelection? selection = null) : Exception(message)
@@ -22,11 +24,11 @@ internal static partial class TagSheetParser
 {
     public const int MaxFileBytes = 10 * 1024 * 1024;
     private const int MaxInflatedBytes = 64 * 1024 * 1024;
-    private const int MaxRows = 10_000;
+    internal const int MaxRows = 10_000;
     private const int MaxColumns = 128;
     private const int MaxCells = 500_000;
-    private const int MaxCellLength = 8192;
-    private const int MaxTextLength = 10 * 1024 * 1024;
+    internal const int MaxCellLength = 8192;
+    internal const int MaxTextLength = 10 * 1024 * 1024;
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
     private static readonly Encoding StrictChinese = CodePagesEncodingProvider.Instance.GetEncoding(54936,
         EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
@@ -37,6 +39,14 @@ internal static partial class TagSheetParser
     {
         ct.ThrowIfCancellationRequested();
         if (length > MaxFileBytes) throw Limit("文件不能超过 10 MiB。请拆成多个小表格。");
+        extension = extension.ToLowerInvariant();
+        if (extension is ".xml" or ".tcgvl")
+        {
+            if (encoding != "auto")
+                throw new TagSheetException(400, "INVALID_IMPORT_ENCODING", "TwinCAT 变量文件请使用自动编码。");
+            using var input = new CancellableWorkbookStream(buffer, length, ct);
+            return ParseTwinCat(input, extension == ".tcgvl", sheetIndex, ct);
+        }
         if (encoding is not ("auto" or "utf-8" or "gb18030") || extension != ".csv" && encoding != "auto")
             throw new TagSheetException(400, "INVALID_IMPORT_ENCODING", "CSV 编码可选自动、UTF-8 或 GB18030。");
         if (extension == ".csv")

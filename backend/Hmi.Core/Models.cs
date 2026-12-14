@@ -104,7 +104,11 @@ public sealed record TagDefinition(string Id, string Name, string DataType, stri
 public sealed record TagAddress(S7Address? S7 = null, ModbusAddress? Modbus = null);
 public sealed record S7Address(string Spec);
 public sealed record ModbusAddress(string Area, int Offset, string ByteOrder = "ABCD", double Scale = 1,
-    double Bias = 0, string? WriteFunc = null);
+    double Bias = 0, string? WriteFunc = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RawType { get; init; }
+}
 public sealed record AlarmConfig(bool Enabled, double? Hh = null, double? H = null, double? L = null,
     double? Ll = null, bool? OnState = null, double? Deadband = null, double? DelaySec = null,
     string? Priority = null, string? Sound = null);
@@ -145,4 +149,8 @@ public sealed record Conduction(string Mode, string? WhenSlot = null,
     [property: JsonPropertyName("equals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Expected = default,
     IReadOnlyList<IReadOnlyList<string>>? Pairs = null);
 
-public sealed record TagRuntimeValue(string Id, JsonElement Value, string Quality, long TsMs);
+public sealed record TagRuntimeValue(string Id, JsonElement Value, string Quality, long TsMs)
+{
+    // Opaque within a session. Only numeric readings in the same uninterrupted run share an id.
+    public long? ContinuityId { get; init; }
+}

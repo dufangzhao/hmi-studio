@@ -15,6 +15,7 @@ internal static class TagEndpoints
     public static void MapTagImport(this RouteGroupBuilder api, ProjectSession session)
     {
         api.MapPost("/tags/import/parse", ParseAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
+        api.MapPost("/tags/export/plcopen", ExportPlcOpenAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/tags/validate", (HttpRequest request) => ValidateAsync(request, session))
             .RequireRole(HmiRoles.Engineer, devOnly: true);
     }
@@ -49,8 +50,8 @@ internal static class TagEndpoints
                 {
                     var fileName = disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName;
                     extension = Path.GetExtension(HeaderUtilities.RemoveQuotes(fileName).Value)?.ToLowerInvariant();
-                    if (extension is not (".xlsx" or ".xls" or ".csv"))
-                        return Error(415, "UNSUPPORTED_TAG_FILE", "请选择 .xlsx、.xls 或 .csv 文件。");
+                    if (extension is not (".xlsx" or ".xls" or ".csv" or ".xml" or ".tcgvl"))
+                        return Error(415, "UNSUPPORTED_TAG_FILE", "请选择 .xlsx、.xls、.csv、.xml 或 .TcGVL 文件。");
                     await CopyBoundedAsync(part.Body, upload, TagSheetParser.MaxFileBytes, ct);
                 }
                 else if (disposition is not null && disposition.IsFormDisposition() &&
@@ -84,6 +85,42 @@ internal static class TagEndpoints
         {
             ct.ThrowIfCancellationRequested();
             return Error(400, "INVALID_IMPORT_REQUEST", "上传表单不完整或无法读取，请重新选择文件上传。");
+        }
+    }
+
+    private static async Task<IResult> ExportPlcOpenAsync(HttpRequest request)
+    {
+        if (!request.HasJsonContentType())
+            return Error(400, "INVALID_TWINCAT_EXPORT", "请提交 JSON 格式的变量表。");
+        const int maximum = TagSheetParser.MaxFileBytes;
+        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = maximum;
+        if (request.ContentLength > maximum)
+            return Error(400, "INVALID_TWINCAT_EXPORT", "变量表请求不能超过 10 MiB。");
+
+        var ct = request.HttpContext.RequestAborted;
+        try
+        {
+            using var body = new MemoryStream();
+            await CopyBoundedAsync(request.Body, body, maximum, ct);
+            body.Position = 0;
+            using var document = await JsonDocument.ParseAsync(body,
+                new() { AllowDuplicateProperties = false, MaxDepth = 8 }, ct);
+            var (xml, fileName) = TwinCatTagExport.Write(document.RootElement, ct);
+            return Results.File(xml, "application/xml", fileName);
+        }
+        catch (TagSheetException error)
+        {
+            return Error(400, "INVALID_TWINCAT_EXPORT", error.Message);
+        }
+        catch (BadHttpRequestException error) when (error.StatusCode == 413)
+        {
+            return Error(400, "INVALID_TWINCAT_EXPORT", "变量表请求不能超过 10 MiB。");
+        }
+        catch (Exception error) when (error is JsonException or IOException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Error(400, "INVALID_TWINCAT_EXPORT", "无法读取变量表请求中的 JSON。");
         }
     }
 

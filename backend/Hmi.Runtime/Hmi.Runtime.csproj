@@ -2,5 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../Hmi.Core/Hmi.Core.csproj" />
     <ProjectReference Include="../Hmi.Storage/Hmi.Storage.csproj" />
+    <InternalsVisibleTo Include="Hmi.Server" />
+    <InternalsVisibleTo Include="Hmi.Core.Tests" />
   </ItemGroup>
 </Project>

@@ -487,10 +487,11 @@ public sealed class ApiTests
     internal sealed class RunningApp(WebApplication app) : IAsyncDisposable
     {
         public Uri Address => new(Assert.Single(app.Urls));
+        public Task StopAsync(CancellationToken ct) => app.StopAsync(ct);
 
         public async ValueTask DisposeAsync()
         {
-            try { await app.StopAsync(CancellationToken.None); }
+            try { await StopAsync(CancellationToken.None); }
             finally { await app.DisposeAsync(); }
         }
     }

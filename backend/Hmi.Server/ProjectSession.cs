@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Hmi.Core;
 using Hmi.Runtime;
+using Hmi.Runtime.Modbus;
 using Hmi.Storage;
 
 namespace Hmi.Server;
@@ -16,14 +18,21 @@ internal sealed class ProjectSession
     private readonly AlarmEngine _alarms;
     private readonly IAuditSink _audit;
     private readonly ILogger<ProjectSession> _logger;
+    private readonly ModbusTcpTargets _modbusTargets;
+    private readonly Channel<ModbusPollingPlan> _modbusChanges = Channel.CreateBounded<ModbusPollingPlan>(new BoundedChannelOptions(1)
+    {
+        FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true
+    });
     private readonly Dictionary<string, (string Hash, long Expires)> _selfWrites = new(ProjectPaths.Comparer);
     private ProjectSnapshot _project;
     private DiagnosticsReport _diagnostics;
+    private ModbusPollingPlan _modbus;
+    private CancellationTokenSource? _activePolling;
     private bool _reloadFailed;
 
     public ProjectSession(string directory, string manifestsPath, string mode, ProjectLoad load,
         IAuditSink audit, IHistorianStore historian, IAlarmStore alarms,
-        ILogger<ProjectSession> logger)
+        ILogger<ProjectSession> logger, ModbusTcpTargets modbusTargets)
     {
         Directory = directory;
         ManifestsPath = manifestsPath;
@@ -40,6 +49,9 @@ internal sealed class ProjectSession
         _audit = audit;
         _historian = new(historian);
         _alarms = new(alarms);
+        _modbusTargets = modbusTargets;
+        _modbus = new(_project, _modbusTargets);
+        _modbusChanges.Writer.TryWrite(_modbus);
         _alarms.Changed += (change, alarm) => Notice?.Invoke(new("alarm_event", new { @event = change, alarm }));
     }
 
@@ -52,6 +64,42 @@ internal sealed class ProjectSession
 
     public Task<SessionSnapshot> CaptureAsync(bool includeValues = false) => Locked(() =>
         Task.FromResult(new SessionSnapshot(_project, _diagnostics, includeValues ? _values.Snapshot() : null)));
+
+    public ChannelReader<ModbusPollingPlan> ModbusChanges => _modbusChanges.Reader;
+
+    public Task<ModbusStatusSnapshot> DeviceStatusAsync(CancellationToken ct) =>
+        Locked(() => Task.FromResult(_modbus.Snapshot()), ct);
+
+    public Task<CancellationTokenSource?> StartPollingAsync(ModbusPollingPlan plan, CancellationToken ct) =>
+        Locked(() => Task.FromResult(ReferenceEquals(_modbus, plan)
+            ? _activePolling = CancellationTokenSource.CreateLinkedTokenSource(ct) : null), ct);
+
+    public Task DetachPollingAsync(CancellationTokenSource polling) => ReloadLocked(() =>
+    {
+        if (ReferenceEquals(_activePolling, polling)) _activePolling = null;
+        return Task.CompletedTask;
+    });
+
+    public Task<bool> ApplyModbusAsync(ModbusPollingPlan plan, ModbusPollingDevice device, ModbusPollEvent update,
+        CancellationToken ct) => Locked(async () =>
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(_modbus, plan)) return false;
+        var changes = plan.Apply(device, update).Where(value => value.Quality == "good" ||
+            _values.Get(value.Id)?.Quality != "bad").ToArray();
+        if (changes.Length == 0) return true;
+
+        // History uses reference identity to avoid recording the same sample again on the next timer tick.
+        var values = _values.Apply(changes).ToDictionary(value => value.Id, StringComparer.Ordinal);
+        var tags = values.Keys.Select(id => plan.Tags[id]).ToArray();
+        await RecordLiveHistoryAsync(tags, values, fullCatalog: false, ct);
+        try { await _alarms.EvaluateChangesAsync(tags, values, ct); }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(error, "Immediate live alarm evaluation failed. The background evaluator will retry.");
+        }
+        return true;
+    }, ct);
 
     public Task<WriteResult> WriteAsync(WriteCommand request, string? ip, string? invalidBody, AuthPrincipal? principal) =>
         Locked(async () =>
@@ -99,7 +147,8 @@ internal sealed class ProjectSession
     public Task SampleHistoryAsync(CancellationToken ct) => ReloadLocked(async () =>
     {
         if (Mode == "dev" && UsesSimulator && _simulator.StepDrift(_project.Tags.Data)) await EvaluateAfterChangeAsync();
-        await _historian.SampleAsync(_project.Tags.Data, _values.Snapshot(), ct);
+        if (UsesSimulator) await _historian.SampleAsync(_project.Tags.Data, _values.Snapshot(), ct);
+        else await _historian.SampleLiveAsync(_project.Tags.Data.Tags, _values.Snapshot(), fullCatalog: true, ct);
     }, ct);
 
     public Task PruneHistoryAsync(CancellationToken ct) =>
@@ -125,6 +174,36 @@ internal sealed class ProjectSession
         catch (Exception error)
         {
             _logger.LogError(error, "Immediate alarm evaluation failed. The background evaluator will retry.");
+        }
+    }
+
+    private async Task RecordLiveHistoryAsync(IEnumerable<TagDefinition> tags, IReadOnlyDictionary<string, TagRuntimeValue> values,
+        bool fullCatalog, CancellationToken ct)
+    {
+        try { await _historian.SampleLiveAsync(tags, values, fullCatalog, ct); }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(error, "Live history recording failed. The historian will retry.");
+        }
+    }
+
+    private async Task ReconfigureSourcesAsync(TagCatalog? previousTags)
+    {
+        var previousPlan = _modbus;
+        _modbus = new(_project, _modbusTargets);
+        _activePolling?.Cancel();
+        _modbusChanges.Writer.TryWrite(_modbus);
+        if (previousPlan.Mode != _modbus.Mode)
+            _values.Apply([], previousPlan.Tags.Keys.ToArray());
+        if (!UsesSimulator && previousTags is not null)
+            previousTags = previousTags with { Tags = _modbus.ContinuingTags(previousPlan).ToArray() };
+        _simulator.Configure(_project.Tags.Data, UsesSimulator, previousTags);
+        if (!UsesSimulator)
+        {
+            var values = _values.Snapshot();
+            await RecordLiveHistoryAsync(_project.Tags.Data.Tags, values, fullCatalog: true, CancellationToken.None);
+            // Clear pending alarm delays before the new plan can deliver its first reading.
+            await EvaluateAfterChangeAsync();
         }
     }
 
@@ -242,9 +321,9 @@ internal sealed class ProjectSession
         RememberWrite(path, candidate.Etag);
         _project = _project with { Tags = candidate };
         _diagnostics = ProjectValidator.Validate(_project);
-        _simulator.Configure(candidate.Data, UsesSimulator, current.Data);
+        if (current.Etag != candidate.Etag) await ReconfigureSourcesAsync(current.Data);
         Notice?.Invoke(new("project_reloaded", new { scope = "tags", etag = candidate.Etag }));
-        await EvaluateAfterChangeAsync();
+        if (UsesSimulator) await EvaluateAfterChangeAsync();
         return new TagCatalogResponse(candidate);
     });
 
@@ -357,7 +436,7 @@ internal sealed class ProjectSession
         return true;
     }
 
-    public Task ReloadAsync() => ReloadLocked(() =>
+    public Task ReloadAsync() => ReloadLocked(async () =>
     {
         var loaded = ProjectLoader.Load(Directory, ManifestsPath);
         _diagnostics = loaded.Report;
@@ -369,18 +448,19 @@ internal sealed class ProjectSession
             _reloadFailed = true;
             var first = blocking[0];
             Notice?.Invoke(new("project_reload_error", new { first.File, first.Message, diagnostics = blocking }));
-            return Task.CompletedTask;
+            return;
         }
 
         var old = _project;
         var recovered = _reloadFailed;
         _reloadFailed = false;
         var tagsChanged = old.Tags.Etag != next.Tags.Etag;
-        var projectChanged = old.Project.Etag != next.Project.Etag || old.Widgets.Etag != next.Widgets.Etag;
+        var definitionChanged = old.Project.Etag != next.Project.Etag;
+        var projectChanged = definitionChanged || old.Widgets.Etag != next.Widgets.Etag;
         _project = next;
         var modeChanged = old.Project.Data.DataSourceMode != next.Project.Data.DataSourceMode;
-        if (tagsChanged || modeChanged)
-            _simulator.Configure(next.Tags.Data, UsesSimulator, modeChanged ? null : old.Tags.Data);
+        if (tagsChanged || modeChanged || definitionChanged && !UsesSimulator)
+            await ReconfigureSourcesAsync(modeChanged || definitionChanged && !UsesSimulator ? null : old.Tags.Data);
         if (projectChanged || recovered)
             Notice?.Invoke(new("project_reloaded", new { scope = "project", etag = next.Project.Etag }));
         if (tagsChanged)
@@ -398,7 +478,6 @@ internal sealed class ProjectSession
             else if (previous?.Etag != file.Etag)
                 PublishScreen(id, file);
         }
-        return Task.CompletedTask;
     });
 
     private void PublishScreen(string id, ProjectFile<ScreenDefinition> file) =>

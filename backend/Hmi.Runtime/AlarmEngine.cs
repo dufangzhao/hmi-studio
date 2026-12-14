@@ -27,8 +27,14 @@ public sealed class AlarmEngine(IAlarmStore store, TimeProvider? clock = null)
         finally { _gate.Release(); }
     }
 
-    public async Task EvaluateAsync(TagCatalog catalog, IReadOnlyDictionary<string, TagRuntimeValue> values,
-        CancellationToken ct = default)
+    public Task EvaluateAsync(TagCatalog catalog, IReadOnlyDictionary<string, TagRuntimeValue> values,
+        CancellationToken ct = default) => EvaluateAsync(catalog.Tags, values, fullCatalog: true, ct);
+
+    internal Task EvaluateChangesAsync(IEnumerable<TagDefinition> tags, IReadOnlyDictionary<string, TagRuntimeValue> values,
+        CancellationToken ct) => EvaluateAsync(tags, values, fullCatalog: false, ct);
+
+    private async Task EvaluateAsync(IEnumerable<TagDefinition> tags, IReadOnlyDictionary<string, TagRuntimeValue> values,
+        bool fullCatalog, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -36,8 +42,8 @@ public sealed class AlarmEngine(IAlarmStore store, TimeProvider? clock = null)
             await EnsureLoadedAsync(ct);
             var now = _clock.GetUtcNow().ToUnixTimeMilliseconds();
             var tick = _clock.GetTimestamp();
-            var configured = new HashSet<(string Tag, string Rule)>();
-            foreach (var tag in catalog.Tags.GroupBy(tag => tag.Id).Where(group => group.Count() == 1).Select(group => group.First()))
+            var configured = fullCatalog ? new HashSet<(string Tag, string Rule)>() : null;
+            foreach (var tag in tags.GroupBy(tag => tag.Id).Where(group => group.Count() == 1).Select(group => group.First()))
             {
                 if (tag.Alarm is not { Enabled: true } config) continue;
                 var usable = values.TryGetValue(tag.Id, out var sample) && HmiJson.IsUsableQuality(sample.Quality)
@@ -46,7 +52,7 @@ public sealed class AlarmEngine(IAlarmStore store, TimeProvider? clock = null)
                 foreach (var rule in Rules(tag, config))
                 {
                     var key = (tag.Id, rule.Name);
-                    configured.Add(key);
+                    configured?.Add(key);
                     if (!usable)
                     {
                         _pending.Remove(key);
@@ -76,10 +82,13 @@ public sealed class AlarmEngine(IAlarmStore store, TimeProvider? clock = null)
                     }
                 }
             }
-            foreach (var key in _pending.Keys.Where(key => !configured.Contains(key)).ToArray()) _pending.Remove(key);
-            // Configuration retirement is independent of the last sample's availability and quality.
-            foreach (var id in _active.Where(entry => !configured.Contains(entry.Key)).Select(entry => entry.Value).ToArray())
-                await ReturnAsync(id, now, ct);
+            if (configured is not null)
+            {
+                foreach (var key in _pending.Keys.Where(key => !configured.Contains(key)).ToArray()) _pending.Remove(key);
+                // Configuration retirement is independent of the last sample's availability and quality.
+                foreach (var id in _active.Where(entry => !configured.Contains(entry.Key)).Select(entry => entry.Value).ToArray())
+                    await ReturnAsync(id, now, ct);
+            }
         }
         finally { _gate.Release(); }
     }

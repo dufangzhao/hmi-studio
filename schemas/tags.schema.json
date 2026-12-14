@@ -145,8 +145,14 @@
             "byteOrder": { "enum": ["ABCD", "BADC", "CDAB", "DCBA"], "default": "ABCD" },
             "scale": { "type": "number", "not": { "const": 0 }, "default": 1, "description": "工程量 = 原始值 × scale + bias。" },
             "bias": { "type": "number", "default": 0 },
+            "rawType": {
+              "enum": ["int16", "uint16", "int32", "uint32", "float32"],
+              "description": "可选的寄存器原始类型，仅用于保持寄存器和输入寄存器。"
+            },
             "writeFunc": { "enum": ["fc05", "fc06", "fc16"] }
-          }
+          },
+          "if": { "properties": { "area": { "enum": ["coil", "discreteInput"] } } },
+          "then": { "properties": { "rawType": false } }
         }
       }
     },

@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="../../Hmi.Server/Hmi.Server.csproj" />
     <None Update="Fixtures/tag-import.xls" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/TwinCAT-BCDEMO.xml;Fixtures/BCDEMO.TcGVL;Fixtures/From-HMI.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
