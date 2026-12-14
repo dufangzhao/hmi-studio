@@ -1,0 +1,178 @@
+{
+  "schemaVersion": "1.0",
+  "devices": [
+    {
+      "id": "bench-1",
+      "protocol": "modbus-tcp",
+      "pollIntervalMs": 500,
+      "enabled": true,
+      "modbus": {
+        "host": "127.0.0.1",
+        "port": 15020,
+        "unitId": 1
+      }
+    },
+    {
+      "id": "bench-2",
+      "protocol": "modbus-tcp",
+      "pollIntervalMs": 500,
+      "enabled": true,
+      "modbus": {
+        "host": "127.0.0.1",
+        "port": 15021,
+        "unitId": 1
+      }
+    }
+  ],
+  "tags": [
+    {
+      "id": "BCDEMO.Run",
+      "name": "模拟风机运行",
+      "group": "BCDEMO",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "bench-1",
+      "initialValue": false,
+      "address": {
+        "modbus": {
+          "area": "discreteInput",
+          "offset": 32768,
+          "byteOrder": "ABCD",
+          "scale": 1.0,
+          "bias": 0.0
+        }
+      }
+    },
+    {
+      "id": "BCDEMO.Temp",
+      "name": "模拟风机温度",
+      "group": "BCDEMO",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "bench-1",
+      "unit": "℃",
+      "initialValue": 25.0,
+      "address": {
+        "modbus": {
+          "area": "inputRegister",
+          "offset": 32768,
+          "byteOrder": "ABCD",
+          "scale": 1.0,
+          "bias": 0.0,
+          "rawType": "float32"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "h": 80,
+        "deadband": 1,
+        "delaySec": 3,
+        "priority": "high"
+      },
+      "history": {
+        "enabled": true,
+        "mode": "interval",
+        "intervalSec": 5,
+        "retentionDays": 30
+      }
+    },
+    {
+      "id": "BCDEMO.Speed",
+      "name": "模拟风机转速",
+      "group": "BCDEMO",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "bench-1",
+      "unit": "rpm",
+      "initialValue": 1500,
+      "address": {
+        "modbus": {
+          "area": "inputRegister",
+          "offset": 32770,
+          "byteOrder": "ABCD",
+          "scale": 1.0,
+          "bias": 0.0,
+          "rawType": "uint16"
+        }
+      }
+    },
+    {
+      "id": "BCDEMO.Count",
+      "name": "模拟累计件数",
+      "group": "BCDEMO",
+      "dataType": "uint32",
+      "access": "ro",
+      "deviceId": "bench-1",
+      "unit": "件",
+      "initialValue": 123456,
+      "address": {
+        "modbus": {
+          "area": "inputRegister",
+          "offset": 32771,
+          "byteOrder": "ABCD",
+          "scale": 1.0,
+          "bias": 0.0,
+          "rawType": "uint32"
+        }
+      }
+    },
+    {
+      "id": "BCDEMO.Ready",
+      "name": "模拟就绪状态",
+      "group": "BCDEMO",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "bench-1",
+      "initialValue": true,
+      "address": {
+        "modbus": {
+          "area": "coil",
+          "offset": 32768,
+          "byteOrder": "ABCD",
+          "scale": 1.0,
+          "bias": 0.0
+        }
+      }
+    },
+    {
+      "id": "BCDEMO.Scaled",
+      "name": "缩放温度（原始值 × 0.1）",
+      "group": "BCDEMO",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "bench-1",
+      "unit": "℃",
+      "initialValue": 62.4,
+      "address": {
+        "modbus": {
+          "area": "holdingRegister",
+          "offset": 32768,
+          "byteOrder": "ABCD",
+          "scale": 0.1,
+          "bias": 0.0,
+          "rawType": "uint16"
+        }
+      }
+    },
+    {
+      "id": "REF.Speed",
+      "name": "参考转速",
+      "group": "REF",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "bench-2",
+      "unit": "rpm",
+      "initialValue": 1450,
+      "address": {
+        "modbus": {
+          "area": "inputRegister",
+          "offset": 32770,
+          "byteOrder": "ABCD",
+          "scale": 1.0,
+          "bias": 0.0,
+          "rawType": "uint16"
+        }
+      }
+    }
+  ]
+}

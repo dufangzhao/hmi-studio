@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "id": "modbus-loopback-bench",
+  "name": "Modbus 回环试验台",
+  "defaultScreen": "bench-overview",
+  "defaultTheme": "engineering-light",
+  "dataSourceMode": "live",
+  "screens": [
+    {
+      "id": "bench-overview",
+      "title": "回环总览",
+      "file": "screens/bench-overview.json"
+    }
+  ]
+}
