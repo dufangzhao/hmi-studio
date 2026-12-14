@@ -12,6 +12,7 @@
 | `backend/Hmi.Core/` | Domain models (`camelCase` JSON), embedded Draft 2020-12 `schemas/*.schema.json` validator, `ProjectLoader`, `WidgetRules`, two-pass port-level BFS `TopologySolver`, `ProjectValidator` (`HMI001`–`HMI014`), `TagRefFinder`, `ProjectPaths`. |
 | `backend/Hmi.Storage/` | Async historian, audit, alarm and user repositories backed by SQLite WAL in the server. Retains the Phase 1 `JsonlAuditSink` implementation. |
 | `backend/Hmi.Runtime/` | Thread-safe `InMemoryTagStore`, simulator feedback and rollback, `CommandGateway`, `HistorianCollector` for interval/change sampling and retention, and the hosted `AlarmEngine` state machine. |
+| `backend/Hmi.Runtime/Modbus/` | Read-only Modbus TCP plans, polling, decoding and device status. Follow the [device and quality contract](../shared/tag-catalog.md#设备读取与数据质量) when changing polling or history. |
 | `backend/Hmi.Server/` | ASP.NET Core minimal API host (default `http://127.0.0.1:5179`), session authentication and role gates, `ProjectSession`, WebSocket telemetry and alarm events, file hot reload, SPA hosting and AI endpoint wiring. |
 | `backend/Hmi.Server/TagEndpoints.cs` | Local workbook parsing and draft validation. See the [tag catalog contract](../shared/tag-catalog.md) for limits, response formats, version checks and audit behavior. |
 | `backend/Hmi.Ai/` | References `Hmi.Core` only. Handles OpenAI-compatible configuration, conversation and eight editor tools for read, validate and propose operations. |
@@ -40,6 +41,10 @@
    - `GET /api/assets/{**path}` must validate containment via `ProjectPaths.Asset` (blocking `..`, rooted paths, and Windows directory junctions/reparse points) and set `X-Content-Type-Options: nosniff` + `Content-Security-Policy: sandbox`.
 5. **Testing conventions**:
    - Pass `TestContext.Current.CancellationToken` to async I/O calls in xUnit tests to avoid `xUnit1051` warnings.
+   - Set the process environment variable `HMI_TEST_CLI_DLL` to the absolute path of the freshly built `hmi.dll` before running the complete suite. Otherwise the CLI address validation test is skipped.
+6. **Project file validation**:
+   - `ProjectLoader` shares a cached JsonSchema per document type. Evaluate it and materialize the diagnostic list under the same per-schema lock. Keep file I/O, JSON parsing and model deserialization outside it. Concurrent callers must receive the same diagnostics as a single caller.
+   - [ProjectLoaderConcurrencyTests](../../../backend/tests/Hmi.Core.Tests/ProjectLoaderConcurrencyTests.cs) compares the accepted models and exact diagnostic lists across eight workers. Include both omitted and explicit null fields. Check the candidate and PUT paths with [ModbusTagCatalogTests](../../../backend/tests/Hmi.Core.Tests/ModbusTagCatalogTests.cs).
 
 ---
 
@@ -62,6 +67,7 @@ The server runs history sampling and alarm evaluation independently of browser c
 | Entry point | Contract |
 |---|---|
 | `GET /api/history/{tagId}` or `GET /api/history?tagId=…` | `from` and `to` use Unix milliseconds. `maxPoints` accepts 4–10,000. Returns chronological points and the alarm configuration. Use the query form for dot-segment IDs. |
+| `GET /api/devices/status` | Read the current device status snapshot in dev as engineer or admin. This endpoint never initiates a connection. Use `Cache-Control: no-store`. |
 | `GET /api/audit`, `GET /api/alarms`, `POST /api/alarms/{id}/ack`, `POST /api/alarms/ack-all` | Audit reads and alarm acknowledgement require `operator` or higher. Alarm read access follows the project read policy. |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `/api/users` | Browser sessions use the `HttpOnly` `hmi_session` cookie. User management requires `admin`. |
 | `PUT /api/screens/{id}`, `PUT /api/tags`, simulator and `/api/ai/*` endpoints | Require `dev` and `engineer` or higher. Authoring saves use `If-Match`. An accepted save with `X-Hmi-Action: ai.apply` records that action under the authenticated principal. |

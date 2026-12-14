@@ -12,7 +12,8 @@
 |---|---|
 | `GET /api/tags` | 返回 `schemaVersion`、`devices`、`tags`、`values` 和响应头 `ETag`。编辑时读取完整点表，不能用分组查询结果保存。 |
 | `GET /api/tags/{id}/refs` 或 `GET /api/tags/refs?tagId=…` | 按原始编号查询磁盘画面引用。浏览器对 `.` 和 `..` 使用查询参数。服务端只解码一次。前端合并当前画面草稿中的引用，按画面、控件和绑定字段去重。 |
-| `POST /api/tags/import/parse` | `multipart/form-data`，必填一个 `file`。可传从 0 开始的 `sheetIndex` 和 `encoding`。返回 `{sheets, sheetIndex, rows, warnings}`。 |
+| `POST /api/tags/import/parse` | `multipart/form-data`，必填一个 `file`。可传从 0 开始的 `sheetIndex` 和 `encoding`。返回 `{sheets, sheetIndex, rows, warnings}`。TwinCAT 文件另有 `sourceKind`。 |
+| `POST /api/tags/export/plcopen` | 开发模式工程师及以上。发送 `{groupName, variables:[{name,dataType,description?,initialValue?}]}`。仅下载当前所选定义，返回 UTF-8 的 `application/xml`。不保存配置。 |
 | `POST /api/tags/validate` | JSON 为 `{catalog, draftScreen?}`。服务端检查候选点表、磁盘画面和传入的画面草稿。HTTP 200 后仍须检查 `valid` 及 `diagnostics`。 |
 | `PUT /api/tags` | 请求体为完整的 `{schemaVersion: "1.0", devices, tags}`。使用读取时的 `If-Match`。成功返回写入的 JSON 和新 `ETag`。 |
 
@@ -26,6 +27,38 @@
 - [正式保存](../../../backend/Hmi.Server/ProjectSession.cs)在持有点表文件句柄期间核对磁盘版本，重读已保存的画面，检查新增的绑定错误。写入前生成临时备份。手工保存记录 `tags.save`，仅 AI 提案使用 `X-Hmi-Action: ai.apply`。成功后发布 `project_reloaded`，其中 `scope` 为 `tags`。临时备份在成功或恢复成功后清理。
 - [画面会话](../../../frontend/src/app/useProjectSession.ts)使用 PUT 响应中的点表和版本作为下一次保存的依据。后台刷新和实时读数单独处理。较早的读取结果不得改写更新的版本。外部更新不得直接替换正在编辑的点表草稿。
 
+### TwinCAT 文件
+
+[变量表解析](../../../backend/Hmi.Server/TwinCatTagSheet.cs)对 PLCopen 的 tc6_0200 结构化全局变量和 TcGVL 的简单 VAR_GLOBAL 声明分别返回 `plcopen`、`tcgvl`。使用自动编码。以变量表为工作表，生成“信号编号、信号名称、分组、数据类型、初始值”五列。完整编号形如 `BCDEMO.Temp`。不重复处理 XML 内的声明文本副本。文件不提供通信地址。新信号须明确选择已有设备，默认只读。已有信号保留没有提供的字段，可在预览中选择不更新指定字段。
+
+[导出](../../../backend/Hmi.Server/TwinCatTagExport.cs)使用工程类型和字面初始值。不得拼接程序文本。导出前校验标识符、保留字、同组大小写重名、七种基本类型和数值范围。仅允许选择的名称、类型、说明和初始值进入请求。改导出名不改原信号。不得把当前值当作初始值。取消、改账号或关闭后不应产生迟到的下载。
+
+### Modbus 寄存器原始类型和读取计划
+
+[点表模型](../../../backend/Hmi.Core/Models.cs)的 `address.modbus.rawType` 是可选字段。仅用于寄存器区，接受 int16、uint16、int32、uint32、float32。CSV 用“寄存器原始类型”列，支持 TwinCAT 别名。空白列保留，明确选“随信号类型”移除。未显式设置时不能因打开或保存界面而新增默认值。
+
+- [地址规则](../../../backend/Hmi.Core/ModbusMapping.cs)与[前端判定](../../../frontend/src/tags/modbusMapping.ts)按设备编号、区域及占用区间比较。双字值从 65534 开始有效，从 65535 开始无效。非 Modbus 设备缺少原始类型的旧预留地址只确认起点。位区使用 bool，禁止指定寄存器原始类型。
+- [离线读取计划](../../../backend/Hmi.Runtime/Modbus/ModbusReadPlan.cs)从完整的 `ProjectFile<TagCatalog>` 构造，保留原 JSON，检查多字值是否明确指定字节序。数据模型的缺省 ABCD 不能证明用户确认过顺序。HMI013 为配置警告，重叠双方均不能进入读取计划。跨区域同偏移允许。不同读取块不可跨越未配置空洞。
+- [解码器](../../../backend/Hmi.Runtime/Modbus/ModbusValueDecoder.cs)先解码原始类型，只应用一次比例和偏置，最后按画面数据类型检查结果。用整数 624 乘 0.1 与浮点 62.4 对照测试。前者若直接按 float 读会多占一个寄存器。运行 [ModbusReadTests](../../../backend/tests/Hmi.Core.Tests/ModbusReadTests.cs) 并检查两种占用范围、字节排列、相邻冲突、错误长度和非有限数值。
+
+### 设备读取与数据质量
+
+**生效条件。** [后台服务](../../../backend/Hmi.Server/ModbusHostedService.cs)只为 `live` 工程中已启用、有有效可读点且目标获准的 Modbus TCP 设备发起读取。每个目标必须匹配本进程 `HMI_MODBUS_TCP_TARGETS` 中明确列出的 IPv4 和端口。许可为空时不连接。预览导入、读取状态和打开模拟工程都不能触发设备连接。每台设备独立工作，同一台设备逐条发送读取请求。仅允许功能码 01、02、03、04。
+
+**状态接口。** 开发版工程师和管理员可读取 `GET /api/devices/status`。成功响应包含 `mode`、`tagsEtag` 和 `devices`，禁止缓存。每台设备返回 `deviceId`、`state`、`message`、`failureCount`、`issues` 和可选的 `lastAttemptMs`、`lastSuccessMs`。时间单位为自 Unix 纪元起的毫秒。每项问题含 `code`、`message` 和可选的 `tagId`。未登录返回 401，角色不足或生产模式返回 403。
+
+**状态判定。** 以[读取计划及状态判定](../../../backend/Hmi.Runtime/Modbus/ModbusPollingPlan.cs)为准。配置状态为 `simulated`、`disabled`、`blocked`、`unconfigured` 或 `unsupported`。等首次读数时为 `connecting`。只有本轮读到有效值且没有问题时才显示 `connected`。部分点位未读或设备有响应但没有有效值时显示 `partial`。断开与重试分别为 `disconnected` 和 `retrying`。连接与单条请求分别限时 2 秒，连续失败时重试间隔从 1 秒递增至 30 秒。
+
+**版本与失效。** [工程会话](../../../backend/Hmi.Server/ProjectSession.cs)在应用新配置时取消旧轮询。写入实时值前还要核对读取计划实例。旧结果不得改变新配置的值或状态。断线设备的读数为 `null` 且质量为 `bad`。开关状态未知，不能显示为停止。已触发的报警保持原状态，尚未达到报警延时的计时取消。恢复后用新值重新判断。
+
+**实时小趋势。** [实时值存储](../../../backend/Hmi.Runtime/InMemoryTagStore.cs)为连续有效的数值保留同一个可选整数 `continuityId`。失效、移除或更换采集来源后分配新标识。只对同一个信号、同一次连接比较标识是否相等。断点由每个订阅者独立识别。旧消息没有该字段时仍接受，已收到的无效值、移除和断线仍须断开曲线。不把标识存进点表、历史或导出文件。
+
+例如服务读到 25、有问题的值、30，浏览器可能只收到 25 和 30。只要标识不同，[实时小图](../../../frontend/src/widgets/trend-sparkline/index.tsx)在显示 30 的第一帧就不能继续显示旧线。30 后的连续有效读数可以连线。不能通过缩短推送周期或猜测时间差判断失效。用 [前端连续性测试](../../../frontend/src/widgets/trend-sparkline/continuity.test.tsx) 和后端 `SnapshotsRetainMissedBreakForBothSubscribers` 验证。浏览器实测要检查 SVG 折线，不能只看历史弹窗。
+
+**历史示例。** 采样周期为 5 秒时，期间持续 1 秒的断线也要保留。正常读数 90 ℃、断线、恢复后 78 ℃ 应得到 `90 → null → 78`。不能用零代替空值，也不能把断点两侧的值直接连线。压缩查询遵守点数上限。预算不足时允许省去部分有效样本，保留剩余样本之间的断点。
+
+**复测。** 运行 [ModbusPollingTests](../../../backend/tests/Hmi.Core.Tests/ModbusPollingTests.cs)、[ModbusAcquisitionApiTests](../../../backend/tests/Hmi.Core.Tests/ModbusAcquisitionApiTests.cs) 和 [ModbusHistoryTests](../../../backend/tests/Hmi.Core.Tests/ModbusHistoryTests.cs)。按[本机试验说明](../../../docs/modbus-loopback.md)在独立副本中验证两台设备、断开、超时、恢复、停用和服务停止。核对请求记录，设备写入次数须为零。本机模拟设备结果不能用于确认现场地址或 TF6250 配置。
+
 ## 4. 校验与失败处理
 
 | 情形 | 处理 |
@@ -33,6 +66,7 @@
 | 未登录、权限不足或生产模式下修改配置 | 分别返回 401 或 403。切换账号时丢弃旧会话的工作内容。 |
 | 引用查询缺少 `tagId`、传入空白或传入多个同名参数 | 查询参数接口返回 HTTP 400 和 `INVALID_TAG_REFS_QUERY`。两个引用接口遵守相同的项目读取权限。 |
 | 工作表有错误单元格 | HTTP 400，`INVALID_TAG_CELL` 携带 `message`、`sheets`、`sheetIndex`，不返回可用数据行。由 `HmiApiError.detail` 保留整份错误，允许切换到其他工作表。 |
+| TwinCAT 文件格式、变量或导出参数无效 | HTTP 400，分别为 `INVALID_TWINCAT_FILE`、`INVALID_TWINCAT_VARIABLE`、`INVALID_TWINCAT_EXPORT`。某一变量表的错误保留表名清单及当前序号，禁止跳过错误行悄悄应用。 |
 | 文件或工作表超限 | HTTP 413，`TAG_IMPORT_LIMIT`。文件上限 10 MiB，XLSX 展开上限 64 MiB。工作簿最多 256 张表。单页含表头最多 10,000 行、128 列、500,000 个非空单元格。单格最多 8,192 个字符。拒绝整个超限输入。 |
 | 不支持的文件类型或上传格式 | HTTP 415。表单参数、编码、工作表编号或内容错误通常返回 400。 |
 | 删除在用信号、破坏控件类型或读写权限 | [候选校验](../../../backend/Hmi.Core/TagCandidateValidation.cs)分别报告 `HMI006`、`HMI007`、`HMI008`。正式保存若不通过，返回 HTTP 400 和 `INVALID_TAGS`。 |
@@ -51,6 +85,8 @@
 
 运行 `pnpm --dir frontend exec vitest run src/tags`。浏览器用隔离的模拟工程验证导出回读、导入取消、保存期间再导入、快速切换信号、界面撤权及保存后重新打开。使用临时数据库和独立配置，不修改工程原件。
 
+TwinCAT 互通还要运行后端名称含 `TwinCat` 的测试。从正式界面分别导入[原生 XML](../../../backend/tests/Hmi.Core.Tests/Fixtures/TwinCAT-BCDEMO.xml)和 [TcGVL](../../../backend/tests/Hmi.Core.Tests/Fixtures/BCDEMO.TcGVL)。将实际下载件交给独立的空白 XAE 工程导入并重导，核对表名、变量名、类型、初始值和注释。此试验不激活配置，也不能代替通信实测。
+
 ## 7. 容易误改数据的做法
 
 | 容易出错的做法 | 正确做法 |
@@ -58,6 +94,7 @@
 | 统一去掉编号前的单引号 | 仅按第 3 节的版本化保护列解码，其余保留原文。 |
 | 直接把点号当作网址中的一段，或用去掉首尾空格后的编号查找 | 点号和双点号走查询参数。已有和导入的编号保留原文。手动新建时明确提示用户处理首尾空格。 |
 | 只保存筛选出的行，或把实时读数一起写回 | 保存完整的设备和信号配置。实时值只用于显示。 |
+| 按本次被修改的行数决定是否查地址冲突 | 预览报告与本次文件中任一信号相关的冲突。无变化的行也要参加检查。宽度未知的信号保留已知起点，预留跨度不明时提示可能重叠，不能擅自推断尾地址。 |
 | 读取旧信号时切走，切回后仍依赖旧的“读取中”标记 | 只复用已取得的引用，丢弃失效请求的结果。 |
 | 把已保存画面和草稿的引用条数直接相加 | 详情和删除提示共用 `mergeTagReferences`。同一位置在两份画面中只算一次。仅在其中一份画面中使用的信号仍受删除保护。 |
 | 保存成功的迟到响应替换当前所有修改 | 保存前冻结确认的内容。校验和保存期间禁止导入。成功后只替换本次确认的草稿。 |

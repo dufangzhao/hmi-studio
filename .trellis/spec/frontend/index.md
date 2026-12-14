@@ -26,6 +26,10 @@
 
 ## Pre-Development Checklist & Hard Rules
 
+**Local HMI connectivity.** Use the socket and fresh data frames to confirm service availability. The browser's [online flag](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine) can be false while a local HMI is reachable. On an offline event invalidate the previous values, then keep bounded reconnect attempts active. An online hint may expedite the next attempt. Avoid a duplicate connection when the scheduled retry fires. The [realtime store tests](../../../frontend/src/services/realtimeStore.test.ts) exercise both paths.
+
+**Device status and trends.** Display the [device snapshot](../shared/tag-catalog.md#设备读取与数据质量) separately from the browser connection. [useDeviceStatus](../../../frontend/src/tags/useDeviceStatus.ts) refreshes the visible device page two seconds after each response. Discard old data on timeout, disconnect, session change or a different catalog version. Label unsaved parameters as drafts. In [TrendDialog](../../../frontend/src/panels/TrendDialog.tsx), exclude invalid samples from axis bounds, leave a gap at each invalid sample and show a dot for an isolated valid sample. Verify a short recovery between two outages with the [trend tests](../../../frontend/src/panels/TrendDialog.test.ts) and an actual rendered chart.
+
 1. **AntV X6 v3 only**: Import `Graph`, `History`, `Keyboard`, `Selection`, `Snapline`, `Transform` directly from `@antv/x6`. **Never install deprecated v2 `@antv/x6-plugin-*` packages.**
 2. **pnpm 11 builds & offline compliance**: `frontend/pnpm-workspace.yaml` explicitly allows only `esbuild` under `allowBuilds`. Zero external CDN fonts/icons/scripts; production builds keep `sourcemap: false`.
 3. **Zero hardcoded color literals**: All widgets, faceplates, editor chrome, and app views must consume `var(--hmi-*)` semantic tokens defined in `src/core/themes.ts`. Telemetry values must use `font-variant-numeric: tabular-nums`.

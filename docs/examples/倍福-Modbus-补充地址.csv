@@ -1,0 +1,5 @@
+﻿信号编号,Modbus 区域,Modbus 偏移,寄存器原始类型,字节序,比例,偏置
+BCDEMO.Run,Digital inputs,16#8000,,,,
+BCDEMO.Temp,Input registers,0x8000,REAL,ABCD,1,0
+BCDEMO.Speed,Input registers,32770,UINT,ABCD,1,0
+BCDEMO.Count,Input registers,16#8003,UDINT,ABCD,1,0
