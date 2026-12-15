@@ -57,11 +57,11 @@ public static partial class ProjectValidator
 
     public static IReadOnlyList<Diagnostic> ValidateTags(ProjectSnapshot project, ProjectFile<TagCatalog> candidate)
     {
-        var results = ValidateTagCatalog(candidate);
-        var ids = candidate.Data.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
+        var tags = TagsById(candidate);
+        var results = ValidateTagCatalog(candidate, tags);
         foreach (var id in project.Tags.Data.Tags.Select(tag => tag.Id).Distinct(StringComparer.Ordinal))
         {
-            if (ids.Contains(id)) continue;
+            if (tags.ContainsKey(id)) continue;
             foreach (var reference in TagRefFinder.Find(project, id).NodeRefs)
                 results.Add(Diagnostic.Error("HMI006", candidate.File, "/tags",
                     $"Tag '{id}' is still used by {reference.ScreenId}/{reference.NodeId}/{reference.SlotKey}."));
@@ -69,7 +69,11 @@ public static partial class ProjectValidator
         return results;
     }
 
-    private static List<Diagnostic> ValidateTagCatalog(ProjectFile<TagCatalog> candidate)
+    private static Dictionary<string, TagDefinition> TagsById(ProjectFile<TagCatalog> file) =>
+        file.Data.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
+
+    private static List<Diagnostic> ValidateTagCatalog(ProjectFile<TagCatalog> candidate,
+        IReadOnlyDictionary<string, TagDefinition> tags)
     {
         var results = new List<Diagnostic>();
         var catalog = candidate.Data;
@@ -78,6 +82,20 @@ public static partial class ProjectValidator
             Add("HMI002", "/schemaVersion", $"Expected schemaVersion '{HmiJson.SchemaVersion}'.");
         CheckDuplicates(results, catalog.Devices, item => item.Id, file, "/devices");
         CheckDuplicates(results, catalog.Tags, item => item.Id, file, "/tags");
+        for (var index = 0; index < catalog.Devices.Count; index++)
+        {
+            var device = catalog.Devices[index];
+            if (device.Modbus?.Heartbeat is not { } heartbeat) continue;
+            var path = $"/devices/{index}/modbus/heartbeat/tagId";
+            if (IsBlankTagId(heartbeat.TagId))
+                Add("HMI006", path, $"设备「{device.Id}」引用的心跳信号编号不能为空。");
+            else if (!tags.TryGetValue(heartbeat.TagId, out var tag))
+                Add("HMI006", path, $"设备「{device.Id}」引用的心跳信号「{heartbeat.TagId}」不存在。");
+            else if (tag.DeviceId != device.Id)
+                Add("HMI011", path, $"心跳信号「{tag.Id}」必须属于设备「{device.Id}」。");
+            else if (tag.Access is not ("ro" or "rw"))
+                Add("HMI008", path, $"设备「{device.Id}」需要读取心跳信号「{tag.Id}」，请保留读权限。");
+        }
         var devices = catalog.Devices.Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
         var s7Addresses = new Dictionary<(string Device, string Address), string>();
         for (var index = 0; index < catalog.Tags.Count; index++)
@@ -119,6 +137,9 @@ public static partial class ProjectValidator
         void Add(string code, string path, string message) => results.Add(Diagnostic.Error(code, file, path, message));
         static bool InvalidNonnegative(double? value) => value is { } number && (!double.IsFinite(number) || number < 0);
     }
+
+    /// <summary>与前端保持一致的空白编号判断：仅由空白字符组成（含 `\u0085` 与 `\uFEFF`）时返回 `true`。</summary>
+    public static bool IsBlankTagId(string value) => value.All(ch => char.IsWhiteSpace(ch) || ch == '\uFEFF');
 
     private static void CheckDuplicates<T>(List<Diagnostic> results, IReadOnlyList<T> list, Func<T, string> id,
         string file, string path)

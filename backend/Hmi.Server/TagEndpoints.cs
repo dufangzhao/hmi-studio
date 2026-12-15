@@ -93,10 +93,11 @@ internal static class TagEndpoints
         if (!request.HasJsonContentType())
             return Error(400, "INVALID_TWINCAT_EXPORT", "请提交 JSON 格式的变量表。");
         const int maximum = TagSheetParser.MaxFileBytes;
-        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-            limit.MaxRequestBodySize = maximum;
+        const string limitMessage = "变量表请求不能超过 10 MiB。";
+        // Limit JSON bytes here. Kestrel needs its transport limit to drain a rejected upload
+        // without closing the connection before the client receives the error.
         if (request.ContentLength > maximum)
-            return Error(400, "INVALID_TWINCAT_EXPORT", "变量表请求不能超过 10 MiB。");
+            return Error(400, "INVALID_TWINCAT_EXPORT", limitMessage);
 
         var ct = request.HttpContext.RequestAborted;
         try
@@ -111,11 +112,11 @@ internal static class TagEndpoints
         }
         catch (TagSheetException error)
         {
-            return Error(400, "INVALID_TWINCAT_EXPORT", error.Message);
+            return Error(400, "INVALID_TWINCAT_EXPORT", error.Status == 413 ? limitMessage : error.Message);
         }
         catch (BadHttpRequestException error) when (error.StatusCode == 413)
         {
-            return Error(400, "INVALID_TWINCAT_EXPORT", "变量表请求不能超过 10 MiB。");
+            return Error(400, "INVALID_TWINCAT_EXPORT", limitMessage);
         }
         catch (Exception error) when (error is JsonException or IOException)
         {

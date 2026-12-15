@@ -190,7 +190,7 @@ internal sealed class ProjectSession
     private async Task ReconfigureSourcesAsync(TagCatalog? previousTags)
     {
         var previousPlan = _modbus;
-        _modbus = new(_project, _modbusTargets);
+        _modbus = new(_project, _modbusTargets, previousPlan);
         _activePolling?.Cancel();
         _modbusChanges.Writer.TryWrite(_modbus);
         if (previousPlan.Mode != _modbus.Mode)

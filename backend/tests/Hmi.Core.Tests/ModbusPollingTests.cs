@@ -129,6 +129,116 @@ public sealed class ModbusPollingTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task FrozenFromFirstReadSuppressesWholeCyclesOnlyWithHeartbeat(bool watch, bool rewindUtc)
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var peer = new ModbusLoopbackPeer();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<ModbusPollEvent>();
+        var device = Device(peer, watch ? new("pulse", 600) : null);
+        var run = new ModbusPoller(clock).RunAsync(device, (update, _) => Task.FromResult(events.Writer.TryWrite(update)), stop.Token);
+        try
+        {
+            using var socket = await peer.AcceptAsync(ct);
+            var stream = socket.GetStream();
+            await Timer(2); // Connect deadline.
+            await Cycle(1); // Baseline at 0 ms.
+            await Cycle(1);
+            if (rewindUtc) clock.AdjustUtc(TimeSpan.FromSeconds(-60));
+            await Cycle(1);
+            await Cycle(1, stale: watch); // Exactly 600 ms.
+            await Cycle(1, stale: watch);
+            if (!watch) return;
+            await Cycle(2); // Recovery at 1000 ms.
+            await Cycle(2);
+            await Cycle(2);
+            await Cycle(null); // Device exception at the deadline. Publish the other block.
+            await Cycle(2); // A new baseline even though the value is unchanged.
+
+            await Next<ModbusPollEvent.Attempt>();
+            await ReplySpeed();
+            await ReceiveAsync(stream, ct);
+            (await Timer(2)).Fire(); // Lose the second block after a successful first read.
+            Assert.Equal("HMI_MODBUS_TIMEOUT", (await Next<ModbusPollEvent.Disconnected>()).Code);
+            (await Timer(1)).Fire();
+            using var reconnected = await peer.AcceptAsync(ct);
+            stream = reconnected.GetStream();
+            await Timer(2);
+            await Cycle(2, retry: true);
+
+            async Task ReplySpeed()
+            {
+                var first = await ReceiveAsync(stream, ct);
+                await Timer(2);
+                await stream.WriteAsync(first.Reply(0, 90), ct);
+            }
+
+            async Task Cycle(byte? pulse, bool stale = false, bool retry = false)
+            {
+                Assert.Equal(retry, (await Next<ModbusPollEvent.Attempt>()).Retry);
+                await ReplySpeed();
+                if (watch)
+                {
+                    var last = await ReceiveAsync(stream, ct);
+                    await Timer(2);
+                    Assert.False(events.Reader.TryPeek(out _));
+                    await stream.WriteAsync(pulse is byte value ? last.Reply(0, value) : last.Exception(4), ct);
+                }
+                if (stale)
+                {
+                    var frozen = await Next<ModbusPollEvent.Stale>();
+                    Assert.Equal(clock.GetUtcNow().ToUnixTimeMilliseconds(), frozen.AtMs);
+                    Assert.Equal("pulse", frozen.TagId);
+                    Assert.Equal(600, frozen.TimeoutMs);
+                    Assert.True(frozen.Heartbeat.LatchedStale);
+                    Assert.Equal(1, frozen.Heartbeat.BaselineValue.GetInt32());
+                }
+                else
+                {
+                    var first = await Next<ModbusPollEvent.Block>();
+                    Assert.True(first.HasGood);
+                    if (watch)
+                    {
+                        var heartbeat = await Next<ModbusPollEvent.Block>();
+                        Assert.Equal(pulse.HasValue ? "good" : "bad", Assert.Single(heartbeat.Values).Quality);
+                        if (!pulse.HasValue) Assert.Equal("HMI_MODBUS_EXCEPTION", Assert.Single(heartbeat.Issues).Code);
+                    }
+                    var completed = await Next<ModbusPollEvent.Completed>();
+                    Assert.True(completed.HasGood);
+                    Assert.Equal(completed.Heartbeat, first.Heartbeat);
+                    if (!watch || pulse is null) Assert.Null(completed.Heartbeat);
+                    else
+                    {
+                        Assert.False(completed.Heartbeat!.LatchedStale);
+                        Assert.Equal((int)pulse, completed.Heartbeat.BaselineValue.GetInt32());
+                    }
+                }
+                (await Timer(0.2)).Fire();
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { await run.WaitAsync(ct); }
+            catch (OperationCanceledException) when (run.IsCanceled) { }
+        }
+
+        async Task<T> Next<T>() where T : ModbusPollEvent => Assert.IsType<T>(await events.Reader.ReadAsync(ct));
+
+        async Task<ControlledTime.Timer> Timer(double seconds)
+        {
+            var timer = await clock.Timers.Reader.ReadAsync(ct);
+            Assert.Equal(TimeSpan.FromSeconds(seconds), timer.Delay);
+            return timer;
+        }
+    }
+
     internal static CancellationTokenSource TestDeadline()
     {
         var source = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -136,21 +246,29 @@ public sealed class ModbusPollingTests
         return source;
     }
 
-    private static ModbusPollingDevice Device(ModbusLoopbackPeer peer)
+    private static ModbusPollingDevice Device(ModbusLoopbackPeer peer, ModbusHeartbeat? heartbeat = null)
     {
-        DeviceDefinition device = new("bench", "modbus-tcp", true, Modbus: new(1, "127.0.0.1", peer.Endpoint.Port));
+        DeviceDefinition device = new("bench", "modbus-tcp", true, Modbus: new(1, "127.0.0.1", peer.Endpoint.Port, Heartbeat: heartbeat));
         TagDefinition tag = new("speed", "Speed", "uint16", "ro", "bench", Address: new(Modbus: new("inputRegister", 32770)));
+        var tags = new List<TagDefinition> { tag };
+        if (heartbeat is not null)
+            tags.Add(tag with { Id = heartbeat.TagId, Address = new(Modbus: new("inputRegister", 32773)) });
         var catalog = ProjectLoader.Parse<TagCatalog>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-            new TagCatalog(HmiJson.SchemaVersion, [device], [tag]), HmiJson.Options), "tags.json");
+            new TagCatalog(HmiJson.SchemaVersion, [device], tags), HmiJson.Options), "tags.json");
         var blocks = ModbusReadPlan.Build(catalog).Blocks;
-        return new(device.Id, peer.Endpoint, (byte)device.Modbus!.UnitId, TimeSpan.FromMilliseconds(200), blocks, [tag.Id]);
+        return new(device.Id, peer.Endpoint, (byte)device.Modbus!.UnitId, TimeSpan.FromMilliseconds(200),
+            blocks, tags.Select(item => item.Id).ToArray(), heartbeat);
     }
 
     private sealed class ControlledTime : TimeProvider
     {
         private long _ticks;
+        private long _utcOffset;
         public Channel<Timer> Timers { get; } = Channel.CreateUnbounded<Timer>();
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(Interlocked.Read(ref _ticks));
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp() + Interlocked.Read(ref _utcOffset));
+        public void AdjustUtc(TimeSpan delta) => Interlocked.Add(ref _utcOffset, delta.Ticks);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {

@@ -127,6 +127,31 @@ public sealed class TwinCatTagApiTests
         Assert.Equal("INVALID_TWINCAT_EXPORT", (await ReadJson(oversized)).GetProperty("code").GetString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExportEnforcesTheJsonByteLimitWithAndWithoutContentLength(bool chunked)
+    {
+        using var fixture = new SampleProject();
+        await using var app = await StartIsolated(fixture);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        if (chunked) client.DefaultRequestHeaders.TransferEncodingChunked = true;
+
+        // Trailing JSON whitespace changes the byte count without changing the exported variables.
+        var padding = TagSheetParser.MaxFileBytes - Encoding.UTF8.GetByteCount(ExchangeRequest);
+        var atLimit = ExchangeRequest.PadRight(ExchangeRequest.Length + padding);
+        using var download = await Export(client, atLimit);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("application/xml", download.Content.Headers.ContentType?.MediaType);
+
+        using var oversized = await Export(client, atLimit + " ");
+        Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
+        var error = await ReadJson(oversized);
+        Assert.Equal("INVALID_TWINCAT_EXPORT", error.GetProperty("code").GetString());
+        Assert.Equal("变量表请求不能超过 10 MiB。", error.GetProperty("message").GetString());
+    }
+
     [Fact]
     public async Task BothEndpointsRequireTheCurrentEngineerOrAdminSessionInDevelopment()
     {

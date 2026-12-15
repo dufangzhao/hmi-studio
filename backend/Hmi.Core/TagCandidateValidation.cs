@@ -9,9 +9,9 @@ public static partial class ProjectValidator
         ProjectFile<ScreenDefinition>? draft = null, bool includeAddressAdvice = false, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var results = ValidateTagCatalog(candidate);
         var previous = TagsById(disk.Tags);
         var next = TagsById(candidate);
+        var results = ValidateTagCatalog(candidate, next);
         CheckCandidateAddresses(candidate, previous, results, includeAddressAdvice, ct);
         if (includeAddressAdvice) AddModbusAdvice(disk.Tags, candidate, results, ct);
         var widgets = disk.Widgets.Data.Widgets.DistinctBy(widget => widget.Id)
@@ -63,9 +63,6 @@ public static partial class ProjectValidator
             }
         }
         return new(results);
-
-        static Dictionary<string, TagDefinition> TagsById(ProjectFile<TagCatalog> file) =>
-            file.Data.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
     }
 
     // Check the numeric parts of absolute addresses only when their notation identifies the parts.

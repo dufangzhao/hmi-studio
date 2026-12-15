@@ -24,6 +24,258 @@ public sealed class ModbusAcquisitionApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Theory]
+    [InlineData("missing")]
+    [InlineData("overlap")]
+    [InlineData("write-only")]
+    [InlineData("invalid")]
+    public void UnreadableHeartbeatStopsPollingEvenWithOtherReadableBlocks(string problem)
+    {
+        using var fixture = new SampleProject();
+        using var peer = new ModbusLoopbackPeer();
+        var device = Device(peer);
+        var pulse = Point("pulse", "uint16", "inputRegister", 2);
+        Configure(fixture, [device with { Modbus = device.Modbus! with { Heartbeat = new("pulse", 500) } }],
+            Point("speed", "uint16", "inputRegister", 0), pulse);
+        fixture.Edit("tags.json", json =>
+        {
+            var tags = json["tags"]!.AsArray();
+            var item = tags[^1]!;
+            switch (problem)
+            {
+                case "missing": item.AsObject().Remove("address"); break;
+                case "overlap": tags.Add(JsonSerializer.SerializeToNode(pulse with { Id = "other" }, HmiJson.Options)); break;
+                case "write-only": item["access"] = "wo"; break;
+                case "invalid": item["address"]!["modbus"]!["area"] = "coil"; break;
+            }
+        });
+        var snapshot = fixture.Snapshot();
+        Assert.Contains(ModbusReadPlan.Build(snapshot.Tags).Blocks, block => block.TagIds.Contains("speed"));
+        var plan = new ModbusPollingPlan(snapshot, new(peer.Target));
+        Assert.Empty(plan.Devices);
+        var status = plan.Snapshot().Devices.Single(item => item.DeviceId == Bench);
+        Assert.Equal("unconfigured", status.State);
+        Assert.Contains(status.Issues, issue => issue is { Code: "HMI_MODBUS_HEARTBEAT_UNREADABLE", TagId: "pulse" });
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("\t\u3000")]
+    [InlineData("\u0085")]
+    [InlineData("\uFEFF")]
+    public async Task BlankHeartbeatTagIdRemainsUnconfiguredAndNeverPollsEvenOnDevStartup(string blankId)
+    {
+        using var fixture = new SampleProject();
+        using var peer = new ModbusLoopbackPeer();
+        var device = Device(peer);
+        Configure(fixture, [device with { Modbus = device.Modbus! with { Heartbeat = new("pulse", 500) } }],
+            Point("speed", "uint16", "inputRegister", 0), Point("pulse", "uint16", "inputRegister", 2));
+        fixture.Edit("tags.json", json =>
+        {
+            json["devices"]!.AsArray()[^1]!["modbus"]!["heartbeat"]!["tagId"] = blankId;
+            json["tags"]!.AsArray()[^1]!["id"] = blankId;
+        });
+        Assert.False(fixture.Load().Report.Valid);
+        var plan = new ModbusPollingPlan(fixture.Snapshot(), new(peer.Target));
+        Assert.Empty(plan.Devices);
+        var planStatus = plan.Snapshot().Devices.Single(item => item.DeviceId == Bench);
+        Assert.Equal("unconfigured", planStatus.State);
+        Assert.Contains(planStatus.Issues, issue => issue.Code == "HMI_MODBUS_HEARTBEAT_UNREADABLE");
+
+        await using var app = await StartIsolated(fixture, peer.Target);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        var status = (await GetDevices(client, Ct)).Devices.Single(item => item.DeviceId == Bench);
+        Assert.Equal("unconfigured", status.State);
+        Assert.Contains(status.Issues, issue => issue.Code == "HMI_MODBUS_HEARTBEAT_UNREADABLE");
+        var values = (await GetJson(client, "/api/tags", Ct)).GetProperty("values");
+        AssertBad(values, "speed");
+        AssertBad(values, blankId);
+        Assert.False(peer.HasPendingConnection);
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("address")]
+    [InlineData("type")]
+    [InlineData("unit")]
+    public void ChangingHeartbeatSettingsOrAddressBreaksContinuityForTheWholeDevice(string change)
+    {
+        using var fixture = new SampleProject();
+        using var peer = new ModbusLoopbackPeer();
+        var device = Device(peer);
+        Configure(fixture, [device with { Modbus = device.Modbus! with { Heartbeat = new("pulse", 500) } }],
+            Point("speed", "uint16", "inputRegister", 0), Point("pulse", "uint16", "inputRegister", 2));
+        ModbusPollingPlan Plan(ModbusPollingPlan? previous = null) => new(fixture.Snapshot(), new(peer.Target), previous);
+        var original = Plan();
+        using (var document = JsonDocument.Parse("42"))
+            original.Apply(Assert.Single(original.Devices), new ModbusPollEvent.Stale(500, "pulse", 500, new(true, document.RootElement)));
+        var unchanged = Plan(original);
+        Assert.Equal(2, unchanged.ContinuingTags(original).Count());
+        Assert.Equal(42, Assert.Single(unchanged.Devices).InitialHeartbeat!.BaselineValue.GetInt32());
+        Assert.Equal("stale", unchanged.Snapshot().Devices.Single(item => item.DeviceId == Bench).State);
+
+        fixture.Edit("tags.json", json =>
+        {
+            var modbus = DeviceJson(json)["modbus"]!;
+            var pulse = json["tags"]!.AsArray()[^1]!;
+            switch (change)
+            {
+                case "timeout": modbus["heartbeat"]!["timeoutMs"] = 1000; break;
+                case "address": pulse["address"]!["modbus"]!["offset"] = 3; break;
+                case "type": pulse["dataType"] = "int16"; break;
+                case "unit": modbus["unitId"] = 8; break;
+            }
+        });
+        var changed = Plan(original);
+        Assert.Empty(changed.ContinuingTags(original));
+        Assert.Null(Assert.Single(changed.Devices).InitialHeartbeat);
+        Assert.Equal("connecting", changed.Snapshot().Devices.Single(item => item.DeviceId == Bench).State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReloadDuringRecoveryKeepsTheVerifiedHeartbeatEvenBeforeCompleted(bool completed)
+    {
+        using var fixture = new SampleProject();
+        using var peer = new ModbusLoopbackPeer();
+        var device = Device(peer);
+        Configure(fixture, [device with { Modbus = device.Modbus! with { Heartbeat = new("pulse", 500) } }],
+            Point(Temperature, "float64", "inputRegister", 0, raw: "uint16"), Point("pulse", "uint16", "inputRegister", 2));
+        var plan = new ModbusPollingPlan(fixture.Snapshot(), new(peer.Target));
+        var source = Assert.Single(plan.Devices);
+        plan.Apply(source, new ModbusPollEvent.Stale(500, "pulse", 500, new(true, ToJson(1))));
+        var recovered = new ModbusHeartbeatState(false, ToJson(2)) { LastChangedTimestamp = 123 };
+        plan.Apply(source, new ModbusPollEvent.Block(800, source.Blocks[0],
+            [new(Temperature, ToJson(78), "good", 800)], [], true, recovered));
+        if (completed)
+        {
+            plan.Apply(source, new ModbusPollEvent.Block(800, source.Blocks[1],
+                [new("pulse", ToJson(2), "good", 800)], [], true));
+            plan.Apply(source, new ModbusPollEvent.Completed(800, true, recovered));
+        }
+
+        var next = new ModbusPollingPlan(fixture.Snapshot(), new(peer.Target), plan);
+        Assert.Equal(recovered, Assert.Single(next.Devices).InitialHeartbeat);
+        Assert.Equal("connecting", next.Snapshot().Devices.Single(item => item.DeviceId == Bench).State);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("exception")]
+    [InlineData("reconnect")]
+    [InlineData("reload")]
+    public async Task FrozenHeartbeatInvalidatesAllValuesBeforeAlarmOrHistoryCanSeeTheEarlierBlock(string? interruption)
+    {
+        using var fixture = new SampleProject();
+        using var peer = new ModbusLoopbackPeer();
+        var device = Device(peer, interval: 600);
+        Configure(fixture, [device with { Modbus = device.Modbus! with { Heartbeat = new("pulse", 500) } }],
+            Point(Temperature, "float64", "inputRegister", 0, raw: "uint16") with
+            { Alarm = new(true, H: 80), History = new(true, "cov") },
+            Point("pulse", "uint16", "inputRegister", 2));
+        await using var app = await StartIsolated(fixture, peer.Target);
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var socket = await peer.AcceptAsync(ct);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        await Reply(socket, [0, 90], ct);
+        await Reply(socket, [0, 1], ct);
+        await WaitState(client, Bench, "connected", ct);
+        await Reply(socket, [0, 90], ct);
+        await Reply(socket, [0, 2], ct);
+        await WaitValue(client, "pulse", 2, ct);
+        Assert.Equal("active_unack", await AlarmState("active"));
+        await Reply(socket, [0, 78], ct); // Would clear the alarm if published before checking the pulse.
+        var last = await ReceiveAsync(socket.GetStream(), ct);
+        Assert.Equal(2, last.Offset);
+        var before = await Values();
+        Assert.Equal(90, Good(before, Temperature).GetDouble());
+        var segment = before.GetProperty(Temperature).GetProperty("continuityId").GetInt64();
+        var online = await WaitState(client, Bench, "connected", ct);
+        await socket.GetStream().WriteAsync(last.Reply(0, 2), ct);
+
+        var stale = await WaitState(client, Bench, "stale", ct);
+        Assert.Equal(1, stale.FailureCount);
+        Assert.Equal(online.LastSuccessMs, stale.LastSuccessMs);
+        Assert.Contains("PLC", stale.Message);
+        Assert.Equal(new ModbusStatusIssue("HMI_MODBUS_PLC_STALE", stale.Message, "pulse"), Assert.Single(stale.Issues));
+        var failed = await Values();
+        AssertBad(failed, Temperature);
+        AssertBad(failed, "pulse");
+        Assert.False(failed.GetProperty(Temperature).TryGetProperty("continuityId", out _));
+        Assert.Equal("active_unack", await AlarmState("active"));
+
+        if (interruption == "reconnect")
+        {
+            socket.Client.Shutdown(SocketShutdown.Send);
+            await WaitState(client, Bench, "disconnected", ct);
+        }
+        else if (interruption == "reload")
+        {
+            var candidate = JsonNode.Parse(fixture.Snapshot().Tags.Bytes)!.AsObject();
+            candidate["tags"]!.AsArray().Single(tag => tag!["id"]!.GetValue<string>() == Status)!["name"] = "Renamed switch";
+            using var put = new HttpRequestMessage(HttpMethod.Put, "/api/tags") { Content = JsonContent.Create(candidate) };
+            put.Headers.TryAddWithoutValidation("If-Match", $"\"{(await GetDevices(client, ct)).TagsEtag}\"");
+            using var saved = await client.SendAsync(put, ct);
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
+
+        using var replacement = interruption is "reconnect" or "reload" ? await peer.AcceptAsync(ct) : null;
+        var current = replacement ?? socket;
+        if (interruption == "reload") await AssertStillStale();
+        if (interruption == "exception")
+        {
+            await Reply(current, [0, 78], ct);
+            var pulse = await ReceiveAsync(current.GetStream(), ct);
+            Assert.Equal(2, pulse.Offset);
+            await current.GetStream().WriteAsync(pulse.Exception(0x04), ct);
+        }
+        if (interruption is not null)
+        {
+            // The next request proves the previous cycle has been applied, even if its status did not change.
+            await Reply(current, [0, 78], ct);
+            if (interruption == "exception") await AssertStillStale();
+            await Reply(current, [0, 2], ct);
+        }
+        await Reply(current, [0, 78], ct);
+        if (interruption is not null) await AssertStillStale();
+        await Reply(current, [0, 3], ct);
+        var restored = await WaitState(client, Bench, "connected", ct);
+        Assert.Empty(restored.Issues);
+        Assert.Equal(0, restored.FailureCount);
+        var after = await Values();
+        Assert.Equal(78, Good(after, Temperature).GetDouble());
+        Assert.Equal(3, Good(after, "pulse").GetInt32());
+        Assert.NotEqual(segment, after.GetProperty(Temperature).GetProperty("continuityId").GetInt64());
+        Assert.Equal("returned_unack", await AlarmState("history"));
+        var points = (await GetJson(client, "/api/history?tagId=temperature&maxPoints=10", ct))
+            .GetProperty("points").Deserialize<HistoryPoint[]>(HmiJson.Options)!;
+        var history = points.SkipWhile(point => point.Quality != "good").ToArray();
+        Assert.Equal(new[] { "good", "bad", "good" }, history.Select(point => point.Quality));
+        Assert.Equal(90, history[0].Value.GetDouble());
+        Assert.Equal(JsonValueKind.Null, history[1].Value.ValueKind);
+        Assert.Equal(78, history[2].Value.GetDouble());
+
+        async Task AssertStillStale()
+        {
+            var status = (await GetDevices(client, ct)).Devices.Single(item => item.DeviceId == Bench);
+            Assert.Equal("stale", status.State);
+            Assert.Equal(new ModbusStatusIssue("HMI_MODBUS_PLC_STALE", status.Message, "pulse"), Assert.Single(status.Issues));
+            var values = await Values();
+            AssertBad(values, Temperature);
+            AssertBad(values, "pulse");
+            Assert.Equal("active_unack", await AlarmState("active"));
+        }
+
+        async Task<JsonElement> Values() => (await GetJson(client, "/api/tags", ct)).GetProperty("values");
+        async Task<string?> AlarmState(string scope) => Assert.Single((await GetJson(client, $"/api/alarms?scope={scope}", ct))
+            .GetProperty("alarms").EnumerateArray(), item => item.GetProperty("tagId").GetString() == Temperature)
+            .GetProperty("state").GetString();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SnapshotsRetainMissedBreakForBothSubscribers(bool swapAddresses)

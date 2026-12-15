@@ -1,14 +1,22 @@
 using System.Net.Sockets;
+using System.Text.Json;
 using Hmi.Core;
 
 namespace Hmi.Runtime.Modbus;
+
+internal sealed record ModbusHeartbeatState(bool LatchedStale, JsonElement BaselineValue)
+{
+    public JsonElement BaselineValue { get; } = BaselineValue.Clone();
+    public long? LastChangedTimestamp { get; init; }
+}
 
 internal abstract record ModbusPollEvent(long AtMs)
 {
     internal sealed record Attempt(long AtMs, bool Retry) : ModbusPollEvent(AtMs);
     internal sealed record Block(long AtMs, ModbusReadBlock Source, IReadOnlyList<TagRuntimeValue> Values,
-        IReadOnlyList<ModbusStatusIssue> Issues, bool HasGood) : ModbusPollEvent(AtMs);
-    internal sealed record Completed(long AtMs, bool HasGood) : ModbusPollEvent(AtMs);
+        IReadOnlyList<ModbusStatusIssue> Issues, bool HasGood, ModbusHeartbeatState? Heartbeat = null) : ModbusPollEvent(AtMs);
+    internal sealed record Completed(long AtMs, bool HasGood, ModbusHeartbeatState? Heartbeat) : ModbusPollEvent(AtMs);
+    internal sealed record Stale(long AtMs, string TagId, int TimeoutMs, ModbusHeartbeatState Heartbeat) : ModbusPollEvent(AtMs);
     internal sealed record Disconnected(long AtMs, string Code, string Message) : ModbusPollEvent(AtMs);
 }
 
@@ -21,11 +29,14 @@ internal sealed class ModbusPoller(TimeProvider clock)
     {
         ModbusTcpConnection? connection = null;
         var retrySeconds = 0;
+        var pending = device.Heartbeat is null ? null : new List<ModbusPollEvent.Block>(device.Blocks.Count);
+        var state = device.InitialHeartbeat;
         try
         {
             while (await publish(new ModbusPollEvent.Attempt(Now(), retrySeconds > 0), ct))
             {
                 var hasGood = false;
+                pending?.Clear();
                 ModbusPollEvent outcome;
                 try
                 {
@@ -35,9 +46,28 @@ internal sealed class ModbusPoller(TimeProvider clock)
                         var reply = await WithDeadline(token => connection.ReadAsync(block, device.UnitId, token), ct);
                         var result = Interpret(block, reply);
                         hasGood |= result.HasGood;
-                        if (!await publish(result, ct)) return;
+                        if (pending is not null) pending.Add(result);
+                        else if (!await publish(result, ct)) return;
                     }
-                    outcome = new ModbusPollEvent.Completed(Now(), hasGood);
+
+                    // A heartbeat in the last block governs even the first block of this cycle.
+                    var cycleAtMs = Now();
+                    if (device.Heartbeat is { } config) state = CheckHeartbeat(config, pending!);
+                    if (device.Heartbeat is { } heartbeat && state is { LatchedStale: true })
+                    {
+                        outcome = new ModbusPollEvent.Stale(cycleAtMs, heartbeat.TagId, heartbeat.TimeoutMs, state);
+                    }
+                    else
+                    {
+                        if (pending is not null)
+                        {
+                            // A reload can acquire the session lock between the first released block and Completed.
+                            pending[0] = pending[0] with { Heartbeat = state };
+                            foreach (var result in pending)
+                                if (!await publish(result, ct)) return;
+                        }
+                        outcome = new ModbusPollEvent.Completed(cycleAtMs, hasGood, state);
+                    }
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -61,12 +91,28 @@ internal sealed class ModbusPoller(TimeProvider clock)
                     ct.ThrowIfCancellationRequested();
                     connection?.Dispose();
                     connection = null;
+                    if (state is not { LatchedStale: true }) state = null;
                     hasGood = false;
                     return new(Now(), code, message);
                 }
             }
         }
         finally { connection?.Dispose(); }
+
+        ModbusHeartbeatState? CheckHeartbeat(ModbusHeartbeat heartbeat, List<ModbusPollEvent.Block> blocks)
+        {
+            var sample = blocks.SelectMany(block => block.Values).Single(value => value.Id == heartbeat.TagId);
+            // A failed read breaks an ordinary timing window, but cannot prove a stopped PLC has restarted.
+            if (sample.Quality != "good") return state is { LatchedStale: true } ? state : null;
+            if (state is null || !JsonElement.DeepEquals(state.BaselineValue, sample.Value))
+                return new(false, sample.Value) { LastChangedTimestamp = clock.GetTimestamp() };
+            if (state.LatchedStale) return state;
+            if (state.LastChangedTimestamp is not long since)
+                return state with { LastChangedTimestamp = clock.GetTimestamp() };
+            return clock.GetElapsedTime(since) >= TimeSpan.FromMilliseconds(heartbeat.TimeoutMs)
+                ? state with { LatchedStale = true, LastChangedTimestamp = null }
+                : state;
+        }
     }
 
     private async Task<T> WithDeadline<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct)

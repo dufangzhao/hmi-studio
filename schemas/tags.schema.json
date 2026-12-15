@@ -43,7 +43,16 @@
             "dataBits": { "enum": [7, 8] },
             "parity": { "enum": ["none", "even", "odd"] },
             "stopBits": { "enum": [1, 2] },
-            "unitId": { "type": "integer", "minimum": 0, "maximum": 255 }
+            "unitId": { "type": "integer", "minimum": 0, "maximum": 255 },
+            "heartbeat": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tagId", "timeoutMs"],
+              "properties": {
+                "tagId": { "type": "string", "minLength": 1 },
+                "timeoutMs": { "type": "integer", "minimum": 500, "maximum": 300000 }
+              }
+            }
           }
         }
       },

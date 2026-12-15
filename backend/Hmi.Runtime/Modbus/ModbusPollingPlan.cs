@@ -11,14 +11,15 @@ internal sealed record ModbusDeviceStatus(string DeviceId, string State, string 
 internal sealed record ModbusStatusSnapshot(string Mode, string TagsEtag, IReadOnlyList<ModbusDeviceStatus> Devices);
 
 internal sealed record ModbusPollingDevice(string Id, IPEndPoint Target, byte UnitId, TimeSpan Interval,
-    IReadOnlyList<ModbusReadBlock> Blocks, IReadOnlyList<string> TagIds);
+    IReadOnlyList<ModbusReadBlock> Blocks, IReadOnlyList<string> TagIds, ModbusHeartbeat? Heartbeat = null,
+    ModbusHeartbeatState? InitialHeartbeat = null);
 
 /// <summary>A plan instance identifies one accepted project and point-table configuration.</summary>
 internal sealed class ModbusPollingPlan
 {
     private readonly Dictionary<string, DeviceStatus> _status = new(StringComparer.Ordinal);
 
-    public ModbusPollingPlan(ProjectSnapshot snapshot, ModbusTcpTargets targets)
+    public ModbusPollingPlan(ProjectSnapshot snapshot, ModbusTcpTargets targets, ModbusPollingPlan? previous = null)
     {
         Mode = snapshot.Project.Data.DataSourceMode;
         TagsEtag = snapshot.Tags.Etag;
@@ -33,13 +34,20 @@ internal sealed class ModbusPollingPlan
             var issues = issuesByDevice?[device.Id].Select(issue =>
                 new ModbusStatusIssue(issue.Diagnostic.Code, issue.Diagnostic.Message, issue.TagId)).Distinct().ToArray() ?? [];
             var blocks = blocksByDevice?[device.Id].ToArray() ?? [];
+            var tagIds = blocks.SelectMany(block => block.TagIds).ToArray();
+            var heartbeat = device.Modbus?.Heartbeat;
             var target = ModbusTcpTargets.DeviceEndpoint(device.Modbus?.Host, device.Modbus?.Port);
             var status = InitialStatus();
-            _status.Add(device.Id, new(status));
+            ModbusPollingDevice? polling = null;
             if (status.State == "connecting")
-                devices.Add(new(device.Id, target!, (byte)device.Modbus!.UnitId,
-                    TimeSpan.FromMilliseconds(device.PollIntervalMs ?? 1000), blocks,
-                    blocks.SelectMany(block => block.TagIds).ToArray()));
+            {
+                polling = new(device.Id, target!, (byte)device.Modbus!.UnitId,
+                    TimeSpan.FromMilliseconds(device.PollIntervalMs ?? 1000), blocks, tagIds, heartbeat);
+                if (heartbeat is not null && previous is not null && MatchingDevice(polling, previous) is not null)
+                    polling = polling with { InitialHeartbeat = previous._status[device.Id].Heartbeat };
+                devices.Add(polling);
+            }
+            _status.Add(device.Id, new(status, polling));
 
             ModbusDeviceStatus InitialStatus()
             {
@@ -52,12 +60,16 @@ internal sealed class ModbusPollingPlan
                     return Status("unconfigured", "请填写设备的 IPv4 地址、端口和站号。", "HMI_MODBUS_INVALID_TARGET");
                 if (!targets.Allows(target))
                     return Status("blocked", "设备地址和端口未列入启动时允许读取的目标。", "HMI_MODBUS_TARGET_BLOCKED");
+                if (heartbeat is not null &&
+                    (ProjectValidator.IsBlankTagId(heartbeat.TagId) || !tagIds.Contains(heartbeat.TagId, StringComparer.Ordinal)))
+                    return Status("unconfigured", $"心跳信号「{heartbeat.TagId}」无法读取，请检查设备、读权限和地址。",
+                        "HMI_MODBUS_HEARTBEAT_UNREADABLE", heartbeat.TagId);
                 if (blocks.Length == 0) return Status("unconfigured", "设备没有可读取的有效信号。");
                 return Status("connecting", "等待首次读取设备数据。");
             }
 
-            ModbusDeviceStatus Status(string state, string message, string? code = null) =>
-                new(device.Id, state, message, code is null ? issues : [.. issues, new(code, message)]);
+            ModbusDeviceStatus Status(string state, string message, string? code = null, string? tagId = null) =>
+                new(device.Id, state, message, code is null ? issues : [.. issues, new(code, message, tagId)]);
         }
         Devices = devices;
     }
@@ -69,19 +81,28 @@ internal sealed class ModbusPollingPlan
 
     // Compare only points admitted to both plans. An unchanged address may have become unreadable
     // because of another point's overlap, a disabled device or a missing target permission.
+    private ModbusPollingDevice? MatchingDevice(ModbusPollingDevice device, ModbusPollingPlan previous)
+    {
+        var old = previous._status.GetValueOrDefault(device.Id)?.Device;
+        if (old is null || !device.Target.Equals(old.Target) || device.UnitId != old.UnitId ||
+            device.Heartbeat != old.Heartbeat) return null;
+        if (device.Heartbeat is { } heartbeat && !SameSource(heartbeat.TagId, previous)) return null;
+        return old;
+    }
+
+    private bool SameSource(string id, ModbusPollingPlan previous) => Tags[id].DataType == previous.Tags[id].DataType &&
+        Tags[id].Address?.Modbus == previous.Tags[id].Address?.Modbus;
+
     public IEnumerable<TagDefinition> ContinuingTags(ModbusPollingPlan previous)
     {
-        var before = previous.Devices.ToDictionary(device => device.Id, StringComparer.Ordinal);
         foreach (var device in Devices)
         {
-            if (!before.TryGetValue(device.Id, out var old) || !device.Target.Equals(old.Target) ||
-                device.UnitId != old.UnitId) continue;
+            if (MatchingDevice(device, previous) is not { } old) continue;
             foreach (var id in device.TagIds.Intersect(old.TagIds, StringComparer.Ordinal))
             {
                 var tag = Tags[id];
                 var prior = previous.Tags[id];
-                if (tag.DataType == prior.DataType && tag.Address?.Modbus == prior.Address?.Modbus &&
-                    tag.Alarm == prior.Alarm && tag.History == prior.History)
+                if (SameSource(id, previous) && tag.Alarm == prior.Alarm && tag.History == prior.History)
                     yield return prior;
             }
         }
@@ -99,7 +120,17 @@ internal sealed class ModbusPollingPlan
         private ModbusDeviceStatus _status;
         private ModbusStatusIssue? _connectionIssue;
 
-        public DeviceStatus(ModbusDeviceStatus initial) => _status = initial;
+        public ModbusPollingDevice? Device { get; }
+        public ModbusHeartbeatState? Heartbeat { get; private set; }
+
+        public DeviceStatus(ModbusDeviceStatus initial, ModbusPollingDevice? device)
+        {
+            _status = initial;
+            Device = device;
+            Heartbeat = device?.InitialHeartbeat;
+            if (Heartbeat is { LatchedStale: true } && device?.Heartbeat is { } heartbeat)
+                SetStale(heartbeat.TagId, heartbeat.TimeoutMs);
+        }
 
         public ModbusDeviceStatus Snapshot()
         {
@@ -114,9 +145,10 @@ internal sealed class ModbusPollingPlan
             {
                 case ModbusPollEvent.Attempt attempt:
                     _status = _status with { LastAttemptMs = attempt.AtMs };
-                    if (attempt.Retry) SetState("retrying", "正在重试读取设备数据。");
+                    if (attempt.Retry && _status.State != "stale") SetState("retrying", "正在重试读取设备数据。");
                     break;
                 case ModbusPollEvent.Block result:
+                    if (result.Source == device.Blocks[0]) Heartbeat = result.Heartbeat;
                     _connectionIssue = null;
                     if (result.Issues.Count == 0) _blockIssues.Remove(result.Source);
                     else
@@ -127,23 +159,42 @@ internal sealed class ModbusPollingPlan
                     if (result.HasGood) _status = _status with { LastSuccessMs = result.AtMs };
                     return result.Values;
                 case ModbusPollEvent.Completed completed:
+                    Heartbeat = completed.Heartbeat;
+                    if (completed.HasGood) _connectionIssue = null;
                     _status = _status with { FailureCount = completed.HasGood ? 0 : NextFailureCount };
                     if (!completed.HasGood) SetState("partial", "设备有响应，但本轮没有有效读数。");
                     else if (_blockIssues.Count > 0 || _status.Issues.Count > 0)
                         SetState("partial", "部分信号无法采集。");
                     else SetState("connected", "设备读取正常。");
                     break;
+                case ModbusPollEvent.Stale stale:
+                    Heartbeat = stale.Heartbeat;
+                    _blockIssues.Clear();
+                    _status = _status with { FailureCount = NextFailureCount };
+                    SetStale(stale.TagId, stale.TimeoutMs);
+                    return Invalidate();
                 case ModbusPollEvent.Disconnected failure:
+                    if (Heartbeat is not { LatchedStale: true }) Heartbeat = null;
                     _blockIssues.Clear();
                     _connectionIssue = new(failure.Code, failure.Message);
                     _status = _status with { FailureCount = NextFailureCount };
                     SetState("disconnected", failure.Message);
-                    return device.TagIds.Select(id => new TagRuntimeValue(id, HmiJson.Null, "bad", failure.AtMs)).ToArray();
+                    return Invalidate();
             }
             return [];
+
+            TagRuntimeValue[] Invalidate() =>
+                device.TagIds.Select(id => new TagRuntimeValue(id, HmiJson.Null, "bad", update.AtMs)).ToArray();
         }
 
         private int NextFailureCount => (int)Math.Min((long)_status.FailureCount + 1, int.MaxValue);
+
+        private void SetStale(string tagId, int timeoutMs)
+        {
+            var message = $"PLC 心跳信号「{tagId}」已持续 {timeoutMs} 毫秒未变化，疑似 PLC 程序停机。";
+            _connectionIssue = new("HMI_MODBUS_PLC_STALE", message, tagId);
+            SetState("stale", message);
+        }
 
         private void SetState(string state, string message) => _status = _status with { State = state, Message = message };
     }

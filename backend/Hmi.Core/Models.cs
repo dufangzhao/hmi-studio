@@ -96,7 +96,9 @@ public sealed record DeviceDefinition(string Id, string Protocol, bool Enabled, 
     S7Device? S7 = null, ModbusDevice? Modbus = null);
 public sealed record S7Device(string Cpu, string Host, int Rack, int Slot);
 public sealed record ModbusDevice(int UnitId, string? Host = null, int? Port = null, string? SerialPort = null,
-    int? BaudRate = null, int? DataBits = null, string? Parity = null, int? StopBits = null);
+    int? BaudRate = null, int? DataBits = null, string? Parity = null, int? StopBits = null,
+    ModbusHeartbeat? Heartbeat = null);
+public sealed record ModbusHeartbeat(string TagId, int TimeoutMs);
 public sealed record TagDefinition(string Id, string Name, string DataType, string Access, string DeviceId,
     string? Group = null, string? Unit = null, string? Format = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement InitialValue = default,

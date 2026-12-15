@@ -16,6 +16,124 @@ public sealed class ModbusTagCatalogTests
     public static bool CliIsAvailable => !string.IsNullOrWhiteSpace(CliPath);
 
     [Theory]
+    [InlineData("""{"tagId":"pulse","timeoutMs":499}""")]
+    [InlineData("""{"tagId":"pulse","timeoutMs":300001}""")]
+    [InlineData("""{"tagId":"pulse","timeoutMs":500.5}""")]
+    [InlineData("""{"tagId":"","timeoutMs":500}""")]
+    [InlineData("""{"tagId":"pulse"}""")]
+    [InlineData("""{"timeoutMs":500}""")]
+    [InlineData("""{"tagId":"pulse","timeoutMs":500,"extra":true}""")]
+    [InlineData("null")]
+    public void HeartbeatSchemaRejectsInvalidSettings(string json)
+    {
+        using var fixture = new SampleProject();
+        fixture.Edit("tags.json", catalog =>
+        {
+            var device = catalog["devices"]![0]!;
+            device["protocol"] = "modbus-tcp";
+            device["modbus"] = JsonNode.Parse("""{"host":"127.0.0.1","port":502,"unitId":1}""");
+            device["modbus"]!["heartbeat"] = JsonNode.Parse(json);
+        });
+        var load = fixture.Load();
+        Assert.Null(load.Snapshot);
+        Assert.Contains(load.Report.Diagnostics, item => item.Path.StartsWith("/devices/0/modbus/heartbeat", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("modbus-tcp", 500, "ro")]
+    [InlineData("modbus-rtu", 300000, "rw")]
+    public async Task PreviewAndSaveProtectHeartbeatReferences(string protocol, int timeout, string access)
+    {
+        using var fixture = new SampleProject();
+        var catalog = fixture.Snapshot().Tags.Data;
+        ModbusDevice settings = protocol == "modbus-tcp" ? new(1, "127.0.0.1", 502) : new(1, SerialPort: "COM1", BaudRate: 9600);
+        Assert.False(JsonSerializer.SerializeToElement(settings, HmiJson.Options).TryGetProperty("heartbeat", out _));
+        var heartbeat = new ModbusHeartbeat("pulse", timeout);
+        var device = new DeviceDefinition("bench", protocol, true, Modbus: settings with { Heartbeat = heartbeat });
+        var pulse = new TagDefinition("pulse", "Pulse", "uint16", access, "bench", Address: new(Modbus: new("inputRegister", 0)));
+        fixture.Save("tags.json", catalog with { Devices = [.. catalog.Devices, device], Tags = [.. catalog.Tags, pulse] });
+        var original = fixture.Snapshot().Tags;
+        Assert.Equal(heartbeat, original.Data.Devices[1].Modbus!.Heartbeat);
+        Assert.True(fixture.Load().Report.Valid);
+        await using var app = await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", fixture.PathFor("ai.json"));
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        await Reject("HMI006", tags => tags.RemoveAt(tags.Count - 1));
+        await Reject("HMI011", tags => tags[^1]!["deviceId"] = "sim");
+        await Reject("HMI008", tags => tags[^1]!["access"] = "wo");
+        Assert.Equal(original.Bytes, File.ReadAllBytes(fixture.PathFor("tags.json")));
+
+        async Task Reject(string code, Action<JsonArray> edit)
+        {
+            var candidate = JsonNode.Parse(original.Bytes)!.AsObject();
+            edit(candidate["tags"]!.AsArray());
+            var preview = await Preview(client, candidate);
+            Assert.False(preview.Valid);
+            var error = Assert.Single(preview.Diagnostics, item => item.Severity == "error");
+            Assert.Equal(code, error.Code);
+            Assert.Equal("/devices/1/modbus/heartbeat/tagId", error.Path);
+            using var save = await Put(client, candidate, original.Etag);
+            Assert.Equal(HttpStatusCode.BadRequest, save.StatusCode);
+            Assert.Contains(error, (await ReadJson(save)).GetProperty("diagnostics").Deserialize<Diagnostic[]>(HmiJson.Options)!);
+        }
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("\t\u3000")]
+    [InlineData("\u0085")]
+    [InlineData("\uFEFF")]
+    public async Task RejectsBlankHeartbeatTagIdAcrossLoadPreviewSaveAndCliEvenWhenLiteralBlankTagExists(string blankId)
+    {
+        using var fixture = new SampleProject();
+        var original = fixture.Snapshot().Tags;
+        await using var app = await Start(fixture, "dev", "--HMI_AI_CONFIG_PATH", fixture.PathFor("ai.json"));
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+
+        var candidate = JsonNode.Parse(original.Bytes)!.AsObject();
+        candidate["devices"]!.AsArray().Add(JsonSerializer.SerializeToNode(
+            new DeviceDefinition("bench", "modbus-tcp", true, Modbus: new(1, "127.0.0.1", 502, Heartbeat: new(blankId, 3000))),
+            HmiJson.Options));
+        candidate["tags"]!.AsArray().Add(JsonSerializer.SerializeToNode(
+            new TagDefinition(blankId, "BlankTag", "uint16", "ro", "bench", Address: new(Modbus: new("inputRegister", 0))),
+            HmiJson.Options));
+
+        var preview = await Preview(client, candidate);
+        Assert.False(preview.Valid);
+        var error = Assert.Single(preview.Diagnostics, item =>
+            item is { Severity: "error", Code: "HMI006", Path: "/devices/1/modbus/heartbeat/tagId" });
+
+        using var save = await Put(client, candidate, original.Etag);
+        Assert.Equal(HttpStatusCode.BadRequest, save.StatusCode);
+        Assert.Contains(error, (await ReadJson(save)).GetProperty("diagnostics").Deserialize<Diagnostic[]>(HmiJson.Options)!);
+        Assert.Equal(original.Bytes, File.ReadAllBytes(fixture.PathFor("tags.json")));
+
+        File.WriteAllText(fixture.PathFor("tags.json"), candidate.ToJsonString(HmiJson.Options));
+        var reloaded = fixture.Load();
+        Assert.False(reloaded.Report.Valid);
+        Assert.Contains(reloaded.Report.Diagnostics, item =>
+            item is { Severity: "error", Code: "HMI006", Path: "/devices/1/modbus/heartbeat/tagId" });
+        if (CliIsAvailable)
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                WorkingDirectory = fixture.Root
+            };
+            foreach (var argument in new[] { CliPath!, "check", fixture.Root, "--manifests", fixture.Manifests, "--json" })
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            var output = await process.StandardOutput.ReadToEndAsync(Ct);
+            await process.WaitForExitAsync(Ct);
+            Assert.NotEqual(0, process.ExitCode);
+            var report = JsonSerializer.Deserialize<DiagnosticsReport>(output, HmiJson.Options)!;
+            Assert.Contains(report.Diagnostics, item =>
+                item is { Severity: "error", Code: "HMI006", Path: "/devices/1/modbus/heartbeat/tagId" });
+        }
+    }
+
+    [Theory]
     [InlineData("int16")]
     [InlineData("uint16")]
     [InlineData("int32")]
