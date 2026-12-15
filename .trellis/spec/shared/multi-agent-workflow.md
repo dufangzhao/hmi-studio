@@ -11,19 +11,18 @@
 
 | 角色 | Provider / Model | 强度参数（`target.options`） | 核心职责 | 明确禁区 |
 |---|---|---|---|---|
-| **1. 主入口总指挥**<br>（唯一用户接口） | `antigravity`<br>`gemini-4-neon` | `thought_level`: `medium` / `high` / `xhigh`<br>（接口封顶 `xhigh`） | 需求对齐、Trellis 规划（`prd.md` / `design.md` / `implement.md`）、拆包定级、波次派单、验收把关与汇总 | 原则上不直接写大段业务代码、样式或构建脚本；仅允许不拆包直办 1–3 处单点文案、断链、明显小修或极小审查微调（不涉跨层与架构改动） |
-| **2. 核心编码与独立验收官** | `codex`<br>`gpt-6.2-sol` | `reasoningEffort`: `medium` / `high` / `xhigh` / `max`<br>（非用户明确要求，**绝不自动使用 `ultra`**） | 复杂核心编码（底层控件契约与 Schema 引擎、图拓扑/带电着色内核、实时数据总线与协议采集网关、后台历史时序/只增审计/常驻报警引擎、控制下发联锁与权限安全边界、数据库迁移）、跨层契约、疑难 Bug 根因修复；分级触发的**独立只读代码审查与验收门禁（Gate）** | 不改需求、不对接用户；只读审查（`role: "review"`）时**严禁改码或顺带重构** |
+| **1. 主入口总指挥**<br>（唯一用户接口） | `antigravity*`（多账号实例池）<br>`gemini-4-neon` | `thought_level`: `medium` / `high` / `xhigh`<br>（接口封顶 `xhigh`；按需任选可用 Antigravity 实例） | 需求对齐、Trellis 规划（`prd.md` / `design.md` / `implement.md`）、拆包定级、波次派单、验收把关与汇总 | 原则上不直接写大段业务代码、样式或构建脚本；仅允许不拆包直办 1–3 处单点文案、断链、明显小修或极小审查微调（不涉跨层与架构改动） |
+| **2. 核心编码与独立验收官** | `codex`<br>`gpt-6.3-astra` | `reasoningEffort`: `medium` / `high` / `xhigh` / `max`<br>（非用户明确要求，**绝不自动使用 `ultra` 或 `persistent`**） | 复杂核心编码（底层控件契约与 Schema 引擎、图拓扑/带电着色内核、实时数据总线与协议采集网关、后台历史时序/只增审计/常驻报警引擎、控制下发联锁与权限安全边界、数据库迁移）、跨层契约、疑难 Bug 根因修复；分级触发的**独立只读代码审查与验收门禁（Gate）** | 不改需求、不对接用户；只读审查（`role: "review"`）时**严禁改码或顺带重构** |
 | **3. 执行主力与常规前端/UI** | `dsh`<br>`["magpie","group/deepseek-v4.1-flash"]`<br>（备选模型仅以 `orchestrator_capabilities` 实时目录为准，且须用户确认后切换） | `reasoning_effort`: `high` / `xhigh` / `max`<br>（默认 `xhigh`） | 清晰拆解后的执行型任务、既有设计系统与控件契约下的常规前端页面/标准控件/表单/Faceplate 弹窗/样式落地、点表与脚本/单测补齐、批量清理、文档同步、按模块本地提交与 Trellis 归档 | 不承担 L4 攻坚；不做 0→1 视觉方向与复杂交互/架构定稿；不擅自换模型或降档 |
-| **4. 复杂设计子智能体** | `antigravity`<br>`gemini-4-neon` | `thought_level`: `high` / `xhigh` | 0→1 视觉方向、工业 HMI 主题 Token 与换肤体系、画布编辑/预览交互范式、多方案对比、大型架构与技术选型调研；定稿设计文档或核心原型后交由 Codex / DSH 落地收尾 | 不替代总指挥对接用户；不直接揽下整套常规落地收尾 |
-
-> 注：原 `internal-knowledge-platform` 文档中登记的 `dsh` 备选模型 `["deepseek-official","deepseek-v4-pro"]` 在 2026-12-08 本机实测目录中不存在；若主模型不可用，必须按下方红线即时向用户确认替代方案。
+| **4. 复杂设计子智能体** | `antigravity*`（多账号实例池）<br>`gemini-4-neon` | `thought_level`: `high` / `xhigh`<br>（遇额度报错自动切换其他可用实例） | 0→1 视觉方向、工业 HMI 主题 Token 与换肤体系、画布编辑/预览交互范式、多方案对比、大型架构与技术选型调研；定稿设计文档或核心原型后交由 Codex / DSH 落地收尾 | 不替代总指挥对接用户；不直接揽下整套常规落地收尾 |
 
 ### 模型可用性红线
 
-1. **线程首派必验**：每个新线程首次派单前必须调用一次 `orchestrator_capabilities`，核验目标 Provider 的 `canRunChildTask` / `canRunCrossProviderChildTask`、模型 ID 及 `options` 枚举是否真实可用（仅在报错或用户指定更换 Provider 时复查）。
-2. **禁止静默替换**：若指定 Provider、模型或强度枚举不可用，**立即告知用户等待确认**，绝不静默降级、替换模型、跨 Provider 顶替或退回原生工具/CLI 凑数。
-3. **参数键名严格对应**：
-   - `antigravity` → `{"thought_level": "high"}`
+1. **线程首派必验**：每个新线程首次派单前必须调用一次 `orchestrator_capabilities`，核验目标 Provider 实例的 `canRunChildTask` / `canRunCrossProviderChildTask`、模型 ID 及 `options` 枚举是否真实可用（仅在报错或用户指定更换 Provider 时复查）。
+2. **Antigravity 多账号实例池按需使用与切号容错**：本机 T3 Code 中存在多个 `driverKind: "antigravity"` 的提供商实例，分别对应不同账号（以 `orchestrator_capabilities` 实时返回为准，当前包含 `antigravity`、`antigravity_2`、`antigravity_3`、`antigravity_4` 及支持 `gemini-4-neon` 的 `antigravity-gemini-web`）。需要时均可使用（含并发分摊）；若某实例返回**额度不足、配额耗尽、限流或账号暂时不可用**等报错，**应直接切换到另一个可用的 Antigravity 实例，沿用同一模型与强度档位重试**（同模型切号，不视为违规换模型；优先在标准 `antigravity` / `antigravity_2` / `antigravity_3` / `antigravity_4` 间轮换，按需也可使用支持目标模型的其他 Antigravity 实例）。仅当所有可用 Antigravity 实例均不可用或全部配额耗尽时，才立即停工告知用户等待确认。
+3. **禁止静默替换模型或跨 Provider 顶替**：除上述 Antigravity 同模型多账号实例轮换外，若指定 Provider、模型（如 `codex / gpt-6.3-astra`）或强度枚举不可用，**立即告知用户等待确认**，绝不静默降级、替换模型、跨 Provider 顶替或退回原生工具/CLI 凑数。
+4. **参数键名严格对应**：
+   - `antigravity*`（`antigravity` / `antigravity_2` / `antigravity_3` / `antigravity_4` / `antigravity-gemini-web` 等）→ `{"thought_level": "high"}`
    - `codex` → `{"reasoningEffort": "high"}`
    - `dsh` → `{"reasoning_effort": "xhigh"}`
 
@@ -91,7 +90,7 @@
        "task": "Active task: .trellis/tasks/<task-dir>/\n...",
        "target": {
          "providerInstanceId": "codex",
-         "model": "gpt-6.2-sol",
+         "model": "gpt-6.3-astra",
          "options": { "reasoningEffort": "high" }
        },
        "mode": "async",
@@ -100,7 +99,7 @@
        "clientRequestId": "wp-1a-20261208-01"
      }
      ```
-     （只读审查任务将 `role` 设为 `"review"`；`dsh` 的 `model` 填字符串 `"[\"magpie\",\"group/deepseek-v4.1-flash\"]"`，`options` 填 `{"reasoning_effort": "xhigh"}`；`antigravity` 的 `options` 填 `{"thought_level": "high"}`。）
+     （只读审查任务将 `role` 设为 `"review"`；`dsh` 的 `model` 填字符串 `"[\"magpie\",\"group/deepseek-v4.1-flash\"]"`，`options` 填 `{"reasoning_effort": "xhigh"}`；`antigravity` 的 `providerInstanceId` 可选任一可用实例如 `"antigravity"` / `"antigravity_2"` / `"antigravity_3"` / `"antigravity_4"`，`options` 填 `{"thought_level": "high"}`，遇额度报错则换其他可用实例。）
 
 ### Phase 3 · 分级独立验收（Gate）与修复闭环
 
@@ -222,7 +221,7 @@ Phase 2 独立终验使用隔离工程、真实 `Hmi.Server`、SQLite WAL、无�
 
 用户在本阶段授权 GPT 接替 Gemini 分发任务。主要实现由 `dsh / ["magpie","group/deepseek-v4.1-flash"]` 执行，强度为 `xhigh`。主线程负责小修、本地分批提交、归档和预览。
 
-`codex / gpt-6.2-sol` 独立复审通过了控件库（`G-P3-3-R4`）和方案 D（`G-P3-D3-R2`）。主线程实测 41 个文件、582 项前端测试通过。最后一次复审独立运行了 87 项定向测试，核对了 32 个控件的清单。隔离浏览器连接本地模拟器和模型桩，在模型设置窗口打开期间误发聊天 0 次。真实 PLC 与外部模型联调留待后续。
+`codex / gpt-6.2-sol`（历史执行时所用模型；当前规范已统一升级为 `codex / gpt-6.3-astra`）独立复审通过了控件库（`G-P3-3-R4`）和方案 D（`G-P3-D3-R2`）。主线程实测 41 个文件、582 项前端测试通过。最后一次复审独立运行了 87 项定向测试，核对了 32 个控件的清单。隔离浏览器连接本地模拟器和模型桩，在模型设置窗口打开期间误发聊天 0 次。真实 PLC 与外部模型联调留待后续。
 
 ---
 

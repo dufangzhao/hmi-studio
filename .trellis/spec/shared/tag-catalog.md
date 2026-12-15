@@ -13,7 +13,7 @@
 | `GET /api/tags` | 返回 `schemaVersion`、`devices`、`tags`、`values` 和响应头 `ETag`。编辑时读取完整点表，不能用分组查询结果保存。 |
 | `GET /api/tags/{id}/refs` 或 `GET /api/tags/refs?tagId=…` | 按原始编号查询磁盘画面引用。浏览器对 `.` 和 `..` 使用查询参数。服务端只解码一次。前端合并当前画面草稿中的引用，按画面、控件和绑定字段去重。 |
 | `POST /api/tags/import/parse` | `multipart/form-data`，必填一个 `file`。可传从 0 开始的 `sheetIndex` 和 `encoding`。返回 `{sheets, sheetIndex, rows, warnings}`。TwinCAT 文件另有 `sourceKind`。 |
-| `POST /api/tags/export/plcopen` | 开发模式工程师及以上。发送 `{groupName, variables:[{name,dataType,description?,initialValue?}]}`。仅下载当前所选定义，返回 UTF-8 的 `application/xml`。不保存配置。 |
+| `POST /api/tags/export/plcopen` | 开发模式工程师及以上。发送 `{groupName, variables:[{name,dataType,description?,initialValue?}]}`。JSON 请求体上限 10 MiB。仅下载当前所选定义，返回 UTF-8 的 `application/xml`。不保存配置。 |
 | `POST /api/tags/validate` | JSON 为 `{catalog, draftScreen?}`。服务端检查候选点表、磁盘画面和传入的画面草稿。HTTP 200 后仍须检查 `valid` 及 `diagnostics`。 |
 | `PUT /api/tags` | 请求体为完整的 `{schemaVersion: "1.0", devices, tags}`。使用读取时的 `If-Match`。成功返回写入的 JSON 和新 `ETag`。 |
 
@@ -32,6 +32,8 @@
 [变量表解析](../../../backend/Hmi.Server/TwinCatTagSheet.cs)对 PLCopen 的 tc6_0200 结构化全局变量和 TcGVL 的简单 VAR_GLOBAL 声明分别返回 `plcopen`、`tcgvl`。使用自动编码。以变量表为工作表，生成“信号编号、信号名称、分组、数据类型、初始值”五列。完整编号形如 `BCDEMO.Temp`。不重复处理 XML 内的声明文本副本。文件不提供通信地址。新信号须明确选择已有设备，默认只读。已有信号保留没有提供的字段，可在预览中选择不更新指定字段。
 
 [导出](../../../backend/Hmi.Server/TwinCatTagExport.cs)使用工程类型和字面初始值。不得拼接程序文本。导出前校验标识符、保留字、同组大小写重名、七种基本类型和数值范围。仅允许选择的名称、类型、说明和初始值进入请求。改导出名不改原信号。不得把当前值当作初始值。取消、改账号或关闭后不应产生迟到的下载。
+
+[导出入口](../../../backend/Hmi.Server/TagEndpoints.cs)按编码后的 JSON 字节数检查大小。已知长度时先检查 `Content-Length`。流式读取时在每次写入内存前检查累计大小，超过上限就停止。保留服务器原有的传输限制，避免分块开销挤占 JSON 额度，或在返回业务错误时提前断开连接。
 
 ### Modbus 寄存器原始类型和读取计划
 
@@ -67,7 +69,8 @@
 | 引用查询缺少 `tagId`、传入空白或传入多个同名参数 | 查询参数接口返回 HTTP 400 和 `INVALID_TAG_REFS_QUERY`。两个引用接口遵守相同的项目读取权限。 |
 | 工作表有错误单元格 | HTTP 400，`INVALID_TAG_CELL` 携带 `message`、`sheets`、`sheetIndex`，不返回可用数据行。由 `HmiApiError.detail` 保留整份错误，允许切换到其他工作表。 |
 | TwinCAT 文件格式、变量或导出参数无效 | HTTP 400，分别为 `INVALID_TWINCAT_FILE`、`INVALID_TWINCAT_VARIABLE`、`INVALID_TWINCAT_EXPORT`。某一变量表的错误保留表名清单及当前序号，禁止跳过错误行悄悄应用。 |
-| 文件或工作表超限 | HTTP 413，`TAG_IMPORT_LIMIT`。文件上限 10 MiB，XLSX 展开上限 64 MiB。工作簿最多 256 张表。单页含表头最多 10,000 行、128 列、500,000 个非空单元格。单格最多 8,192 个字符。拒绝整个超限输入。 |
+| PLCopen 导出 JSON 超过 10 MiB，仍在服务器传输限制内 | HTTP 400，`INVALID_TWINCAT_EXPORT`，提示“变量表请求不能超过 10 MiB。”。 |
+| 导入文件或工作表超限 | HTTP 413，`TAG_IMPORT_LIMIT`。文件上限 10 MiB，XLSX 展开上限 64 MiB。工作簿最多 256 张表。单页含表头最多 10,000 行、128 列、500,000 个非空单元格。单格最多 8,192 个字符。拒绝整个超限输入。 |
 | 不支持的文件类型或上传格式 | HTTP 415。表单参数、编码、工作表编号或内容错误通常返回 400。 |
 | 删除在用信号、破坏控件类型或读写权限 | [候选校验](../../../backend/Hmi.Core/TagCandidateValidation.cs)分别报告 `HMI006`、`HMI007`、`HMI008`。正式保存若不通过，返回 HTTP 400 和 `INVALID_TAGS`。 |
 | 磁盘版本不匹配或文件被锁定 | HTTP 409，`REVISION_CONFLICT`。保留本地草稿。重新加载前要求用户明确确认放弃修改。 |
@@ -77,9 +80,12 @@
 
 - 原表 210 项。导入两条新信号和 `T02.Temp1` 的新名称，保存后 212 项。只允许该旧信号的名称改变。再次导入应显示三项无变化。
 - 倍福模拟表从同一初始副本新增四个只读信号。离散输入和输入寄存器可以使用同一偏移。保存后 214 项。
+- 合法导出请求体为 10,485,760 字节时可以下载 XML。末尾再加一个 ASCII 空格应收到完整的中文错误响应。随后正常大小的请求仍可下载。
 - 重复信号编号阻止整批应用。新建设备时若编号与已有设备相同，应提示更换编号并保留原设备。
 
 ## 6. 回归检查
+
+运行 [TwinCatTagApiTests](../../../backend/tests/Hmi.Core.Tests/TwinCatTagApiTests.cs) 中的 `ExportEnforcesTheJsonByteLimitWithAndWithoutContentLength`。用已知长度和分块发送两种方式分别验证上限及超出 1 字节的情况。检查状态码、内容类型、错误码和完整提示，连接中断不能计为已正确拒绝。
 
 运行 [TagSheetParserTests](../../../backend/tests/Hmi.Core.Tests/TagSheetParserTests.cs)、[TagImportApiTests](../../../backend/tests/Hmi.Core.Tests/TagImportApiTests.cs) 和 [TagRefsApiTests](../../../backend/tests/Hmi.Core.Tests/TagRefsApiTests.cs)。验证原始行列、读取限制、错误页切换、权限、草稿绑定、保存重验、编号原文和版本冲突。解析及候选校验不得改变项目文件、实时值或审计记录。
 
@@ -98,3 +104,4 @@ TwinCAT 互通还要运行后端名称含 `TwinCat` 的测试。从正式界面�
 | 读取旧信号时切走，切回后仍依赖旧的“读取中”标记 | 只复用已取得的引用，丢弃失效请求的结果。 |
 | 把已保存画面和草稿的引用条数直接相加 | 详情和删除提示共用 `mergeTagReferences`。同一位置在两份画面中只算一次。仅在其中一份画面中使用的信号仍受删除保护。 |
 | 保存成功的迟到响应替换当前所有修改 | 保存前冻结确认的内容。校验和保存期间禁止导入。成功后只替换本次确认的草稿。 |
+| 在导出接口把服务器传输上限也设为 10 MiB | 保留服务器传输限制。接口按实际 JSON 字节数单独检查业务上限。 |
