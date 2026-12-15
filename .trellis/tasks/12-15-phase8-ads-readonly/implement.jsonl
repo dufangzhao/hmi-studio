@@ -1,0 +1,7 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"遵循角色分工、L1-L4分级、Wave/WP目录隔离与独立Codex Gate规范"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"核对ADS/Modbus/Simulator跨协议数据流、质量码与ContinuityId断点规范"}
+{"file":".trellis/spec/shared/tag-catalog.md","reason":"核对Schema扩展、rawType保留、重导不覆盖与质量码规则"}
+{"file":".trellis/spec/backend/index.md","reason":"核对.NET 10后端架构、CommandGateway只读边界、Targets白名单与测试门禁"}
+{"file":".trellis/spec/frontend/index.md","reason":"核对React/Vite/X6前端契约、设备状态徽章与live只读锁定要求"}
+{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"依据Beckhoff ADS SDK特性与缩比台2938叶子深度6实测约束设计实现方案"}
+{"file":".trellis/tasks/12-15-twincat-ads-roadmap/design.md","reason":"对齐跨阶段统一设备模型、双层类型映射与Schema兼容原则"}

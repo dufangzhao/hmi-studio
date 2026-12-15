@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/index.md","reason":"L4安全复核：权限、限幅、联锁、超时未知态、回读核验与不自动重试"}
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"复核未授权写请求零放行及仅在隔离仿真环境测控"}

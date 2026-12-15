@@ -1,0 +1,3 @@
+{"file":".trellis/spec/shared/tag-catalog.md","reason":"复核增量同步不破坏既有中文名、单位、报警与画面绑定"}
+{"file":".trellis/spec/backend/index.md","reason":"复核只读隔离与XXE/路径遍历防御"}
+{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"核对复杂.tmc全量解析覆盖度"}

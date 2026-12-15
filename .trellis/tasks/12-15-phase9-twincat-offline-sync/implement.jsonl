@@ -1,0 +1,4 @@
+{"file":".trellis/spec/shared/tag-catalog.md","reason":"核对点表导入不覆盖用户编辑字段、质量码与Schema基线"}
+{"file":".trellis/spec/backend/index.md","reason":"核对安全XML解析、路径隔离与后端测试要求"}
+{"file":".trellis/spec/frontend/index.md","reason":"核对导入向导、差分对比UI与状态约定"}
+{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"依据缩比台Application.tmc 2938叶子与6层嵌套结构制定解析基准"}
