@@ -19,6 +19,7 @@ export interface EditableDevice {
     dataBits?: 7 | 8
     parity?: 'none' | 'even' | 'odd'
     stopBits?: 1 | 2
+    heartbeat?: { tagId?: string; timeoutMs?: number }
   }
 }
 
@@ -158,6 +159,13 @@ export function isCatalogDirty(catalog: CatalogDraft, base: CatalogDraft): boole
   return canonicalJson(catalog) !== canonicalJson(base)
 }
 
+const BLANK_TAG_ID_PATTERN = /^[\s\u0085]*$/
+
+/** 判断信号编号是否为空或仅含空白字符（覆盖 ECMA `\s` 与 `.NET Char.IsWhiteSpace` 的 `\u0085`）。 */
+export function isBlankTagId(value: string): boolean {
+  return BLANK_TAG_ID_PATTERN.test(value)
+}
+
 export function hasTagId(tags: readonly EditableTag[], id: string, exceptId?: string): boolean {
   const needle = id.trim()
   return tags.some((tag) => tag.id === needle && tag.id !== exceptId)
@@ -267,7 +275,13 @@ export function switchDeviceProtocol(
   if (device.pollIntervalMs !== undefined) next.pollIntervalMs = device.pollIntervalMs
   const defaults = deviceDefaults(protocol, device.id)
   if (defaults.s7) next.s7 = clone(defaults.s7)
-  if (defaults.modbus) next.modbus = clone(defaults.modbus)
+  if (defaults.modbus) {
+    next.modbus = clone(defaults.modbus)
+    const wasModbus = device.protocol === 'modbus-tcp' || device.protocol === 'modbus-rtu'
+    if (wasModbus && device.modbus?.heartbeat) {
+      next.modbus.heartbeat = clone(device.modbus.heartbeat)
+    }
+  }
   return next
 }
 

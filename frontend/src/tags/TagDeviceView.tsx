@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { IconLock, IconPlus, IconTrash } from '../app/icons'
 import type { DeviceReadState, DeviceReadStatus } from '../contracts'
 import type { EditableDevice, EditableTag } from './tagDraft'
-import { canonicalJson, formatDeviceEndpoint, protocolLabel, tagsUsingDevice } from './tagDraft'
+import { canonicalJson, formatDeviceEndpoint, isBlankTagId, protocolLabel, tagsUsingDevice } from './tagDraft'
 import type { DeviceFormState } from './tagForm'
 import { deviceFormFromDevice, deviceFormWithProtocol, parseDeviceForm } from './tagForm'
 import { MODBUS_BECKHOFF_HINT } from './tagType'
@@ -17,6 +17,7 @@ const STATE_LABELS: Record<DeviceReadState, string> = {
   connecting: '连接中',
   connected: '正常',
   partial: '部分无效',
+  stale: 'PLC 心跳停滞',
   disconnected: '已断开',
   retrying: '正在重试',
   unsupported: '协议暂不支持',
@@ -203,6 +204,12 @@ function DeviceForm({
   const [form, setForm] = useState<DeviceFormState>(() => deviceFormFromDevice(device))
   const [errors, setErrors] = useState<ReturnType<typeof parseDeviceForm>['errors']>([])
   const usage = useMemo(() => tagsUsingDevice(tags, device.id), [tags, device.id])
+  const heartbeatTags = useMemo(
+    () => usage.filter((tag) => (tag.access === 'ro' || tag.access === 'rw') && !isBlankTagId(tag.id)),
+    [usage],
+  )
+  const heartbeatTagInvalid = form.heartbeatTagId !== ''
+    && !heartbeatTags.some((tag) => tag.id === form.heartbeatTagId)
 
   function updateForm(next: DeviceFormState): void {
     setForm(next)
@@ -212,6 +219,18 @@ function DeviceForm({
 
   function patch<K extends keyof DeviceFormState>(key: K, value: DeviceFormState[K]): void {
     updateForm({ ...form, [key]: value })
+  }
+
+  function changeHeartbeatTag(tagId: string): void {
+    if (!tagId) {
+      updateForm({ ...form, heartbeatTagId: '', heartbeatTimeoutMs: '' })
+      return
+    }
+    updateForm({
+      ...form,
+      heartbeatTagId: tagId,
+      heartbeatTimeoutMs: form.heartbeatTimeoutMs.trim() ? form.heartbeatTimeoutMs : '3000',
+    })
   }
 
   function submit(): void {
@@ -363,6 +382,50 @@ function DeviceForm({
                 </select>
               </Field>
             </div>
+          )
+          : null}
+
+        {form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu'
+          ? (
+            <section className="hmi-tagmanager__section hmi-tagmanager__heartbeat" aria-label="PLC 心跳防停机监视">
+              <div className="hmi-tagmanager__section-head">
+                <strong>PLC 心跳防停机监视（可选）</strong>
+              </div>
+              <div className="hmi-tagmanager__grid2">
+                <Field label="PLC 心跳信号" error={error('device.heartbeatTagId')} hint="只列出本设备下具备读权限（只读/读写）的信号。">
+                  <select
+                    className="hmi-input"
+                    aria-label="PLC 心跳信号"
+                    value={form.heartbeatTagId}
+                    onChange={(event) => changeHeartbeatTag(event.target.value)}
+                  >
+                    <option value="">不启用</option>
+                    {heartbeatTags.map((tag) => (
+                      <option key={tag.id} value={tag.id}>{tag.id} · {tag.name}</option>
+                    ))}
+                    {heartbeatTagInvalid
+                      ? <option value={form.heartbeatTagId}>{form.heartbeatTagId}（当前引用无效）</option>
+                      : null}
+                  </select>
+                </Field>
+                <Field label="心跳超时（毫秒）" error={error('device.heartbeatTimeoutMs')} hint="整数 500–300000，推荐 3000。">
+                  <input
+                    className="hmi-input hmi-input--num"
+                    aria-label="心跳超时（毫秒）"
+                    value={form.heartbeatTimeoutMs}
+                    placeholder="3000"
+                    onChange={(event) => patch('heartbeatTimeoutMs', event.target.value)}
+                  />
+                </Field>
+              </div>
+              <p className="hmi-form__hint">当连接正常但 PLC 心跳信号超过设定时间不变时自动判定数据失效。未指定心跳信号即不启用。</p>
+              {heartbeatTags.length === 0
+                ? <p className="hmi-form__hint">当前设备还没有具备读权限的信号，请先在信号页建立信号后再配置心跳。</p>
+                : null}
+              {heartbeatTagInvalid
+                ? <p className="hmi-form__hint hmi-tagmanager__warn">当前心跳信号不在本设备的可读信号中，请重新选择或改为“不启用”。</p>
+                : null}
+            </section>
           )
           : null}
 

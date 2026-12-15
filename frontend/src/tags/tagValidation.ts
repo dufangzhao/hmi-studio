@@ -1,6 +1,6 @@
 import type { DiagnosticItem, ScreenJson } from '../contracts'
 import { classifyS7Address } from './tagAddress'
-import type { CatalogDraft, CatalogDiff, EditableDevice, EditableTag } from './tagDraft'
+import { isBlankTagId, type CatalogDraft, type CatalogDiff, type EditableDevice, type EditableTag } from './tagDraft'
 import { describeModbusOverlap, findModbusOverlaps, modbusAddressProblems } from './modbusMapping'
 
 export interface CatalogIssue {
@@ -167,7 +167,11 @@ function checkTag(
   }
 }
 
-function checkDevice(device: EditableDevice, issues: CatalogIssue[]): void {
+function checkDevice(
+  device: EditableDevice,
+  tags: ReadonlyMap<string, EditableTag>,
+  issues: CatalogIssue[],
+): void {
   const where = device.id ? `设备 ${device.id}` : '设备'
   if (!device.id || device.id !== device.id.trim()) {
     issues.push({ severity: 'error', code: 'DEVICE_ID', message: `${where}：编号不能为空，也不能包含首尾空格。`, deviceId: device.id, field: 'id' })
@@ -203,6 +207,56 @@ function checkDevice(device: EditableDevice, issues: CatalogIssue[]): void {
       issues.push({ severity: 'error', code: 'DEVICE_RTU_UNIT', message: `${where}：站号需在 0–255 之间。`, deviceId: device.id, field: 'modbus.unitId' })
     }
   }
+  const heartbeat = device.modbus?.heartbeat
+  if (heartbeat) {
+    const tagId = typeof heartbeat.tagId === 'string' ? heartbeat.tagId : ''
+    if (!tagId || isBlankTagId(tagId)) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI006',
+        message: `设备「${device.id}」的心跳信号编号不能为空。`,
+        deviceId: device.id,
+        field: 'modbus.heartbeat.tagId',
+      })
+    } else {
+      const tag = tags.get(tagId)
+      if (!tag) {
+        issues.push({
+          severity: 'error',
+          code: 'HMI006',
+          message: `设备「${device.id}」引用的心跳信号「${tagId}」不存在。`,
+          deviceId: device.id,
+          field: 'modbus.heartbeat.tagId',
+        })
+      } else if (tag.deviceId !== device.id) {
+        issues.push({
+          severity: 'error',
+          code: 'HMI011',
+          message: `心跳信号「${tag.id}」必须属于设备「${device.id}」。`,
+          deviceId: device.id,
+          field: 'modbus.heartbeat.tagId',
+        })
+      } else if (tag.access !== 'ro' && tag.access !== 'rw') {
+        issues.push({
+          severity: 'error',
+          code: 'HMI008',
+          message: `设备「${device.id}」需要读取心跳信号「${tag.id}」，请保留读权限。`,
+          deviceId: device.id,
+          field: 'modbus.heartbeat.tagId',
+        })
+      }
+    }
+    if (typeof heartbeat.timeoutMs !== 'number' || !Number.isInteger(heartbeat.timeoutMs)
+      || heartbeat.timeoutMs < 500 || heartbeat.timeoutMs > 300000) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI001',
+        message: `设备「${device.id}」的心跳超时时间需为 500–300000 之间的整数（毫秒）。`,
+        deviceId: device.id,
+        field: 'modbus.heartbeat.timeoutMs',
+      })
+    }
+  }
 }
 
 /** 本地结构校验：保存前先拦住明显错误，服务端校验仍是最终权威。 */
@@ -212,12 +266,16 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
     issues.push({ severity: 'error', code: 'SCHEMA_VERSION', message: '点表版本必须为 1.0。' })
   }
   const devices = new Map<string, EditableDevice>()
+  const tagsById = new Map<string, EditableTag>()
+  for (const tag of catalog.tags) {
+    if (!tagsById.has(tag.id)) tagsById.set(tag.id, tag)
+  }
   for (const device of catalog.devices) {
     if (devices.has(device.id)) {
       issues.push({ severity: 'error', code: 'DEVICE_DUPLICATE', message: `设备编号 ${device.id} 重复。`, deviceId: device.id, field: 'id' })
     }
     devices.set(device.id, device)
-    checkDevice(device, issues)
+    checkDevice(device, tagsById, issues)
   }
   const tagIds = new Set<string>()
   for (const tag of catalog.tags) {

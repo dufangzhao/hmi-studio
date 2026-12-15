@@ -8,6 +8,7 @@ import { wsClient } from '../services/wsClient'
 import { createHookRenderer, findElement } from '../test/renderHooks'
 import { TagDeviceView } from './TagDeviceView'
 import type { TagDeviceViewProps } from './TagDeviceView'
+import type { EditableDevice, EditableTag } from './tagDraft'
 import { editableDevices, editableTags } from './tagFixtures'
 
 vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
@@ -84,6 +85,76 @@ describe('device view', () => {
     expect(html).toContain('placeholder="192.168.1.20"')
     expect(html).not.toContain('value="192.168.1.20"')
   })
+
+  it('shows the optional PLC heartbeat block with readable tags and saved values', () => {
+    const props = viewProps('meter-mb-1')
+    props.tags = [
+      ...props.tags,
+      { ...props.tags[0], id: 'MB.Heartbeat', name: 'PLC 心跳', deviceId: 'meter-mb-1', access: 'ro' },
+      { ...props.tags[0], id: 'MB.WriteOnly', name: '只写信号', deviceId: 'meter-mb-1', access: 'wo' },
+    ]
+    props.devices = props.devices.map((device): EditableDevice => device.id === 'meter-mb-1'
+      ? {
+          ...device,
+          protocol: 'modbus-tcp',
+          modbus: {
+            host: '192.168.1.20', port: 502, unitId: 1,
+            heartbeat: { tagId: 'MB.Heartbeat', timeoutMs: 3000 },
+          },
+        }
+      : device)
+    const html = renderToStaticMarkup(<TagDeviceView {...props} />)
+    expect(html).toContain('PLC 心跳防停机监视（可选）')
+    expect(html).toContain('当连接正常但 PLC 心跳信号超过设定时间不变时自动判定数据失效')
+    const options = /<select[^>]*aria-label="PLC 心跳信号"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? ''
+    expect(options).toContain('<option value="MB.Heartbeat" selected="">MB.Heartbeat · PLC 心跳</option>')
+    expect(options).not.toContain('MB.WriteOnly')
+    expect(html).toContain('value="3000"')
+    expect(html).toContain('整数 500–300000，推荐 3000')
+  })
+
+  it('keeps heartbeat tags with leading and trailing spaces distinct from trimmed IDs', () => {
+    const props = viewProps('meter-mb-1')
+    props.tags = [
+      ...props.tags,
+      { ...props.tags[0], id: ' pulse ', name: '带空格心跳', deviceId: 'meter-mb-1', access: 'ro' },
+      { ...props.tags[0], id: 'pulse', name: '无空格心跳', deviceId: 'meter-mb-1', access: 'ro' },
+    ]
+    props.devices = props.devices.map((device): EditableDevice => device.id === 'meter-mb-1'
+      ? {
+          ...device,
+          protocol: 'modbus-tcp',
+          modbus: {
+            host: '192.168.1.20', port: 502, unitId: 1,
+            heartbeat: { tagId: ' pulse ', timeoutMs: 3000 },
+          },
+        }
+      : device)
+    const html = renderToStaticMarkup(<TagDeviceView {...props} />)
+    const options = /<select[^>]*aria-label="PLC 心跳信号"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? ''
+    expect(options).toContain('<option value="pulse">pulse · 无空格心跳</option>')
+    expect(options).toContain('<option value=" pulse " selected=""> pulse  · 带空格心跳</option>')
+    expect(options).not.toContain('当前引用无效')
+    expect(html).not.toContain('当前心跳信号不在本设备的可读信号中')
+
+    props.tags = props.tags.filter((tag) => tag.id !== ' pulse ')
+    const invalidHtml = renderToStaticMarkup(<TagDeviceView {...props} />)
+    expect(invalidHtml).toContain('<option value=" pulse " selected=""> pulse （当前引用无效）</option>')
+    expect(invalidHtml).toContain('当前心跳信号不在本设备的可读信号中')
+  })
+
+  it('shows the PLC heartbeat block for Modbus RTU too', () => {
+    const props = viewProps('rtu-1')
+    props.devices = [{
+      id: 'rtu-1', protocol: 'modbus-rtu', enabled: true, pollIntervalMs: 1000,
+      modbus: { serialPort: 'COM1', baudRate: 9600, unitId: 1, dataBits: 8, parity: 'none', stopBits: 1 },
+    }]
+    props.tags = []
+    const html = renderToStaticMarkup(<TagDeviceView {...props} />)
+    expect(html).toContain('PLC 心跳防停机监视（可选）')
+    expect(html).toContain('placeholder="COM1"')
+    expect(html).toContain('<option value="" selected="">不启用</option>')
+  })
 })
 
 const liveStatus = (state: DeviceStatusResponse['devices'][number]['state'], tagsEtag = 'v1'): DeviceStatusResponse => ({
@@ -104,6 +175,142 @@ function mockDevicePage(props: TagDeviceViewProps) {
   const html = () => renderToStaticMarkup(tree())
   return { doc, tree, html, dispose: () => page.unmount() }
 }
+
+it('renders the stale heartbeat state badge', async () => {
+  const props = viewProps()
+  props.statusSource = { ...props.statusSource, mode: 'live', read: async () => liveStatus('stale') }
+  const page = mockDevicePage(props)
+  try {
+    page.tree()
+    await Promise.resolve()
+    expect(page.html()).toContain('data-state="stale">PLC 心跳停滞')
+  } finally {
+    page.dispose()
+  }
+})
+
+it('edits, validates and clears PLC heartbeat settings in the device form', () => {
+  const props = viewProps('meter-mb-1')
+  props.tags = [
+    ...props.tags,
+    { ...props.tags[0], id: 'MB.Heartbeat', name: 'PLC 心跳', deviceId: 'meter-mb-1', access: 'ro' },
+  ]
+  const applied: EditableDevice[] = []
+  props.onApply = (device) => { applied.push(device) }
+  const page = mockDevicePage(props)
+  const editor = createHookRenderer()
+  type FormProps = {
+    device: EditableDevice
+    tags: readonly EditableTag[]
+    onApply: (device: EditableDevice) => void
+    onEdited: (edited: boolean) => void
+  }
+  const formNode = () => findElement<FormProps>(
+    page.tree(),
+    (element) => typeof element.type === 'function' && typeof element.props.onEdited === 'function',
+  )!
+  const form = () => {
+    const node = formNode()
+    return editor.render(() => (node.type as (props: FormProps) => ReactElement)(node.props))
+  }
+  const heartbeatSelect = (tree: ReactElement) => findElement<{ value: string; onChange: (event: unknown) => void }>(
+    tree,
+    (element) => element.type === 'select' && element.props['aria-label'] === 'PLC 心跳信号',
+  )!.props
+  const heartbeatTimeout = (tree: ReactElement) => findElement<{ value: string; onChange: (event: unknown) => void }>(
+    tree,
+    (element) => element.type === 'input' && element.props['aria-label'] === '心跳超时（毫秒）',
+  )!.props
+  const applyButton = (tree: ReactElement) => findElement<{ onClick: () => void }>(
+    tree,
+    (element) => element.type === 'button' && element.props.children === '应用修改',
+  )!.props
+  try {
+    const initial = form()
+    expect(heartbeatSelect(initial).value).toBe('')
+    expect(heartbeatTimeout(initial).value).toBe('')
+
+    heartbeatSelect(initial).onChange({ target: { value: 'MB.Heartbeat' } })
+    const selected = form()
+    expect(heartbeatSelect(selected).value).toBe('MB.Heartbeat')
+    expect(heartbeatTimeout(selected).value).toBe('3000')
+
+    heartbeatTimeout(selected).onChange({ target: { value: '499' } })
+    applyButton(form()).onClick()
+    expect(applied).toHaveLength(0)
+    expect(renderToStaticMarkup(form())).toContain('500–300000')
+
+    heartbeatTimeout(form()).onChange({ target: { value: '5000' } })
+    applyButton(form()).onClick()
+    expect(applied).toHaveLength(1)
+    expect(applied[0].modbus?.heartbeat).toEqual({ tagId: 'MB.Heartbeat', timeoutMs: 5000 })
+
+    heartbeatSelect(form()).onChange({ target: { value: '' } })
+    const cleared = form()
+    expect(heartbeatSelect(cleared).value).toBe('')
+    expect(heartbeatTimeout(cleared).value).toBe('')
+    applyButton(cleared).onClick()
+    expect(applied).toHaveLength(2)
+    expect(applied[1].modbus).not.toHaveProperty('heartbeat')
+  } finally {
+    editor.unmount()
+    page.dispose()
+  }
+})
+
+it('keeps a heartbeat tag with leading and trailing spaces verbatim when selected and applied', () => {
+  const props = viewProps('meter-mb-1')
+  props.tags = [
+    ...props.tags,
+    { ...props.tags[0], id: ' pulse ', name: '带空格心跳', deviceId: 'meter-mb-1', access: 'ro' },
+    { ...props.tags[0], id: 'pulse', name: '无空格心跳', deviceId: 'meter-mb-1', access: 'ro' },
+  ]
+  const applied: EditableDevice[] = []
+  props.onApply = (device) => { applied.push(device) }
+  const page = mockDevicePage(props)
+  const editor = createHookRenderer()
+  type FormProps = {
+    device: EditableDevice
+    tags: readonly EditableTag[]
+    onApply: (device: EditableDevice) => void
+    onEdited: (edited: boolean) => void
+  }
+  const formNode = () => findElement<FormProps>(
+    page.tree(),
+    (element) => typeof element.type === 'function' && typeof element.props.onEdited === 'function',
+  )!
+  const form = () => {
+    const node = formNode()
+    return editor.render(() => (node.type as (props: FormProps) => ReactElement)(node.props))
+  }
+  const heartbeatSelect = (tree: ReactElement) => findElement<{ value: string; onChange: (event: unknown) => void }>(
+    tree,
+    (element) => element.type === 'select' && element.props['aria-label'] === 'PLC 心跳信号',
+  )!.props
+  const applyButton = (tree: ReactElement) => findElement<{ onClick: () => void }>(
+    tree,
+    (element) => element.type === 'button' && element.props.children === '应用修改',
+  )!.props
+  try {
+    heartbeatSelect(form()).onChange({ target: { value: ' pulse ' } })
+    const spaced = form()
+    expect(heartbeatSelect(spaced).value).toBe(' pulse ')
+    expect(renderToStaticMarkup(spaced)).not.toContain('当前引用无效')
+    applyButton(spaced).onClick()
+    expect(applied).toHaveLength(1)
+    expect(applied[0].modbus?.heartbeat).toEqual({ tagId: ' pulse ', timeoutMs: 3000 })
+
+    heartbeatSelect(form()).onChange({ target: { value: 'pulse' } })
+    const trimmed = form()
+    expect(heartbeatSelect(trimmed).value).toBe('pulse')
+    applyButton(trimmed).onClick()
+    expect(applied).toHaveLength(2)
+    expect(applied[1].modbus?.heartbeat).toEqual({ tagId: 'pulse', timeoutMs: 3000 })
+  } finally {
+    editor.unmount()
+    page.dispose()
+  }
+})
 
 it('shows only current saved status and preserves typed device parameters during status changes', async () => {
   const props = viewProps()

@@ -22,7 +22,12 @@ export type DeviceDefinition = DeviceBase & (
   | {
       protocol: 'modbus-tcp'
       s7?: never
-      modbus: { host: string; port: number; unitId: number }
+      modbus: {
+        host: string
+        port: number
+        unitId: number
+        heartbeat?: { tagId: string; timeoutMs: number }
+      }
     }
   | {
       protocol: 'modbus-rtu'
@@ -34,6 +39,7 @@ export type DeviceDefinition = DeviceBase & (
         dataBits?: 7 | 8
         parity?: 'none' | 'even' | 'odd'
         stopBits?: 1 | 2
+        heartbeat?: { tagId: string; timeoutMs: number }
       }
     }
 )
@@ -130,7 +136,7 @@ import type { DataSourceMode } from './project'
 
 export type DeviceReadState =
   | 'simulated' | 'disabled' | 'unconfigured' | 'blocked' | 'connecting'
-  | 'connected' | 'partial' | 'disconnected' | 'retrying' | 'unsupported'
+  | 'connected' | 'partial' | 'stale' | 'disconnected' | 'retrying' | 'unsupported'
 
 export interface DeviceReadStatus {
   deviceId: string

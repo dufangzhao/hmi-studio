@@ -173,3 +173,150 @@ describe('local catalog validation', () => {
     expect(summary).toContain('新增 1')
   })
 })
+
+describe('Modbus heartbeat validation', () => {
+  function withHeartbeat(tagId: string, timeoutMs = 3000) {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.devices[2] = {
+      ...catalog.devices[2],
+      modbus: { ...catalog.devices[2].modbus!, heartbeat: { tagId, timeoutMs } },
+    }
+    return catalog
+  }
+
+  it('accepts a readable heartbeat tag on the same device', () => {
+    const catalog = withHeartbeat('MB.Heartbeat')
+    catalog.tags.push({
+      ...catalog.tags[0],
+      id: 'MB.Heartbeat',
+      name: 'PLC 心跳',
+      deviceId: 'meter-mb-1',
+      access: 'ro',
+    })
+    expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+  })
+
+  it('reports a deleted or blank heartbeat tag as HMI006', () => {
+    const deleted = withHeartbeat('MB.Heartbeat')
+    expect(validateCatalog(deleted)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI006',
+      deviceId: 'meter-mb-1',
+      field: 'modbus.heartbeat.tagId',
+      message: expect.stringContaining('MB.Heartbeat'),
+    }))
+    for (const blankId of ['   ', '\t\u3000', '\u0085', '\uFEFF']) {
+      const blank = withHeartbeat(blankId)
+      // 即使存在同名纯空白信号，也必须拒绝作为心跳信号。
+      blank.tags.push({ ...blank.tags[0], id: blankId, name: '空白编号', deviceId: 'meter-mb-1', access: 'ro' })
+      expect(validateCatalog(blank)).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI006',
+        deviceId: 'meter-mb-1',
+        field: 'modbus.heartbeat.tagId',
+      }))
+    }
+  })
+
+  it('resolves heartbeat tag IDs verbatim without matching a trimmed ID', () => {
+    const catalog = withHeartbeat(' pulse ')
+    const template = { ...catalog.tags[0], name: '心跳', deviceId: 'meter-mb-1', access: 'ro' as const }
+    catalog.tags.push({ ...template, id: 'pulse' })
+
+    // 仅有 "pulse" 时，" pulse " 不能被当作已存在。
+    expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI006',
+      deviceId: 'meter-mb-1',
+      field: 'modbus.heartbeat.tagId',
+      message: expect.stringContaining(' pulse '),
+    }))
+
+    catalog.tags.push({ ...template, id: ' pulse ', access: 'wo' })
+    // 存在带空格信号后，权限检查落在它自己而不是 "pulse" 上。
+    expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI008',
+      deviceId: 'meter-mb-1',
+      field: 'modbus.heartbeat.tagId',
+      message: expect.stringContaining(' pulse '),
+    }))
+
+    catalog.tags[catalog.tags.length - 1].access = 'ro'
+    expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+
+    catalog.devices[2] = {
+      ...catalog.devices[2],
+      modbus: { ...catalog.devices[2].modbus!, heartbeat: { tagId: 'pulse', timeoutMs: 3000 } },
+    }
+    catalog.tags[catalog.tags.length - 1].access = 'wo'
+    // 反向："pulse" 只匹配无空格信号，不受带空格的只写信号影响。
+    expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+  })
+
+  it('reports a cross-device heartbeat reference as HMI011', () => {
+    const catalog = withHeartbeat('MB.Heartbeat')
+    catalog.tags.push({
+      ...catalog.tags[0],
+      id: 'MB.Heartbeat',
+      name: 'PLC 心跳',
+      deviceId: 'sim-1',
+      access: 'ro',
+    })
+    expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      deviceId: 'meter-mb-1',
+      field: 'modbus.heartbeat.tagId',
+      message: expect.stringContaining('必须属于设备'),
+    }))
+  })
+
+  it('reports a write-only heartbeat tag as HMI008', () => {
+    const catalog = withHeartbeat('MB.Heartbeat')
+    catalog.tags.push({
+      ...catalog.tags[0],
+      id: 'MB.Heartbeat',
+      name: 'PLC 心跳',
+      deviceId: 'meter-mb-1',
+      access: 'wo',
+    })
+    expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI008',
+      deviceId: 'meter-mb-1',
+      field: 'modbus.heartbeat.tagId',
+      message: expect.stringContaining('读权限'),
+    }))
+  })
+
+  it('requires an integer timeout between 500 and 300000 ms', () => {
+    const catalog = withHeartbeat('MB.Heartbeat')
+    catalog.tags.push({
+      ...catalog.tags[0],
+      id: 'MB.Heartbeat',
+      name: 'PLC 心跳',
+      deviceId: 'meter-mb-1',
+      access: 'rw',
+    })
+    for (const timeoutMs of [499, 300001, 3000.5, Number.NaN]) {
+      catalog.devices[2] = {
+        ...catalog.devices[2],
+        modbus: { ...catalog.devices[2].modbus!, heartbeat: { tagId: 'MB.Heartbeat', timeoutMs } },
+      }
+      expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI001',
+        deviceId: 'meter-mb-1',
+        field: 'modbus.heartbeat.timeoutMs',
+      }))
+    }
+    for (const timeoutMs of [500, 300000]) {
+      catalog.devices[2] = {
+        ...catalog.devices[2],
+        modbus: { ...catalog.devices[2].modbus!, heartbeat: { tagId: 'MB.Heartbeat', timeoutMs } },
+      }
+      expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+    }
+  })
+})

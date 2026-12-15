@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { EditableDevice } from './tagDraft'
 import {
   applyTagPatch, catalogFromVersion, copyTag, createTag, diffCatalog, hasTagId, isCatalogDirty,
-  removeDevice, removeTag, suggestCopyId, tagsUsingDevice, toTagsJson, upsertTag,
+  removeDevice, removeTag, suggestCopyId, switchDeviceProtocol, tagsUsingDevice, toTagsJson, upsertTag,
 } from './tagDraft'
 import { tempTag, tagsVersion } from './tagFixtures'
 
@@ -117,5 +118,29 @@ describe('draft tag and device operations', () => {
     expect(diff.removedTags).toEqual(['GEN.Speed'])
     expect(diff.removedDevices).toEqual(['meter-mb-1'])
     expect(isCatalogDirty(next, base)).toBe(true)
+  })
+
+  it('serializes legacy devices without heartbeat and preserves heartbeat across Modbus protocols only', () => {
+    const draft = catalogFromVersion(tagsVersion())
+    expect(JSON.stringify(toTagsJson(draft))).not.toContain('heartbeat')
+    const baseDevice = draft.devices[2]
+    const withHeartbeat: EditableDevice = {
+      ...baseDevice,
+      modbus: {
+        ...baseDevice.modbus,
+        heartbeat: { tagId: 'MB.Heartbeat', timeoutMs: 3000 },
+      },
+    }
+    expect(switchDeviceProtocol(withHeartbeat, 's7')).not.toHaveProperty('modbus')
+    expect(switchDeviceProtocol(withHeartbeat, 'simulator')).not.toHaveProperty('modbus')
+    expect(switchDeviceProtocol(withHeartbeat, 'modbus-rtu').modbus?.heartbeat).toEqual({
+      tagId: 'MB.Heartbeat',
+      timeoutMs: 3000,
+    })
+    const cleared: EditableDevice = {
+      ...baseDevice,
+      modbus: { host: '192.168.1.20', port: 502, unitId: 1 },
+    }
+    expect(JSON.stringify(toTagsJson({ ...draft, devices: [cleared], tags: [] }))).not.toContain('heartbeat')
   })
 })

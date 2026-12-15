@@ -4,7 +4,7 @@ import type {
   EditableDevice, EditableTag, ModbusArea, ModbusAddress, ModbusByteOrder, ModbusRawType,
   ModbusWriteFunc, TagPatch,
 } from './tagDraft'
-import { deviceDefaults, switchDeviceProtocol } from './tagDraft'
+import { deviceDefaults, isBlankTagId, switchDeviceProtocol } from './tagDraft'
 import { isRegisterArea, modbusAddressProblems } from './modbusMapping'
 
 export interface FormIssue {
@@ -374,6 +374,12 @@ export interface DeviceFormState {
   dataBits: '7' | '8'
   parity: 'none' | 'even' | 'odd'
   stopBits: '1' | '2'
+  heartbeatTagId: string
+  heartbeatTimeoutMs: string
+}
+
+function isModbusProtocol(protocol: EditableDevice['protocol']): boolean {
+  return protocol === 'modbus-tcp' || protocol === 'modbus-rtu'
 }
 
 export function deviceFormFromDevice(device: EditableDevice): DeviceFormState {
@@ -394,6 +400,8 @@ export function deviceFormFromDevice(device: EditableDevice): DeviceFormState {
     dataBits: String(device.modbus?.dataBits ?? 8) as '7' | '8',
     parity: device.modbus?.parity ?? 'none',
     stopBits: String(device.modbus?.stopBits ?? 1) as '1' | '2',
+    heartbeatTagId: device.modbus?.heartbeat?.tagId ?? '',
+    heartbeatTimeoutMs: text(device.modbus?.heartbeat?.timeoutMs),
   }
 }
 
@@ -409,7 +417,7 @@ export function deviceFormWithProtocol(form: DeviceFormState, protocol: Editable
   }
   if (form.protocol === 's7') {
     base.s7 = { cpu: form.s7cpu, host: form.s7host, rack: Number(form.s7rack) || 0, slot: Number(form.s7slot) || 0 }
-  } else if (form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu') {
+  } else if (isModbusProtocol(form.protocol)) {
     base.modbus = {
       host: form.modbusHost || undefined,
       port: Number(form.modbusPort) || undefined,
@@ -421,7 +429,52 @@ export function deviceFormWithProtocol(form: DeviceFormState, protocol: Editable
       stopBits: Number(form.stopBits) as 1 | 2,
     }
   }
-  return deviceFormFromDevice(switchDeviceProtocol(base, protocol))
+  const next = deviceFormFromDevice(switchDeviceProtocol(base, protocol))
+  // 协议切到非 Modbus 时丢弃心跳；Modbus TCP/RTU 互切保留已填写的文本，交给用户确认后再应用。
+  if (isModbusProtocol(form.protocol) && isModbusProtocol(protocol)) {
+    next.heartbeatTagId = form.heartbeatTagId
+    next.heartbeatTimeoutMs = form.heartbeatTimeoutMs
+  }
+  return next
+}
+
+interface ParsedHeartbeat {
+  heartbeat?: { tagId: string; timeoutMs: number }
+  errors: FormIssue[]
+}
+
+function parseDeviceHeartbeat(form: DeviceFormState): ParsedHeartbeat {
+  // 信号编号按原文区分首尾空格，仅用空白判定决定是否未选择，不能改写保存的编号。
+  const tagId = form.heartbeatTagId
+  const tagIdBlank = isBlankTagId(tagId)
+  const timeoutText = form.heartbeatTimeoutMs.trim()
+  if (tagIdBlank && !timeoutText) return { errors: [] }
+  if (tagIdBlank) {
+    return {
+      errors: [{
+        field: 'device.heartbeatTagId',
+        message: '已填写心跳超时时间，但未选择 PLC 心跳信号；请选择信号，或清空两项以不启用心跳。',
+      }],
+    }
+  }
+  if (!timeoutText) {
+    return {
+      errors: [{
+        field: 'device.heartbeatTimeoutMs',
+        message: '已选择 PLC 心跳信号，请填写心跳超时时间（500–300000 毫秒整数），或选择“不启用”。',
+      }],
+    }
+  }
+  const timeout = parseInteger(timeoutText, '心跳超时时间', 500, 300000)
+  if (!timeout.ok || timeout.value === null) {
+    return {
+      errors: [{
+        field: 'device.heartbeatTimeoutMs',
+        message: timeout.message ?? '心跳超时时间无效。',
+      }],
+    }
+  }
+  return { heartbeat: { tagId, timeoutMs: timeout.value }, errors: [] }
 }
 
 export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { device: EditableDevice | null; errors: FormIssue[] } {
@@ -455,18 +508,24 @@ export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { dev
     const unit = parseInteger(form.modbusUnitId, '站号', 0, 255)
     if (!port.ok) errors.push({ field: 'device.modbusPort', message: port.message ?? '端口无效。' })
     if (!unit.ok) errors.push({ field: 'device.modbusUnitId', message: unit.message ?? '站号无效。' })
-    device.modbus = {
+    const heartbeat = parseDeviceHeartbeat(form)
+    errors.push(...heartbeat.errors)
+    const modbus: NonNullable<EditableDevice['modbus']> = {
       host: form.modbusHost.trim(),
       port: port.value ?? 502,
       unitId: unit.value ?? 1,
     }
+    if (heartbeat.heartbeat) modbus.heartbeat = heartbeat.heartbeat
+    device.modbus = modbus
   } else if (form.protocol === 'modbus-rtu') {
     if (!form.serialPort.trim()) errors.push({ field: 'device.serialPort', message: '请填写串口名称。' })
     const baud = parseInteger(form.baudRate, '波特率', 300, 115200)
     const unit = parseInteger(form.modbusUnitId, '站号', 0, 255)
     if (!baud.ok) errors.push({ field: 'device.baudRate', message: baud.message ?? '波特率无效。' })
     if (!unit.ok) errors.push({ field: 'device.modbusUnitId', message: unit.message ?? '站号无效。' })
-    device.modbus = {
+    const heartbeat = parseDeviceHeartbeat(form)
+    errors.push(...heartbeat.errors)
+    const modbus: NonNullable<EditableDevice['modbus']> = {
       serialPort: form.serialPort.trim(),
       baudRate: baud.value ?? 9600,
       unitId: unit.value ?? 1,
@@ -474,6 +533,8 @@ export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { dev
       parity: form.parity,
       stopBits: Number(form.stopBits) as 1 | 2,
     }
+    if (heartbeat.heartbeat) modbus.heartbeat = heartbeat.heartbeat
+    device.modbus = modbus
   }
   return { device: errors.length ? null : device, errors }
 }

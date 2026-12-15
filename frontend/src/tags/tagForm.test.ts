@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { applyTagPatch } from './tagDraft'
-import { patchFromForm, tagFormFromTag } from './tagForm'
+import type { EditableDevice } from './tagDraft'
+import { applyTagPatch, switchDeviceProtocol, toTagsJson } from './tagDraft'
+import {
+  deviceFormFromDevice, deviceFormWithProtocol, newDeviceForm, parseDeviceForm, patchFromForm, tagFormFromTag,
+} from './tagForm'
 import { boolTag, doubleTag, modbusDevice, tempTag } from './tagFixtures'
 
 describe('tag detail form preserves original data until explicitly applied', () => {
@@ -233,5 +236,152 @@ describe('alarm and history edits', () => {
     expect(result.patch.history?.enabled).toBe(false)
     expect(applyTagPatch(doubleTag, result.patch).history?.intervalSec).toBe(10)
     expect(applyTagPatch(doubleTag, result.patch).history?.mode).toBe('interval')
+  })
+})
+
+describe('device heartbeat form', () => {
+  const heartbeatDevice: EditableDevice = {
+    id: 'meter-mb-1',
+    protocol: 'modbus-tcp',
+    enabled: true,
+    pollIntervalMs: 1000,
+    modbus: {
+      host: '192.168.1.20',
+      port: 502,
+      unitId: 1,
+      heartbeat: { tagId: 'MB.Heartbeat', timeoutMs: 3000 },
+    },
+  }
+
+  it('round-trips heartbeat settings and leaves legacy devices without extra JSON fields', () => {
+    const form = deviceFormFromDevice(heartbeatDevice)
+    expect(form.heartbeatTagId).toBe('MB.Heartbeat')
+    expect(form.heartbeatTimeoutMs).toBe('3000')
+    const parsed = parseDeviceForm(form, heartbeatDevice.id)
+    expect(parsed.errors).toEqual([])
+    expect(parsed.device?.modbus?.heartbeat).toEqual({ tagId: 'MB.Heartbeat', timeoutMs: 3000 })
+
+    const legacy = deviceFormFromDevice(modbusDevice)
+    expect(legacy.heartbeatTagId).toBe('')
+    expect(legacy.heartbeatTimeoutMs).toBe('')
+    const legacyParsed = parseDeviceForm(legacy, modbusDevice.id)
+    expect(legacyParsed.errors).toEqual([])
+    expect(legacyParsed.device?.modbus).not.toHaveProperty('heartbeat')
+    const json = toTagsJson({ schemaVersion: '1.0', devices: [legacyParsed.device!], tags: [] })
+    const saved = json.devices[0]
+    expect(saved.protocol).toBe('modbus-tcp')
+    if (saved.protocol === 'modbus-tcp') {
+      expect(saved.modbus).toEqual({ host: '192.168.1.20', port: 502, unitId: 1 })
+    }
+    expect(JSON.stringify(json)).not.toContain('heartbeat')
+
+    const fresh = newDeviceForm('modbus-tcp', 'new-device')
+    expect(fresh.heartbeatTagId).toBe('')
+    expect(fresh.heartbeatTimeoutMs).toBe('')
+  })
+
+  it('reports Chinese errors for partial or invalid heartbeat settings and clears both fields cleanly', () => {
+    const base = deviceFormFromDevice(modbusDevice)
+    const onlyTimeout = parseDeviceForm({ ...base, heartbeatTimeoutMs: '3000' }, modbusDevice.id)
+    expect(onlyTimeout.device).toBeNull()
+    expect(onlyTimeout.errors).toContainEqual(expect.objectContaining({
+      field: 'device.heartbeatTagId',
+      message: expect.stringContaining('未选择 PLC 心跳信号'),
+    }))
+
+    const onlyTag = parseDeviceForm({ ...base, heartbeatTagId: 'MB.Heartbeat' }, modbusDevice.id)
+    expect(onlyTag.device).toBeNull()
+    expect(onlyTag.errors).toContainEqual(expect.objectContaining({
+      field: 'device.heartbeatTimeoutMs',
+      message: expect.stringContaining('500–300000'),
+    }))
+
+    for (const [raw, message] of [
+      ['499', '500–300000'],
+      ['300001', '500–300000'],
+      ['3000.5', '整数'],
+      ['abc', '有效数字'],
+    ] as const) {
+      const result = parseDeviceForm(
+        { ...base, heartbeatTagId: 'MB.Heartbeat', heartbeatTimeoutMs: raw },
+        modbusDevice.id,
+      )
+      expect(result.device).toBeNull()
+      expect(result.errors).toContainEqual(expect.objectContaining({
+        field: 'device.heartbeatTimeoutMs',
+        message: expect.stringContaining(message),
+      }))
+    }
+
+    for (const raw of ['500', '300000']) {
+      const result = parseDeviceForm(
+        { ...base, heartbeatTagId: ' MB.Heartbeat ', heartbeatTimeoutMs: raw },
+        modbusDevice.id,
+      )
+      expect(result.errors).toEqual([])
+      expect(result.device?.modbus?.heartbeat).toEqual({ tagId: ' MB.Heartbeat ', timeoutMs: Number(raw) })
+    }
+
+    for (const blankTagId of ['   ', '\t\u3000', '\u0085', '\uFEFF']) {
+      const blankTag = parseDeviceForm(
+        { ...base, heartbeatTagId: blankTagId, heartbeatTimeoutMs: '3000' },
+        modbusDevice.id,
+      )
+      expect(blankTag.device).toBeNull()
+      expect(blankTag.errors).toContainEqual(expect.objectContaining({
+        field: 'device.heartbeatTagId',
+        message: expect.stringContaining('未选择 PLC 心跳信号'),
+      }))
+
+      const blankOnly = parseDeviceForm({ ...base, heartbeatTagId: blankTagId, heartbeatTimeoutMs: '' }, modbusDevice.id)
+      expect(blankOnly.errors).toEqual([])
+      expect(blankOnly.device?.modbus).not.toHaveProperty('heartbeat')
+    }
+
+    const cleared = parseDeviceForm({ ...base, heartbeatTagId: '', heartbeatTimeoutMs: '' }, modbusDevice.id)
+    expect(cleared.errors).toEqual([])
+    expect(cleared.device?.modbus).not.toHaveProperty('heartbeat')
+  })
+
+  it('supports heartbeat on Modbus RTU devices', () => {
+    const rtu: EditableDevice = {
+      id: 'rtu-1',
+      protocol: 'modbus-rtu',
+      enabled: true,
+      pollIntervalMs: 1000,
+      modbus: { serialPort: 'COM1', baudRate: 9600, unitId: 1, dataBits: 8, parity: 'none', stopBits: 1 },
+    }
+    const form = { ...deviceFormFromDevice(rtu), heartbeatTagId: 'RTU.Heartbeat', heartbeatTimeoutMs: '1500' }
+    const parsed = parseDeviceForm(form, rtu.id)
+    expect(parsed.errors).toEqual([])
+    expect(parsed.device?.modbus?.heartbeat).toEqual({ tagId: 'RTU.Heartbeat', timeoutMs: 1500 })
+  })
+
+  it('clears heartbeat when switching to a non-Modbus protocol and preserves it between Modbus variants', () => {
+    const form = deviceFormFromDevice(heartbeatDevice)
+    const s7Form = {
+      ...deviceFormWithProtocol(form, 's7'),
+      s7cpu: 'S71500',
+      s7host: '192.168.1.10',
+      s7rack: '0',
+      s7slot: '1',
+    }
+    expect(s7Form.heartbeatTagId).toBe('')
+    expect(s7Form.heartbeatTimeoutMs).toBe('')
+    const s7Parsed = parseDeviceForm(s7Form, heartbeatDevice.id)
+    expect(s7Parsed.errors).toEqual([])
+    expect(s7Parsed.device?.protocol).toBe('s7')
+    expect(s7Parsed.device).not.toHaveProperty('modbus')
+
+    const simulator = switchDeviceProtocol(heartbeatDevice, 'simulator')
+    expect(simulator).not.toHaveProperty('modbus')
+
+    const rtuForm = deviceFormWithProtocol(form, 'modbus-rtu')
+    expect(rtuForm.heartbeatTagId).toBe('MB.Heartbeat')
+    expect(rtuForm.heartbeatTimeoutMs).toBe('3000')
+    expect(switchDeviceProtocol(heartbeatDevice, 'modbus-rtu').modbus?.heartbeat).toEqual({
+      tagId: 'MB.Heartbeat',
+      timeoutMs: 3000,
+    })
   })
 })

@@ -141,6 +141,7 @@
 
 .hmi-tagmanager__device-state[data-state='connected'] { color: var(--hmi-good); }
 .hmi-tagmanager__device-state[data-state='disconnected'] { color: var(--hmi-alarm-high); }
+.hmi-tagmanager__device-state[data-state='stale'] { color: var(--hmi-alarm-high); }
 .hmi-tagmanager__device-state { white-space: nowrap; }
 
 .hmi-tagmanager__device-hint {
@@ -603,6 +604,10 @@
 
 .hmi-tagmanager__section .hmi-form__row:last-child {
   margin-bottom: 0;
+}
+
+.hmi-tagmanager__heartbeat > .hmi-form__hint {
+  margin: 4px 0 0;
 }
 
 .hmi-tagmanager__grid2 {
