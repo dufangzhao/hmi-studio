@@ -1,0 +1,8 @@
+﻿信号编号,Modbus 区域,Modbus 偏移,字节序,初始质量,单位,报警启用,高限,报警死区,报警延时秒,报警级别,历史启用,历史模式,历史周期秒,保留天数
+HmiTrial.Run,Digital inputs,32768,,bad,,,,,,,,,,
+HmiTrial.SignedValue,Input registers,32788,ABCD,bad,,,,,,,,,,
+HmiTrial.Speed,Input registers,32789,ABCD,bad,rpm,,,,,,,,,
+HmiTrial.NetCount,Input registers,32790,CDAB,bad,,,,,,,,,,
+HmiTrial.Count,Input registers,32792,CDAB,bad,,,,,,,,,,
+HmiTrial.Temp,Input registers,32794,CDAB,bad,℃,true,80,1,3,high,true,interval,5,30
+HmiTrial.Heartbeat,Input registers,32796,ABCD,bad,,,,,,,,,,

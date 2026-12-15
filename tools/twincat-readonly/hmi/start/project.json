@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "id": "twincat-readonly-start",
+  "name": "本机倍福只读试验（导入起始副本）",
+  "defaultScreen": "trial-start",
+  "defaultTheme": "engineering-light",
+  "dataSourceMode": "live",
+  "screens": [
+    {
+      "id": "trial-start",
+      "title": "本机倍福只读试验（起始）",
+      "file": "screens/trial-start.json"
+    }
+  ]
+}

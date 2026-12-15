@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1.0",
+  "id": "trial-start",
+  "title": "本机倍福只读试验（起始）",
+  "revision": 1,
+  "canvas": {
+    "width": 1440,
+    "height": 900,
+    "gridSize": 10,
+    "backgroundToken": "--hmi-bg-canvas"
+  },
+  "themeOverride": null,
+  "nodes": [
+    {
+      "id": "start-title",
+      "widgetId": "text-label",
+      "x": 24,
+      "y": 20,
+      "width": 720,
+      "height": 36,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "text": "本机倍福只读试验 · 起始副本",
+        "fontSize": 24,
+        "fontWeight": "bold",
+        "align": "left",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "start-subtitle",
+      "widgetId": "text-label",
+      "x": 24,
+      "y": 60,
+      "width": 720,
+      "height": 22,
+      "rotation": 0,
+      "zIndex": 20,
+      "locked": false,
+      "props": {
+        "text": "本页用于导入 HmiTrial 的六个信号。请到「点表管理」查看导入结果。",
+        "fontSize": 13,
+        "fontWeight": "medium",
+        "align": "left",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "start-frame",
+      "widgetId": "group-frame",
+      "x": 24,
+      "y": 120,
+      "width": 1020,
+      "height": 260,
+      "rotation": 0,
+      "zIndex": 0,
+      "locked": false,
+      "props": {
+        "title": "导入步骤",
+        "subtitle": "只读 · 设备保持停用",
+        "showTitle": true,
+        "tone": "neutral",
+        "variant": "soft",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "start-note",
+      "widgetId": "text-label",
+      "x": 40,
+      "y": 156,
+      "width": 988,
+      "height": 208,
+      "rotation": 0,
+      "zIndex": 10,
+      "locked": false,
+      "props": {
+        "text": "1. 以工程师身份登录，打开「点表管理 → 导入」。\n2. 选择 HmiTrial.xml 或 HmiTrial.TcGVL，设备选 tc-local。\n3. 检查 HmiTrial 分组下的六个只读信号。再次导入同一份文件应显示六项无变化。\n4. 按实际 TF6250 配置核对站号、区域、偏移、原始类型和字节顺序。\n5. 两个工程的点表各自保存。核对读数时，请在带六项显示的试验工程副本中使用同一份已核实的地址表。\n\n导入变量文件不会自动填写通信地址。",
+        "fontSize": 13,
+        "fontWeight": "normal",
+        "align": "left",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    }
+  ],
+  "edges": []
+}

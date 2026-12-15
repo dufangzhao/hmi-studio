@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="MAIN" Id="{32b2e04a-903a-4044-91a9-d53b3ef5aa23}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    cycleTimer : TON;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// 每轮依次保持初值、第二组值、高温和降温。计时结束后下一次扫描复位。
+HmiTrial.Heartbeat := HmiTrial.Heartbeat + 1;
+cycleTimer(IN := NOT cycleTimer.Q, PT := T#80S);
+
+IF cycleTimer.ET < T#20S THEN
+    HmiTrial.Run := FALSE;
+    HmiTrial.SignedValue := -1234;
+    HmiTrial.Speed := 1500;
+    HmiTrial.NetCount := -1234567;
+    HmiTrial.Count := 305419896;
+    HmiTrial.Temp := 25.0;
+ELSE
+    HmiTrial.Run := TRUE;
+    HmiTrial.SignedValue := 2345;
+    HmiTrial.Speed := 40001;
+    HmiTrial.NetCount := 7654321;
+    HmiTrial.Count := 2309737967;
+
+    IF cycleTimer.ET < T#40S THEN
+        HmiTrial.Temp := 37.5;
+    ELSIF cycleTimer.ET < T#60S THEN
+        HmiTrial.Temp := 90.0;
+    ELSE
+        HmiTrial.Temp := 78.0;
+    END_IF
+END_IF
+
+// 映射至 TF6250 官方默认只读区：FC02 @ 32768 (GVL.mb_Input_Coils) 与 FC04 @ 32768 (GVL.mb_Input_Registers)
+GVL.mb_Input_Coils[0] := HmiTrial.Run;
+
+// 离散区（含间隔偏移）：0, 2, 4..5, 8..9, 12..14 -> Modbus 32768, 32770, 32772..32773, 32776..32777, 32780..32782
+MEMCPY(ADR(GVL.mb_Input_Registers[0]),  ADR(HmiTrial.SignedValue), SIZEOF(HmiTrial.SignedValue));
+MEMCPY(ADR(GVL.mb_Input_Registers[2]),  ADR(HmiTrial.Speed),       SIZEOF(HmiTrial.Speed));
+MEMCPY(ADR(GVL.mb_Input_Registers[4]),  ADR(HmiTrial.NetCount),    SIZEOF(HmiTrial.NetCount));
+MEMCPY(ADR(GVL.mb_Input_Registers[8]),  ADR(HmiTrial.Count),       SIZEOF(HmiTrial.Count));
+MEMCPY(ADR(GVL.mb_Input_Registers[12]), ADR(HmiTrial.Temp),        SIZEOF(HmiTrial.Temp));
+GVL.mb_Input_Registers[14] := UINT_TO_WORD(HmiTrial.Heartbeat);
+
+// 连续块区（用于验证批量合并读取）：20..28 -> Modbus 32788..32796
+MEMCPY(ADR(GVL.mb_Input_Registers[20]), ADR(HmiTrial.SignedValue), SIZEOF(HmiTrial.SignedValue));
+MEMCPY(ADR(GVL.mb_Input_Registers[21]), ADR(HmiTrial.Speed),       SIZEOF(HmiTrial.Speed));
+MEMCPY(ADR(GVL.mb_Input_Registers[22]), ADR(HmiTrial.NetCount),    SIZEOF(HmiTrial.NetCount));
+MEMCPY(ADR(GVL.mb_Input_Registers[24]), ADR(HmiTrial.Count),       SIZEOF(HmiTrial.Count));
+MEMCPY(ADR(GVL.mb_Input_Registers[26]), ADR(HmiTrial.Temp),        SIZEOF(HmiTrial.Temp));
+GVL.mb_Input_Registers[28] := UINT_TO_WORD(HmiTrial.Heartbeat);
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

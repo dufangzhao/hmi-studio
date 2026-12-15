@@ -1,0 +1,15 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="HmiTrial" Id="{6cb3b4dc-c17d-46aa-b2ec-64916dc14f43}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL
+    Run : BOOL := FALSE; //运行状态
+    SignedValue : INT := -1234; //有符号值
+    Speed : UINT := 1500; //转速 [rpm]
+    NetCount : DINT := -1234567; //净计数
+    Count : UDINT := 305419896; //累计计数
+    Temp : REAL := 25.0; //温度 [℃]
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

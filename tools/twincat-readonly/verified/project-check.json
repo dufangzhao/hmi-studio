@@ -1,0 +1,151 @@
+{
+  "project": "TrialPLC",
+  "target": "TwinCAT OS x64",
+  "build": "4026.27",
+  "tf6250": "2.0.28",
+  "adsPort": 851,
+  "unitId": 1,
+  "taskCycleMs": 10,
+  "heartbeat": {
+    "tagId": "HmiTrial.Heartbeat",
+    "timeoutMs": 3000,
+    "pollIntervalMs": 1000,
+    "spacedOffset": 32782,
+    "blockOffset": 32796,
+    "byteOrder": "ABCD"
+  },
+  "sourceArchive": "TrialPLC.tpzip",
+  "sourceArchiveSha256": "8d87c9ce2f1d242846021c8c810d0add0ea011a04ff7f58f160eea4797e95041",
+  "applicationSha256": "9be4315334315780f1b6909c52ef3dce1e03f3f6897ab7d8c28f24f98f9c17e2",
+  "filesSha256": {
+    "plc/GVL.TcGVL": "d992f10d37001c386f95ed545bf08ee6fc6f3ae95f37a4dbdc562d2a3ff9a65d",
+    "plc/HmiTrial.TcGVL": "2456ae57ba00eb9cda52bde68c8e73e0cae45454c03b8c4a450705b127787692",
+    "plc/MAIN.TcPOU": "afaa14c092ea0737a7b6f5718b156bb9b8ce4999125d267fd2b17b1bb9b5baa2",
+    "plc/HmiTrial.xml": "549034d884e5fdaa882c709da512ee92490188a0a753d08086707584a2ce50c6",
+    "spaced.csv": "a2d8979ee64e12109c078f12dd9013aa3014f9e6de413487fe62159cccdb67ca",
+    "block.csv": "0992aaf324c55586d2a7e0bc055a2f4396dc744573e503e1fac45db0c6797f15"
+  },
+  "sha256Lf": {
+    "plc/GVL.TcGVL": "d992f10d37001c386f95ed545bf08ee6fc6f3ae95f37a4dbdc562d2a3ff9a65d",
+    "plc/HmiTrial.TcGVL": "4e64c9ea688a76ca1d109886fb04fd0831849987eef78fda695dbafeac12c01d",
+    "plc/MAIN.TcPOU": "afaa14c092ea0737a7b6f5718b156bb9b8ce4999125d267fd2b17b1bb9b5baa2",
+    "plc/HmiTrial.xml": "d1491525870e6f098e0c8539a047cdc0c384ec8ea552642869900e02a14be7ec",
+    "spaced.csv": "260841ded2b1ebabb4cfcf9722b0b0890d7f669ed100270bdbeb0cb7892379e8",
+    "block.csv": "bd30ba64991d2f7a27c7f5805997dcface363e735a907cabb0fbdf9e069f499a"
+  },
+  "readback": {
+    "spaced": {
+      "samples": 8,
+      "sameBeforeAndAfterAds": 8,
+      "screenMatches": 8,
+      "heartbeatValues": [
+        26193,
+        26383,
+        26479,
+        26572,
+        26762,
+        26857,
+        26952,
+        27141
+      ]
+    },
+    "block": {
+      "samples": 28,
+      "adsMatches": 27,
+      "screenMatches": 28,
+      "mergedBlockShape": "FC04 32788..32796 q9",
+      "examples": [
+        {
+          "displayTimeUtc": "2026-12-15T17:18:27.534Z",
+          "values": {
+            "Run": false,
+            "SignedValue": -1234,
+            "Speed": 1500,
+            "NetCount": -1234567,
+            "Count": 305419896,
+            "Temp": 25,
+            "Heartbeat": 30684
+          }
+        },
+        {
+          "displayTimeUtc": "2026-12-15T17:17:39.434Z",
+          "values": {
+            "Run": true,
+            "SignedValue": 2345,
+            "Speed": 40001,
+            "NetCount": 7654321,
+            "Count": 2309737967,
+            "Temp": 37.5,
+            "Heartbeat": 27507
+          }
+        },
+        {
+          "displayTimeUtc": "2026-12-15T17:17:45.287Z",
+          "values": {
+            "Run": true,
+            "SignedValue": 2345,
+            "Speed": 40001,
+            "NetCount": 7654321,
+            "Count": 2309737967,
+            "Temp": 90,
+            "Heartbeat": 28073
+          }
+        },
+        {
+          "displayTimeUtc": "2026-12-15T17:18:14.734Z",
+          "values": {
+            "Run": true,
+            "SignedValue": 2345,
+            "Speed": 40001,
+            "NetCount": 7654321,
+            "Count": 2309737967,
+            "Temp": 78,
+            "Heartbeat": 29439
+          }
+        }
+      ]
+    }
+  },
+  "traffic": {
+    "start": "2026-12-15T17:17:21.535771+00:00",
+    "last": "2026-12-15T17:18:28.129270+00:00",
+    "total": 194,
+    "reads": 194,
+    "writes": 0,
+    "byFunction": {
+      "2": 67,
+      "4": 127
+    },
+    "byShape": {
+      "FC02 32768..32768 q1": 67,
+      "FC04 32768..32768 q1": 15,
+      "FC04 32770..32770 q1": 15,
+      "FC04 32772..32773 q2": 15,
+      "FC04 32776..32777 q2": 15,
+      "FC04 32780..32782 q3": 15,
+      "FC04 32788..32796 q9": 52
+    },
+    "exceptions": {}
+  },
+  "transportFailures": 0,
+  "plcStopDetected": true,
+  "plcStopWatchdog": {
+    "stopIssuedUtc": "2026-12-15T17:17:49.455Z",
+    "firstStaleUtc": "2026-12-15T17:17:52.979Z",
+    "staleLatencyMs": 3524,
+    "resumeIssuedUtc": "2026-12-15T17:18:04.161Z",
+    "stopDurationMs": 14706,
+    "firstRecoveredUtc": "2026-12-15T17:18:04.942Z",
+    "recoveryLatencyMs": 781,
+    "frozenHeartbeat": 28527,
+    "frozenTemp": 90,
+    "tf6250NormalRepliesDuringStop": 15,
+    "allStoppedFramesFrozen90": true,
+    "alarmPreservedDuringStop": true,
+    "alarmReturnedAndCleared": true,
+    "historyBadGapRowsDuringStop": 1,
+    "staleGoodHistoryViolations": 0,
+    "exportedCsvDataRows": 12
+  },
+  "configModeDetected": true
+}

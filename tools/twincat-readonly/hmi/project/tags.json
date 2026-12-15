@@ -1,0 +1,92 @@
+{
+  "schemaVersion": "1.0",
+  "devices": [
+    {
+      "id": "tc-local",
+      "protocol": "modbus-tcp",
+      "enabled": false,
+      "modbus": {
+        "host": "127.0.0.1",
+        "port": 502,
+        "unitId": 1
+      }
+    }
+  ],
+  "tags": [
+    {
+      "id": "HmiTrial.Run",
+      "name": "运行状态（Run）",
+      "group": "HmiTrial",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "tc-local",
+      "initialValue": false,
+      "initialQuality": "bad"
+    },
+    {
+      "id": "HmiTrial.SignedValue",
+      "name": "有符号值（SignedValue）",
+      "group": "HmiTrial",
+      "dataType": "int16",
+      "access": "ro",
+      "deviceId": "tc-local",
+      "initialValue": -1234,
+      "initialQuality": "bad"
+    },
+    {
+      "id": "HmiTrial.Speed",
+      "name": "转速（Speed）",
+      "group": "HmiTrial",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "tc-local",
+      "unit": "rpm",
+      "initialValue": 1500,
+      "initialQuality": "bad"
+    },
+    {
+      "id": "HmiTrial.NetCount",
+      "name": "净计数（NetCount）",
+      "group": "HmiTrial",
+      "dataType": "int32",
+      "access": "ro",
+      "deviceId": "tc-local",
+      "initialValue": -1234567,
+      "initialQuality": "bad"
+    },
+    {
+      "id": "HmiTrial.Count",
+      "name": "累计计数（Count）",
+      "group": "HmiTrial",
+      "dataType": "uint32",
+      "access": "ro",
+      "deviceId": "tc-local",
+      "initialValue": 305419896,
+      "initialQuality": "bad"
+    },
+    {
+      "id": "HmiTrial.Temp",
+      "name": "温度（Temp）",
+      "group": "HmiTrial",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "tc-local",
+      "unit": "℃",
+      "initialValue": 25.0,
+      "initialQuality": "bad",
+      "alarm": {
+        "enabled": true,
+        "h": 80,
+        "deadband": 1,
+        "delaySec": 3,
+        "priority": "high"
+      },
+      "history": {
+        "enabled": true,
+        "mode": "interval",
+        "intervalSec": 5,
+        "retentionDays": 30
+      }
+    }
+  ]
+}
