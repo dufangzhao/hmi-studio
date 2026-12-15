@@ -244,3 +244,41 @@ Phase 2 实现 SQLite WAL 历史与只增审计、常驻报警、RBAC、趋势�
 ### Next Steps
 
 - 后续需单独验证倍福 TF6250、现场寄存器映射和真实 PLC。此次未修改 TwinCAT 运行配置，未连接现场设备。
+
+
+## Session 7: Phase 7 闭环交付：TwinCAT TF6250 7 信号实测与 PLC 心跳看门狗（G-P7-2 APPROVE）
+
+**Date**: 2026-12-15
+**Task**: Phase 7 闭环交付：TwinCAT TF6250 7 信号实测与 PLC 心跳看门狗（G-P7-2 APPROVE）
+**Branch**: `main`
+
+### Summary
+
+完成 TwinCAT 4026.27 UmRT + TF6250 2.0.28 七信号双布局只读实测与方案二 device.modbus.heartbeat 看门狗修复，通过独立终审 G-P7-2 (APPROVE)，安全还原 UmRT_Default，完成分批提交与 12-14-phase7-twincat-tf6250 归档，并落盘 Phase 8-11 ADS 规划。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ac26012` | (see git log) |
+| `c752498` | (see git log) |
+| `28e0be2` | (see git log) |
+| `fbfe113` | (see git log) |
+| `c8f9342` | (see git log) |
+| `e79ca6d` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
