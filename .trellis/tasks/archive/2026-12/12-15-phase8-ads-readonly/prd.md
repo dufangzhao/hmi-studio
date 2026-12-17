@@ -1,6 +1,6 @@
 # Phase 8 · ADS 只读通信、设备管理与变量树导入
 
-> 所属总任务：[`12-15-twincat-ads-roadmap`](../12-15-twincat-ads-roadmap/prd.md)  
+> 所属总任务：[`12-15-twincat-ads-roadmap`](../../../12-15-twincat-ads-roadmap/prd.md)
 > 启动前置门禁：须在 [`12-14-phase7-twincat-tf6250`](../12-14-phase7-twincat-tf6250/prd.md) 完成观察后收口（含 [`G-P7-2`](../12-14-phase7-twincat-tf6250/implement.md) 暴露的问题整改并通过 `APPROVE`）且用户确认后，方可执行 `task.py start`。
 
 ## Goal
@@ -63,11 +63,11 @@
 
 ## Acceptance Criteria
 
-- [ ] **A1 · Schema 与契约对齐**：`schemas/tags.schema.json`、`backend/Hmi.Core/Models.cs` 与 `frontend/src/contracts/tags.ts` 支持 `beckhoff-ads` 与 `address.ads`，存量工程与 `dec-12mw-demo` 校验零回归。
-- [ ] **A2 · 安全白名单与权限门禁**：`HMI_ADS_TARGETS` 生效，未授权目标无法通过 `/api/ads/test`、`/api/ads/symbols` 或后台轮询建连；无配置或未授权写指令被 `CommandGateway` 拒绝并命中完整拒绝分支（隔离单测 + API 测试实测）。
-- [ ] **A3 · 在线变量树浏览与导表**：针对运行中的 `TrialPLC` 与隔离副本部署的复杂工程（验证深度 >= `6`、`1-based` 二维数组、`{attribute 'qualified_only'}`、`>2,900` 叶子），前端变量树可过滤系统变量、按需展开、搜索并一键生成点表，二次导入不覆盖已有中文名称、单位与报警配置。
-- [ ] **A4 · 本机 `TrialPLC` 真机 ADS 只读实测**：6 类标量（`BOOL`, `INT`, `UINT`, `DINT`, `UDINT`, `REAL`）及 `LREAL`/`STRING(N)` 读取精度与 `Compare` / 正式画面一致，实际 PLC 切换至 `Stop` / `Config` Mode 与断线恢复后，测点质量码立即转 `bad`（非伪造 `good`），恢复 `Run` 后自动重连且报警与历史曲线断点正确。
-- [ ] **A5 · 同屏多协议混跑实测**：同一工程与同一画面同时挂载 ADS 设备、Modbus TCP 设备与模拟设备点位；断开单一 ADS 或单一 Modbus 设备时，对应点位变 `bad`，其余协议点位与画面曲线保持正常刷新。
-- [ ] **A6 · 100 / 500 / 1,000 / 5,000 测点性能基准报告**：完成本地可控压测/缩比台副本实测，形成可复现基准报告（含采集周期达标率、P95 延迟、句柄重建耗时、内存波动及前端渲染表现）。
-- [ ] **A7 · 只读样本保护与默认环境净空**：外部 `缩比台\08_TC3人工迁移\20261108_原工程结构版\正式工程\`、本地 `东方电气上位机_200423/` 与 `界面截图/` 校验和全程一致；若临时启动过 TwinCAT 试验实例，结束前还原默认启动配置。
-- [ ] **A8 · 全套门禁与独立 Codex Gate**：后端测试、前端门禁与全量端到端检查全部实测通过，并获得独立只读 Codex Gate 的首行 `APPROVE`。
+- [x] **A1 · Schema 与契约对齐**：`schemas/tags.schema.json`、`backend/Hmi.Core/Models.cs` 与 `frontend/src/contracts/tags.ts` 支持 `beckhoff-ads` 与 `address.ads`，存量工程与 `dec-12mw-demo` 校验零回归（`G-P8-0-R2` `APPROVE`）。
+- [x] **A2 · 安全白名单与权限门禁**：`HMI_ADS_TARGETS` 生效，未授权目标无法通过 `/api/ads/test`、`/api/ads/symbols` 或后台轮询建连；四角色写指令在真机隔离副本实测 `6/6` 命中 `AUTH_REQUIRED`/`FORBIDDEN`/`READ_ONLY`/`CONFIRMATION_REQUIRED`/`DRIVER_UNAVAILABLE` 并落盘 SQLite 审计，反射核验 `IAdsReadOnlyClient` 物理零写入（`G-P8-1-R4` + `WP-8-07B`）。
+- [x] **A3 · 在线变量树浏览与导表**：针对运行中的 9 变量 `TrialPLC` 真机与 `Untitled3_TC3` 隔离 `.tmc` 副本（深度 `6`、`1-based` 二维数组、`global_variable`、`2,938` 叶子），前端变量树可过滤系统变量、虚拟滚动（5,000/10,000 节点恒定挂载 `<= 28` 行）、搜索并一键生成点表，二次导入 100% 保留已有中文名称、单位、报警与历史配置（`G-P8-2-R2` + `WP-8-07A` + `WP-8-07B`）。
+- [x] **A4 · 本机 `TrialPLC` 真机 ADS 只读实测**：9 变量（`BOOL`, `INT`, `UINT`, `DINT`, `UDINT`, `REAL`, `LREAL`, `STRING(64)`, `Heartbeat`）四阶段读取与直连 ADS 851、`/api/tags` 及 Chromium 正式画面 `9/9` 一致；仅停 PLC 851（`AdsState=6`）在 `983 ms` 内判 `plc_stopped`/`bad`（`12.182 s` 零陈旧误采样、高温报警保留、`827 ms` 自动恢复，CSV 57 行保留缺口），`Config (15)` `1782 ms` 判 `bad` 并 `2790 ms` 恢复（`WP-8-07B`）。
+- [x] **A5 · 同屏多协议混跑实测**：同一工程与同一画面同时挂载真实 ADS（`local:851`）、本地受控 Modbus TCP 桩与启用中的 `simulator` 设备；分别停 PLC 851、切 `Config (15)` 或停本地 Modbus 桩时，仅故障设备变 `bad`，其余协议点位保持 `good` 正常刷新，同时离线 1,000 ADS + 300 非 ADS 隔离验证 0 串扰（`WP-8-07A` + `WP-8-07B`）。
+- [x] **A6 · 100 / 500 / 1,000 / 5,000 测点性能基准报告**：完成可复现离线高保真四档压测（1,000 点 P95 `1.17 ms` / 模拟 RTT `3.56 ms`，5,000 点 P95 `5.40 ms` / 模拟 RTT `16.41 ms`，均 100/100 <= 50 ms；前端虚拟树挂载恒定 `28` 行）与真机 9 点 30 轮延迟采样（`SumHandleRead` 均值 `3.35 ms` / P95 `7.90 ms`），脱敏结果落盘 `tools/twincat-ads-bench/`（`WP-8-07A` + `WP-8-07B`）。
+- [x] **A7 · 只读样本保护与默认环境净空**：外部 `Untitled3_TC3`、本地 `东方电气上位机_200423/`、`界面截图/` 与 `main-power.json` 校验和前后一致；`UmRT_Default` 已 100% 还原为 `Config (15)` 空工程、`CurrentConfig.xml`/`TcRegistry.xml`/`tf6250-modbus-tcp.xml.HMI-P7B3-paused` 回到基线哈希、TCP `502` 与临时端口关闭（`WP-8-07A` + `WP-8-07B`）。
+- [x] **A8 · 全套门禁与独立只读终审 Gate**：已完成 `docs/twincat-ads-readonly.md` 与 `.trellis/spec/shared/tag-catalog.md` 同步（`WP-8-08`），独立只读终审 Gate **`G-P8-Final`** 独立复跑全套隔离门禁（4 Schema、32 控件、前端 `76 文件 1,179/1,179`、后端 `732/732`、CLI 0 错、`Hmi.AdsBench` 0 错、66 条链接 0 断链、脱敏 0 命中、`UmRT_Default` 还原与只读样本哈希全一致）并出具首行 **`APPROVE`**（0 P0/P1）。

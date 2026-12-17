@@ -1,8 +1,8 @@
 # Phase 8 技术设计：Beckhoff ADS 只读采集、在线变量树与多协议混跑架构
 
-> 需求基线：[`prd.md`](prd.md)  
-> 调研基线：[`../12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md`](../12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md)  
-> 总架构参考：[`../12-15-twincat-ads-roadmap/design.md`](../12-15-twincat-ads-roadmap/design.md)
+> 需求基线：[`prd.md`](prd.md)
+> 调研基线：[`../12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md`](../../../12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md)
+> 总架构参考：[`../12-15-twincat-ads-roadmap/design.md`](../../../12-15-twincat-ads-roadmap/design.md)
 
 ---
 
@@ -28,12 +28,12 @@
   - `dataType` 与 `address.ads.rawType` 须通过无损兼容矩阵校验，禁止 `LINT`/`ULINT`/`LWORD` 或未展开复合体直绑为可采集叶子。
 
 ### 1.2 C# 与 TypeScript 模型对称定义
-- [`backend/Hmi.Core/Models.cs`](../../../backend/Hmi.Core/Models.cs)（第 95–111 行附近）：
+- [`backend/Hmi.Core/Models.cs`](../../../../../backend/Hmi.Core/Models.cs)（第 95–111 行附近）：
   - 新增 `public sealed record AdsDevice(string AmsNetId, int AdsPort = 851, string? TargetHost = null, int? TimeoutMs = null, int? ReadBatchSize = null, bool? ExcludeSystemVars = null);`
   - 扩展 `DeviceDefinition(..., AdsDevice? Ads = null)`
   - 新增 `public sealed record AdsAddress(string SymbolPath, string RawType, int? StringLength = null);`
   - 扩展 `TagAddress(S7Address? S7 = null, ModbusAddress? Modbus = null, AdsAddress? Ads = null)`
-- [`frontend/src/contracts/tags.ts`](../../../frontend/src/contracts/tags.ts)：同步镜像定义 `AdsDevice`、`AdsAddress` 与 `"beckhoff-ads"` 协议字面量，与 `tags.schema.json` 严格一一对应。
+- [`frontend/src/contracts/tags.ts`](../../../../../frontend/src/contracts/tags.ts)：同步镜像定义 `AdsDevice`、`AdsAddress` 与 `"beckhoff-ads"` 协议字面量，与 `tags.schema.json` 严格一一对应。
 
 ---
 
