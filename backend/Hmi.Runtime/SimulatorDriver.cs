@@ -7,6 +7,20 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
 {
     public bool DriftEnabled { get; set; }
     private int _driftStep;
+    private HashSet<string> _pausedDevices = new(StringComparer.Ordinal);
+
+    // Keep paused values available for display, but exclude them from interval and change sampling.
+    internal TagCatalog SamplingCatalog { get; private set; } = new(HmiJson.SchemaVersion, [], []);
+
+    private void ConfigureSampling(TagCatalog catalog, bool live)
+    {
+        _pausedDevices = catalog.Devices.Where(device => !device.Enabled && (!live || device.Protocol == "simulator"))
+            .Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
+        SamplingCatalog = _pausedDevices.Count == 0 ? catalog : catalog with
+        {
+            Tags = catalog.Tags.Where(tag => !_pausedDevices.Contains(tag.DeviceId)).ToArray()
+        };
+    }
 
     public bool StepDrift(TagCatalog catalog)
     {
@@ -18,7 +32,7 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
         var changes = new List<TagRuntimeValue>();
         foreach (var tag in catalog.Tags.DistinctBy(tag => tag.Id))
         {
-            if (tag.Access != "ro" || tag.InitialValue.ValueKind != JsonValueKind.Number ||
+            if (_pausedDevices.Contains(tag.DeviceId) || tag.Access != "ro" || tag.InitialValue.ValueKind != JsonValueKind.Number ||
                 !tag.InitialValue.TryGetDouble(out var initial) || !double.IsFinite(initial) ||
                 store.Get(tag.Id) is not { } current || !HmiJson.IsUsableQuality(current.Quality)) continue;
 
@@ -36,6 +50,7 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
 
     public void Configure(TagCatalog catalog, bool enabled, TagCatalog? previous = null)
     {
+        ConfigureSampling(catalog, live: false);
         var before = previous?.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ids = catalog.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
@@ -48,6 +63,57 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
                 continue;
             var value = enabled && HmiJson.IsCompatible(tag.DataType, tag.InitialValue) ? tag.InitialValue : HmiJson.Null;
             initial.Add(new(tag.Id, value, enabled ? tag.InitialQuality ?? "simulated" : "bad", now));
+        }
+        store.Apply(initial, removed);
+
+        static bool SameInitialValue(JsonElement first, JsonElement second) =>
+            first.ValueKind == JsonValueKind.Undefined || second.ValueKind == JsonValueKind.Undefined
+                ? first.ValueKind == second.ValueKind : JsonElement.DeepEquals(first, second);
+    }
+
+    /// <summary>
+    /// Initializes only points not owned by a live protocol poller. Driver-owned points are left
+    /// untouched so continuing ADS and Modbus samples keep their runtime value and continuity.
+    /// </summary>
+    public void ConfigureLiveNonDriverTags(TagCatalog catalog, HashSet<string> driverOwnedTagIds,
+        TagCatalog? previousTags = null, HashSet<string>? previousDriverOwnedTagIds = null)
+    {
+        ConfigureSampling(catalog, live: true);
+        var before = previousTags?.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var tags = catalog.Tags.DistinctBy(tag => tag.Id).ToArray();
+        var ids = tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
+        var removed = store.Snapshot().Keys.Where(id => !ids.Contains(id)).ToArray();
+        var simulatorDevices = catalog.Devices
+            .GroupBy(device => device.Id, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .Select(group => group.First())
+            .Where(device => device.Enabled && device.Protocol == "simulator")
+            .Select(device => device.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var initial = new List<TagRuntimeValue>();
+        foreach (var tag in tags)
+        {
+            if (driverOwnedTagIds.Contains(tag.Id)) continue;
+
+            if (!simulatorDevices.Contains(tag.DeviceId))
+            {
+                if (_pausedDevices.Contains(tag.DeviceId) && store.Get(tag.Id) is { Quality: "bad" } current &&
+                    current.Value.ValueKind == JsonValueKind.Null) continue;
+                initial.Add(new(tag.Id, HmiJson.Null, "bad", now));
+                continue;
+            }
+
+            var wasNonDriverOwned = previousTags is not null && previousDriverOwnedTagIds is not null &&
+                !previousDriverOwnedTagIds.Contains(tag.Id);
+            if (wasNonDriverOwned && before?.GetValueOrDefault(tag.Id) is { } old &&
+                old.DeviceId == tag.DeviceId && old.DataType == tag.DataType &&
+                old.InitialQuality == tag.InitialQuality && SameInitialValue(old.InitialValue, tag.InitialValue) &&
+                store.Get(tag.Id) is { Quality: not "bad" })
+                continue;
+
+            var value = HmiJson.IsCompatible(tag.DataType, tag.InitialValue) ? tag.InitialValue : HmiJson.Null;
+            initial.Add(new(tag.Id, value, tag.InitialQuality ?? "simulated", now));
         }
         store.Apply(initial, removed);
 

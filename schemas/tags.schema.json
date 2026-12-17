@@ -17,7 +17,7 @@
       "required": ["id", "protocol", "enabled"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
-        "protocol": { "enum": ["simulator", "s7", "modbus-tcp", "modbus-rtu"] },
+        "protocol": { "enum": ["simulator", "s7", "modbus-tcp", "modbus-rtu", "beckhoff-ads"] },
         "pollIntervalMs": { "type": "integer", "minimum": 1 },
         "enabled": { "type": "boolean" },
         "s7": {
@@ -54,6 +54,23 @@
               }
             }
           }
+        },
+        "ads": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["amsNetId", "adsPort"],
+          "properties": {
+            "amsNetId": {
+              "type": "string",
+              "pattern": "^(local|((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){5}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d))$",
+              "description": "TwinCAT AMS NetID，例如 local 或 127.0.0.1.1.1。"
+            },
+            "adsPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "ADS 端口，TwinCAT 3 PLC Runtime 常用 851。" },
+            "targetHost": { "type": "string", "minLength": 1, "description": "可选的目标主机 IP 或名称备注。" },
+            "timeoutMs": { "type": "integer", "minimum": 200, "maximum": 30000, "description": "单次 ADS 请求超时时间（毫秒）。" },
+            "readBatchSize": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "SumHandleRead 单批最大句柄数。" },
+            "excludeSystemVars": { "type": "boolean", "description": "扫描变量树时是否默认过滤系统变量。" }
+          }
         }
       },
       "allOf": [
@@ -87,8 +104,13 @@
           }
         },
         {
-          "if": { "properties": { "protocol": { "enum": ["simulator", "s7"] } } },
+          "if": { "properties": { "protocol": { "enum": ["simulator", "s7", "beckhoff-ads"] } } },
           "then": { "properties": { "modbus": false } }
+        },
+        {
+          "if": { "properties": { "protocol": { "const": "beckhoff-ads" } } },
+          "then": { "required": ["ads"] },
+          "else": { "properties": { "ads": false } }
         }
       ]
     },
@@ -134,7 +156,7 @@
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
-      "description": "协议地址，可同时预留 S7 和 Modbus 地址。",
+      "description": "协议地址，可同时预留 S7、Modbus 和 Beckhoff ADS 地址。",
       "properties": {
         "s7": {
           "type": "object",
@@ -162,6 +184,18 @@
           },
           "if": { "properties": { "area": { "enum": ["coil", "discreteInput"] } } },
           "then": { "properties": { "rawType": false } }
+        },
+        "ads": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["symbolPath", "rawType"],
+          "properties": {
+            "symbolPath": { "type": "string", "minLength": 1, "description": "Beckhoff ADS 符号路径，例如 GVL.Temp 或 MAIN.arr[1,2]。" },
+            "rawType": { "type": "string", "minLength": 1, "description": "TwinCAT PLC 原始类型，例如 BOOL、INT、REAL、LREAL、STRING(64)。" },
+            "stringLength": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "可选的 STRING 最大字节数，仅用于 STRING 或 STRING(N)。" },
+            "sourceIndexGroup": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "可选的源索引组，仅作诊断参考。" },
+            "sourceIndexOffset": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "可选的源索引偏移，仅作诊断参考。" }
+          }
         }
       }
     },

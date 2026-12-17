@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Beckhoff.TwinCAT.Ads" Version="7.0.453" />
     <ProjectReference Include="../Hmi.Core/Hmi.Core.csproj" />
     <ProjectReference Include="../Hmi.Storage/Hmi.Storage.csproj" />
     <InternalsVisibleTo Include="Hmi.Server" />

@@ -121,11 +121,16 @@ public static partial class ProjectValidator
     private static void AddModbusAdvice(ProjectFile<TagCatalog> previous, ProjectFile<TagCatalog> candidate,
         List<Diagnostic> results, CancellationToken ct)
     {
+        var adsDevices = candidate.Data.Devices
+            .Where(device => device.Protocol == "beckhoff-ads")
+            .Select(device => device.Id)
+            .ToHashSet(StringComparer.Ordinal);
         var oldMappings = ModbusMapping.FromCatalog(previous).DistinctBy(mapping => mapping.Tag.Id)
             .ToDictionary(mapping => mapping.Tag.Id, StringComparer.Ordinal);
         foreach (var mapping in ModbusMapping.FromCatalog(candidate))
         {
             ct.ThrowIfCancellationRequested();
+            if (adsDevices.Contains(mapping.Tag.DeviceId)) continue;
             if (oldMappings.TryGetValue(mapping.Tag.Id, out var old) &&
                 mapping.Tag.DeviceId == old.Tag.DeviceId && mapping.Tag.DataType == old.Tag.DataType &&
                 mapping.Address == old.Address && mapping.HasByteOrder == old.HasByteOrder &&

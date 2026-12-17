@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using Hmi.Core;
 using Hmi.Runtime;
+using Hmi.Runtime.Ads;
 using Hmi.Runtime.Modbus;
 using Hmi.Storage;
 
@@ -19,20 +21,17 @@ internal sealed class ProjectSession
     private readonly IAuditSink _audit;
     private readonly ILogger<ProjectSession> _logger;
     private readonly ModbusTcpTargets _modbusTargets;
-    private readonly Channel<ModbusPollingPlan> _modbusChanges = Channel.CreateBounded<ModbusPollingPlan>(new BoundedChannelOptions(1)
-    {
-        FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true
-    });
+    private readonly AdsTargets _adsTargets;
     private readonly Dictionary<string, (string Hash, long Expires)> _selfWrites = new(ProjectPaths.Comparer);
     private ProjectSnapshot _project;
     private DiagnosticsReport _diagnostics;
     private ModbusPollingPlan _modbus;
-    private CancellationTokenSource? _activePolling;
+    private AdsPollingPlan _ads;
     private bool _reloadFailed;
 
     public ProjectSession(string directory, string manifestsPath, string mode, ProjectLoad load,
         IAuditSink audit, IHistorianStore historian, IAlarmStore alarms,
-        ILogger<ProjectSession> logger, ModbusTcpTargets modbusTargets)
+        ILogger<ProjectSession> logger, ModbusTcpTargets modbusTargets, AdsTargets adsTargets)
     {
         Directory = directory;
         ManifestsPath = manifestsPath;
@@ -44,14 +43,17 @@ internal sealed class ProjectSession
             _logger.LogWarning("Opening project {ProjectDirectory} in development mode with {ErrorCount} validation errors. See /api/diagnostics.",
                 directory, _diagnostics.ErrorCount);
         _simulator = new(_values);
-        _simulator.Configure(_project.Tags.Data, UsesSimulator);
+        _modbusTargets = modbusTargets;
+        _adsTargets = adsTargets;
+        InitializeSourceValues();
         _gateway = new(_values, _simulator, audit);
         _audit = audit;
         _historian = new(historian);
         _alarms = new(alarms);
-        _modbusTargets = modbusTargets;
         _modbus = new(_project, _modbusTargets);
-        _modbusChanges.Writer.TryWrite(_modbus);
+        _ads = new(_project, _adsTargets);
+        ModbusPolling.Publish(_modbus);
+        AdsPolling.Publish(_ads);
         _alarms.Changed += (change, alarm) => Notice?.Invoke(new("alarm_event", new { @event = change, alarm }));
     }
 
@@ -65,33 +67,99 @@ internal sealed class ProjectSession
     public Task<SessionSnapshot> CaptureAsync(bool includeValues = false) => Locked(() =>
         Task.FromResult(new SessionSnapshot(_project, _diagnostics, includeValues ? _values.Snapshot() : null)));
 
-    public ChannelReader<ModbusPollingPlan> ModbusChanges => _modbusChanges.Reader;
+    public DevicePolling<ModbusPollingPlan, ModbusPollingDevice> ModbusPolling { get; } =
+        new(plan => plan.Devices, device => device.Id, (plan, device) => plan.Owns(device));
+    public DevicePolling<AdsPollingPlan, AdsPollingDevice> AdsPolling { get; } =
+        new(plan => plan.Devices, device => device.Id, (plan, device) => plan.Owns(device));
+    public ChannelReader<ModbusPollingPlan> ModbusChanges => ModbusPolling.Changes;
+    public ChannelReader<AdsPollingPlan> AdsChanges => AdsPolling.Changes;
 
-    public Task<ModbusStatusSnapshot> DeviceStatusAsync(CancellationToken ct) =>
-        Locked(() => Task.FromResult(_modbus.Snapshot()), ct);
+    public Task<DeviceStatusSnapshot> DeviceStatusAsync(CancellationToken ct) =>
+        Locked(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var modbus = _modbus.Snapshot();
+            var ads = _ads.Snapshot();
+            var modbusById = modbus.Devices.ToDictionary(device => device.DeviceId, StringComparer.Ordinal);
+            var adsById = ads.Devices.ToDictionary(device => device.DeviceId, StringComparer.Ordinal);
+            var entries = new List<DeviceStatusEntry>(_project.Tags.Data.Devices.Count);
+            foreach (var group in _project.Tags.Data.Devices.GroupBy(device => device.Id, StringComparer.Ordinal))
+            {
+                var device = group.First();
+                switch (device.Protocol)
+                {
+                    case "beckhoff-ads":
+                        entries.Add(adsById.TryGetValue(device.Id, out var adsStatus)
+                            ? FromAds(adsStatus) : Missing(device));
+                        break;
+                    case "modbus-tcp":
+                        entries.Add(modbusById.TryGetValue(device.Id, out var modbusStatus)
+                            ? FromModbus(modbusStatus) : Missing(device));
+                        break;
+                    case "simulator":
+                        if (!UsesSimulator && group.Count() > 1)
+                        {
+                            const string duplicateMessage = "设备编号重复，无法确定读取来源。";
+                            entries.Add(new(device.Id, "unconfigured", duplicateMessage,
+                                [new DeviceStatusIssue("HMI_DUPLICATE_DEVICE", duplicateMessage)]));
+                        }
+                        else if (!device.Enabled)
+                            entries.Add(new(device.Id, "disabled", "设备已停用。", []));
+                        else
+                            entries.Add(new(device.Id, "simulated", "该模拟器设备提供仿真数据。", []));
+                        break;
+                    default:
+                        entries.Add(modbusById.TryGetValue(device.Id, out var otherStatus)
+                            ? FromModbus(otherStatus) : Missing(device));
+                        break;
+                }
+            }
+            return Task.FromResult(new DeviceStatusSnapshot(modbus.Mode, modbus.TagsEtag, entries));
 
-    public Task<CancellationTokenSource?> StartPollingAsync(ModbusPollingPlan plan, CancellationToken ct) =>
-        Locked(() => Task.FromResult(ReferenceEquals(_modbus, plan)
-            ? _activePolling = CancellationTokenSource.CreateLinkedTokenSource(ct) : null), ct);
+            static DeviceStatusEntry FromModbus(ModbusDeviceStatus status) =>
+                new(status.DeviceId, status.State, status.Message,
+                    status.Issues.Select(issue => new DeviceStatusIssue(issue.Code, issue.Message, issue.TagId)).ToArray(),
+                    status.LastSuccessMs, status.LastAttemptMs, status.FailureCount);
 
-    public Task DetachPollingAsync(CancellationTokenSource polling) => ReloadLocked(() =>
-    {
-        if (ReferenceEquals(_activePolling, polling)) _activePolling = null;
-        return Task.CompletedTask;
-    });
+            static DeviceStatusEntry FromAds(AdsDeviceStatus status) =>
+                new(status.DeviceId, status.State, status.Message,
+                    status.Issues.Select(issue => new DeviceStatusIssue(issue.Code, issue.Message, issue.TagId)).ToArray(),
+                    status.LastSuccessMs, status.LastAttemptMs, status.FailureCount,
+                    status.AdsState, status.SymbolVersion, status.ActiveHandleCount, status.BatchCount, status.LastCycleMs);
 
-    public Task<bool> ApplyModbusAsync(ModbusPollingPlan plan, ModbusPollingDevice device, ModbusPollEvent update,
-        CancellationToken ct) => Locked(async () =>
+            static DeviceStatusEntry Missing(DeviceDefinition device) =>
+                new(device.Id, device.Enabled ? "unconfigured" : "disabled",
+                    device.Enabled ? "设备状态不可用。" : "设备已停用。", []);
+        }, ct);
+
+    public Task<bool> ApplyModbusAsync(ModbusPollingDevice device, ModbusPollEvent update,
+        CancellationToken ct) => Locked(() =>
     {
         ct.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(_modbus, plan)) return false;
-        var changes = plan.Apply(device, update).Where(value => value.Quality == "good" ||
-            _values.Get(value.Id)?.Quality != "bad").ToArray();
+        return _modbus.Owns(device)
+            ? ApplyLiveValuesAsync(_modbus.Apply(device, update), _modbus.Tags, ct)
+            : Task.FromResult(false);
+    }, ct);
+
+    public Task<bool> ApplyAdsAsync(AdsPollingDevice device, AdsPollEvent update,
+        CancellationToken ct) => Locked(() =>
+    {
+        ct.ThrowIfCancellationRequested();
+        return _ads.Owns(device)
+            ? ApplyLiveValuesAsync(_ads.Apply(device, update), _ads.Tags, ct)
+            : Task.FromResult(false);
+    }, ct);
+
+    private async Task<bool> ApplyLiveValuesAsync(IReadOnlyList<TagRuntimeValue> readings,
+        IReadOnlyDictionary<string, TagDefinition> currentTags, CancellationToken ct)
+    {
+        if (readings.Count == 0) return true;
+        var changes = readings.Where(value => value.Quality == "good" || _values.Get(value.Id)?.Quality != "bad").ToArray();
         if (changes.Length == 0) return true;
 
         // History uses reference identity to avoid recording the same sample again on the next timer tick.
         var values = _values.Apply(changes).ToDictionary(value => value.Id, StringComparer.Ordinal);
-        var tags = values.Keys.Select(id => plan.Tags[id]).ToArray();
+        var tags = values.Keys.Select(id => currentTags[id]).ToArray();
         await RecordLiveHistoryAsync(tags, values, fullCatalog: false, ct);
         try { await _alarms.EvaluateChangesAsync(tags, values, ct); }
         catch (Exception error) when (!ct.IsCancellationRequested)
@@ -99,7 +167,7 @@ internal sealed class ProjectSession
             _logger.LogError(error, "Immediate live alarm evaluation failed. The background evaluator will retry.");
         }
         return true;
-    }, ct);
+    }
 
     public Task<WriteResult> WriteAsync(WriteCommand request, string? ip, string? invalidBody, AuthPrincipal? principal) =>
         Locked(async () =>
@@ -147,8 +215,8 @@ internal sealed class ProjectSession
     public Task SampleHistoryAsync(CancellationToken ct) => ReloadLocked(async () =>
     {
         if (Mode == "dev" && UsesSimulator && _simulator.StepDrift(_project.Tags.Data)) await EvaluateAfterChangeAsync();
-        if (UsesSimulator) await _historian.SampleAsync(_project.Tags.Data, _values.Snapshot(), ct);
-        else await _historian.SampleLiveAsync(_project.Tags.Data.Tags, _values.Snapshot(), fullCatalog: true, ct);
+        if (UsesSimulator) await _historian.SampleAsync(_simulator.SamplingCatalog, _values.Snapshot(), ct);
+        else await _historian.SampleLiveAsync(_simulator.SamplingCatalog.Tags, _values.Snapshot(), fullCatalog: true, ct);
     }, ct);
 
     public Task PruneHistoryAsync(CancellationToken ct) =>
@@ -187,21 +255,71 @@ internal sealed class ProjectSession
         }
     }
 
+    private void InitializeSourceValues()
+    {
+        var catalog = _project.Tags.Data;
+        if (UsesSimulator)
+        {
+            _simulator.Configure(catalog, true);
+            return;
+        }
+
+        var driverOwned = DriverOwnedTagIds(catalog);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var initial = driverOwned.Select(id => new TagRuntimeValue(id, HmiJson.Null, "bad", now)).ToArray();
+        if (initial.Length > 0) _values.Apply(initial);
+        _simulator.ConfigureLiveNonDriverTags(catalog, driverOwned, previousTags: null, previousDriverOwnedTagIds: null);
+    }
+
+    private static HashSet<string> DriverOwnedTagIds(TagCatalog catalog)
+    {
+        var deviceIds = catalog.Devices
+            .Where(device => device.Protocol is "beckhoff-ads" or "modbus-tcp")
+            .Select(device => device.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        return catalog.Tags
+            .Where(tag => deviceIds.Contains(tag.DeviceId))
+            .Select(tag => tag.Id)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     private async Task ReconfigureSourcesAsync(TagCatalog? previousTags)
     {
-        var previousPlan = _modbus;
-        _modbus = new(_project, _modbusTargets, previousPlan);
-        _activePolling?.Cancel();
-        _modbusChanges.Writer.TryWrite(_modbus);
-        if (previousPlan.Mode != _modbus.Mode)
-            _values.Apply([], previousPlan.Tags.Keys.ToArray());
-        if (!UsesSimulator && previousTags is not null)
-            previousTags = previousTags with { Tags = _modbus.ContinuingTags(previousPlan).ToArray() };
-        _simulator.Configure(_project.Tags.Data, UsesSimulator, previousTags);
+        var previousModbus = _modbus;
+        var previousAds = _ads;
+        _modbus = new(_project, _modbusTargets, previousModbus, retainPolling: true);
+        _ads = new(_project, _adsTargets, previousAds);
+        ModbusPolling.Publish(_modbus);
+        AdsPolling.Publish(_ads);
+        var modeChanged = previousModbus.Mode != _modbus.Mode;
+        if (modeChanged)
+            _values.Apply([], previousModbus.Tags.Keys.ToArray());
+        if (UsesSimulator)
+        {
+            _simulator.Configure(_project.Tags.Data, true, modeChanged ? null : previousTags);
+        }
+        else
+        {
+            var catalog = _project.Tags.Data;
+            var continuing = new HashSet<string>(StringComparer.Ordinal);
+            if (!modeChanged && previousTags is not null)
+            {
+                foreach (var tag in _modbus.ContinuingTags(previousModbus)) continuing.Add(tag.Id);
+                foreach (var tag in _ads.ContinuingTags(previousAds)) continuing.Add(tag.Id);
+            }
+            var driverOwned = DriverOwnedTagIds(catalog);
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var reset = driverOwned.Where(id => !continuing.Contains(id) &&
+                    _values.Get(id) is not { Quality: "bad", Value.ValueKind: JsonValueKind.Null })
+                .Select(id => new TagRuntimeValue(id, HmiJson.Null, "bad", now)).ToArray();
+            if (reset.Length > 0) _values.Apply(reset);
+            var previousDriverOwned = previousTags is null ? null : DriverOwnedTagIds(previousTags);
+            _simulator.ConfigureLiveNonDriverTags(catalog, driverOwned, previousTags, previousDriverOwned);
+        }
         if (!UsesSimulator)
         {
             var values = _values.Snapshot();
-            await RecordLiveHistoryAsync(_project.Tags.Data.Tags, values, fullCatalog: true, CancellationToken.None);
+            await RecordLiveHistoryAsync(_simulator.SamplingCatalog.Tags, values, fullCatalog: true, CancellationToken.None);
             // Clear pending alarm delays before the new plan can deliver its first reading.
             await EvaluateAfterChangeAsync();
         }
@@ -460,7 +578,7 @@ internal sealed class ProjectSession
         _project = next;
         var modeChanged = old.Project.Data.DataSourceMode != next.Project.Data.DataSourceMode;
         if (tagsChanged || modeChanged || definitionChanged && !UsesSimulator)
-            await ReconfigureSourcesAsync(modeChanged || definitionChanged && !UsesSimulator ? null : old.Tags.Data);
+            await ReconfigureSourcesAsync(modeChanged ? null : old.Tags.Data);
         if (projectChanged || recovered)
             Notice?.Invoke(new("project_reloaded", new { scope = "project", etag = next.Project.Etag }));
         if (tagsChanged)
@@ -559,6 +677,15 @@ internal sealed class ProjectSession
 
 internal sealed record SessionSnapshot(ProjectSnapshot Project, DiagnosticsReport Diagnostics,
     IReadOnlyDictionary<string, TagRuntimeValue>? Values);
+internal sealed record DeviceStatusIssue(string Code, string Message, string? TagId = null);
+internal sealed record DeviceStatusEntry(string DeviceId, string State, string Message,
+    IReadOnlyList<DeviceStatusIssue> Issues, long? LastSuccessMs = null, long? LastAttemptMs = null, int FailureCount = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AdsState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] uint? SymbolVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActiveHandleCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BatchCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LastCycleMs = null);
+internal sealed record DeviceStatusSnapshot(string Mode, string TagsEtag, IReadOnlyList<DeviceStatusEntry> Devices);
 internal sealed record SimulatorRequest(string? TagId = null, JsonElement Value = default, string? Quality = null);
 internal sealed record DriftRequest(bool? Enabled);
 internal sealed record SaveActor(AuthPrincipal Principal, string Ip, bool AiApply);

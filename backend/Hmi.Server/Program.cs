@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using Hmi.Core;
 using Hmi.Runtime;
+using Hmi.Runtime.Ads;
 using Hmi.Runtime.Modbus;
 using Hmi.Server;
 using Hmi.Storage;
@@ -18,7 +20,7 @@ namespace Hmi.Server
         private static readonly string[] Themes = ["engineering-light", "control-dark"];
         private static readonly FileExtensionContentTypeProvider AssetTypes = new();
 
-        public static WebApplication Build(string[] args)
+        public static WebApplication Build(string[] args, Action<IServiceCollection>? configureServices = null)
         {
             var builder = WebApplication.CreateBuilder(args);
             var config = builder.Configuration;
@@ -36,9 +38,12 @@ namespace Hmi.Server
                 bool.TryParse(config["HMI_REQUIRE_AUTH_FOR_READ"], out var requireAuth) && requireAuth;
             // The project and appsettings files cannot grant permission to open a device connection.
             const string modbusSetting = "HMI_MODBUS_TCP_TARGETS";
+            const string adsSetting = "HMI_ADS_TARGETS";
             using var startup = new ConfigurationManager();
             startup.AddCommandLine(args);
             var modbusTargets = new ModbusTcpTargets(startup[modbusSetting] ?? Environment.GetEnvironmentVariable(modbusSetting));
+            var adsTargets = new AdsTargets(startup[adsSetting] ?? Environment.GetEnvironmentVariable(adsSetting),
+                AdsTargets.TryResolveLocalAmsNetId());
 
             builder.Services.ConfigureHttpJsonOptions(options =>
             {
@@ -54,13 +59,18 @@ namespace Hmi.Server
             builder.Services.AddSingleton<IUserStore, SqliteUserStore>();
             builder.Services.AddSingleton<AuthService>();
             builder.Services.AddHostedService(services => services.GetRequiredService<AuthService>());
+            configureServices?.Invoke(builder.Services);
+            builder.Services.TryAddSingleton(adsTargets);
+            builder.Services.TryAddSingleton<IAdsReadOnlyClientFactory, TwinCatAdsReadOnlyClientFactory>();
             builder.Services.AddSingleton(services => new ProjectSession(directory, manifests, mode, load,
                 services.GetRequiredService<IAuditSink>(), services.GetRequiredService<IHistorianStore>(),
                 services.GetRequiredService<IAlarmStore>(),
-                services.GetRequiredService<ILogger<ProjectSession>>(), modbusTargets));
+                services.GetRequiredService<ILogger<ProjectSession>>(), modbusTargets,
+                services.GetRequiredService<AdsTargets>()));
             builder.Services.AddHostedService<AlarmHostedService>();
             builder.Services.AddHostedService<HistorianHostedService>();
             builder.Services.AddHostedService<ModbusHostedService>();
+            builder.Services.AddHostedService<AdsHostedService>();
             if (mode == "dev") builder.Services.AddHostedService<ProjectWatcher>();
             builder.Services.AddHmiAi(directory, config["HMI_AI_CONFIG_PATH"]);
 
@@ -152,6 +162,7 @@ namespace Hmi.Server
                 }
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
             api.MapTagImport(session);
+            api.MapAds(session);
             reads.MapGet("/tags/refs", async (HttpRequest request) =>
             {
                 var ids = request.Query["tagId"];

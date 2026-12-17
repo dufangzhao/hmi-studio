@@ -85,6 +85,17 @@ public static partial class ProjectValidator
         for (var index = 0; index < catalog.Devices.Count; index++)
         {
             var device = catalog.Devices[index];
+            if (device.Ads is { } ads)
+            {
+                if (device.Protocol != "beckhoff-ads")
+                    Add("HMI011", $"/devices/{index}/ads", $"设备「{device.Id}」协议为「{device.Protocol}」，不能配置 ads 参数。");
+                if (ads.TargetHost is not null && IsBlankTagId(ads.TargetHost))
+                    Add("HMI011", $"/devices/{index}/ads/targetHost", $"设备「{device.Id}」的 ADS 主机备注不能全为空白。");
+            }
+            else if (device.Protocol == "beckhoff-ads")
+            {
+                Add("HMI011", $"/devices/{index}/ads", $"设备「{device.Id}」协议为 beckhoff-ads，必须配置 ads 参数。");
+            }
             if (device.Modbus?.Heartbeat is not { } heartbeat) continue;
             var path = $"/devices/{index}/modbus/heartbeat/tagId";
             if (IsBlankTagId(heartbeat.TagId))
@@ -96,13 +107,15 @@ public static partial class ProjectValidator
             else if (tag.Access is not ("ro" or "rw"))
                 Add("HMI008", path, $"设备「{device.Id}」需要读取心跳信号「{tag.Id}」，请保留读权限。");
         }
-        var devices = catalog.Devices.Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
+        var devices = catalog.Devices.DistinctBy(device => device.Id)
+            .ToDictionary(device => device.Id, StringComparer.Ordinal);
         var s7Addresses = new Dictionary<(string Device, string Address), string>();
+        var adsAddresses = new Dictionary<(string Device, string SymbolPath), string>();
         for (var index = 0; index < catalog.Tags.Count; index++)
         {
             var tag = catalog.Tags[index];
             var path = $"/tags/{index}";
-            if (!devices.Contains(tag.DeviceId))
+            if (!devices.TryGetValue(tag.DeviceId, out var device))
                 Add("HMI001", path + "/deviceId", $"Unknown device '{tag.DeviceId}'.");
             if (tag.InitialValue.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
                 !HmiJson.IsCompatible(tag.DataType, tag.InitialValue))
@@ -125,6 +138,49 @@ public static partial class ProjectValidator
                     results.Add(new("HMI013", "warn", file, path + "/address/s7",
                         $"Hardware address already used by '{s7Addresses[key]}'."));
             }
+            if (device?.Protocol == "beckhoff-ads")
+            {
+                if (tag.Address?.Ads is null)
+                    Add("HMI011", path + "/address/ads", $"信号「{tag.Id}」属于 Beckhoff ADS 设备「{tag.DeviceId}」，必须配置 address.ads。");
+                if (tag.Address?.Modbus is not null)
+                    Add("HMI011", path + "/address/modbus", $"信号「{tag.Id}」属于 Beckhoff ADS 设备「{tag.DeviceId}」，禁止同时配置 address.modbus。");
+            }
+            if (tag.Address?.Ads is { } ads)
+            {
+                var adsPath = path + "/address/ads";
+                if (IsBlankTagId(ads.SymbolPath))
+                {
+                    Add("HMI011", adsPath + "/symbolPath", $"信号「{tag.Id}」的 ADS 符号路径不能为空白。");
+                }
+                else
+                {
+                    var trimmedSymbol = TrimBlankText(ads.SymbolPath);
+                    var key = (tag.DeviceId, trimmedSymbol.ToUpperInvariant());
+                    if (!adsAddresses.TryAdd(key, tag.Id) && adsAddresses[key] != tag.Id)
+                        results.Add(new("HMI013", "warn", file, adsPath + "/symbolPath",
+                            $"设备「{tag.DeviceId}」下的 ADS 符号路径「{trimmedSymbol}」已被信号「{adsAddresses[key]}」使用。"));
+                }
+
+                var mapping = AdsTypeMapper.Map(ads.RawType);
+                if (!mapping.Supported)
+                    Add("HMI011", adsPath + "/rawType", $"信号「{tag.Id}」的 ADS 原始类型「{ads.RawType}」无效：{mapping.RejectReason}");
+                else if (mapping.HmiType != tag.DataType)
+                    Add("HMI011", adsPath + "/rawType",
+                        $"信号「{tag.Id}」的 ADS 原始类型「{mapping.NormalizedRawType}」映射为 {mapping.HmiType}，与信号类型 {tag.DataType} 不一致。");
+
+                if (ads.StringLength is { } stringLength)
+                {
+                    if (stringLength is < 1 or > AdsTypeMapper.MaxStringLength)
+                        Add("HMI011", adsPath + "/stringLength",
+                            $"信号「{tag.Id}」的 stringLength 须在 1 到 {AdsTypeMapper.MaxStringLength} 之间。");
+                    else if (!mapping.IsString && !mapping.NormalizedRawType.StartsWith("STRING(", StringComparison.Ordinal))
+                        Add("HMI011", adsPath + "/stringLength",
+                            $"信号「{tag.Id}」的 stringLength 仅限 STRING 类型使用，当前 ADS 原始类型为「{mapping.NormalizedRawType}」。");
+                    else if (mapping.ExplicitStringLength is { } explicitLength && explicitLength != stringLength)
+                        Add("HMI011", adsPath + "/stringLength",
+                            $"信号「{tag.Id}」的 stringLength（{stringLength}）与 ADS 原始类型「{mapping.NormalizedRawType}」的长度（{explicitLength}）不一致。");
+                }
+            }
         }
 
         var mappings = ModbusMapping.FromCatalog(candidate).ToArray();
@@ -139,7 +195,19 @@ public static partial class ProjectValidator
     }
 
     /// <summary>与前端保持一致的空白编号判断：仅由空白字符组成（含 `\u0085` 与 `\uFEFF`）时返回 `true`。</summary>
-    public static bool IsBlankTagId(string value) => value.All(ch => char.IsWhiteSpace(ch) || ch == '\uFEFF');
+    public static bool IsBlankTagId(string value) => value.All(IsBlankChar);
+
+    /// <summary>剥离首尾所有空白字符（与 <see cref="IsBlankTagId"/> 同字符集，含 `\u0085` 与 `\uFEFF`）。</summary>
+    public static string TrimBlankText(string value)
+    {
+        var start = 0;
+        var end = value.Length;
+        while (start < end && IsBlankChar(value[start])) start++;
+        while (end > start && IsBlankChar(value[end - 1])) end--;
+        return start == 0 && end == value.Length ? value : value[start..end];
+    }
+
+    private static bool IsBlankChar(char ch) => char.IsWhiteSpace(ch) || ch == '\uFEFF';
 
     private static void CheckDuplicates<T>(List<Diagnostic> results, IReadOnlyList<T> list, Func<T, string> id,
         string file, string path)

@@ -165,6 +165,7 @@ public sealed class ModbusAcquisitionApiTests
     [InlineData("exception")]
     [InlineData("reconnect")]
     [InlineData("reload")]
+    [InlineData("rename")]
     public async Task FrozenHeartbeatInvalidatesAllValuesBeforeAlarmOrHistoryCanSeeTheEarlierBlock(string? interruption)
     {
         using var fixture = new SampleProject();
@@ -212,10 +213,13 @@ public sealed class ModbusAcquisitionApiTests
             socket.Client.Shutdown(SocketShutdown.Send);
             await WaitState(client, Bench, "disconnected", ct);
         }
-        else if (interruption == "reload")
+        else if (interruption is "reload" or "rename")
         {
             var candidate = JsonNode.Parse(fixture.Snapshot().Tags.Bytes)!.AsObject();
             candidate["tags"]!.AsArray().Single(tag => tag!["id"]!.GetValue<string>() == Status)!["name"] = "Renamed switch";
+            // A real polling change must carry the latched heartbeat into a replacement connection.
+            // Renaming a simulator point alone must keep the existing connection and heartbeat.
+            if (interruption == "reload") DeviceJson(candidate)["pollIntervalMs"] = 650;
             using var put = new HttpRequestMessage(HttpMethod.Put, "/api/tags") { Content = JsonContent.Create(candidate) };
             put.Headers.TryAddWithoutValidation("If-Match", $"\"{(await GetDevices(client, ct)).TagsEtag}\"");
             using var saved = await client.SendAsync(put, ct);
@@ -224,7 +228,7 @@ public sealed class ModbusAcquisitionApiTests
 
         using var replacement = interruption is "reconnect" or "reload" ? await peer.AcceptAsync(ct) : null;
         var current = replacement ?? socket;
-        if (interruption == "reload") await AssertStillStale();
+        if (interruption is "reload" or "rename") await AssertStillStale();
         if (interruption == "exception")
         {
             await Reply(current, [0, 78], ct);
@@ -243,6 +247,7 @@ public sealed class ModbusAcquisitionApiTests
         if (interruption is not null) await AssertStillStale();
         await Reply(current, [0, 3], ct);
         var restored = await WaitState(client, Bench, "connected", ct);
+        if (interruption == "rename") Assert.False(peer.HasPendingConnection);
         Assert.Empty(restored.Issues);
         Assert.Equal(0, restored.FailureCount);
         var after = await Values();
@@ -340,7 +345,7 @@ public sealed class ModbusAcquisitionApiTests
                 [(byte)(highWord >> 8), (byte)highWord, 0, 0, 0x05, 0xDC]);
             var readings = decoded.Select(d => new TagRuntimeValue(d.TagId, d.Value, d.Issue is null ? "good" : "bad", 100)).ToArray();
             Assert.Equal(valid ? "good" : "bad", readings.Single(r => r.Id == temp).Quality);
-            return await session.ApplyModbusAsync(source, device,
+            return await session.ApplyModbusAsync(device,
                 new ModbusPollEvent.Block(100, block, readings, [], readings.Any(r => r.Quality == "good")), Ct);
         }
     }
@@ -358,7 +363,7 @@ public sealed class ModbusAcquisitionApiTests
         Assert.True(session.ModbusChanges.TryRead(out var plan));
         var device = Assert.Single(plan.Devices);
         var reading = new TagRuntimeValue(speed.Id, ToJson(1500), "good", 100);
-        Assert.True(await session.ApplyModbusAsync(plan, device,
+        Assert.True(await session.ApplyModbusAsync(device,
             new ModbusPollEvent.Block(100, Assert.Single(device.Blocks), [reading], [], true), Ct));
         var catalog = fixture.Snapshot().Tags.Data;
         fixture.Save("tags.json", catalog with { Tags = [.. catalog.Tags, speed with { Id = "overlap" }] });
@@ -410,7 +415,10 @@ public sealed class ModbusAcquisitionApiTests
             Assert.Equal(123456u, Good(values, "bench.count").GetUInt32());
             Assert.Equal(62.4, Good(values, "bench.scaled").GetDouble(), 4);
             AssertBad(values, Close);
-            AssertBad(values, Interlock); // Still defined on the simulator device.
+            // Enabled simulator devices provide simulated values in live multi-protocol mode.
+            var interlock = values.GetProperty(Interlock);
+            Assert.Equal("simulated", interlock.GetProperty("quality").GetString());
+            Assert.False(interlock.GetProperty("value").GetBoolean());
         }
 
         using (var reply = await client.PostAsJsonAsync("/api/commands/write",
@@ -506,7 +514,7 @@ public sealed class ModbusAcquisitionApiTests
             Assert.Equal("live", result.Mode);
             Assert.Equal("disabled", result.Devices.Single(device => device.DeviceId == "disabled").State);
             Assert.Equal("blocked", result.Devices.Single(device => device.DeviceId == "blocked").State);
-            Assert.Equal("unsupported", result.Devices.Single(device => device.DeviceId == "sim").State);
+            Assert.Equal("simulated", result.Devices.Single(device => device.DeviceId == "sim").State);
             Assert.Equal("unconfigured", result.Devices.Single(device => device.DeviceId == "write-only").State);
             Assert.Equal("unconfigured", result.Devices.Single(device => device.DeviceId == "dns").State);
             var invalid = result.Devices.Single(device => device.DeviceId == "invalid");

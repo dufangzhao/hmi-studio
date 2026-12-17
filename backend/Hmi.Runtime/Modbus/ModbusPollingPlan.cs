@@ -19,7 +19,8 @@ internal sealed class ModbusPollingPlan
 {
     private readonly Dictionary<string, DeviceStatus> _status = new(StringComparer.Ordinal);
 
-    public ModbusPollingPlan(ProjectSnapshot snapshot, ModbusTcpTargets targets, ModbusPollingPlan? previous = null)
+    public ModbusPollingPlan(ProjectSnapshot snapshot, ModbusTcpTargets targets, ModbusPollingPlan? previous = null,
+        bool retainPolling = false)
     {
         Mode = snapshot.Project.Data.DataSourceMode;
         TagsEtag = snapshot.Tags.Etag;
@@ -27,10 +28,12 @@ internal sealed class ModbusPollingPlan
         var reads = Mode == "live" ? ModbusReadPlan.Build(snapshot.Tags) : null;
         var blocksByDevice = reads?.Blocks.ToLookup(block => block.Device.Id, StringComparer.Ordinal);
         var issuesByDevice = reads?.Issues.ToLookup(issue => issue.DeviceId, StringComparer.Ordinal);
+        var tagsByDevice = snapshot.Tags.Data.Tags.ToLookup(tag => tag.DeviceId, StringComparer.Ordinal);
         var devices = new List<ModbusPollingDevice>();
         foreach (var group in snapshot.Tags.Data.Devices.GroupBy(device => device.Id, StringComparer.Ordinal))
         {
             var device = group.First();
+            if (Mode == "live" && device.Protocol is "beckhoff-ads" or "simulator") continue;
             var issues = issuesByDevice?[device.Id].Select(issue =>
                 new ModbusStatusIssue(issue.Diagnostic.Code, issue.Diagnostic.Message, issue.TagId)).Distinct().ToArray() ?? [];
             var blocks = blocksByDevice?[device.Id].ToArray() ?? [];
@@ -39,15 +42,26 @@ internal sealed class ModbusPollingPlan
             var target = ModbusTcpTargets.DeviceEndpoint(device.Modbus?.Host, device.Modbus?.Port);
             var status = InitialStatus();
             ModbusPollingDevice? polling = null;
+            PollingSignature? signature = null;
             if (status.State == "connecting")
             {
+                var intervalMs = device.PollIntervalMs ?? 1000;
+                signature = new(device with { PollIntervalMs = intervalMs }, tagsByDevice[device.Id], tagIds);
+                // An independent plan can inherit the heartbeat without sharing a running connection.
+                if (retainPolling && previous?._status.GetValueOrDefault(device.Id) is { Device: { } running } old &&
+                    signature.Matches(old.Signature))
+                {
+                    _status.Add(device.Id, old);
+                    devices.Add(running);
+                    continue;
+                }
                 polling = new(device.Id, target!, (byte)device.Modbus!.UnitId,
-                    TimeSpan.FromMilliseconds(device.PollIntervalMs ?? 1000), blocks, tagIds, heartbeat);
+                    TimeSpan.FromMilliseconds(intervalMs), blocks, tagIds, heartbeat);
                 if (heartbeat is not null && previous is not null && MatchingDevice(polling, previous) is not null)
                     polling = polling with { InitialHeartbeat = previous._status[device.Id].Heartbeat };
                 devices.Add(polling);
             }
-            _status.Add(device.Id, new(status, polling));
+            _status.Add(device.Id, new(status, polling, signature));
 
             ModbusDeviceStatus InitialStatus()
             {
@@ -55,7 +69,7 @@ internal sealed class ModbusPollingPlan
                     return Status("unconfigured", "设备编号重复，无法确定读取来源。", "HMI_MODBUS_DUPLICATE_DEVICE");
                 if (!device.Enabled) return Status("disabled", "设备已停用。");
                 if (Mode == "simulator") return Status("simulated", "当前工程使用仿真数据。");
-                if (device.Protocol != "modbus-tcp") return Status("unsupported", "现场读取暂只支持 Modbus TCP。");
+                if (device.Protocol != "modbus-tcp") return Status("unsupported", "现场读取仅支持 Modbus TCP 与 Beckhoff ADS。");
                 if (target is null || device.Modbus?.UnitId is not (>= 0 and <= 255))
                     return Status("unconfigured", "请填写设备的 IPv4 地址、端口和站号。", "HMI_MODBUS_INVALID_TARGET");
                 if (!targets.Allows(target))
@@ -78,6 +92,9 @@ internal sealed class ModbusPollingPlan
     public string TagsEtag { get; }
     public IReadOnlyDictionary<string, TagDefinition> Tags { get; }
     public IReadOnlyList<ModbusPollingDevice> Devices { get; }
+
+    public bool Owns(ModbusPollingDevice device) =>
+        ReferenceEquals(_status.GetValueOrDefault(device.Id)?.Device, device);
 
     // Compare only points admitted to both plans. An unchanged address may have become unreadable
     // because of another point's overlap, a disabled device or a missing target permission.
@@ -121,12 +138,14 @@ internal sealed class ModbusPollingPlan
         private ModbusStatusIssue? _connectionIssue;
 
         public ModbusPollingDevice? Device { get; }
+        public PollingSignature? Signature { get; }
         public ModbusHeartbeatState? Heartbeat { get; private set; }
 
-        public DeviceStatus(ModbusDeviceStatus initial, ModbusPollingDevice? device)
+        public DeviceStatus(ModbusDeviceStatus initial, ModbusPollingDevice? device, PollingSignature? signature)
         {
             _status = initial;
             Device = device;
+            Signature = signature;
             Heartbeat = device?.InitialHeartbeat;
             if (Heartbeat is { LatchedStale: true } && device?.Heartbeat is { } heartbeat)
                 SetStale(heartbeat.TagId, heartbeat.TimeoutMs);

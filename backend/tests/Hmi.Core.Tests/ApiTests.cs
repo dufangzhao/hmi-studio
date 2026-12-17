@@ -192,9 +192,12 @@ public sealed class ApiTests
             Assert.Equal(HttpStatusCode.Forbidden, (await Put(client, new JsonObject(), force: true)).StatusCode);
         if (source == "live")
         {
+            // Even with an active simulator device, live mode rejects every command before any driver write.
             var result = await client.PostAsJsonAsync("/api/commands/write", new { tagId = Close, value = true, confirmed = true }, Token);
-            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
-            Assert.Equal("blocked_interlock", (await ReadJson(result)).GetProperty("result").GetString());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
+            var body = await ReadJson(result);
+            Assert.Equal("driver_error", body.GetProperty("result").GetString());
+            Assert.Equal("DRIVER_UNAVAILABLE", body.GetProperty("code").GetString());
         }
     }
 

@@ -15,7 +15,7 @@ public static class HmiJson
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        Converters = { new IntegerConverter<int>(), new IntegerConverter<long>() }
+        Converters = { new IntegerConverter<int>(), new IntegerConverter<uint>(), new IntegerConverter<long>() }
     };
 
     public static JsonElement Null { get; } = JsonSerializer.SerializeToElement<object?>(null);
@@ -93,17 +93,19 @@ public sealed record ScreenIndex(string Id, string Title, string File);
 public sealed record TagCatalog(string SchemaVersion, IReadOnlyList<DeviceDefinition> Devices,
     IReadOnlyList<TagDefinition> Tags);
 public sealed record DeviceDefinition(string Id, string Protocol, bool Enabled, int? PollIntervalMs = null,
-    S7Device? S7 = null, ModbusDevice? Modbus = null);
+    S7Device? S7 = null, ModbusDevice? Modbus = null, AdsDevice? Ads = null);
 public sealed record S7Device(string Cpu, string Host, int Rack, int Slot);
 public sealed record ModbusDevice(int UnitId, string? Host = null, int? Port = null, string? SerialPort = null,
     int? BaudRate = null, int? DataBits = null, string? Parity = null, int? StopBits = null,
     ModbusHeartbeat? Heartbeat = null);
 public sealed record ModbusHeartbeat(string TagId, int TimeoutMs);
+public sealed record AdsDevice(string AmsNetId, int AdsPort = 851, string? TargetHost = null,
+    int? TimeoutMs = null, int? ReadBatchSize = null, bool? ExcludeSystemVars = null);
 public sealed record TagDefinition(string Id, string Name, string DataType, string Access, string DeviceId,
     string? Group = null, string? Unit = null, string? Format = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement InitialValue = default,
     string? InitialQuality = null, TagAddress? Address = null, AlarmConfig? Alarm = null, HistoryConfig? History = null);
-public sealed record TagAddress(S7Address? S7 = null, ModbusAddress? Modbus = null);
+public sealed record TagAddress(S7Address? S7 = null, ModbusAddress? Modbus = null, AdsAddress? Ads = null);
 public sealed record S7Address(string Spec);
 public sealed record ModbusAddress(string Area, int Offset, string ByteOrder = "ABCD", double Scale = 1,
     double Bias = 0, string? WriteFunc = null)
@@ -111,6 +113,8 @@ public sealed record ModbusAddress(string Area, int Offset, string ByteOrder = "
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RawType { get; init; }
 }
+public sealed record AdsAddress(string SymbolPath, string RawType, int? StringLength = null,
+    uint? SourceIndexGroup = null, uint? SourceIndexOffset = null);
 public sealed record AlarmConfig(bool Enabled, double? Hh = null, double? H = null, double? L = null,
     double? Ll = null, bool? OnState = null, double? Deadband = null, double? DelaySec = null,
     string? Priority = null, string? Sound = null);
