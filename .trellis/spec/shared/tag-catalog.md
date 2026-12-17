@@ -16,6 +16,9 @@
 | `POST /api/tags/export/plcopen` | 开发模式工程师及以上。发送 `{groupName, variables:[{name,dataType,description?,initialValue?}]}`。JSON 请求体上限 10 MiB。仅下载当前所选定义，返回 UTF-8 的 `application/xml`。不保存配置。 |
 | `POST /api/tags/validate` | JSON 为 `{catalog, draftScreen?}`。服务端检查候选点表、磁盘画面和传入的画面草稿。HTTP 200 后仍须检查 `valid` 及 `diagnostics`。 |
 | `PUT /api/tags` | 请求体为完整的 `{schemaVersion: "1.0", devices, tags}`。使用读取时的 `If-Match`。成功返回写入的 JSON 和新 `ETag`。 |
+| `POST /api/ads/test` | 开发模式工程师及以上，且目标须匹配 `HMI_ADS_TARGETS`。请求体仅含 `{amsNetId, adsPort, timeoutMs?}`（未知字段因 `UnmappedMemberHandling.Disallow` 返回 400）。只读测试连通性并返回 `reachable`、`adsState`、`rawAdsState`、`symbolVersion`、`symbolCountEstimate`、`latencyMs` 与 `diagnostic`。白名单拒绝为 403 `ADS_TARGET_NOT_ALLOWED`，无效目标为 400 `INVALID_ADS_TARGET`。 |
+| `POST /api/ads/symbols` | 同上权限。请求体仅含 `{amsNetId, adsPort, timeoutMs?, parentPath?, search?, excludeSystemVars?, maxNodes?, expandArrays?, maxArrayExpand?}`。按 `parentPath` 懒加载或搜索在线 ADS 符号树，默认隐藏系统变量，返回节点（`symbolPath`、`rawType`、`hmiType`、`canBind`、`rejectReason`、`hasChildren`、`arrayBounds`、`isSystem`）与统计数。越权 403 `ADS_TARGET_NOT_ALLOWED`，传输失败 502。 |
+| `POST /api/tags/import/ads-preview` | 同上权限。请求体仅含 `{deviceId, selectedSymbols, defaultGroup?, catalog?}`，符号项仅允许 `symbolPath`、`name`、`rawType`、`comment`、`stringLength`、`sourceIndexGroup`、`sourceIndexOffset`。不保存配置；返回 `summary`（新增/保留/类型冲突/不支持）与候选 `tags`。 |
 
 ## 3. 原文、类型与版本
 
@@ -60,6 +63,20 @@
 **历史示例。** 采样周期为 5 秒时，期间持续 1 秒的断线也要保留。正常读数 90 ℃、断线、恢复后 78 ℃ 应得到 `90 → null → 78`。不能用零代替空值，也不能把断点两侧的值直接连线。压缩查询遵守点数上限。预算不足时允许省去部分有效样本，保留剩余样本之间的断点。
 
 **复测。** 运行 [ModbusPollingTests](../../../backend/tests/Hmi.Core.Tests/ModbusPollingTests.cs)、[ModbusAcquisitionApiTests](../../../backend/tests/Hmi.Core.Tests/ModbusAcquisitionApiTests.cs) 和 [ModbusHistoryTests](../../../backend/tests/Hmi.Core.Tests/ModbusHistoryTests.cs)。按[本机试验说明](../../../docs/modbus-loopback.md)在独立副本中验证两台设备、断开、超时、恢复、停用和服务停止。核对请求记录，设备写入次数须为零。本机模拟设备结果不能用于确认现场地址或 TF6250 配置。
+
+### 倍福 ADS 只读采集与多协议共存
+
+[点表 Schema](../../../schemas/tags.schema.json)新增 `beckhoff-ads` 协议、`device.ads` 与 `address.ads`。`device.ads` 必填 `amsNetId`（`local` 或规范 6 段 AmsNetId）与 `adsPort`（1–65535，常用 851），可选 `targetHost`、`timeoutMs`（200–30000，默认 2000）、`readBatchSize`（1–1000，默认 250）与 `excludeSystemVars`（默认 true）；`address.ads` 必填非空 `symbolPath` 与 `rawType`，可选 `stringLength`（1–65535，仅 STRING）与仅作诊断的 `sourceIndexGroup`/`sourceIndexOffset`。`beckhoff-ads` 测点必须配置 `address.ads` 且禁止混配 `address.modbus`（`HMI011`）；同设备 `symbolPath` 大小写归一化重复以 `HMI013` 提示。
+
+- 类型映射与双显：保留 8 种 HMI 规范类型并双显 `HMI · RawType`。`BOOL/BIT→bool`、`SINT→int16`、`INT→int16`、`USINT→uint16`、`UINT→uint16`、`BYTE/WORD→uint16`、`DINT→int32`、`UDINT/DWORD→uint32`、`REAL→float32`、`LREAL→float64`、`STRING(N)→string`（默认 `STRING`=80）；`BYTE`/`WORD`/`DWORD` 标注位串语义。`LINT`/`ULINT`/`LWORD`（超出 JS 53 位安全整数精度）、`WSTRING`、时间/日期与未展开的 `ARRAY`/`STRUCT`/`FB` 一律拒绝并给出原因，严禁静默截断或强转；类型须与测点 `dataType` 一致（`HMI011`）。
+- 白名单 fail-closed：[`AdsTargets`](../../../backend/Hmi.Runtime/Ads/AdsTargets.cs) 启动时读取命令行或环境变量 `HMI_ADS_TARGETS`，未配置或为空时拒绝全部 ADS 连接、测试、扫描与轮询。仅接受 `local:<port>` 或规范 6 段 `<amsNetId>:<port>`，拒绝 `0.0.0.0.0.0`、`255.255.255.255.255.255` 与非法段；`local:<port>` 仅覆盖 `local`、`127.0.0.1.1.1` 与本机解析出的同端口规范 AmsNetId。工程文件与 `targetHost` 不能扩容白名单。
+- 接口门控：上述三个 ADS 接口仅限 `Engineer/Admin + devOnly`（生产模式不可探测），白名单拒绝统一为 `403 ADS_TARGET_NOT_ALLOWED`。前端请求体严格字段投影以适配后端 `UnmappedMemberHandling.Disallow`；该 403 只在 ADS 表单/面板内联报错，不踢出点表管理窗口。请求体上限 10 MiB，超限 413 `TAG_IMPORT_LIMIT`。
+- 物理零写入：[`IAdsReadOnlyClient`](../../../backend/Hmi.Runtime/Ads/IAdsReadOnlyClient.cs) 仅有 `ConnectAsync`、`ReadStateAsync`、`LoadSymbolsAsync`、`CreateVariableHandlesAsync`、`ReleaseVariableHandlesAsync`、`SumHandleReadAsync` 六个只读方法，无写入、控制状态变更或符号修改 API；`CommandGateway` 在 `live` 模式保持只读锁并记录写指令拒审。
+- 状态先行与符号版本：[`AdsPoller`](../../../backend/Hmi.Runtime/Ads/AdsPoller.cs) 每轮先 `ReadStateAsync`，仅 `AdsState == Run`（raw 5）允许发布 `good`；`Stop`(6)、`Config`(15)、`Error`、断连或句柄失效立即将本设备测点置 `(null, "bad")`、清空数值 `ContinuityId` 断点、保留活跃报警并置设备 `plc_stopped`/`disconnected`，停机周期不执行 `SumHandleRead`。`SymbolVersion` 变化自动释放并重建句柄，失效符号逐点标 `bad`；批量读取经 `SumHandleRead` 按 `readBatchSize` 分批（默认 250，范围 1–1000）。
+- 多协议共存：`dataSourceMode == "live"` 下 `beckhoff-ads`、`modbus-tcp` 与显式启用的 `simulator` 按 owner/设备分区运行，同一工程与画面可混绑三协议测点；任一设备停机、断线或重配只影响自身测点，不得清零或阻塞其余协议。`dataSourceMode == "simulator"` 老工程、旧点表与 `dec-12mw-demo` 行为不变。
+- 非破坏性导表：ADS 导表预览对同 `symbolPath` 已有测点保留 `id/name/group/access/unit/format/initialValue/initialQuality/alarm/history`，仅规范 ADS 地址；类型冲突显式标 `type_conflict` 并保留原测点，不支持类型标 `unsupported`，均不得静默强转。
+
+完整契约、本机真实 TwinCAT 4026.27 ADS 9 变量实测与 100–5,000 点离线基准见 [`docs/twincat-ads-readonly.md`](../../../docs/twincat-ads-readonly.md)。
 
 ## 4. 校验与失败处理
 

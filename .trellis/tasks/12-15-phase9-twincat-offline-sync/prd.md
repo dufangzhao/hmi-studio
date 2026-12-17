@@ -1,7 +1,7 @@
 # Phase 9 · TwinCAT 离线工程变量导入与在线变更同步
 
 > 所属总任务：[`12-15-twincat-ads-roadmap`](../12-15-twincat-ads-roadmap/prd.md)  
-> 前置依赖：[`12-15-phase8-ads-readonly`](../12-15-phase8-ads-readonly/prd.md) 完成并确立 `address.ads` 与双层类型映射规范。
+> 前置依赖已完成。[第八阶段](../archive/2026-12/12-15-phase8-ads-readonly/prd.md)已确立 `address.ads` 与双层类型映射规范。
 
 ## Goal
 
