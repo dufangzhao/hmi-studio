@@ -52,18 +52,18 @@ export function useDeviceStatus(
       deadline = setTimeout(() => {
         timedOut = true
         controller.abort()
-        setSnapshot({ message: '等待上位机返回设备状态超时。' })
+        setSnapshot({ message: '等待上位机返回数据源状态超时。' })
       }, TIMEOUT_MS)
 
       try {
         const data = await read(controller.signal)
         if (active !== controller || controller.signal.aborted || signal.aborted) return
         if (typeof data?.tagsEtag !== 'string' || !Array.isArray(data.devices)) {
-          setSnapshot({ message: '上位机返回的设备状态不可用。' })
+          setSnapshot({ message: '上位机返回的数据源状态不可用。请检查上位机服务。' })
         } else if (!sameEtag(data.tagsEtag, etag)) {
-          setSnapshot({ message: '设备状态对应另一版点表。请重新加载点表后查看。' })
+          setSnapshot({ message: '数据源状态对应另一版点表。请重新加载点表后查看。' })
         } else if (data.mode !== mode) {
-          setSnapshot({ message: '设备状态与当前工程的运行方式不一致。' })
+          setSnapshot({ message: '数据源状态与当前工程的运行方式不一致。' })
         } else {
           setSnapshot({ data })
         }
@@ -71,12 +71,12 @@ export function useDeviceStatus(
         if (active !== controller || timedOut || signal.aborted) return
         if (cause instanceof HmiApiError && cause.isAuthFailure) {
           retry = false
-          setSnapshot({ message: '当前会话无法查看设备状态。' })
+          setSnapshot({ message: '当前会话无法查看数据源状态。' })
         } else if (cause instanceof HmiApiError && cause.status === 404) {
           retry = false
-          setSnapshot({ message: '当前上位机服务未提供设备状态。' })
+          setSnapshot({ message: '当前上位机服务未提供数据源状态。' })
         } else {
-          setSnapshot({ message: '暂时无法读取设备状态。' })
+          setSnapshot({ message: '暂时无法读取数据源状态。' })
         }
       } finally {
         if (active === controller) {
@@ -111,8 +111,8 @@ export function useDeviceStatus(
   }, [connection, etag, mode, outOfDate, paused, read, signal])
 
   const connected = connection === 'connected'
-  if (!connected) return { connected, message: '设备状态不可用。' }
-  if (outOfDate) return { connected, message: '点表已更新。请重新加载点表后查看设备状态。' }
+  if (!connected) return { connected, message: '上位机服务连接中断，暂时无法查看数据源状态。' }
+  if (outOfDate) return { connected, message: '点表已更新。请重新加载点表后查看数据源状态。' }
   if (paused || signal.aborted) return { connected }
   return { connected, ...snapshot }
 }

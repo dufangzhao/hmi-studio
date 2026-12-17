@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { TagDefinition, TagQuality, TagRuntimeValue } from '../contracts'
 import { apiClient } from '../services/apiClient'
 import { formatTagValue } from '../core/quality'
+import { formatAdsTypeDisplay } from '../tags/tagType'
 import { IconClose, IconSearch } from './icons'
 import '../panels/panels.css'
 
@@ -59,9 +61,9 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
   }
 
   return (
-    <aside className="hmi-drawer" aria-label="仿真点位面板">
+    <aside className="hmi-drawer" aria-label="仿真变量面板">
       <header className="hmi-drawer__head">
-        <span className="hmi-drawer__title">仿真点位</span>
+        <span className="hmi-drawer__title">仿真变量</span>
         <span className="hmi-muted tabular-nums">{rows.length}/{tags.length}</span>
         <button type="button" className="hmi-icon-btn" onClick={onClose} aria-label="收起仿真面板">
           <IconClose size={14} />
@@ -73,20 +75,21 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
           <strong>模拟遥测微波动</strong>
           <span>每秒在初值 ±1.5% 内平滑正弦微调，仅影响模拟量，不改变开关与联锁</span>
         </span>
-        <button
-          type="button"
-          className="hmi-switch hmi-switch--compact hmi-drift__toggle"
-          data-on={drift}
-          disabled={driftPending}
-          aria-pressed={drift}
-          title={drift ? '关闭演示微波动' : '开启演示微波动以生成动态曲线'}
-          onClick={() => onDriftChange(!drift)}
-        >
-          <span className="hmi-switch__track"><span className="hmi-switch__knob" /></span>
-          <span className="hmi-sim-row__state tabular-nums">
-            {driftPending ? '切换中…' : drift ? 'ON' : 'OFF'}
-          </span>
-        </button>
+        <Tooltip content={drift ? '关闭演示微波动' : '开启演示微波动以生成动态曲线'}>
+          <button
+            type="button"
+            className="hmi-switch hmi-switch--compact hmi-drift__toggle"
+            data-on={drift}
+            disabled={driftPending}
+            aria-pressed={drift}
+            onClick={() => onDriftChange(!drift)}
+          >
+            <span className="hmi-switch__track"><span className="hmi-switch__knob" /></span>
+            <span className="hmi-sim-row__state tabular-nums">
+              {driftPending ? '切换中…' : drift ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        </Tooltip>
       </div>
 
       <div className="hmi-drawer__filters">
@@ -95,7 +98,8 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
           <input
             type="search"
             value={query}
-            placeholder="搜索点位名称或 ID"
+            aria-label="搜索仿真变量"
+            placeholder="搜索变量名称或编号"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
@@ -123,7 +127,7 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
       </div>
 
       <div className="hmi-drawer__list">
-        {rows.length === 0 ? <p className="hmi-muted hmi-drawer__empty">没有匹配的点位。</p> : null}
+        {rows.length === 0 ? <p className="hmi-muted hmi-drawer__empty">没有匹配的变量。</p> : null}
         {rows.map((tag) => {
           const runtime = values[tag.id]
           const disabled = busy.has(tag.id)
@@ -131,26 +135,27 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
             <div key={tag.id} className="hmi-sim-row" data-quality={runtime?.quality ?? 'bad'}>
               <div className="hmi-sim-row__head">
                 <span className="hmi-sim-row__name" title={tag.name}>{tag.name}</span>
-                <span className="hmi-badge hmi-badge--micro">{tag.dataType}</span>
+                <span className="hmi-badge hmi-badge--micro">{formatAdsTypeDisplay(tag.dataType, tag.address?.ads?.rawType)}</span>
               </div>
               <div className="hmi-sim-row__id tabular-nums" title={tag.id}>{tag.id}</div>
               <div className="hmi-sim-row__controls">
                 {tag.dataType === 'bool'
                   ? (
-                    <button
-                      type="button"
-                      className="hmi-switch"
-                      data-on={runtime?.value === true}
-                      disabled={disabled}
-                      aria-pressed={runtime?.value === true}
-                      onClick={() => void push(tag, { value: runtime?.value !== true })}
-                      title="切换布尔值"
-                    >
-                      <span className="hmi-switch__track"><span className="hmi-switch__knob" /></span>
-                      <span className="hmi-sim-row__state tabular-nums">
-                        {runtime?.value === true ? 'TRUE' : 'FALSE'}
-                      </span>
-                    </button>
+                    <Tooltip content="切换布尔值">
+                      <button
+                        type="button"
+                        className="hmi-switch"
+                        data-on={runtime?.value === true}
+                        disabled={disabled}
+                        aria-pressed={runtime?.value === true}
+                        onClick={() => void push(tag, { value: runtime?.value !== true })}
+                      >
+                        <span className="hmi-switch__track"><span className="hmi-switch__knob" /></span>
+                        <span className="hmi-sim-row__state tabular-nums">
+                          {runtime?.value === true ? 'TRUE' : 'FALSE'}
+                        </span>
+                      </button>
+                    </Tooltip>
                   )
                   : tag.dataType === 'string'
                     ? (
@@ -184,18 +189,18 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
               </div>
               <div className="hmi-sim-row__quality" role="group" aria-label={`${tag.name} 质量戳`}>
                 {QUALITY_OPTIONS.map((option) => (
-                  <button
-                    key={option.quality}
-                    type="button"
-                    className="hmi-quality-btn"
-                    data-active={runtime?.quality === option.quality}
-                    data-quality={option.quality}
-                    disabled={disabled}
-                    title={option.hint}
-                    onClick={() => void push(tag, { quality: option.quality })}
-                  >
-                    {option.label}
-                  </button>
+                  <Tooltip key={option.quality} content={option.hint}>
+                    <button
+                      type="button"
+                      className="hmi-quality-btn"
+                      data-active={runtime?.quality === option.quality}
+                      data-quality={option.quality}
+                      disabled={disabled}
+                      onClick={() => void push(tag, { quality: option.quality })}
+                    >
+                      {option.label}
+                    </button>
+                  </Tooltip>
                 ))}
               </div>
             </div>

@@ -1,11 +1,12 @@
-import type { TagAccess, TagDataType, TagQuality, TagValue } from '../contracts'
+import type { AdsAddress, AdsTestRequest, TagAccess, TagDataType, TagQuality, TagValue } from '../contracts'
 import { classifyS7Address, parseInteger, parseModbusOffset, parseOptionalNumber } from './tagAddress'
 import type {
   EditableDevice, EditableTag, ModbusArea, ModbusAddress, ModbusByteOrder, ModbusRawType,
   ModbusWriteFunc, TagPatch,
 } from './tagDraft'
-import { deviceDefaults, isBlankTagId, switchDeviceProtocol } from './tagDraft'
+import { canonicalJson, deviceDefaults, isBlankTagId, switchDeviceProtocol, trimBlankText } from './tagDraft'
 import { isRegisterArea, modbusAddressProblems } from './modbusMapping'
+import { adsTypeMismatchMessage, mapAdsRawTypeToHmi } from './tagType'
 
 export interface FormIssue {
   field: string
@@ -31,6 +32,11 @@ export interface TagFormState {
   modbusScale: string
   modbusBias: string
   modbusWriteFunc: '' | ModbusWriteFunc
+  adsSymbolPath: string
+  adsRawType: string
+  adsStringLength: string
+  adsSourceIndexGroup: string
+  adsSourceIndexOffset: string
   alarmConfigured: boolean
   alarmEnabled: boolean
   alarmHh: string
@@ -80,6 +86,11 @@ export function tagFormFromTag(tag: EditableTag): TagFormState {
     modbusScale: text(tag.address?.modbus?.scale),
     modbusBias: text(tag.address?.modbus?.bias),
     modbusWriteFunc: tag.address?.modbus?.writeFunc ?? '',
+    adsSymbolPath: tag.address?.ads?.symbolPath ?? '',
+    adsRawType: tag.address?.ads?.rawType ?? '',
+    adsStringLength: text(tag.address?.ads?.stringLength),
+    adsSourceIndexGroup: text(tag.address?.ads?.sourceIndexGroup),
+    adsSourceIndexOffset: text(tag.address?.ads?.sourceIndexOffset),
     alarmConfigured: tag.alarm !== undefined,
     alarmEnabled: tag.alarm?.enabled ?? false,
     alarmHh: text(tag.alarm?.hh),
@@ -125,6 +136,64 @@ function numberEqual(original: number | undefined | null, next: number | null, a
   return Object.is(original ?? null, next)
 }
 
+const ADS_NET_ID_PATTERN = /^(local|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){5}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))$/
+
+/**
+ * 与后端 `AdsTargets.TryParseCanonicalNetId` 保持一致的规范 AMS NetID 校验。
+ * 合法值为 `local` 或 6 段 0–255（无前导零），并显式拒绝空 NetID 与广播 NetID。
+ */
+export function adsNetIdError(value: string): string | null {
+  if (!value) {
+    return '请填写 ADS AMS NetID（local 或 6 段 0–255 地址，例如 127.0.0.1.1.1）。'
+  }
+  if (value === '0.0.0.0.0.0') {
+    return 'AMS NetID 不能为 0.0.0.0.0.0（空 NetID），请填写实际目标地址或 local。'
+  }
+  if (value === '255.255.255.255.255.255') {
+    return 'AMS NetID 不能为 255.255.255.255.255.255（广播 NetID），请填写实际目标地址或 local。'
+  }
+  if (!ADS_NET_ID_PATTERN.test(value)) {
+    return 'AMS NetID 须为 local 或 6 段 0–255 的地址（例如 127.0.0.1.1.1）。'
+  }
+  return null
+}
+
+function parseAdsNetId(value: string): { value: string | null; error?: string } {
+  const netId = trimBlankText(value)
+  const error = adsNetIdError(netId)
+  if (error) return { value: null, error }
+  return { value: netId }
+}
+
+function parseAdsPort(value: string): { value: number | null; error?: string } {
+  const parsed = parseInteger(value, 'ADS 端口', 1, 65535)
+  if (!parsed.ok) return { value: null, error: parsed.message ?? 'ADS 端口无效。' }
+  return { value: parsed.value ?? 851 }
+}
+
+function parseAdsTimeout(value: string): { value: number | undefined; error?: string } {
+  if (!value.trim()) return { value: undefined }
+  const parsed = parseInteger(value, 'ADS 超时时间', 200, 30000)
+  if (!parsed.ok) return { value: undefined, error: parsed.message ?? 'ADS 超时时间无效。' }
+  return { value: parsed.value ?? undefined }
+}
+
+function comparableAds(ads: AdsAddress): AdsAddress {
+  const mapping = mapAdsRawTypeToHmi(ads.rawType)
+  const next: AdsAddress = {
+    symbolPath: trimBlankText(ads.symbolPath),
+    rawType: mapping.ok ? mapping.normalizedRawType : trimBlankText(ads.rawType),
+  }
+  if (ads.stringLength !== undefined) next.stringLength = ads.stringLength
+  if (ads.sourceIndexGroup !== undefined) next.sourceIndexGroup = ads.sourceIndexGroup
+  if (ads.sourceIndexOffset !== undefined) next.sourceIndexOffset = ads.sourceIndexOffset
+  return next
+}
+
+function adsAddressesEqual(left: AdsAddress, right: AdsAddress): boolean {
+  return canonicalJson(comparableAds(left)) === canonicalJson(comparableAds(right))
+}
+
 /**
  * 表单 → 字段补丁。只有与原始数据不同的字段才进入补丁；
  * 失焦和下拉选择本身不会调用本函数，详情区需要用户明确点击“应用修改”。
@@ -137,9 +206,10 @@ export function patchFromForm(
   const errors: FormIssue[] = []
   const warnings: string[] = []
   const patch: TagPatch = {}
+  const isAdsDevice = device?.protocol === 'beckhoff-ads'
 
   const name = form.name.trim()
-  if (!name) errors.push({ field: 'name', message: '信号名称不能为空。' })
+  if (!name) errors.push({ field: 'name', message: '变量名称不能为空。' })
   else if (form.name !== tag.name) patch.name = name
 
   if (form.group !== (tag.group ?? '')) patch.group = form.group.trim() || null
@@ -226,7 +296,7 @@ export function patchFromForm(
       if (integerRaw && scale.ok && (scale.value === null || scale.value === 1)
         && (originalModbus?.scale === undefined || originalModbus?.scale === 1)) {
         warnings.push(
-          '只改单位不会改变读数或换算。若设备用整数表示工程量（例如 624 表示 62.4），'
+          '只改单位不会改变读数或换算。若数据源用整数表示工程量（例如 624 表示 62.4），'
           + '请把「寄存器原始类型」设为对应整数类型，并把比例设为 0.1。',
         )
       }
@@ -263,6 +333,87 @@ export function patchFromForm(
     }
   }
 
+  if (isAdsDevice && form.modbusArea) {
+    errors.push({
+      field: 'modbusArea',
+      message: '倍福 ADS 数据源下的变量禁止同时配置 Modbus 地址；请移除旧的 Modbus 地址。',
+    })
+    if (patch.address && patch.address.modbus !== undefined) {
+      delete patch.address.modbus
+      if (Object.keys(patch.address).length === 0) delete patch.address
+    }
+  }
+
+  const originalAds = tag.address?.ads
+  const adsInputPresent = Boolean(
+    trimBlankText(form.adsSymbolPath)
+    || trimBlankText(form.adsRawType)
+    || form.adsStringLength.trim()
+    || form.adsSourceIndexGroup.trim()
+    || form.adsSourceIndexOffset.trim(),
+  )
+  const adsShouldRemove = originalAds !== undefined && !isAdsDevice && !adsInputPresent
+  if (adsShouldRemove) {
+    patch.address = { ...(patch.address ?? {}), ads: null }
+  } else if (isAdsDevice || originalAds !== undefined || adsInputPresent) {
+    let adsInvalid = false
+    const addAdsIssue = (field: string, message: string): void => {
+      adsInvalid = true
+      errors.push({ field, message })
+    }
+
+    const symbolPath = trimBlankText(form.adsSymbolPath)
+    if (!symbolPath || isBlankTagId(symbolPath)) {
+      addAdsIssue('adsSymbolPath', 'ADS 变量路径 不能为空或只包含空白字符。')
+    }
+
+    const rawMapping = mapAdsRawTypeToHmi(form.adsRawType)
+    if (!rawMapping.ok) {
+      addAdsIssue('adsRawType', rawMapping.reason)
+    } else if (rawMapping.dataType !== form.dataType) {
+      addAdsIssue('adsRawType', adsTypeMismatchMessage(rawMapping, form.dataType))
+    }
+
+    const stringLength = parseInteger(form.adsStringLength, 'ADS 字符串长度', 1, 65535)
+    if (!stringLength.ok) {
+      addAdsIssue('adsStringLength', stringLength.message ?? 'ADS 字符串长度 无效。')
+    } else if (stringLength.value !== null && rawMapping.ok) {
+      if (rawMapping.dataType !== 'string') {
+        addAdsIssue('adsStringLength', 'ADS 字符串长度 仅可用于 STRING 类型。')
+      } else {
+        const explicit = /^STRING\((\d+)\)$/.exec(rawMapping.normalizedRawType)
+        if (explicit && Number(explicit[1]) !== stringLength.value) {
+          addAdsIssue(
+            'adsStringLength',
+            `ADS 字符串长度 ${stringLength.value} 与原始类型 ${rawMapping.normalizedRawType} 的长度 ${explicit[1]} 冲突。`,
+          )
+        }
+      }
+    }
+
+    const sourceIndexGroup = parseInteger(form.adsSourceIndexGroup, 'ADS 源索引组', 0, 4294967295)
+    if (!sourceIndexGroup.ok) {
+      addAdsIssue('adsSourceIndexGroup', sourceIndexGroup.message ?? 'ADS 源索引组无效。')
+    }
+    const sourceIndexOffset = parseInteger(form.adsSourceIndexOffset, 'ADS 源索引偏移', 0, 4294967295)
+    if (!sourceIndexOffset.ok) {
+      addAdsIssue('adsSourceIndexOffset', sourceIndexOffset.message ?? 'ADS 源索引偏移无效。')
+    }
+
+    if (!adsInvalid && rawMapping.ok && symbolPath) {
+      const desiredAds: AdsAddress = {
+        symbolPath,
+        rawType: rawMapping.normalizedRawType,
+      }
+      if (stringLength.value !== null) desiredAds.stringLength = stringLength.value
+      if (sourceIndexGroup.value !== null) desiredAds.sourceIndexGroup = sourceIndexGroup.value
+      if (sourceIndexOffset.value !== null) desiredAds.sourceIndexOffset = sourceIndexOffset.value
+      if (!originalAds || !adsAddressesEqual(originalAds, desiredAds)) {
+        patch.address = { ...(patch.address ?? {}), ads: desiredAds }
+      }
+    }
+  }
+
   if (!form.alarmConfigured) {
     if (tag.alarm) patch.alarm = null
   } else {
@@ -273,14 +424,15 @@ export function patchFromForm(
       const parsed = parseOptionalNumber(raw, `报警 ${field.toUpperCase()}`)
       if (!parsed.ok) {
         errors.push({ field: `alarm.${field}`, message: parsed.message ?? '报警阈值无效。' })
-        return
+        return null
       }
       if (!numberEqual(original?.[field], parsed.value)) alarmPatch[field] = parsed.value
+      return parsed.value
     }
-    setNumber('hh', form.alarmHh)
-    setNumber('h', form.alarmH)
-    setNumber('l', form.alarmL)
-    setNumber('ll', form.alarmLl)
+    const hh = setNumber('hh', form.alarmHh)
+    const h = setNumber('h', form.alarmH)
+    const l = setNumber('l', form.alarmL)
+    const ll = setNumber('ll', form.alarmLl)
     const onState = form.alarmOnState === '' ? null : form.alarmOnState === 'true'
     if ((original?.onState ?? null) !== onState) alarmPatch.onState = onState
     const deadband = parseOptionalNumber(form.alarmDeadband, '报警死区')
@@ -300,16 +452,14 @@ export function patchFromForm(
       patch.alarm = alarmPatch
     }
     if (form.dataType === 'string' && form.alarmEnabled) {
-      warnings.push('字符串信号没有数值阈值；报警仅作为状态记录使用。')
+      warnings.push('字符串变量没有数值阈值；报警仅作为状态记录使用。')
     }
     const numeric = form.dataType !== 'bool' && form.dataType !== 'string'
     if (numeric && form.alarmEnabled) {
-      const values = [form.alarmHh, form.alarmH, form.alarmL, form.alarmLl].map((raw) => Number(raw.trim()))
-      const [hh, h, l, ll] = values
-      if (Number.isFinite(hh) && Number.isFinite(h) && hh < h) {
+      if (hh !== null && h !== null && hh < h) {
         warnings.push('高高限低于高限，请确认阈值顺序。')
       }
-      if (Number.isFinite(l) && Number.isFinite(ll) && l < ll) {
+      if (l !== null && ll !== null && l < ll) {
         warnings.push('低限低于低低限，请确认阈值顺序。')
       }
     }
@@ -376,6 +526,12 @@ export interface DeviceFormState {
   stopBits: '1' | '2'
   heartbeatTagId: string
   heartbeatTimeoutMs: string
+  adsAmsNetId: string
+  adsPort: string
+  adsTargetHost: string
+  adsTimeoutMs: string
+  adsReadBatchSize: string
+  adsExcludeSystemVars: boolean
 }
 
 function isModbusProtocol(protocol: EditableDevice['protocol']): boolean {
@@ -402,13 +558,19 @@ export function deviceFormFromDevice(device: EditableDevice): DeviceFormState {
     stopBits: String(device.modbus?.stopBits ?? 1) as '1' | '2',
     heartbeatTagId: device.modbus?.heartbeat?.tagId ?? '',
     heartbeatTimeoutMs: text(device.modbus?.heartbeat?.timeoutMs),
+    adsAmsNetId: device.ads?.amsNetId ?? '',
+    adsPort: device.ads ? text(device.ads.adsPort ?? 851) : '',
+    adsTargetHost: device.ads?.targetHost ?? '',
+    adsTimeoutMs: text(device.ads?.timeoutMs),
+    adsReadBatchSize: text(device.ads?.readBatchSize),
+    adsExcludeSystemVars: device.ads?.excludeSystemVars ?? true,
   }
 }
 
 export function deviceFormWithProtocol(form: DeviceFormState, protocol: EditableDevice['protocol']): DeviceFormState {
   if (protocol === form.protocol) return form
   const base: EditableDevice = {
-    id: form.id.trim() || 'device',
+    id: form.id,
     enabled: form.enabled,
     protocol: form.protocol,
     pollIntervalMs: Number.isFinite(Number(form.pollIntervalMs)) && form.pollIntervalMs.trim()
@@ -438,6 +600,20 @@ export function deviceFormWithProtocol(form: DeviceFormState, protocol: Editable
   return next
 }
 
+export function parseAdsTestRequest(form: DeviceFormState): { request: AdsTestRequest | null; errors: FormIssue[] } {
+  const errors: FormIssue[] = []
+  const netId = parseAdsNetId(form.adsAmsNetId)
+  if (netId.error) errors.push({ field: 'device.adsAmsNetId', message: netId.error })
+  const port = parseAdsPort(form.adsPort)
+  if (port.error) errors.push({ field: 'device.adsPort', message: port.error })
+  const timeout = parseAdsTimeout(form.adsTimeoutMs)
+  if (timeout.error) errors.push({ field: 'device.adsTimeoutMs', message: timeout.error })
+  if (errors.length > 0 || !netId.value || port.value === null) return { request: null, errors }
+  const request: AdsTestRequest = { amsNetId: netId.value, adsPort: port.value }
+  if (timeout.value !== undefined) request.timeoutMs = timeout.value
+  return { request, errors }
+}
+
 interface ParsedHeartbeat {
   heartbeat?: { tagId: string; timeoutMs: number }
   errors: FormIssue[]
@@ -453,7 +629,7 @@ function parseDeviceHeartbeat(form: DeviceFormState): ParsedHeartbeat {
     return {
       errors: [{
         field: 'device.heartbeatTagId',
-        message: '已填写心跳超时时间，但未选择 PLC 心跳信号；请选择信号，或清空两项以不启用心跳。',
+        message: '已填写心跳超时时间，但未选择 PLC 心跳变量；请选择变量，或清空两项以不启用心跳。',
       }],
     }
   }
@@ -461,7 +637,7 @@ function parseDeviceHeartbeat(form: DeviceFormState): ParsedHeartbeat {
     return {
       errors: [{
         field: 'device.heartbeatTimeoutMs',
-        message: '已选择 PLC 心跳信号，请填写心跳超时时间（500–300000 毫秒整数），或选择“不启用”。',
+        message: '已选择 PLC 心跳变量，请填写心跳超时时间（500–300000 毫秒整数），或选择“不启用”。',
       }],
     }
   }
@@ -480,9 +656,9 @@ function parseDeviceHeartbeat(form: DeviceFormState): ParsedHeartbeat {
 export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { device: EditableDevice | null; errors: FormIssue[] } {
   const errors: FormIssue[] = []
   const id = (deviceId ?? form.id).trim()
-  if (!id) errors.push({ field: 'device.id', message: '设备编号不能为空。' })
-  const poll = parseInteger(form.pollIntervalMs, '轮询周期', 50, 60000)
-  if (!poll.ok) errors.push({ field: 'device.poll', message: poll.message ?? '轮询周期无效。' })
+  if (!id) errors.push({ field: 'device.id', message: '数据源编号不能为空。' })
+  const poll = parseInteger(form.pollIntervalMs, '读取间隔', 50, 60000)
+  if (!poll.ok) errors.push({ field: 'device.poll', message: poll.message ?? '读取间隔无效。' })
   const device: EditableDevice = {
     id,
     enabled: form.enabled,
@@ -535,6 +711,29 @@ export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { dev
     }
     if (heartbeat.heartbeat) modbus.heartbeat = heartbeat.heartbeat
     device.modbus = modbus
+  } else if (form.protocol === 'beckhoff-ads') {
+    const netId = parseAdsNetId(form.adsAmsNetId)
+    if (netId.error) errors.push({ field: 'device.adsAmsNetId', message: netId.error })
+    const port = parseAdsPort(form.adsPort)
+    if (port.error) errors.push({ field: 'device.adsPort', message: port.error })
+    const timeout = parseAdsTimeout(form.adsTimeoutMs)
+    if (timeout.error) errors.push({ field: 'device.adsTimeoutMs', message: timeout.error })
+    const batch = parseInteger(form.adsReadBatchSize, '每批变量数', 1, 1000)
+    if (!batch.ok) {
+      errors.push({ field: 'device.adsReadBatchSize', message: '每批变量数应为 1 到 1000 之间的整数。' })
+    }
+    const targetHost = trimBlankText(form.adsTargetHost)
+    const ads: NonNullable<EditableDevice['ads']> = {
+      amsNetId: netId.value ?? trimBlankText(form.adsAmsNetId),
+      adsPort: port.value ?? 851,
+    }
+    if (targetHost) ads.targetHost = targetHost
+    if (timeout.value !== undefined) ads.timeoutMs = timeout.value
+    if (batch.value !== null) ads.readBatchSize = batch.value
+    if (typeof form.adsExcludeSystemVars === 'boolean') {
+      ads.excludeSystemVars = form.adsExcludeSystemVars
+    }
+    device.ads = ads
   }
   return { device: errors.length ? null : device, errors }
 }

@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/Tooltip'
 import { IconFit, IconZoomIn, IconZoomOut } from './icons'
 
 export interface ZoomBarProps {
@@ -12,16 +13,22 @@ export interface ZoomBarProps {
 export function ZoomBar({ zoomLabel, variant = 'run', onZoomIn, onZoomOut, onZoomToFit }: ZoomBarProps) {
   return (
     <div className="hmi-zoombar" data-variant={variant} role="group" aria-label="画布缩放">
-      <button type="button" className="hmi-icon-btn" onClick={onZoomOut} title="缩小" aria-label="缩小">
-        <IconZoomOut size={14} />
-      </button>
-      <span className="hmi-zoombar__value tabular-nums" title="当前缩放">{zoomLabel}</span>
-      <button type="button" className="hmi-icon-btn" onClick={onZoomIn} title="放大" aria-label="放大">
-        <IconZoomIn size={14} />
-      </button>
-      <button type="button" className="hmi-icon-btn" onClick={onZoomToFit} title="适配画面" aria-label="适配画面">
-        <IconFit size={14} />
-      </button>
+      <Tooltip content="缩小">
+        <button type="button" className="hmi-icon-btn" onClick={onZoomOut} aria-label="缩小">
+          <IconZoomOut size={14} />
+        </button>
+      </Tooltip>
+      <Tooltip content="当前缩放"><span className="hmi-zoombar__value tabular-nums">{zoomLabel}</span></Tooltip>
+      <Tooltip content="放大">
+        <button type="button" className="hmi-icon-btn" onClick={onZoomIn} aria-label="放大">
+          <IconZoomIn size={14} />
+        </button>
+      </Tooltip>
+      <Tooltip content="适配画面">
+        <button type="button" className="hmi-icon-btn" onClick={onZoomToFit} aria-label="适配画面">
+          <IconFit size={14} />
+        </button>
+      </Tooltip>
     </div>
   )
 }

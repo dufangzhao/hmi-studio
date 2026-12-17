@@ -126,116 +126,78 @@
   height: 26px;
 }
 
-/* ---------- 当前选中上下文条（仅编辑态） ---------- */
-
+/* AI 引用保持在输入框上方，长列表在内部滚动。 */
 .hmi-ai__context {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  flex: 0 0 auto;
-  padding: 8px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--hmi-accent) 22%, var(--hmi-border));
-  background: var(--hmi-accent-soft);
-  color: var(--hmi-text-primary);
-  font: 500 10.5px/15px var(--hmi-font-sans);
-}
-
-.hmi-ai__context[data-empty='true'] {
-  border-bottom-color: var(--hmi-border);
-  background: var(--hmi-surface-elevated);
-  color: var(--hmi-text-muted);
-}
-
-.hmi-ai__context-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--hmi-accent);
-}
-
-.hmi-ai__context-label {
-  flex: 0 0 auto;
-  color: var(--hmi-text-muted);
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
-}
-
-.hmi-ai__context-name {
-  min-width: 0;
-  color: var(--hmi-text-primary);
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.hmi-ai__context-id {
-  max-width: 100%;
-  padding: 0 5px;
-  border-radius: var(--hmi-radius-sm);
-  background: color-mix(in srgb, var(--hmi-surface) 72%, transparent);
-  color: var(--hmi-text-muted);
-  font-family: var(--hmi-font-mono);
-  font-size: 9.5px;
-  line-height: 16px;
-  overflow-wrap: anywhere;
-}
-
-.hmi-ai__context-type {
-  color: var(--hmi-text-muted);
-  font-size: 9.5px;
-}
-
-.hmi-ai__context-empty {
-  flex: 1 1 140px;
-  color: var(--hmi-text-muted);
-  font-weight: 400;
-  overflow-wrap: anywhere;
-}
-
-.hmi-ai__context-lock {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: 0 0 auto;
-  padding: 0 5px;
-  height: 17px;
-  border: 1px solid color-mix(in srgb, var(--hmi-text-muted) 30%, var(--hmi-border));
-  border-radius: var(--hmi-radius-sm);
-  color: var(--hmi-text-muted);
-  font-size: 9px;
-}
-
-.hmi-ai__context-remove {
-  margin-left: auto;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--hmi-radius-sm);
-  color: var(--hmi-text-muted);
-}
-
-.hmi-ai__context-remove:hover:not(:disabled) {
-  color: var(--hmi-alarm-high);
-  background: color-mix(in srgb, var(--hmi-alarm-high) 10%, transparent);
-}
-
-/* 拾取详情：默认折叠，展开后只读展示画面/节点/控件/绑定，紧凑一行一槽位。 */
-.hmi-ai__context-details {
-  flex: 0 1 auto;
-  min-height: 28px;
-  max-height: 40cqh;
+  max-height: clamp(64px, 28cqh, 240px);
   overflow-y: auto;
-  border-bottom: 1px solid var(--hmi-border);
-  background: var(--hmi-surface-elevated);
-  color: var(--hmi-text-primary);
-  font: 400 10.5px/15px var(--hmi-font-sans);
+  color: var(--hmi-text-muted);
+  font: 500 11px/16px var(--hmi-font-sans);
 }
 
+.hmi-ai__context-head,
 .hmi-ai__context-summary {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  color: var(--hmi-text-muted);
+  gap: 5px;
+}
+
+.hmi-ai__context-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 4px;
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-ai__context-head button {
+  margin-left: auto;
+}
+
+.hmi-ai__context-chip {
+  position: relative;
+  margin-bottom: 3px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-accent-soft);
+}
+
+.hmi-ai__context-chip > .hmi-ai__context-remove {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+}
+
+.hmi-ai__context-summary {
+  min-height: 26px;
+  padding: 0 30px 0 7px;
   cursor: pointer;
   list-style: none;
+}
+
+.hmi-ai__context-index {
+  color: var(--hmi-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-ai__context-name,
+.hmi-ai__context-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-ai__context-name {
+  font-weight: 650;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-ai__context-id {
+  margin-left: auto;
+  max-width: 45%;
+  font: 10px/16px var(--hmi-font-mono);
 }
 
 .hmi-ai__context-summary::-webkit-details-marker {
@@ -1072,6 +1034,32 @@
   color: var(--hmi-text-primary);
 }
 
+.hmi-ai__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-pill);
+  color: var(--hmi-text-primary);
+  background: var(--hmi-surface);
+  font: 600 11px/1 var(--hmi-font-sans);
+  cursor: pointer;
+}
+
+.hmi-ai__pick:hover,
+.hmi-ai__pick[aria-pressed='true'] {
+  border-color: var(--hmi-accent);
+}
+
+.hmi-ai__pick[aria-pressed='true'] {
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-ai__pick:focus-visible,
 .hmi-ai__tool:focus-visible,
 .hmi-ai__model-trigger:focus-visible,
 .hmi-ai-model__option:focus-visible {
@@ -1774,51 +1762,6 @@ dialog.hmi-ai-settings::backdrop {
 }
 
 
-
-/* ---------- 编辑器右侧分段 Tab（属性 | AI 助手） ---------- */
-
-.hmi-editor__tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  flex: 0 0 34px;
-  height: 34px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--hmi-border);
-  background: var(--hmi-surface-elevated);
-}
-
-.hmi-editor__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 0 10px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--hmi-text-muted);
-  font: 500 12px/1 var(--hmi-font-sans);
-  cursor: pointer;
-}
-
-.hmi-editor__tab:hover {
-  color: var(--hmi-text-primary);
-}
-
-.hmi-editor__tab[data-active='true'] {
-  border-bottom-color: var(--hmi-accent);
-  color: var(--hmi-accent);
-}
-
-.hmi-editor__tab-meta {
-  margin-left: auto;
-  align-self: center;
-  color: var(--hmi-text-muted);
-  font-size: 10px;
-}
-
-/* 旧的 232 / 380 编辑器列宽已由 app.css 的 --hmi-editor-* 变量接管。 */
 
 @media (max-width: 1200px) {
   .hmi-ai__head {

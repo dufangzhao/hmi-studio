@@ -22,7 +22,6 @@ afterEach(() => {
 type ButtonProps = {
   children?: ReactNode
   disabled?: boolean
-  title?: string
   'aria-label'?: string
   'aria-selected'?: boolean
   onClick?: () => void
@@ -51,7 +50,7 @@ const optionByText = (tree: ReactNode, text: string) =>
 
 const optionByName = (tree: ReactNode, name: string) =>
   findElement<ButtonProps>(tree, (element) =>
-    element.type === 'button' && element.props.role === 'option' && element.props.title === name)
+    element.type === 'button' && element.props.role === 'option' && element.props['aria-label'] === name)
 
 const buttonByText = (tree: ReactNode, text: string) =>
   findElement<ButtonProps>(tree, (element) =>
@@ -88,7 +87,7 @@ describe('AiModelPicker', () => {
     expect(JSON.stringify(list.mock.calls[0][0])).not.toContain('apiKey')
     expect(JSON.stringify(list.mock.calls[0][0])).not.toContain('****')
     expect(optionByName(tree, 'gpt-4o-mini')).toBeDefined()
-    expect(optionByName(tree, 'gpt-4.1')!.props.title).toBe('gpt-4.1')
+    expect(optionByName(tree, 'gpt-4.1')!.props['aria-label']).toBe('gpt-4.1')
 
     optionByName(tree, 'gpt-4.1')!.props.onClick!()
     expect(onChange).toHaveBeenCalledExactlyOnceWith('gpt-4.1')

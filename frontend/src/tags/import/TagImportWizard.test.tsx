@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SectionHint } from '../../components/SectionHint'
 import type { DiagnosticsReport } from '../../contracts'
 import { HmiApiError } from '../../services/apiClient'
 import { demoCatalog, sheet } from './fixtures'
@@ -71,6 +72,7 @@ function nativeSheet(sourceKind: NonNullable<ParsedTagSheet['sourceKind']> = 'pl
 }
 
 function setup(options: {
+  lockedDeviceId?: string
   sheet?: ParsedTagSheet
   catalog?: () => typeof demoCatalog
   parse?: (file: File, sheetIndex: number, encoding: string, signal: AbortSignal) => Promise<ParsedTagSheet>
@@ -84,6 +86,7 @@ function setup(options: {
   const onApply = vi.fn()
   const onCancel = vi.fn()
   const draw = (): ReactNode => renderer.render(() => TagImportWizard({
+    lockedDeviceId: options.lockedDeviceId,
     catalog: options.catalog ? options.catalog() : demoCatalog,
     parseFile,
     validate,
@@ -98,10 +101,12 @@ const byLabel = <T,>(tree: ReactNode, label: string) => findElement<T>(tree, (el
 const byText = (tree: ReactNode, text: string) => findElement<ButtonProps>(tree, (element) =>
   element.type === 'button' && element.props.children === text)
 
-function selectFile(tree: ReactNode, file: File | null): void {
+function selectFile(tree: ReactNode, file: File | null) {
   const input = findElement<InputProps>(tree, (element) =>
     element.type === 'input' && element.props['aria-label'] === '选择点表文件')
-  input!.props.onChange!({ target: { files: file ? [file] : undefined } })
+  const target = { value: file?.name ?? '', files: file ? [file] : [] }
+  input!.props.onChange!({ target })
+  return target
 }
 
 async function drawParsed(draw: () => ReactNode): Promise<ReactNode> {
@@ -133,6 +138,8 @@ describe('TwinCAT variable import', () => {
       byText(draw(), '下一步：预览差异')!.props.onClick!()
       tree = draw()
       const markup = renderToStaticMarkup(tree as ReactElement)
+      expect(markup).toContain('变量编号')
+      expect(markup).not.toContain('信号编号')
       for (const item of ['BCDEMO.Temp', 'REAL · 25.0', '模拟温度 [℃]', '待补地址', '新增 4']) expect(markup).toContain(item)
       expect(validate).not.toHaveBeenCalled()
       byText(tree, '应用 4 条到草稿')!.props.onClick!()
@@ -241,6 +248,72 @@ describe('TwinCAT variable import', () => {
 })
 
 describe('TagImportWizard', () => {
+  it('保留一个可用键盘操作的原生文件输入，取消选择不清空结果，同一文件可重选', async () => {
+    const { draw, parseFile, onCancel } = setup()
+    const tree = draw()
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup.match(/type="file"/g)).toHaveLength(1)
+    expect(markup).toContain('尚未选择文件')
+    expect(markup).toContain('aria-label="点表文件说明"')
+    const picker = byLabel<React.ComponentProps<'input'>>(tree, '选择点表文件')!
+    const input = picker.props
+    expect(input.type).toBe('file')
+    expect(input.accept).toBe('.xls,.xlsx,.csv,.xml,.tcgvl')
+    expect(input.tabIndex ?? 0).toBe(0)
+    expect(input.disabled || input.hidden).toBeFalsy()
+    expect(input.onKeyDown).toBeUndefined()
+    expect(input.onClick).toBeUndefined()
+    const name = '试验台温度与转速'.repeat(12) + '.xlsx'
+    const file = new File(['fixture'], name)
+    expect(selectFile(tree, file).value).toBe('')
+    draw()
+    await flush()
+    selectFile(draw(), null)
+    const kept = draw()
+    const filename = findElement<{ title: string; children: string }>(kept, el =>
+      el.props.id === input['aria-describedby'])!.props
+    expect(filename.title).toBe(name)
+    expect(filename.children).toBe(name)
+    expect(byText(kept, '下一步：核对列匹配')!.props.disabled).toBe(false)
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(parseFile).toHaveBeenCalledTimes(1)
+    selectFile(kept, file)
+    expect(byText(draw(), '下一步：核对列匹配')!.props.disabled).toBe(true)
+    await flush()
+    const next = byText(draw(), '下一步：核对列匹配')!.props
+    expect(next.disabled).toBe(false)
+    const focus = vi.fn()
+    const { ref } = picker as unknown as { ref: { current: { focus(): void } } }
+    ref.current = { focus }
+    next.onClick!()
+    byText(draw(), '返回选择文件')!.props.onClick!()
+    const back = draw()
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(renderToStaticMarkup(back as ReactElement)).toContain(name)
+    expect(parseFile).toHaveBeenCalledTimes(2)
+    expect(parseFile).toHaveBeenLastCalledWith(file, 0, 'auto', expect.any(AbortSignal))
+  })
+
+  it('列匹配说明集中到小节，来源、权限警告、地址缺项和重复列错误直接可见', async () => {
+    const { draw } = setup({
+      lockedDeviceId: 'mb-1',
+      sheet: sheet(['变量编号', '变量名称', '可写', 'Modbus 地址'], [['TEMP', '温度', true, '40001']]),
+    })
+    const tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    byLabel<SelectProps>(draw(), '第 2 列（变量名称）的导入字段')!.props.onChange!({ target: { value: 'id' } })
+    const mapping = draw()
+    const markup = renderToStaticMarkup(mapping as ReactElement)
+    expect(markup).toContain('mb-1 · Modbus TCP')
+    expect(markup).toContain('aria-label="列匹配说明"')
+    expect(markup).toContain('aria-label="新增变量的默认值说明"')
+    expect(findElement(mapping, el => ['label', 'button', 'td'].includes(String(el.type)) &&
+      !!findElement(el.props.children, child => child.type === SectionHint))).toBeUndefined()
+    expect(markup).toContain('重复映射')
+    expect(markup).toContain('HMI 读写权限不会据此授予')
+    expect(markup).toContain('请先选择编号方式')
+  })
+
   it('首个工作表有错误时仍可换页，整批候选只含手动选中的有效工作表', async () => {
     const workbook = { ...fileCsv, name: 'workbook.xlsx' } as File
     const names = ['说明', '正式点表']
@@ -313,13 +386,17 @@ describe('TagImportWizard', () => {
     expect(parseFile.mock.calls[0][0].name).toBe('beckhoff.csv')
     expect(parseFile.mock.calls[0][1]).toBe(0)
     expect(parseFile.mock.calls[0][2]).toBe('auto')
-    expect(markup).toContain('已读取 4 行，表头行之后有 3 行候选数据')
+    expect(markup).toContain('已读取 4 行 · 表头下方 3 行数据')
 
     byText(tree, '下一步：核对列匹配')!.props.onClick!()
     tree = draw()
     expect(renderToStaticMarkup(tree as ReactElement)).toContain('列匹配')
     const columnSelect = byLabel<SelectProps>(tree, '第 1 列（信号编号）的导入字段')
     expect(columnSelect!.props.value).toBe('id')
+    const mapped = renderToStaticMarkup(tree as ReactElement)
+    expect(mapped).toContain('变量编号（新增必填）')
+    expect(mapped).toContain('变量名称（新增必填）')
+    expect(mapped).not.toContain('信号编号（新增必填）')
     expect(byLabel<SelectProps>(tree, '第 6 列（Modbus 区域）的导入字段')!.props.value).toBe('modbusArea')
     expect(byLabel<SelectProps>(tree, '第 7 列（Modbus 偏移）的导入字段')!.props.value).toBe('modbusOffset')
 
@@ -340,6 +417,8 @@ describe('TagImportWizard', () => {
     let markup = renderToStaticMarkup(tree as ReactElement)
     expect(markup).toContain('新增 2')
     expect(markup).toContain('修改 1')
+    expect(markup).toContain('<th scope="col">变量编号</th>')
+    expect(markup).toContain('<strong>变量名称</strong>')
     expect(markup).toContain('16#8000')
     expect(markup).toContain('T02 主变油温')
     const apply = byText(tree, '应用 3 条到草稿')!
@@ -459,7 +538,7 @@ describe('TagImportWizard', () => {
     expect(markup).toContain('待补地址 0')
     expect(markup).toContain('未匹配 1')
     expect(markup).toContain('冲突 0')
-    expect(markup).toContain('不会自动新建信号')
+    expect(markup).toContain('不会自动新建变量')
     expect(markup).toContain('补充地址表')
     const apply = findElement<ButtonProps>(tree, (element) =>
       element.type === 'button' && String(element.props.children).startsWith('应用'))
@@ -498,6 +577,7 @@ describe('TagImportWizard', () => {
     tree = draw()
     expect(JSON.stringify(tree)).not.toContain('旧文件行')
     expect(JSON.stringify(tree)).toContain('新文件行')
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('title="new.csv"')
   })
 
   it('解析失败显示错误并可重试', async () => {
@@ -562,3 +642,23 @@ function deferred<T>() {
   })
   return { promise, resolve, reject }
 }
+
+it('单源导入 TwinCAT 文件自动归属，提示补地址和恢复采集', async () => {
+  const catalog = structuredClone(demoCatalog)
+  catalog.devices[1].enabled = false
+  const { draw, onApply } = setup({ sheet: nativeSheet(), lockedDeviceId: 'mb-1', catalog: () => catalog })
+  selectFile(draw(), new File(['fixture'], 'trial.xml'))
+  draw()
+  await flush()
+  byText(draw(), '下一步：核对导入设置')!.props.onClick!()
+  expect(findElement(draw(), el => el.type === 'select')).toBeUndefined()
+  byText(draw(), '下一步：预览差异')!.props.onClick!()
+  const html = renderToStaticMarkup(draw() as ReactElement)
+  expect(html).toContain('mb-1 · Modbus TCP')
+  expect(html).toContain('补充 PLC 地址')
+  expect(html).toContain('恢复采集')
+  byText(draw(), '应用 4 条到草稿')!.props.onClick!()
+  await flush()
+  const saved = onApply.mock.calls[0][0] as typeof catalog
+  expect(saved.tags.slice(-4).every(tag => tag.deviceId === 'mb-1')).toBe(true)
+})

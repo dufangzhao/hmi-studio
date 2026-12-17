@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { DiagnosticItem, DiagnosticsReport } from '../contracts'
 import { apiClient } from '../services/apiClient'
 import { IconClose, IconRefresh, IconWarning } from './icons'
@@ -37,9 +38,11 @@ export function DiagnosticsDialog({ open, report, loading, onRefresh, onClose }:
           <span className="hmi-dialog__count tabular-nums">
             {report ? `${report.errorCount} 错误 / ${report.warningCount} 警告` : '尚未加载'}
           </span>
-          <button type="button" className="hmi-icon-btn" onClick={onRefresh} aria-label="刷新诊断" title="刷新诊断">
-            <IconRefresh size={14} />
-          </button>
+          <Tooltip content="刷新诊断">
+            <button type="button" className="hmi-icon-btn" onClick={onRefresh} aria-label="刷新诊断">
+              <IconRefresh size={14} />
+            </button>
+          </Tooltip>
           <button type="button" className="hmi-icon-btn" onClick={onClose} aria-label="关闭诊断">
             <IconClose size={14} />
           </button>

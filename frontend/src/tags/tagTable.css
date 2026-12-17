@@ -1,0 +1,210 @@
+/* 仅用于变量表。数据源表仍使用 tagManager.css 的自动列宽。 */
+.hmi-tag-table {
+  isolation: isolate;
+  overflow-y: auto;
+}
+
+.hmi-tag-table .hmi-tagmanager__toolbar-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.hmi-tag-table .hmi-tagmanager__search {
+  flex-basis: 160px;
+  min-width: min(160px, 100%);
+  height: 32px;
+  border-radius: var(--hmi-radius-sm);
+}
+
+.hmi-tag-table .hmi-tagmanager__check {
+  min-height: 32px;
+  font-size: 12px;
+  color: var(--hmi-text-primary);
+  cursor: pointer;
+}
+
+.hmi-tag-table .hmi-tagmanager__check input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.hmi-tag-table .hmi-tagmanager__search input {
+  min-width: 0;
+}
+
+.hmi-tag-table .hmi-tagmanager__table-wrap {
+  min-height: 130px;
+  scroll-padding-top: 32px;
+}
+
+.hmi-tag-table .hmi-tagmanager__table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.hmi-tag-table .hmi-tagmanager__table tbody td {
+  max-width: none;
+}
+
+.hmi-tag-table .hmi-tagmanager__range,
+.hmi-tag-table .hmi-tagmanager__reading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-tag-table .hmi-tagmanager__table td[colspan] {
+  padding: 0;
+  overflow: visible;
+  cursor: default;
+}
+
+.hmi-tag-table .hmi-tagmanager__empty {
+  position: sticky;
+  left: 0;
+  width: min(var(--tag-visible-width), 100%);
+  margin: 0;
+  padding: 24px 8px;
+  white-space: normal;
+}
+
+/* 滚动内容、固定列、普通表头、固定列表头从下往上绘制。 */
+.hmi-tag-table .hmi-tagmanager__table thead th {
+  z-index: 2;
+  overflow: hidden;
+  user-select: none;
+}
+
+.hmi-tag-table [data-pinned] tr[data-tag-row] td:nth-child(-n + 2) {
+  position: sticky;
+  z-index: 1;
+  background: var(--tag-row-bg, var(--hmi-surface));
+}
+
+.hmi-tag-table [data-pinned] thead th:nth-child(-n + 2) {
+  z-index: 3;
+}
+
+.hmi-tag-table [data-pinned] :is(th, td):first-child {
+  left: 0;
+}
+
+.hmi-tag-table [data-pinned] :is(th, td):nth-child(2) {
+  left: var(--tag-id-width);
+  box-shadow: 1px 0 0 var(--hmi-border-strong);
+}
+
+.hmi-tag-table .hmi-tagmanager__table tr[data-tag-row]:hover {
+  --tag-row-bg: var(--hmi-surface-elevated);
+}
+
+.hmi-tag-table .hmi-tagmanager__table tbody tr[data-selected='true'] {
+  --tag-row-bg: color-mix(in srgb, var(--hmi-accent) 12%, var(--hmi-surface));
+  background: var(--tag-row-bg);
+  box-shadow: none;
+}
+
+.hmi-tag-table tr[data-selected='true'] td:first-child {
+  box-shadow: inset 3px 0 0 var(--hmi-accent);
+}
+
+.hmi-tag-table .hmi-tagmanager__table tr:focus-visible {
+  outline: none;
+}
+
+.hmi-tag-table .hmi-tagmanager__table tr:focus-visible td {
+  box-shadow: inset 0 2px var(--hmi-accent), inset 0 -2px var(--hmi-accent);
+}
+
+.hmi-tag-table .hmi-tagmanager__sort {
+  width: calc(100% - 9px);
+  padding-right: 0;
+  outline-offset: -2px;
+}
+
+.hmi-tag-table__resize {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  outline-offset: -2px;
+}
+
+.hmi-tag-table__resize::after {
+  content: '';
+  width: 2px;
+  height: 14px;
+  background: var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-pill);
+}
+
+.hmi-tag-table__resize:is(:hover, :focus-visible, :active)::after {
+  height: 100%;
+  background: var(--hmi-accent);
+}
+
+.hmi-tag-table__more {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--hmi-accent);
+}
+
+.hmi-tag-table__settings > [aria-expanded='true'] {
+  color: var(--hmi-accent);
+  border-color: var(--hmi-accent);
+}
+
+.hmi-tag-table__panel {
+  position: fixed;
+  visibility: hidden;
+  z-index: 4;
+  width: min(286px, calc(100vw - 48px));
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-md);
+  box-shadow: var(--hmi-shadow-md);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 400 12px/1.5 var(--hmi-font-sans);
+}
+
+.hmi-tag-table__panel fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+
+.hmi-tag-table__panel legend {
+  padding: 0;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.hmi-tag-table__panel label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  border-radius: var(--hmi-radius-sm);
+  cursor: pointer;
+}
+
+.hmi-tag-table__panel label:is(:hover, :focus-within) {
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-tag-table__panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--hmi-border);
+  padding-top: 8px;
+}

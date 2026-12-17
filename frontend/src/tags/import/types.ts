@@ -1,4 +1,4 @@
-import type { DiagnosticsReport, TagAccess, TagsJson } from '../../contracts'
+import type { DataSourceMode, DeviceReadStatus, DiagnosticsReport, TagAccess, TagsJson } from '../../contracts'
 
 /** 表格中的一个原始单元格。CSV 编号按文本保留，Excel 数值类型如实反映。 */
 export type ParsedCell = string | number | boolean | null
@@ -33,6 +33,11 @@ export type ImportFieldKey =
   | 'initialValue'
   | 'initialQuality'
   | 's7Spec'
+  | 'adsSymbolPath'
+  | 'adsRawType'
+  | 'adsStringLength'
+  | 'adsSourceIndexGroup'
+  | 'adsSourceIndexOffset'
   | 'modbusArea'
   | 'modbusAddress'
   | 'modbusOffset'
@@ -105,6 +110,7 @@ export interface ImportChange {
 }
 
 export interface ImportRowResult {
+  deviceId?: string
   rowNumber: number
   id: string | null
   status: ImportRowStatus
@@ -147,6 +153,9 @@ export interface TagImportPreview {
 }
 
 export interface TagImportWizardProps {
+  lockedDeviceId?: string
+  readings?: readonly DeviceReadStatus[]
+  mode?: DataSourceMode
   /** 当前完整点表草稿；向导只生成副本，不直接保存。 */
   catalog: TagsJson
   /** 保留可定位的单表错误，供选择其他工作表或变量表。 */

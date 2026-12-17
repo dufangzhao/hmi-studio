@@ -1,3 +1,5 @@
+import { SectionHint } from '../components/SectionHint'
+import { Tooltip } from '../components/Tooltip'
 import { useMemo, useState } from 'react'
 import type { EdgeKind, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
 import type { NodePatch, EdgePatch } from '../canvas/HmiCanvas'
@@ -14,6 +16,7 @@ import { ConnectionPointsSection } from './ConnectionPointsSection'
 import { LabelInspector } from './LabelInspector'
 import { PropsForm } from './PropsForm'
 import { TagBindingPanel } from './TagBindingPanel'
+import { dynamicSlotPatterns } from './tagFilter'
 import { SwapWidgetDialog } from './SwapWidgetDialog'
 
 const EDGE_KINDS: { value: EdgeKind; label: string }[] = [
@@ -104,6 +107,8 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
         .filter(([name]) => name !== 'enabledPorts' && name !== 'connectionPoints'),
     )
   }, [manifest])
+  const hasJsonProps = Object.values(dynamicSchema).some(prop => prop.type === 'array' || prop.type === 'object')
+  const bindingPatterns = dynamicSlotPatterns(manifest)
   const locked = node.locked === true
 
   function updateProp(name: string, value: unknown) {
@@ -140,18 +145,19 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
           <span className="hmi-section-title">{manifest.name}</span>
           <span className="hmi-badge tabular-nums">{manifest.category}</span>
         </header>
-        <div className="hmi-inspector__id tabular-nums" title="节点 ID">{node.id}</div>
+        <Tooltip content="节点 ID"><div className="hmi-inspector__id tabular-nums">{node.id}</div></Tooltip>
         <div className="hmi-muted tabular-nums">{manifest.id}</div>
-        <button
-          type="button"
-          className="hmi-btn hmi-btn--outline hmi-btn--block"
-          onClick={() => setSwapping(true)}
-          disabled={locked}
-          title={locked ? '节点已锁定，请先解锁' : '替换为其它控件'}
-        >
-          <IconSwap size={14} />
-          <span>替换控件</span>
-        </button>
+        <Tooltip content={locked ? '节点已锁定，请先解锁' : '替换为其它控件'}>
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--outline hmi-btn--block"
+            onClick={() => setSwapping(true)}
+            disabled={locked}
+          >
+            <IconSwap size={14} />
+            <span>替换控件</span>
+          </button>
+        </Tooltip>
       </section>
 
       <section className="hmi-inspector__section">
@@ -180,16 +186,17 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
             onChange={(zIndex) => onUpdateNode({ zIndex })}
           />
         </div>
-        <button
-          type="button"
-          className="hmi-btn hmi-btn--ghost hmi-btn--block"
-          data-active={locked}
-          onClick={() => onUpdateNode({ locked: !locked })}
-          title="锁定后不可拖动、缩放或删除"
-        >
-          <IconLock size={14} />
-          <span>{locked ? '已锁定（点击解锁）' : '锁定节点'}</span>
-        </button>
+        <Tooltip content="锁定后不可拖动、缩放或删除">
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--ghost hmi-btn--block"
+            data-active={locked}
+            onClick={() => onUpdateNode({ locked: !locked })}
+          >
+            <IconLock size={14} />
+            <span>{locked ? '已锁定（点击解锁）' : '锁定节点'}</span>
+          </button>
+        </Tooltip>
       </section>
 
       {connectionPointWidget && (
@@ -206,10 +213,10 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
       {Object.keys(styleSchema).length > 0 && (
         <section className="hmi-inspector__section">
           <header className="hmi-inspector__head">
-            <span className="hmi-section-title">通用样式</span>
-            <span className="hmi-muted" title="能力来自 Manifest 的 style 声明；未声明时四个颜色/形状维度全部支持">
-              {Object.keys(styleSchema).length} 项
+            <span className="hmi-section-title">
+              通用样式<SectionHint label="通用样式" content="样式只改变装饰。带电、报警、未知和联锁状态的颜色始终优先。" />
             </span>
+            <span className="hmi-muted">{Object.keys(styleSchema).length} 项</span>
           </header>
           <PropsForm
             schema={styleSchema}
@@ -217,15 +224,14 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
             onChange={updateProp}
             resettableEnum="radius"
           />
-          <p className="hmi-form__hint">
-            通用样式只作用于装饰层；带电、告警、未知与联锁等安全状态色始终优先。
-          </p>
         </section>
       )}
 
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
-          <span className="hmi-section-title">动态属性</span>
+          <span className="hmi-section-title">
+            动态属性{hasJsonProps && <SectionHint label="动态属性" content="离开 JSON 输入框时会检查格式。检查通过后，修改才会应用到画面。" />}
+          </span>
           <span className="hmi-muted">{Object.keys(dynamicSchema).length}</span>
         </header>
         <PropsForm
@@ -237,7 +243,10 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
 
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
-          <span className="hmi-section-title">Tag 绑定</span>
+          <span className="hmi-section-title">
+            变量绑定{bindingPatterns.length > 0 && <SectionHint label="变量绑定"
+              content={`扩展字段名称需符合以下格式\n${bindingPatterns.join(' / ')}`} />}
+          </span>
           <span className="hmi-muted tabular-nums">{Object.keys(node.tagBindings).length}</span>
         </header>
         <TagBindingPanel node={node} manifest={manifest} tags={tags} onBind={onBind} onNotify={onNotify} />
@@ -308,10 +317,11 @@ function EdgeInspector(props: InspectorProps & { edge: ScreenEdge }) {
 
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
-          <span className="hmi-section-title">拐点</span>
+          <span className="hmi-section-title">
+            拐点<SectionHint label="拐点" content="单击连线添加拐点。拖动拐点可移动，双击可删除。" />
+          </span>
           <span className="hmi-muted tabular-nums">{edge.vertices?.length ?? 0} 个</span>
         </header>
-        <p className="hmi-form__hint">编辑态可直接拖动拐点手柄，双击手柄删除，线上单击加点。</p>
         <button
           type="button"
           className="hmi-btn hmi-btn--ghost hmi-btn--block"
@@ -342,7 +352,6 @@ function ScreenInspector(props: InspectorProps) {
           <span className="hmi-section-title">画面设置</span>
           <span className="hmi-badge tabular-nums">rev {props.revision}</span>
         </header>
-        <p className="hmi-muted">未选中节点或连线时显示画面级设置。</p>
         <label className="hmi-form__row">
           <span className="hmi-form__label">标题</span>
           <input
@@ -366,9 +375,7 @@ function ScreenInspector(props: InspectorProps) {
             {THEME_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
           </select>
         </label>
-        <p className="hmi-form__hint">
-          画布尺寸与网格在保存并重新加载后生效，避免打断编辑事务与 Undo 栈。
-        </p>
+        <p className="hmi-form__hint">画布尺寸与网格在保存并重新加载后生效。</p>
       </section>
 
       <section className="hmi-inspector__section">

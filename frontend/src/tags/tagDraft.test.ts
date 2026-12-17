@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { EditableDevice } from './tagDraft'
 import {
-  applyTagPatch, catalogFromVersion, copyTag, createTag, diffCatalog, hasTagId, isCatalogDirty,
-  removeDevice, removeTag, suggestCopyId, switchDeviceProtocol, tagsUsingDevice, toTagsJson, upsertTag,
+  applyTagPatch, catalogFromVersion, copyTag, createTag, deviceDefaults, diffCatalog, formatDeviceEndpoint,
+  hasTagId, isBlankTagId, isCatalogDirty, protocolLabel, removeDevice, removeTag, suggestCopyId, switchDeviceProtocol,
+  tagsUsingDevice, toTagsJson, trimBlankText, upsertTag,
 } from './tagDraft'
-import { tempTag, tagsVersion } from './tagFixtures'
+import { doubleTag, tempTag, tagsVersion } from './tagFixtures'
 
 describe('draft clone and patch boundaries', () => {
   it('builds a schemaVersion 1.0 draft without runtime values', () => {
@@ -72,6 +73,12 @@ describe('draft clone and patch boundaries', () => {
 })
 
 describe('draft tag and device operations', () => {
+  it('仅未命名的新条目使用默认名称“新变量”', () => {
+    const input = { id: '001', deviceId: 'sim-1' }
+    expect(createTag(input).name).toBe('新变量')
+    expect(createTag({ ...input, name: '新信号' }).name).toBe('新信号')
+  })
+
   it('suggests a copy id that does not collide and appends a visible copy suffix', () => {
     const tags = catalogFromVersion(tagsVersion()).tags
     expect(suggestCopyId(tags, 'T02.Temp1')).toBe('T02.Temp1.copy')
@@ -142,5 +149,151 @@ describe('draft tag and device operations', () => {
       modbus: { host: '192.168.1.20', port: 502, unitId: 1 },
     }
     expect(JSON.stringify(toTagsJson({ ...draft, devices: [cleared], tags: [] }))).not.toContain('heartbeat')
+  })
+})
+
+describe('shared blank trimming', () => {
+  it('strips ECMAScript whitespace plus C# NEL and BOM at both ends', () => {
+    expect(trimBlankText('\u0085REAL\u0085')).toBe('REAL')
+    expect(trimBlankText('\uFEFF\u0085\uFEFFREAL')).toBe('REAL')
+    expect(trimBlankText(' \t\u3000\u0085\uFEFF local \uFEFF\u0085 ')).toBe('local')
+    expect(trimBlankText('\u0085\uFEFF \u3000')).toBe('')
+    expect(isBlankTagId('\u0085\uFEFF')).toBe(true)
+    expect(isBlankTagId('\u0085GVL.Temp\u0085')).toBe(false)
+  })
+})
+
+describe('Beckhoff ADS device drafts', () => {
+  it('labels and seeds beckhoff-ads devices with ADS defaults', () => {
+    expect(protocolLabel('beckhoff-ads')).toBe('倍福 ADS')
+    expect(protocolLabel('modbus-tcp')).toBe('Modbus TCP')
+    expect(deviceDefaults('beckhoff-ads', 'ads-1')).toEqual({
+      id: 'ads-1',
+      protocol: 'beckhoff-ads',
+      enabled: false,
+      pollIntervalMs: 1000,
+      ads: {
+        amsNetId: '127.0.0.1.1.1',
+        adsPort: 851,
+        timeoutMs: 2000,
+        readBatchSize: 250,
+        excludeSystemVars: true,
+      },
+    })
+  })
+
+  it('fills ADS defaults when switching to beckhoff-ads and drops unrelated protocol blocks', () => {
+    const modbusWithHeartbeat: EditableDevice = {
+      id: 'dev-1',
+      protocol: 'modbus-tcp',
+      enabled: true,
+      pollIntervalMs: 1500,
+      modbus: {
+        host: '192.168.1.20', port: 502, unitId: 1,
+        heartbeat: { tagId: 'MB.Heartbeat', timeoutMs: 3000 },
+      },
+    }
+    const ads = switchDeviceProtocol(modbusWithHeartbeat, 'beckhoff-ads')
+    expect(ads).toEqual({
+      id: 'dev-1',
+      protocol: 'beckhoff-ads',
+      enabled: true,
+      pollIntervalMs: 1500,
+      ads: {
+        amsNetId: '127.0.0.1.1.1',
+        adsPort: 851,
+        timeoutMs: 2000,
+        readBatchSize: 250,
+        excludeSystemVars: true,
+      },
+    })
+    expect(ads).not.toHaveProperty('modbus')
+    expect(ads).not.toHaveProperty('s7')
+
+    const modbus = switchDeviceProtocol(ads, 'modbus-tcp')
+    expect(modbus).not.toHaveProperty('ads')
+    expect(modbus).toEqual({
+      id: 'dev-1',
+      protocol: 'modbus-tcp',
+      enabled: true,
+      pollIntervalMs: 1500,
+      modbus: { host: '', port: 502, unitId: 1 },
+    })
+    for (const protocol of ['s7', 'simulator'] as const) {
+      const switched: EditableDevice = switchDeviceProtocol(ads, protocol)
+      expect(switched).not.toHaveProperty('ads')
+    }
+  })
+
+  it('formats ADS endpoints with the optional target host', () => {
+    const device = deviceDefaults('beckhoff-ads', 'ads-1')
+    expect(formatDeviceEndpoint(device)).toBe('127.0.0.1.1.1:851')
+    expect(formatDeviceEndpoint({
+      ...device,
+      ads: { ...device.ads, targetHost: '192.168.1.30' },
+    })).toBe('127.0.0.1.1.1:851 (192.168.1.30)')
+    expect(formatDeviceEndpoint({
+      ...device,
+      ads: { ...device.ads, amsNetId: 'local', adsPort: 852, targetHost: 'plc-host' },
+    })).toBe('local:852 (plc-host)')
+    expect(formatDeviceEndpoint({ id: 'ads-2', protocol: 'beckhoff-ads', enabled: false })).toBe('未填写 ADS 参数')
+  })
+
+  it('trims NEL and BOM around ADS endpoint fields', () => {
+    const device = deviceDefaults('beckhoff-ads', 'ads-1')
+    expect(formatDeviceEndpoint({
+      ...device,
+      ads: { ...device.ads, amsNetId: '\u0085local\u0085', targetHost: '\uFEFFplc-host\u0085' },
+    })).toBe('local:851 (plc-host)')
+    expect(formatDeviceEndpoint({
+      ...device,
+      ads: { ...device.ads, amsNetId: '\uFEFF\u0085', targetHost: '\u0085\uFEFF' },
+    })).toBe('未填写 AMS NetID:851')
+  })
+
+  it('preserves an ADS-only address when a field patch removes another address family', () => {
+    const adsOnly = {
+      ...tempTag,
+      dataType: 'float64' as const,
+      initialValue: 1.5,
+      address: {
+        s7: { spec: 'DB1.DBD0' },
+        ads: { symbolPath: 'GVL.Temp', rawType: 'LREAL' },
+      },
+    }
+    const withoutS7 = applyTagPatch(adsOnly, { address: { s7: null } })
+    expect(withoutS7.address?.s7).toBeUndefined()
+    expect(withoutS7.address?.ads).toEqual({ symbolPath: 'GVL.Temp', rawType: 'LREAL' })
+  })
+
+  it('sets, replaces, preserves and deletes address.ads without disturbing S7 or Modbus', () => {
+    const draft = applyTagPatch(tempTag, {
+      address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL', sourceIndexGroup: 0 } },
+    })
+    expect(draft.address).toEqual({
+      ...tempTag.address,
+      ads: { symbolPath: 'GVL.Temp', rawType: 'REAL', sourceIndexGroup: 0 },
+    })
+
+    const updated = applyTagPatch(draft, {
+      address: { ads: { symbolPath: 'GVL.Name', rawType: 'STRING(32)', stringLength: 32 } },
+    })
+    expect(updated.address?.ads).toEqual({ symbolPath: 'GVL.Name', rawType: 'STRING(32)', stringLength: 32 })
+    expect(updated.address?.s7).toEqual(tempTag.address?.s7)
+    expect(updated.address?.modbus).toEqual(tempTag.address?.modbus)
+
+    const preserved = applyTagPatch(draft, { address: { modbus: { scale: 0.25 } } })
+    expect(preserved.address?.ads).toEqual({ symbolPath: 'GVL.Temp', rawType: 'REAL', sourceIndexGroup: 0 })
+    expect(preserved.address?.modbus?.scale).toBe(0.25)
+
+    const removed = applyTagPatch(draft, { address: { ads: null } })
+    expect(removed.address?.ads).toBeUndefined()
+    expect(removed.address?.s7).toEqual(tempTag.address?.s7)
+    expect(removed.address?.modbus).toEqual(tempTag.address?.modbus)
+
+    const adsOnly = { ...doubleTag, address: { ads: { symbolPath: 'GEN.Speed', rawType: 'LREAL' } } }
+    expect(applyTagPatch(adsOnly, { address: { ads: null } }).address).toBeUndefined()
+    const created = applyTagPatch(doubleTag, { address: { ads: { symbolPath: 'GEN.Speed', rawType: 'LREAL' } } })
+    expect(created.address).toEqual({ ads: { symbolPath: 'GEN.Speed', rawType: 'LREAL' } })
   })
 })

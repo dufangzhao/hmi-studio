@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import { IconFile } from '../../app/icons'
+import { SectionHint } from '../../components/SectionHint'
 import type { DiagnosticsReport } from '../../contracts'
 import { HmiApiError } from '../../services/apiClient'
 import {
@@ -11,7 +13,8 @@ import {
   IMPORT_FIELDS,
   IMPORT_FIELDS_BY_GROUP,
 } from './columns'
-import { CSV_PROTECTION_HINT, downloadTagCatalog, downloadTagTemplate, restoreTagCsvText } from './csv'
+import { sourceLabel, resolveDataSourceLight } from '../dataSourceStatus'
+import { CSV_PROTECTION_HINT, downloadTagTemplate, restoreTagCsvText } from './csv'
 import {
   buildTagImportPreview,
   type TagImportPreviewInput,
@@ -63,6 +66,7 @@ const AREA_LABEL = {
 const MODBUS_MODES: readonly ModbusNumberingMode[] = ['offset', 'modbus-area', 'modbus-1-based']
 const SUPPORTED_EXTENSIONS = ['.xls', '.xlsx', '.csv', '.xml', '.tcgvl']
 const TWINCAT_SOURCE = { plcopen: 'TwinCAT · PLCopen XML', tcgvl: 'TwinCAT · TcGVL' }
+// 仅用于检查服务端解析结果，界面显示的字段名由 columns.ts 提供。
 const TWINCAT_COLUMNS = ['信号编号', '信号名称', '分组', '数据类型', '初始值']
 const TWINCAT_MAPPING = { 0: 'id', 1: 'name', 2: 'group', 3: 'dataType', 4: 'initialValue' } as const
 const TWINCAT_FIELDS: readonly [TwinCatUpdateField, string][] = [
@@ -86,6 +90,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
   const [headerRowIndex, setHeaderRowIndex] = useState(0)
   const [mapping, setMapping] = useState<Record<number, ImportFieldKey | null>>({})
   const [defaults, setDefaults] = useState<TagImportDefaults>({})
+  const locked = props.catalog.devices.find(item => item.id === props.lockedDeviceId)
   const [preserveExisting, setPreserveExisting] = useState<ReadonlySet<TwinCatUpdateField>>(new Set())
   const [filter, setFilter] = useState<RowFilter>('all')
   const [validatePhase, setValidatePhase] = useState<ValidatePhase>('idle')
@@ -191,11 +196,12 @@ export function TagImportWizard(props: TagImportWizardProps) {
       headerRowIndex,
       mapping,
       defaults,
+      lockedDeviceId: props.lockedDeviceId,
       twinCat: sourceKind ? { preserveExisting } : undefined,
     })
     // latest.current 只保存回调；预览必须随当前草稿一起更新。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, parsed, headerRowIndex, mapping, defaults, props.catalog, sourceKind, preserveExisting])
+  }, [step, parsed, headerRowIndex, mapping, defaults, props.catalog, props.lockedDeviceId, sourceKind, preserveExisting])
 
   const existingIds = useMemo(() => new Set(props.catalog.tags.map(tag => tag.id)), [props.catalog])
   const nativeRows = useMemo(() => new Map(sourceKind
@@ -203,7 +209,24 @@ export function TagImportWizard(props: TagImportWizardProps) {
     : undefined), [parsed, sourceKind])
   const nativeExistingCount = [...nativeRows.keys()].filter(id => existingIds.has(id)).length
   const nativeAddedCount = nativeRows.size - nativeExistingCount
-  const nativeDeviceSelected = props.catalog.devices.some(device => device.id === defaults.deviceId)
+  const nativeDeviceSelected = !!locked || props.catalog.devices.some(device => device.id === defaults.deviceId)
+
+  const owners = useMemo(() => {
+    const tags = new Map(preview?.catalog.tags.map(tag => [tag.id, tag]))
+    const devices = new Map(props.catalog.devices.map(device => [device.id, device]))
+    const ids = new Set<string>()
+    const missing = new Set<string>()
+    for (const row of preview?.rows ?? []) {
+      if (!row.deviceId) continue
+      ids.add(row.deviceId)
+      const device = devices.get(row.deviceId)
+      const address = row.id ? tags.get(row.id)?.address : undefined
+      if ((device?.protocol === 'beckhoff-ads' && !address?.ads) ||
+          (device?.protocol.startsWith('modbus-') && !address?.modbus) ||
+          (device?.protocol === 's7' && !address?.s7)) missing.add(row.deviceId)
+    }
+    return { missing, sources: props.catalog.devices.filter(device => ids.has(device.id)) }
+  }, [preview, props.catalog])
 
   const dataRowCount = parsed ? Math.max(0, parsed.rows.length - headerRowIndex - 1) : 0
   const modbusExample = useMemo(() => {
@@ -264,12 +287,16 @@ export function TagImportWizard(props: TagImportWizardProps) {
   }
 
   function selectFile(event: ChangeEvent<HTMLInputElement>): void {
-    const next = event.target.files?.[0] ?? null
+    const next = event.target.files?.[0]
+    if (!next) return
+    // 向导保留文件对象，清空原生输入后重选同一文件也能触发 change。
+    event.target.value = ''
     parseAbort.current?.abort()
     setFile(next)
+    if (next === file) setRetryToken(current => current + 1)
     setSheetNames([])
     setParsed(null)
-    setParsePhase(next ? 'loading' : 'idle')
+    setParsePhase('loading')
     setParseError('')
     setSheetIndex(0)
     setHeaderRowIndex(0)
@@ -351,6 +378,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
       headerRowIndex,
       mapping,
       defaults,
+      lockedDeviceId: props.lockedDeviceId,
       twinCat: sourceKind ? { preserveExisting } : undefined,
     }
     return buildTagImportPreview(input)
@@ -410,8 +438,8 @@ export function TagImportWizard(props: TagImportWizardProps) {
         <div>
           <h3 className="hmi-tag-import__title" id="hmi-tag-import-title">从表格导入点表</h3>
           <p className="hmi-tag-import__intro">
-            支持 Excel、CSV、TwinCAT PLCopen XML 和 TcGVL。文件只交给本地 HMI 服务读取。
-            导入先按信号编号合并并显示差异，应用后仍需在点表窗口点击保存。
+            {locked ? `数据源 ${sourceLabel(locked)}`
+              : sourceKind ? '全部变量 · 新增变量需指定数据源' : '全部变量 · 按表中的数据源编号归属'} · 导入后需保存点表
           </p>
         </div>
         <ol className="hmi-tag-import__steps" aria-label="导入步骤">
@@ -430,43 +458,40 @@ export function TagImportWizard(props: TagImportWizardProps) {
       {step === 'source' ? (
         <div className="hmi-tag-import__body">
           <section className="hmi-tag-import__panel" aria-label="选择表格文件">
-            <label className="hmi-form__row">
-              <span className="hmi-form__label">点表文件</span>
-              <input
-                className="hmi-input hmi-tag-import__file"
-                type="file"
-                ref={fileInput}
-                accept={SUPPORTED_EXTENSIONS.join(',')}
-                aria-label="选择点表文件"
-                onChange={selectFile}
-              />
-            </label>
-            {sourceKind && <p className="hmi-form__hint">文件来源 · {TWINCAT_SOURCE[sourceKind]}</p>}
-            {!sourceKind && (
-              <>
-                <p className="hmi-form__hint">
-                  模板包含中文表头和示例；支持 Siemens PLCTags 英文表头与倍福 TF6250 区域名称。
-                  文件格式无需安装 Office。
-                </p>
-                <div className="hmi-tag-import__actions">
-                  <button
-                    type="button" className="hmi-btn hmi-btn--outline"
-                    onClick={() => { downloadTagTemplate(props.catalog.devices[0]?.id ?? 'sim-1') }}
-                  >
-                    下载中文 CSV 模板
-                  </button>
-                  <button
-                    type="button" className="hmi-btn"
-                    onClick={() => { downloadTagCatalog(props.catalog) }}
-                  >
-                    导出当前点表配置
-                  </button>
-                </div>
-                <p className="hmi-form__hint">
-                  导出含 S7 与 Modbus 地址、报警和历史配置，不含实时值或设备通信参数，可直接重新导入。
-                  {CSV_PROTECTION_HINT}
-                </p>
-              </>
+            <div className="hmi-tag-import__heading">
+              <h4 className="hmi-section-title">点表文件</h4>
+              <SectionHint label="点表文件" content="支持 Excel、CSV、TwinCAT XML 和 TcGVL。编码设置只对 CSV 生效。" />
+            </div>
+            <div className="hmi-tag-import__actions">
+              <div className="hmi-tag-import__picker">
+                <label className="hmi-btn hmi-btn--outline hmi-tag-import__file">
+                  <IconFile size={15} />
+                  选择文件
+                  <input
+                    type="file"
+                    ref={fileInput}
+                    accept={SUPPORTED_EXTENSIONS.join(',')}
+                    aria-label="选择点表文件"
+                    aria-describedby="hmi-tag-import-filename"
+                    onChange={selectFile}
+                  />
+                </label>
+                <span className="hmi-tag-import__filename" id="hmi-tag-import-filename" role="status" title={file?.name}>
+                  {file?.name ?? '尚未选择文件'}
+                </span>
+              </div>
+              {!sourceKind && (
+                <button
+                  type="button" className="hmi-btn"
+                  onClick={() => { downloadTagTemplate(locked?.id ?? props.catalog.devices[0]?.id ?? 'sim-1') }}
+                >
+                  下载中文 CSV 模板
+                </button>
+              )}
+            </div>
+            {sourceKind && <p className="hmi-tag-import__intro">文件来源 · {TWINCAT_SOURCE[sourceKind]}</p>}
+            {file?.name.toLowerCase().endsWith('.csv') && (
+              <details className="hmi-form__hint"><summary>CSV 文本保护说明</summary>{CSV_PROTECTION_HINT}</details>
             )}
 
             <div className="hmi-tag-import__grid">
@@ -490,7 +515,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
               {!sourceKind && (
                 <>
                   <label className="hmi-form__row">
-                    <span className="hmi-form__label">CSV 编码（Excel 文件忽略）</span>
+                    <span className="hmi-form__label">CSV 编码</span>
                     <select
                       className="hmi-input" aria-label="CSV 编码"
                       value={encoding}
@@ -553,17 +578,14 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 该{sheetLabel}为空或没有数据行。可切换{sheetLabel}或重新选择文件。
               </p>
             ) : null}
-            {parsed && canLeaveSource ? (
-              <p className="hmi-form__hint">
-                {sourceKind
-                  ? `已读取 ${dataRowCount} 个变量。`
-                  : `已读取 ${parsed.rows.length} 行，表头行之后有 ${dataRowCount} 行候选数据。`}
-              </p>
-            ) : null}
           </section>
 
           <footer className="hmi-tag-import__foot">
-            <span className="hmi-muted">{file ? `文件：${file.name}` : '尚未选择文件'}</span>
+            <span className="hmi-muted tabular-nums" role="status">
+              {parsed && canLeaveSource && (sourceKind
+                ? `已读取 ${dataRowCount} 个变量`
+                : `已读取 ${parsed.rows.length} 行 · 表头下方 ${dataRowCount} 行数据`)}
+            </span>
             <div className="hmi-tag-import__actions">
               <button type="button" className="hmi-btn" onClick={cancel}>取消导入</button>
               <button
@@ -582,26 +604,27 @@ export function TagImportWizard(props: TagImportWizardProps) {
         <div className="hmi-tag-import__body">
           <section className="hmi-tag-import__panel" aria-label="TwinCAT 导入设置">
             <h4 className="hmi-section-title" ref={stepHeading} tabIndex={-1}>核对导入设置</h4>
-            <p className="hmi-form__hint">
+            <p className="hmi-tag-import__intro">
               {TWINCAT_SOURCE[sourceKind]} · {parsed.sheets[parsed.sheetIndex]} · 新增 {nativeAddedCount} 个 · 编号匹配 {nativeExistingCount} 个
             </p>
-            {nativeAddedCount > 0 && (
+            {!locked && nativeAddedCount > 0 && (
               <div className="hmi-tag-import__grid">
                 <label className="hmi-form__row">
-                  <span className="hmi-form__label">新增信号的设备</span>
+                  <span className="hmi-form__label">新增变量的数据源</span>
                   <select
                     className="hmi-input" value={defaults.deviceId ?? ''}
                     onChange={(event) => updateDefaults({ deviceId: event.target.value || null })}
                   >
-                    <option value="">{props.catalog.devices.length ? '请选择已有设备' : '请先在「设备」页添加设备'}</option>
+                    <option value="">{props.catalog.devices.length ? '请选择已有数据源' : '请先在「数据源」页添加数据源'}</option>
                     {props.catalog.devices.map((device) => (
-                      <option key={device.id} value={device.id}>{device.id} · {device.protocol}</option>
+                      <option key={device.id} value={device.id}>{sourceLabel(device)}</option>
                     ))}
                   </select>
                 </label>
-                <p className="hmi-form__hint">新增信号为只读（ro），通信地址待补。已有信号保留原设备、权限和地址。</p>
               </div>
             )}
+            {nativeAddedCount > 0 && <p className="hmi-tag-import__intro">新增变量为只读，需补充通信地址。</p>}
+            {nativeExistingCount > 0 && <p className="hmi-tag-import__intro">已有变量保留原数据源、权限和地址。</p>}
           </section>
           <footer className="hmi-tag-import__foot">
             <button type="button" className="hmi-btn" onClick={() => goTo('source')}>返回选择文件</button>
@@ -623,12 +646,10 @@ export function TagImportWizard(props: TagImportWizardProps) {
         <div className="hmi-tag-import__body">
           <section className="hmi-tag-import__panel" aria-label="列匹配">
             <div className="hmi-tag-import__section-head">
-              <div>
+              <div className="hmi-tag-import__heading">
                 <h4 className="hmi-section-title" ref={stepHeading} tabIndex={-1}>列匹配</h4>
-                <p className="hmi-form__hint">
-                  已按第 {parsed.rows[headerRowIndex]?.rowNumber ?? '—'} 行识别表头。未识别的列保持忽略，
-                  不会写入点表；同一个字段只能映射一列。
-                </p>
+                <SectionHint label="列匹配" content="变量编号区分大小写。每个字段只能对应一列。未匹配的列会跳过。" />
+                <span className="hmi-muted">表头在第 {parsed.rows[headerRowIndex]?.rowNumber ?? '—'} 行</span>
               </div>
               <button
                 type="button" className="hmi-btn hmi-btn--tiny"
@@ -676,12 +697,20 @@ export function TagImportWizard(props: TagImportWizardProps) {
                           <select
                             className="hmi-input"
                             aria-label={`第 ${column + 1} 列（${header || '无表头'}）的导入字段`}
+                            title={IMPORT_FIELDS.find(field => field.key === key)?.hint}
                             value={key ?? ''}
                             onChange={(event) => remapColumn(column, (event.target.value || null) as ImportFieldKey | null)}
                           >
                             <option value="">忽略此列</option>
                             {[...IMPORT_FIELDS_BY_GROUP.entries()].map(([group, fields]) => (
-                              <optgroup key={group} label={group}>
+                              <optgroup
+                                key={group}
+                                label={group}
+                                onMouseDown={(event) => {
+                                  // 点击分组标题时让焦点留在当前选项，方向键仍可继续选择。
+                                  if (event.target === event.currentTarget) event.preventDefault()
+                                }}
+                              >
                                 {fields.map((field) => (
                                   <option key={field.key} value={field.key}>
                                     {field.label}{field.requiredForNew ? '（新增必填）' : ''}
@@ -690,11 +719,6 @@ export function TagImportWizard(props: TagImportWizardProps) {
                               </optgroup>
                             ))}
                           </select>
-                          {key && IMPORT_FIELDS.find((field) => field.key === key)?.hint ? (
-                            <p className="hmi-form__hint">
-                              {IMPORT_FIELDS.find((field) => field.key === key)?.hint}
-                            </p>
-                          ) : null}
                         </td>
                       </tr>
                     )
@@ -704,27 +728,27 @@ export function TagImportWizard(props: TagImportWizardProps) {
             </div>
 
             <section className="hmi-tag-import__defaults" aria-label="统一默认值">
-              <h4 className="hmi-section-title">缺失字段的统一默认值（仅用于新增信号）</h4>
-              <p className="hmi-form__hint">
-                已有信号的空白单元格始终保留原值。这里的选择只补新增信号缺失的必填项，
-                不会把软件中的可写标志自动变成 HMI 写权限。
-              </p>
+              <div className="hmi-tag-import__heading">
+                <h4 className="hmi-section-title">新增变量的默认值</h4>
+                <SectionHint label="新增变量的默认值" content="默认值只补齐新增变量的空白项。已有变量的空白项保留原值。Modbus 区编号 40001 对应保持寄存器偏移 0。" />
+              </div>
+              <p className="hmi-tag-import__intro">文件中的“可写”标记不会自动授予写权限。</p>
               <div className="hmi-tag-import__grid">
-                <label className="hmi-form__row">
-                  <span className="hmi-form__label">统一设备</span>
+                {!locked && <label className="hmi-form__row">
+                  <span className="hmi-form__label">统一数据源</span>
                   <select
-                    className="hmi-input" aria-label="统一默认设备"
+                    className="hmi-input" aria-label="统一默认数据源"
                     value={defaults.deviceId ?? ''}
                     onChange={(event) => updateDefaults({ deviceId: event.target.value || null })}
                   >
                     <option value="">不指定（缺失时报错）</option>
                     {props.catalog.devices.map((device) => (
                       <option key={device.id} value={device.id}>
-                        {device.id} · {device.protocol}
+                        {sourceLabel(device)}
                       </option>
                     ))}
                   </select>
-                </label>
+                </label>}
                 <label className="hmi-form__row">
                   <span className="hmi-form__label">统一读写权限</span>
                   <select
@@ -767,23 +791,18 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 </label>
               </div>
 
-              <div className="hmi-tag-import__rule" aria-live="polite">
-                <p className="hmi-form__hint">
-                  示例：选择「4xxxx 区编号」时，40001 → 保持寄存器偏移 0；直接偏移模式可写十进制
-                  32768 或十六进制 0x8000 / 16#8000（现为 32768）。导入不会自动填写 32768，
-                  也不会推测寄存器高低字或字节序。
-                  {defaults.modbusMode ? `当前规则：${describeModbusMode(defaults.modbusMode)}。` : ''}
-                </p>
-                {modbusExample ? (
+              {modbusExample && (
+                <div className="hmi-tag-import__rule" aria-live="polite">
                   <p className="hmi-tag-import__example" data-tone={modbusExample.tone}>
                     {modbusExample.text}
                   </p>
-                ) : (
-                  <p className="hmi-tag-import__example" data-tone="muted">
-                    尚未映射 Modbus 地址或偏移列。
+                  <p className="hmi-form__hint">
+                    {defaults.modbusMode && columnOf(mapping, 'modbusAddress') !== undefined
+                      ? `${describeModbusMode(defaults.modbusMode)}。 ` : ''}
+                    请核对高低字顺序和字节序，导入时不会自动推断。
                   </p>
-                )}
-              </div>
+                </div>
+              )}
             </section>
           </section>
 
@@ -813,10 +832,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
               <div>
                 <h4 className="hmi-section-title" ref={stepHeading} tabIndex={-1}>导入预览</h4>
                 {sourceKind && <p className="hmi-form__hint">{TWINCAT_SOURCE[sourceKind]} · {parsed.sheets[parsed.sheetIndex]}</p>}
-                <p className="hmi-form__hint">
-                  以当前点表草稿为基础、按信号编号精确匹配。所有错误都会阻止整批应用；
-                  取消或返回不会改变草稿。
-                </p>
+                <p className="hmi-tag-import__intro">按变量编号匹配草稿。任何错误都会阻止整批应用。</p>
               </div>
               <div className="hmi-tag-import__counts">
                 <span className="hmi-badge" data-status="added">新增 {preview.counts.added}</span>
@@ -839,16 +855,30 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 冲突 {preview.summary.conflicts}
               </span>
             </div>
-            <p className="hmi-form__hint">
-              匹配成功 = 编号在当前草稿中找到；待补地址 = 本行仍没有 Modbus 地址；
-              未匹配 = 补充地址表里的编号当前不存在，不会据此新建信号；
-              冲突 = 同设备同区域占用交叠，HMI013 提示双方都不能进入本批采集。
-            </p>
+            {owners.sources.map(device => {
+              const reading = props.readings?.find(item => item.deviceId === device.id)
+              const light = resolveDataSourceLight(device, reading)
+              return (
+                <div key={device.id} className="hmi-alert hmi-alert--inline">
+                  <strong>{sourceLabel(device)}</strong>
+                  {device.protocol === 'simulator' || props.mode === 'simulator'
+                    ? <div>当前提供仿真值。要读现场值，请在现场数据模式下配置 PLC 数据源。</div>
+                    : null}
+                  {owners.missing.has(device.id) && <div>还缺通信地址，请在变量详情或导入文件中补充 PLC 地址。</div>}
+                  {(device.protocol === 'modbus-tcp' && !device.modbus.host.trim()
+                    || device.protocol === 'beckhoff-ads' && !device.ads.amsNetId.trim()) &&
+                    <div>请先在「数据源」页填写 PLC 的通信地址和端口。</div>}
+                  {!device.enabled ? <div>未采集，请在「数据源」页恢复采集。</div>
+                    : reading && light.tone !== 'green' ? <div>{light.reason}</div>
+                    : <div>导入只更新配置。请保存后在数据源页确认采集状态。</div>}
+                </div>
+              )
+            })}
 
             {sourceKind && nativeExistingCount > 0 && (
               <fieldset className="hmi-tag-import__existing">
-                <legend>已有信号使用文件中的字段</legend>
-                <p className="hmi-form__hint">取消勾选可为已有信号保留原值。文件里的空白值也会保留原值。</p>
+                <legend>已有变量使用文件中的字段</legend>
+                <p className="hmi-form__hint">未勾选或留空的字段保留原值。</p>
                 <div className="hmi-tag-import__actions">
                   {TWINCAT_FIELDS.map(([field, label]) => (
                     <label key={field} className="hmi-tagmanager__check">
@@ -915,7 +945,8 @@ export function TagImportWizard(props: TagImportWizardProps) {
                 <thead>
                   <tr>
                     <th scope="col">{sourceKind ? '表内行' : '源行'}</th>
-                    <th scope="col">信号编号</th>
+                    <th scope="col">变量编号</th>
+                    <th scope="col">所属数据源</th>
                     <th scope="col">状态</th>
                     {sourceKind && <th scope="col">文件内的变量定义</th>}
                     <th scope="col">字段变化 / 问题</th>
@@ -926,6 +957,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
                     <tr key={`${row.rowNumber}:${index}`} data-status={row.status}>
                       <td className="tabular-nums">{row.rowNumber}</td>
                       <td className="hmi-tag-import__id">{row.id ?? '—'}</td>
+                      <td>{row.deviceId ?? '待核对'}</td>
                       <td>
                         <span className="hmi-tag-import__status" data-status={row.status}>
                           {rowStatusLabel(row)}
@@ -965,7 +997,7 @@ export function TagImportWizard(props: TagImportWizardProps) {
                     </tr>
                   ))}
                   {shownRows.length === 0 ? (
-                    <tr><td colSpan={sourceKind ? 5 : 4} className="hmi-muted">当前筛选没有行。</td></tr>
+                    <tr><td colSpan={sourceKind ? 6 : 5} className="hmi-muted">当前筛选没有行。</td></tr>
                   ) : null}
                 </tbody>
               </table>
@@ -997,10 +1029,8 @@ export function TagImportWizard(props: TagImportWizardProps) {
                   <ul className="hmi-tag-import__list">
                     {validateReport.diagnostics.slice(0, 100).map((item, index) => (
                       <li key={index}>
-                        [{item.severity === 'error' ? '错误' : '警告'}] {item.message}
-                        <span className="hmi-muted">
-                          {' '}（{item.file}{item.line ? `:${item.line}` : ''}{item.path ? ` · ${item.path}` : ''}）
-                        </span>
+                        [{item.severity === 'error' ? '错误' : '警告'}] {item.message.replaceAll('设备', '数据源')}
+                        <details><summary>技术详情</summary>{item.code} {item.file} {item.path}</details>
                       </li>
                     ))}
                   </ul>
@@ -1167,7 +1197,8 @@ function modeLabel(mode: ModbusNumberingMode): string {
 function describeCause(cause: unknown, prefix: string): string {
   if (cause instanceof HmiApiError) {
     const detail = cause.detail as { message?: unknown } | undefined
-    if (typeof detail?.message === 'string') return detail.message
+    if (typeof detail?.message === 'string') return detail.message.replaceAll('设备', '数据源')
+    return `${prefix}。请检查文件格式和上位机服务后重试。`
   }
   if (cause instanceof TypeError) return `${prefix}。无法连接 HMI 服务。`
   if (cause instanceof Error) {

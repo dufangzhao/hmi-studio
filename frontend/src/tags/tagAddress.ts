@@ -46,7 +46,7 @@ export const S7_ADDRESS_EXAMPLES: AddressExample[] = [
 
 export const MODBUS_ADDRESS_EXAMPLES: AddressExample[] = [
   { spec: '保持寄存器 · 偏移 0', label: '从 0 起', note: 'Modbus 请求里的起始地址是 0；40001 只在部分手册里对应偏移 0。' },
-  { spec: '输入寄存器 · 偏移 410', label: '当前示例点表', note: '示例工程已有信号使用 410 等偏移；不要批量减 1 或减 40001。' },
+  { spec: '输入寄存器 · 偏移 410', label: '当前示例点表', note: '示例工程已有变量使用 410 等偏移；不要批量减 1 或减 40001。' },
   { spec: '线圈 · 偏移 0', label: '布尔量', note: '线圈和离散输入按位寻址，偏移同样从 0 起。' },
 ]
 
@@ -117,13 +117,28 @@ export function describeModbusAddress(address: TagAddress | undefined): string {
   return parts.join(' · ')
 }
 
+/** Beckhoff ADS 符号地址摘要；裸 STRING 附加已保存的 stringLength 便于识别。 */
+export function describeAdsAddress(address: TagAddress | undefined): string {
+  const ads = address?.ads
+  if (!ads) return ''
+  const symbolPath = typeof ads.symbolPath === 'string' ? ads.symbolPath.trim() : ''
+  let rawType = typeof ads.rawType === 'string' ? ads.rawType.trim() : ''
+  if (/^STRING$/i.test(rawType) && ads.stringLength !== undefined && ads.stringLength !== null) {
+    rawType = `STRING(${ads.stringLength})`
+  }
+  if (!symbolPath && !rawType) return ''
+  return `ADS ${symbolPath} · ${rawType}`
+}
+
 export function describeAddress(address: TagAddress | undefined): string {
   const s7 = describeS7Address(address)
   const modbus = describeModbusAddress(address)
-  if (s7 && modbus) return `${modbus}｜S7 ${s7}`
-  if (s7) return `S7 ${s7}`
-  if (modbus) return modbus
-  return '未配置'
+  const ads = describeAdsAddress(address)
+  const parts: string[] = []
+  if (modbus) parts.push(modbus)
+  if (s7) parts.push(`S7 ${s7}`)
+  if (ads) parts.push(ads)
+  return parts.length > 0 ? parts.join('｜') : '未配置'
 }
 
 /**

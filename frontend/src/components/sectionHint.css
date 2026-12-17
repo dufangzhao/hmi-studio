@@ -1,0 +1,32 @@
+.hmi-section-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  width: 24px;
+  height: 24px;
+  margin: -3px 0 -3px 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hmi-text-muted);
+  cursor: help;
+}
+
+.hmi-section-hint:is(:hover, :focus-visible, [aria-describedby]) {
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-section-hint:focus-visible {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 1px;
+}
+
+.hmi-section-hint__tooltip {
+  text-align: left;
+  line-height: 1.65;
+  padding: 8px 12px;
+}

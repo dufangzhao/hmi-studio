@@ -241,7 +241,7 @@ describe('command-panel 经 FaceplateHost 的真实入口', () => {
     for (const raw of ['4e38', '-4e38']) {
       view.render().input(raw)
       const markup = view.render().markup
-      expect(markup, raw).toContain('设定值超出该 float32 点位的可表示范围')
+      expect(markup, raw).toContain('设定值超出该 float 变量的可表示范围')
       expect(markup, raw).toMatch(/<button[^>]+disabled=""[^>]*>下一步<\/button>/)
       view.render().click('下一步')
       expect(view.render().markup, raw).not.toContain('确认下发该设定值？')
@@ -258,7 +258,7 @@ describe('command-panel 经 FaceplateHost 的真实入口', () => {
     })
 
     view.render().input('3e38')
-    expect(view.render().markup).not.toContain('设定值超出该 float32 点位的可表示范围')
+    expect(view.render().markup).not.toContain('设定值超出该 float 变量的可表示范围')
     view.render().click('下一步')
     expect(view.render().markup).toContain('确认下发该设定值？')
     view.render().click('确认下发')
@@ -278,7 +278,7 @@ describe('command-panel 经 FaceplateHost 的真实入口', () => {
     })
 
     view.render().input('4e38')
-    expect(view.render().markup).not.toContain('设定值超出该 float32 点位的可表示范围')
+    expect(view.render().markup).not.toContain('设定值超出该 float 变量的可表示范围')
     view.render().click('下一步')
     view.render().click('确认下发')
     await flush()

@@ -88,7 +88,9 @@ describe('地址合法性', () => {
       dataType: 'float32',
       device: modbusDevice,
     })
-    expect(type).toContainEqual(expect.objectContaining({ field: 'dataType', severity: 'error' }))
+    expect(type).toContainEqual(expect.objectContaining({
+      field: 'dataType', severity: 'error', message: expect.stringContaining('当前画面类型是 float。'),
+    }))
 
     const scaled = modbusAddressProblems({
       address: { area: 'coil', offset: 1, scale: 0.5, bias: 1 },
@@ -97,6 +99,17 @@ describe('地址合法性', () => {
     })
     expect(scaled.map((item) => item.field)).toEqual(expect.arrayContaining(['scale', 'bias']))
     expect(scaled.every((item) => item.severity === 'error')).toBe(true)
+  })
+
+  it('用 double 提示无法确定宽度，保留寄存器读取限制', () => {
+    const problems = modbusAddressProblems({
+      address: { area: 'holdingRegister', offset: 5 },
+      dataType: 'float64',
+      device: modbusDevice,
+    })
+    expect(problems).toContainEqual(expect.objectContaining({
+      field: 'rawType', severity: 'warn', message: expect.stringContaining('画面类型 double 也不能确定寄存器宽度'),
+    }))
   })
 
   it('寄存器里的 bool/string 只提示，不阻止旧工程保存', () => {
@@ -166,7 +179,7 @@ describe('重叠检测', () => {
     expect(overlaps[0].firstRange).toBe('100–101（2 个寄存器）')
     expect(overlaps[0].secondRange).toBe('101（1 个寄存器）')
     const message = describeModbusOverlap(overlaps[0], (id) => id === 'A' ? '源表第 2 行' : '现有信号')
-    expect(message).toContain('HMI013')
+    expect(message).toContain('地址重叠')
     expect(message).toContain('A')
     expect(message).toContain('B')
     expect(message).toContain('源表第 2 行')

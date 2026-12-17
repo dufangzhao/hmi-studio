@@ -12,16 +12,35 @@ interface DeviceBase {
   pollIntervalMs?: number
 }
 
+export interface AdsDevice {
+  amsNetId: string
+  adsPort: number
+  targetHost?: string
+  timeoutMs?: number
+  readBatchSize?: number
+  excludeSystemVars?: boolean
+}
+
+export interface AdsAddress {
+  symbolPath: string
+  rawType: string
+  stringLength?: number
+  sourceIndexGroup?: number
+  sourceIndexOffset?: number
+}
+
 export type DeviceDefinition = DeviceBase & (
-  | { protocol: 'simulator'; s7?: never; modbus?: never }
+  | { protocol: 'simulator'; s7?: never; modbus?: never; ads?: never }
   | {
       protocol: 's7'
       s7: { cpu: string; host: string; rack: number; slot: number }
       modbus?: never
+      ads?: never
     }
   | {
       protocol: 'modbus-tcp'
       s7?: never
+      ads?: never
       modbus: {
         host: string
         port: number
@@ -32,6 +51,7 @@ export type DeviceDefinition = DeviceBase & (
   | {
       protocol: 'modbus-rtu'
       s7?: never
+      ads?: never
       modbus: {
         serialPort: string
         baudRate: number
@@ -41,6 +61,12 @@ export type DeviceDefinition = DeviceBase & (
         stopBits?: 1 | 2
         heartbeat?: { tagId: string; timeoutMs: number }
       }
+    }
+  | {
+      protocol: 'beckhoff-ads'
+      s7?: never
+      modbus?: never
+      ads: AdsDevice
     }
 )
 
@@ -56,6 +82,7 @@ export interface TagAddress {
     bias?: number
     writeFunc?: 'fc05' | 'fc06' | 'fc16'
   }
+  ads?: AdsAddress
 }
 
 export interface TagAlarm {
@@ -136,7 +163,7 @@ import type { DataSourceMode } from './project'
 
 export type DeviceReadState =
   | 'simulated' | 'disabled' | 'unconfigured' | 'blocked' | 'connecting'
-  | 'connected' | 'partial' | 'stale' | 'disconnected' | 'retrying' | 'unsupported'
+  | 'connected' | 'partial' | 'stale' | 'disconnected' | 'retrying' | 'unsupported' | 'plc_stopped'
 
 export interface DeviceReadStatus {
   deviceId: string
@@ -146,10 +173,136 @@ export interface DeviceReadStatus {
   failureCount: number
   message: string
   issues: { tagId?: string | null; code: string; message: string }[]
+  /** 以下 ADS 运行态遥测仅在 beckhoff-ads 设备状态中返回。 */
+  adsState?: string | null
+  symbolVersion?: number | null
+  activeHandleCount?: number | null
+  batchCount?: number | null
+  lastCycleMs?: number | null
 }
 
 export interface DeviceStatusResponse {
   mode: DataSourceMode
   tagsEtag: string
   devices: DeviceReadStatus[]
+}
+
+/* ---------- Beckhoff ADS 只读接口 DTO（对齐 backend/Hmi.Server/AdsEndpoints.cs 与 AdsSymbolTreeBuilder.cs） ---------- */
+
+export interface AdsEndpointDiagnostic {
+  code: string
+  message: string
+}
+
+export interface AdsTestRequest {
+  amsNetId: string
+  adsPort: number
+  timeoutMs?: number
+}
+
+export interface AdsTestResponse {
+  reachable: boolean
+  amsNetId: string
+  adsPort: number
+  adsState: string | null
+  rawAdsState: number | null
+  deviceState: number | null
+  symbolVersion: number | null
+  symbolCountEstimate: number | null
+  latencyMs: number
+  diagnostic: AdsEndpointDiagnostic | null
+}
+
+export interface AdsSymbolNode {
+  symbolPath: string
+  name: string
+  rawType: string
+  hmiType: TagDataType | null
+  canBind: boolean
+  rejectReason: string | null
+  hasChildren: boolean
+  arrayBounds: string | null
+  isSystem: boolean
+  isBitString?: boolean
+  stringLength?: number | null
+  comment?: string | null
+  sourceIndexGroup?: number | null
+  sourceIndexOffset?: number | null
+  childCount?: number | null
+  truncated?: boolean
+}
+
+export interface AdsSymbolsRequest {
+  amsNetId: string
+  adsPort: number
+  timeoutMs?: number
+  parentPath?: string
+  search?: string
+  excludeSystemVars?: boolean
+  maxNodes?: number
+  expandArrays?: boolean
+  maxArrayExpand?: number
+}
+
+export interface AdsSymbolsResponse {
+  amsNetId: string
+  adsPort: number
+  adsState: string
+  symbolVersion: number | null
+  nodes: AdsSymbolNode[]
+  totalCount: number
+  visibleCount: number
+  systemHiddenCount: number
+  bindableCount: number
+  truncated: boolean
+  parentPath: string | null
+}
+
+/** 严格只有后端 AdsPreviewSelectedSymbol 接受的 7 个属性；禁止附加 AdsSymbolNode 的展示字段。 */
+export interface AdsPreviewSelectedSymbol {
+  symbolPath: string
+  name?: string
+  rawType: string
+  comment?: string
+  stringLength?: number
+  sourceIndexGroup?: number
+  sourceIndexOffset?: number
+}
+
+export interface AdsPreviewRequest {
+  deviceId: string
+  selectedSymbols: AdsPreviewSelectedSymbol[]
+  defaultGroup?: string
+  catalog?: TagsJson
+}
+
+export type AdsPreviewStatus = 'create' | 'existing_preserved' | 'type_conflict' | 'unsupported'
+
+export interface AdsPreviewSummary {
+  total: number
+  createCount: number
+  preservedCount: number
+  conflictCount: number
+  unsupportedCount: number
+}
+
+export interface AdsPreviewItem {
+  symbolPath: string
+  rawType: string
+  status: AdsPreviewStatus
+  hmiType?: TagDataType | null
+  reason?: string | null
+  existingDataType?: TagDataType | null
+  incomingHmiType?: TagDataType | null
+  tagId?: string | null
+  tag?: TagDefinition | null
+  preservedFields?: string[]
+  screenRefsCount: number
+}
+
+export interface AdsPreviewResponse {
+  deviceId: string
+  summary: AdsPreviewSummary
+  items: AdsPreviewItem[]
+  candidateTags: TagDefinition[]
 }

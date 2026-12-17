@@ -1,3 +1,4 @@
+import { ButtonTitleTooltips, Tooltip } from '../components/Tooltip'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ClipboardEvent as ReactClipboardEvent, Dispatch, DragEvent as ReactDragEvent,
@@ -8,7 +9,7 @@ import type {
 } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import {
-  IconArrowUp, IconCheck, IconClose, IconError, IconFile, IconLayers, IconLock, IconPlus, IconRefresh, IconSliders,
+  IconArrowUp, IconCheck, IconClose, IconError, IconFile, IconLayers, IconLock, IconPick, IconPlus, IconRefresh, IconSliders,
   IconSparkle, IconStop, IconWarning,
 } from '../app/icons'
 import { AiModelPicker } from './AiModelPicker'
@@ -26,7 +27,7 @@ import './ai.css'
 
 export type AiApplyState = 'idle' | 'pending' | 'applied' | 'stale' | { signature: string }
 
-/** 编辑态当前选中节点的显示信息；只读、只用于上下文条，不参与请求协议。 */
+/** 编辑态AI 引用的显示信息。请求只传 ID 和实时草稿。 */
 export interface AiSelectedNode {
   id: string
   name: string
@@ -57,24 +58,24 @@ export interface AiChatTurn {
 }
 
 export interface AiSidebarProps {
-  /** 运行态为右侧停靠抽屉；编辑态由 `EditorShell` 的分段 Tab 承载。 */
+  /** 运行态为右侧停靠抽屉；编辑态在 `EditorShell` 右侧显示。 */
   variant: 'drawer' | 'panel'
   sessionSignal?: AbortSignal
   config: AiConfigView | null
   configLoading?: boolean
   /** 当前活动画面 ID；对话与提案同屏校验都以它为准。 */
   activeScreenId: string | null
-  /** 编辑态附带选中节点；运行态不传。 */
-  selectedNodeId?: string | null
-  /** 编辑态上下文条展示的节点名称与 ID；运行态忽略。 */
-  selectedNode?: AiSelectedNode | null
+  /** 仅包含通过「选择元素」明确指定的引用，按选择顺序排列。 */
+  selectedNodes?: readonly AiSelectedNode[]
+  onRemoveSelectedNode?: (nodeId: string) => void
+  onClearSelectedNodes?: () => void
+  picking?: boolean
+  onTogglePick?: () => void
   readRequestScreen: () => { screen: ScreenJson; etag: string | null } | null
   currentBaseline: ScreenProposalBaseline | null
   tagsEtag: string | null
   turns: readonly AiChatTurn[]
   setTurns: Dispatch<SetStateAction<readonly AiChatTurn[]>>
-  /** 编辑态上下文条：移除当前目标并同步清空画布选择。 */
-  onRemoveSelected?: () => void
   applyStates?: Readonly<Record<string, AiApplyState>>
   onClose?: () => void
   onOpenSettings: () => void
@@ -121,22 +122,23 @@ function newId(prefix: string): string {
  * 右侧内嵌 AI 对话侧栏。
  *
  * - `variant='drawer'`：运行态右侧 `380px` 停靠抽屉（`z-index: 35`，与其它抽屉互斥）。
- * - `variant='panel'`：编辑态右侧栏「AI 助手」Tab 内容，占满 `EditorShell` 分配的 384px 栏位。
+ * - `variant='panel'`：编辑态右侧栏AI 助手，占满 `EditorShell` 分配的 384px 栏位。
  *
  * 安全约定：助手回复与工具摘要一律以 React 文本节点渲染，禁止 `dangerouslySetInnerHTML`；
  * 发送时编辑态才附带 `currentDraftScreen` 与选中节点，运行态绝不外发本地草稿或编辑选择，
  * 也绝不显示编辑态遗留的上下文条。
  */
 export function AiSidebar({
-  variant, sessionSignal, config, configLoading = false, activeScreenId, selectedNodeId, selectedNode,
+  variant, sessionSignal, config, configLoading = false, activeScreenId, selectedNodes = [],
+  onRemoveSelectedNode, onClearSelectedNodes, picking = false, onTogglePick,
   readRequestScreen, currentBaseline, tagsEtag, turns, setTurns,
   applyStates = {}, onClose, onOpenSettings, onApplyScreen, onApplyTags, onNotify, disabled = false,
-  settingsOpen = false, onRemoveSelected, draft, onDraftChange,
+  settingsOpen = false, draft, onDraftChange,
   attachments: attachmentsProp, onAttachmentsChange, selectedModel: selectedModelProp, onSelectedModelChange,
 }: AiSidebarProps) {
   const [localInput, setLocalInput] = useState('')
   /**
-   * 编辑态面板改为受控：文字由壳层持有，Tab 切走卸载后回来不丢。
+   * 编辑态面板改为受控：文字由壳层持有，关闭助手后回来不丢。
    * 运行态抽屉保持原组件内 state，底部输入不会继承编辑态草稿。
    */
   const controlled = variant === 'panel' && typeof draft === 'string' && onDraftChange !== undefined
@@ -275,15 +277,6 @@ export function AiSidebar({
     return messages
   }, [turns])
 
-  // 运行态永远没有上下文条；编辑态优先使用壳层给出的名称，退化时只显示真实 ID。
-  const context = useMemo<AiSelectedNode | null>(() => {
-    if (variant !== 'panel') return null
-    if (selectedNode) return selectedNode
-    if (selectedNodeId) return { id: selectedNodeId, name: '所选控件', widgetName: null }
-    return null
-  }, [selectedNode, selectedNodeId, variant])
-  const bindingCount = context?.slots?.filter(({ tagId }) => tagId).length ?? 0
-
   const send = useCallback(async (question: string) => {
     const text = question.trim()
     const snapshot = attachmentsRef.current.filter((file) => !removedAttachmentIds.current.has(file.id))
@@ -305,10 +298,17 @@ export function AiSidebar({
       return
     }
     // 只带仍属于此刻草稿的节点：切屏、删除或 AI 应用后，旧标识不再冒充当前目标。
-    const targetNodeId = variant === 'panel' ? selectedNodeId ?? null : null
-    if (targetNodeId && !source.screen.nodes.some(({ id }) => id === targetNodeId)) {
-      onNotify?.('选中的设备已不在当前草稿，请在画布上重新选择后再发送。', 'warn')
-      return
+    const ids: string[] = []
+    if (variant === 'panel' && selectedNodes.length) {
+      const counts = new Map<string, number>()
+      for (const { id } of source.screen.nodes) counts.set(id, (counts.get(id) ?? 0) + 1)
+      for (const node of selectedNodes) {
+        if ((node.screenId != null && node.screenId !== source.screen.id) || counts.get(node.id) !== 1) {
+          onNotify?.('指定的元素已不在当前草稿或编号重复，请重新选择后再发送。', 'warn')
+          return
+        }
+        ids.push(node.id)
+      }
     }
     const outgoing = toChatAttachments(snapshot)
     const turn: AiChatTurn = {
@@ -318,7 +318,7 @@ export function AiSidebar({
       screenBaseline: { signature: screenBaselineSignature(source.screen), etag: source.etag },
     }
     setTurns((current) => [...current, turn])
-    // 成功发送后清空同一份草稿与附件：切页签回来也不会“复活”已发送的内容。
+    // 成功发送后清空同一份草稿与附件，重新打开助手时不再恢复。
     updateInput('')
     attachmentEpoch.current += 1
     readingToken.current += 1
@@ -334,7 +334,7 @@ export function AiSidebar({
       messages: [...history, { role: 'user', content: text }],
       screenId: source.screen.id,
       ...(variant === 'panel'
-        ? { selectedNodeId: selectedNodeId ?? null, currentDraftScreen: source.screen }
+        ? { selectedNodeId: ids.length === 1 ? ids[0] : null, selectedNodeIds: ids, currentDraftScreen: source.screen }
         : {}),
       ...(model ? { model } : {}),
       ...(outgoing.length > 0 ? { attachments: outgoing } : {}),
@@ -356,7 +356,7 @@ export function AiSidebar({
       }
     }
   }, [activeScreenId, commitAttachments, disabled, history, modelReady, onNotify, onOpenSettings,
-    readRequestScreen, selectedNodeId, sessionSignal, setTurns, updateInput, variant])
+    readRequestScreen, selectedNodes, sessionSignal, setTurns, updateInput, variant])
 
   /** 顺序读取本批文件；中途清空/切屏后旧结果直接丢弃，不把已移除文件加回来。 */
   const addFiles = useCallback(async (files: readonly File[]) => {
@@ -501,126 +501,44 @@ export function AiSidebar({
       <header className="hmi-ai__head">
         <span className="hmi-ai__spark" aria-hidden="true"><IconSparkle size={15} /></span>
         <span className="hmi-ai__title">{TITLE}</span>
-        <button
-          type="button"
-          className="hmi-ai__status"
-          data-tone={statusTone}
-          aria-label={`模型状态：${statusLabel}`}
-          title={modelReady ? '模型已就绪，打开模型设置' : '点击配置 OpenAI 兼容模型'}
-          onClick={onOpenSettings}
-        >
-          <span className="hmi-ai__status-dot" aria-hidden="true" />
-          <span className="hmi-ai__status-text">{statusLabel}</span>
-        </button>
-        <button
-          type="button" className="hmi-icon-btn" aria-label="模型设置" title="模型设置"
-          data-ai-settings-trigger onClick={onOpenSettings}
-        >
-          <IconSliders size={14} />
-        </button>
-        <button
-          type="button" className="hmi-icon-btn" aria-label="清空对话" title="清空对话"
-          disabled={!turns.length && !input && !sending && !reading && !pendingAttachments.length && !selectedModel} onClick={clear}
-        >
-          <IconRefresh size={14} />
-        </button>
-        {variant === 'drawer' && onClose
+        <Tooltip content={modelReady ? '模型已就绪，打开模型设置' : '点击配置 OpenAI 兼容模型'}>
+          <button
+            type="button"
+            className="hmi-ai__status"
+            data-tone={statusTone}
+            aria-label={`模型状态：${statusLabel}`}
+            onClick={onOpenSettings}
+          >
+            <span className="hmi-ai__status-dot" aria-hidden="true" />
+            <span className="hmi-ai__status-text">{statusLabel}</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="模型设置">
+          <button
+            type="button" className="hmi-icon-btn" aria-label="模型设置"
+            data-ai-settings-trigger onClick={onOpenSettings}
+          >
+            <IconSliders size={14} />
+          </button>
+        </Tooltip>
+        <Tooltip content="清空对话">
+          <button
+            type="button" className="hmi-icon-btn" aria-label="清空对话"
+            disabled={!turns.length && !input && !sending && !reading && !pendingAttachments.length && !selectedModel} onClick={clear}
+          >
+            <IconRefresh size={14} />
+          </button>
+        </Tooltip>
+        {onClose
           ? (
-            <button type="button" className="hmi-icon-btn" aria-label="关闭 AI 助手" title="关闭 AI 助手" onClick={onClose}>
-              <IconClose size={14} />
-            </button>
+            <Tooltip content="关闭 AI 助手">
+              <button type="button" className="hmi-icon-btn" aria-label="关闭 AI 助手" onClick={onClose}>
+                <IconClose size={14} />
+              </button>
+            </Tooltip>
           )
           : null}
       </header>
-
-      {variant === 'panel'
-        ? (
-          <>
-            <div
-              className="hmi-ai__context"
-              data-empty={context ? 'false' : 'true'}
-              role="status"
-              aria-live="polite"
-              aria-label="当前选中的控件"
-            >
-              <span className="hmi-ai__context-icon" aria-hidden="true"><IconLayers size={13} /></span>
-              {context
-                ? (
-                  <>
-                    <span className="hmi-ai__context-label">当前选中</span>
-                    <span className="hmi-ai__context-name" title={context.name}>{context.name}</span>
-                    <code className="hmi-ai__context-id" title={context.id}>{context.id}</code>
-                    {context.widgetName
-                      ? <span className="hmi-ai__context-type">{context.widgetName}</span>
-                      : null}
-                    {context.locked
-                      ? <span className="hmi-ai__context-lock" title="节点已锁定"><IconLock size={11} />锁定</span>
-                      : null}
-                    {onRemoveSelected
-                      ? (
-                        <button
-                          type="button"
-                          className="hmi-ai__context-remove hmi-icon-btn"
-                          aria-label="取消选择"
-                          title="取消选择，保留对话"
-                          onClick={onRemoveSelected}
-                        >
-                          <IconClose size={12} />
-                        </button>
-                      )
-                      : null}
-                  </>
-                )
-                : (
-                  <>
-                    <span className="hmi-ai__context-empty">在画布上选择控件，AI 就知道你指的是哪一个。</span>
-                  </>
-                )}
-            </div>
-
-            {context
-              ? (
-                <details className="hmi-ai__context-details">
-                  <summary className="hmi-ai__context-summary">
-                    所选控件详情
-                    <span className="hmi-ai__context-count tabular-nums">
-                      {bindingCount ? `${bindingCount} 项信号绑定` : '未绑定信号'}
-                    </span>
-                  </summary>
-                  <dl className="hmi-ai__context-grid">
-                    <dt>画面编号</dt>
-                    <dd><code>{context.screenId ?? '—'}</code></dd>
-                    <dt>控件编号</dt>
-                    <dd><code>{context.id}</code></dd>
-                    <dt>控件类型</dt>
-                    <dd>
-                      <code>{context.widgetId ?? '—'}</code>
-                      {context.widgetName ? <span className="hmi-ai__context-sub">{context.widgetName}</span> : null}
-                    </dd>
-                    <dt>名称</dt>
-                    <dd title={context.label ?? context.name}>{context.label || context.name}</dd>
-                    <dt>关联信号</dt>
-                    <dd>
-                      {context.slots && context.slots.length > 0
-                        ? (
-                          <ul className="hmi-ai__context-slots">
-                            {context.slots.map((slot) => (
-                              <li key={slot.slot} className="hmi-ai__context-slot" data-bound={slot.tagId ? 'true' : 'false'}>
-                                <span className="hmi-ai__context-slot-name" title={slot.slot}>{slot.label}</span>
-                                <code className="hmi-ai__context-tag" title={slot.tagId ?? '未绑定'}>{slot.tagId ?? '未绑定'}</code>
-                              </li>
-                            ))}
-                          </ul>
-                        )
-                        : <span className="hmi-ai__context-empty-slot">未绑定信号</span>}
-                    </dd>
-                  </dl>
-                </details>
-              )
-              : null}
-          </>
-        )
-        : null}
 
       {!modelReady && !configLoading
         ? (
@@ -653,17 +571,17 @@ export function AiSidebar({
                     ? (
                       <ul className="hmi-ai__sent-files" aria-label="已发送的附件">
                         {turn.attachments.map((file, index) => (
-                          <li
-                            key={`${file.name}-${index}`}
-                            className="hmi-ai__sent-file"
-                            data-kind={isImageAttachment(file.mediaType) ? 'image' : 'file'}
-                            title={file.name}
-                          >
-                            {file.previewUrl
-                              ? <img className="hmi-ai__sent-thumb" src={file.previewUrl} alt="" />
-                              : <span className="hmi-ai__sent-icon" aria-hidden="true"><IconFile size={11} /></span>}
-                            <span className="hmi-ai__sent-name">{file.name}</span>
-                          </li>
+                          <Tooltip key={`${file.name}-${index}`} content={file.name}>
+                            <li
+                              className="hmi-ai__sent-file"
+                              data-kind={isImageAttachment(file.mediaType) ? 'image' : 'file'}
+                            >
+                              {file.previewUrl
+                                ? <img className="hmi-ai__sent-thumb" src={file.previewUrl} alt="" />
+                                : <span className="hmi-ai__sent-icon" aria-hidden="true"><IconFile size={11} /></span>}
+                              <span className="hmi-ai__sent-name">{file.name}</span>
+                            </li>
+                          </Tooltip>
                         ))}
                       </ul>
                     )
@@ -690,31 +608,35 @@ export function AiSidebar({
                     <div className="hmi-ai__msg-body">
                       <div className="hmi-ai__bubble hmi-ai__bubble--assistant">{turn.answer.reply}</div>
                       <ToolCalls traces={turn.answer.toolCalls} />
-                      {screenProposal
-                        ? (
-                          <ProposalDiffCard
-                            proposal={screenProposal}
-                            activeScreenId={activeScreenId}
-                            applied={typeof screenState === 'object' && screenState.signature === currentBaseline?.signature}
-                            pending={screenState === 'pending'}
-                            stale={disabled || !currentBaseline ||
-                              isScreenProposalStale(screenProposal, turn.screenBaseline, currentBaseline) ? STALE_SCREEN_PROPOSAL : undefined}
-                            onApply={(proposal) => onApplyScreen(proposal, turn.screenBaseline, screenKey)}
-                          />
-                        )
-                        : null}
-                      {tagsProposal
-                        ? (
-                          <TagsProposalDiffCard
-                            proposal={tagsProposal}
-                            applied={applyStates[tagsKey] === 'applied'}
-                            pending={applyStates[tagsKey] === 'pending'}
-                            stale={disabled || applyStates[tagsKey] === 'stale' || !tagsProposalIfMatch(tagsProposal, tagsEtag)
-                              ? STALE_TAGS_PROPOSAL : undefined}
-                            onApply={(proposal) => onApplyTags(proposal, tagsKey)}
-                          />
-                        )
-                        : null}
+                      {(screenProposal || tagsProposal) && (
+                        <ButtonTitleTooltips>
+                          {screenProposal
+                            ? (
+                              <ProposalDiffCard
+                                proposal={screenProposal}
+                                activeScreenId={activeScreenId}
+                                applied={typeof screenState === 'object' && screenState.signature === currentBaseline?.signature}
+                                pending={screenState === 'pending'}
+                                stale={disabled || !currentBaseline ||
+                                  isScreenProposalStale(screenProposal, turn.screenBaseline, currentBaseline) ? STALE_SCREEN_PROPOSAL : undefined}
+                                onApply={(proposal) => onApplyScreen(proposal, turn.screenBaseline, screenKey)}
+                              />
+                            )
+                            : null}
+                          {tagsProposal
+                            ? (
+                              <TagsProposalDiffCard
+                                proposal={tagsProposal}
+                                applied={applyStates[tagsKey] === 'applied'}
+                                pending={applyStates[tagsKey] === 'pending'}
+                                stale={disabled || applyStates[tagsKey] === 'stale' || !tagsProposalIfMatch(tagsProposal, tagsEtag)
+                                  ? STALE_TAGS_PROPOSAL : undefined}
+                                onApply={(proposal) => onApplyTags(proposal, tagsKey)}
+                              />
+                            )
+                            : null}
+                        </ButtonTitleTooltips>
+                      )}
                     </div>
                   </div>
                 )
@@ -766,6 +688,74 @@ export function AiSidebar({
             }}
           />
 
+          {variant === 'panel' && (
+            <section className="hmi-ai__context" aria-label="指定给 AI 的元素">
+              {selectedNodes.length === 0
+                ? <span className="hmi-ai__context-empty">点击下方“选择元素”，再到画布上点选要让 AI 处理的元素。</span>
+                : (
+                  <div className="hmi-ai__context-head">
+                    <IconLayers size={13} />
+                    <span aria-live="polite">已指定 {selectedNodes.length} 个元素</span>
+                    {selectedNodes.length > 1 && onClearSelectedNodes && (
+                      <button type="button" className="hmi-btn hmi-btn--link" onClick={onClearSelectedNodes}>清空</button>
+                    )}
+                  </div>
+                )}
+              {selectedNodes.map((context, index) => {
+                const bindingCount = context.slots?.filter(({ tagId }) => tagId).length ?? 0
+                return (
+                  <div key={context.id} className="hmi-ai__context-chip">
+                    <details className="hmi-ai__context-details">
+                      <summary className="hmi-ai__context-summary" aria-label={`查看元素详情 ${context.name}（${context.id}）`}>
+                        <span className="hmi-ai__context-index">{index + 1}</span>
+                        <span className="hmi-ai__context-name">{context.name}</span>
+                        <code className="hmi-ai__context-id">{context.id}</code>
+                        {context.locked && <span aria-label="锁定"><IconLock size={11} /></span>}
+                      </summary>
+                      <dl className="hmi-ai__context-grid">
+                        <dt>画面编号</dt>
+                        <dd><code>{context.screenId ?? '—'}</code></dd>
+                        <dt>元素编号</dt>
+                        <dd><code>{context.id}</code></dd>
+                        <dt>控件类型</dt>
+                        <dd>
+                          <code>{context.widgetId ?? '—'}</code>
+                          {context.widgetName ? <span className="hmi-ai__context-sub">{context.widgetName}</span> : null}
+                        </dd>
+                        <dt>名称</dt>
+                        <Tooltip content={context.label ?? context.name}><dd>{context.label || context.name}</dd></Tooltip>
+                        <dt>关联变量</dt>
+                        <dd>
+                          {bindingCount > 0 && <span className="hmi-ai__context-count">{`${bindingCount} 项变量绑定`}</span>}
+                          {context.slots && context.slots.length > 0
+                            ? (
+                              <ul className="hmi-ai__context-slots">
+                                {context.slots.map((slot) => (
+                                  <li key={slot.slot} className="hmi-ai__context-slot" data-bound={slot.tagId ? 'true' : 'false'}>
+                                    <Tooltip content={slot.slot}><span className="hmi-ai__context-slot-name">{slot.label}</span></Tooltip>
+                                    <Tooltip content={slot.tagId ?? '未绑定变量'}><code className="hmi-ai__context-tag">{slot.tagId ?? '未绑定变量'}</code></Tooltip>
+                                  </li>
+                                ))}
+                              </ul>
+                            )
+                            : <span className="hmi-ai__context-empty-slot">未绑定变量</span>}
+                        </dd>
+                      </dl>
+                    </details>
+                    {onRemoveSelectedNode && (
+                      <Tooltip content="移除引用">
+                        <button type="button" className="hmi-icon-btn hmi-ai__context-remove"
+                          aria-label={`移除元素 ${context.id}`} onClick={() => onRemoveSelectedNode(context.id)}>
+                          <IconClose size={12} />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
+                )
+              })}
+            </section>
+          )}
+
           {pendingAttachments.length > 0
             ? (
               <ul className="hmi-ai__attachments" aria-label="待发送附件">
@@ -782,17 +772,18 @@ export function AiSidebar({
                           <IconFile size={13} />
                         </span>
                       )}
-                    <span className="hmi-ai__attachment-name" title={file.name}>{file.name}</span>
+                    <Tooltip content={file.name}><span className="hmi-ai__attachment-name">{file.name}</span></Tooltip>
                     <span className="hmi-ai__attachment-size">{formatFileSize(file.size)}</span>
-                    <button
-                      type="button"
-                      className="hmi-icon-btn hmi-ai__attachment-remove"
-                      aria-label={`移除附件 ${file.name}`}
-                      title="移除附件"
-                      onClick={() => removeAttachment(file.id)}
-                    >
-                      <IconClose size={11} />
-                    </button>
+                    <Tooltip content="移除附件">
+                      <button
+                        type="button"
+                        className="hmi-icon-btn hmi-ai__attachment-remove"
+                        aria-label={`移除附件 ${file.name}`}
+                        onClick={() => removeAttachment(file.id)}
+                      >
+                        <IconClose size={11} />
+                      </button>
+                    </Tooltip>
                   </li>
                 ))}
               </ul>
@@ -822,16 +813,32 @@ export function AiSidebar({
           />
 
           <div className="hmi-ai__actions">
-            <button
-              type="button"
-              className="hmi-ai__tool"
-              aria-label="添加附件"
-              title="添加附件"
-              disabled={disabled || settingsOpen || reading}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <IconPlus size={16} />
-            </button>
+            <Tooltip content="添加附件">
+              <button
+                type="button"
+                className="hmi-ai__tool"
+                aria-label="添加附件"
+                disabled={disabled || settingsOpen || reading}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <IconPlus size={16} />
+              </button>
+            </Tooltip>
+            {variant === 'panel' && onTogglePick && (
+              <Tooltip content={picking ? '再次点击或按 Esc 结束选择' : '在画布上选择一个或多个元素'}>
+                <button
+                  type="button"
+                  className="hmi-ai__pick"
+                  aria-label="选择元素"
+                  aria-pressed={picking}
+                  disabled={disabled || settingsOpen}
+                  onClick={onTogglePick}
+                >
+                  <IconPick size={14} />
+                  选择元素
+                </button>
+              </Tooltip>
+            )}
             <AiModelPicker
               config={config}
               configLoading={configLoading}
@@ -844,30 +851,32 @@ export function AiSidebar({
             <span className="hmi-ai__actions-spacer" aria-hidden="true" />
             {sending
               ? (
-                <button
-                  type="button"
-                  className="hmi-ai__send hmi-ai__send--stop"
-                  aria-label="停止生成"
-                  title="停止生成"
-                  onClick={cancel}
-                >
-                  <IconStop size={15} />
-                </button>
+                <Tooltip content="停止生成">
+                  <button
+                    type="button"
+                    className="hmi-ai__send hmi-ai__send--stop"
+                    aria-label="停止生成"
+                    onClick={cancel}
+                  >
+                    <IconStop size={15} />
+                  </button>
+                </Tooltip>
               )
               : (
-                <button
-                  type="button"
-                  className="hmi-ai__send"
-                  aria-label="发送"
-                  title={settingsOpen ? '模型设置窗口打开中，关闭后可发送'
+                <Tooltip content={settingsOpen ? '模型设置窗口打开中，关闭后可发送'
                     : !modelReady ? '请先配置模型'
-                      : reading ? '附件正在读取，请稍候' : '发送'}
-                  disabled={disabled || settingsOpen || reading || !modelReady ||
-                    (input.trim().length === 0 && pendingAttachments.length === 0)}
-                  onClick={() => { void send(input) }}
-                >
-                  <IconArrowUp size={16} />
-                </button>
+                      : reading ? '附件正在读取，请稍候' : '发送'}>
+                  <button
+                    type="button"
+                    className="hmi-ai__send"
+                    aria-label="发送"
+                    disabled={disabled || settingsOpen || reading || !modelReady ||
+                      (input.trim().length === 0 && pendingAttachments.length === 0)}
+                    onClick={() => { void send(input) }}
+                  >
+                    <IconArrowUp size={16} />
+                  </button>
+                </Tooltip>
               )}
           </div>
         </div>

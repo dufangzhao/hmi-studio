@@ -1,5 +1,6 @@
 import type { TagAddress, TagDataType } from '../contracts'
 import type { EditableDevice, EditableTag, ModbusArea, ModbusRawType } from './tagDraft'
+import { tagTypeLabel } from './tagType'
 
 /**
  * Modbus 地址的共用判定：手工表单、表格导入、保存前校验和表格显示都走这里，
@@ -8,7 +9,7 @@ import type { EditableDevice, EditableTag, ModbusArea, ModbusRawType } from './t
  * 关键兼容规则（与后端读取规划一致）：
  * - 位区（线圈/离散输入）只接受 bool，占 1 位，不配置原始寄存器类型或非恒等换算。
  * - 寄存器区按“显式 rawType，否则画面类型”确定宽度：16 位占 1 个寄存器，32 位占 2 个。
- * - 旧工程里没有 rawType 的预留地址（非 Modbus 设备）只把起点当作已确认位置，
+ * - 旧工程里没有 rawType 的预留地址（非 Modbus 数据源）只把起点当作已确认位置，
  *   不凭画面类型猜两个字，避免 420–425 这类旧预留被误报重叠或被改写。
  */
 export type ModbusAddressValue = NonNullable<TagAddress['modbus']>
@@ -67,7 +68,7 @@ export function registerWidth(type: string | undefined | null): number {
 
 /** 界面、模板和导出统一使用英文短名；内部仍保存 float32。 */
 export function rawTypeLabel(rawType: ModbusRawType): string {
-  return rawType === 'float32' ? 'float' : rawType
+  return tagTypeLabel(rawType)
 }
 
 export function rawTypeHint(rawType: ModbusRawType): string {
@@ -87,7 +88,7 @@ export interface ModbusOccupancy {
   /** 位区按位，寄存器区按寄存器；不支持的类型为 0。 */
   width: number
   unit: '位' | '寄存器'
-  /** 没有显式 rawType 的非 Modbus 设备预留地址：只确认起点，跨度未确认。 */
+  /** 没有显式 rawType 的非 Modbus 数据源预留地址：只确认起点，跨度未确认。 */
   reservation: boolean
   rawType?: ModbusRawType
   /** 实际参与解码的类型：显式 rawType 或画面数据类型；位区固定 bool。 */
@@ -183,7 +184,7 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
   } else if (!occupancy.unsupported && occupancy.end > 0xffff) {
     error(
       'offset',
-      `信号占用 ${occupancy.start}–${occupancy.end}，超过末地址 65535；请改小偏移或缩短原始类型。`,
+      `变量占用 ${occupancy.start}–${occupancy.end}，超过末地址 65535；请改小偏移或缩短原始类型。`,
     )
   }
 
@@ -212,7 +213,7 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
     error(
       'rawType',
       bitArea
-        ? '数字量区（线圈/离散输入）只接受 bool，不能设置寄存器原始类型。请改为“随信号类型”，或把区域改回寄存器区。'
+        ? '数字量区（线圈/离散输入）只接受 bool，不能设置寄存器原始类型。请改为“随变量类型”，或把区域改回寄存器区。'
         : '寄存器原始类型无效；可用 int16、uint16、int32、uint32、float。',
     )
   }
@@ -221,7 +222,7 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
     if (dataType !== 'bool') {
       error(
         'dataType',
-        `数字量区只接受 bool，当前画面类型是 ${dataType}。请改用寄存器区，或把画面类型改为 bool。`,
+        `数字量区只接受 bool，当前画面类型是 ${tagTypeLabel(dataType)}。请改用寄存器区，或把画面类型改为 bool。`,
       )
     }
     if (address.scale !== undefined && address.scale !== null && address.scale !== 1) {
@@ -234,13 +235,13 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
 
   if (registerArea && includeReadAdvice) {
     if (occupancy.reservation) {
-      warn('rawType', '预留地址只确定了起点，实际占用范围可能与相邻信号重叠。请核对设备的寄存器原始类型。')
+      warn('rawType', '预留地址只确定了起点，实际占用范围可能与相邻变量重叠。请核对数据源的寄存器原始类型。')
     } else if (occupancy.unsupported) {
       warn(
         'rawType',
         address.rawType === undefined
-          ? `未明确寄存器原始类型，画面类型 ${dataType} 也不能确定寄存器宽度；实际采集前请按设备映射表确认。`
-          : `寄存器原始类型 ${String(address.rawType)} 与画面类型 ${dataType} 无法确定读取宽度；实际采集会跳过此点。`,
+          ? `未明确寄存器原始类型，画面类型 ${tagTypeLabel(dataType)} 也不能确定寄存器宽度。实际采集前请按数据源映射表确认。`
+          : `寄存器原始类型 ${String(address.rawType)} 与画面类型 ${tagTypeLabel(dataType)} 无法确定读取宽度。实际采集会跳过此点。`,
       )
     }
     if (dataType === 'bool' || dataType === 'string') {
@@ -252,7 +253,7 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
     if (!occupancy.reservation && occupancy.width === 2 && address.byteOrder === undefined) {
       warn(
         'byteOrder',
-        '此值占两个寄存器，必须按设备映射表明确字节顺序；留空不会被当作 ABCD，也不会自动启用采集。',
+        '此值占两个寄存器，必须按数据源映射表明确字节顺序；留空不会被当作 ABCD，也不会自动启用采集。',
       )
     }
     const rawType = address.rawType
@@ -292,7 +293,7 @@ interface MappedTag {
 }
 
 /**
- * 同设备、同区域的占用区间重叠。不同设备或不同区域即使偏移相同也不算冲突。
+ * 同数据源、同区域的占用区间重叠。不同数据源或不同区域即使偏移相同也不算冲突。
  * 只报告“与当前最远占用者”的一次交叠，避免同一地址刷出成对重复警告；
  * 支持链式重叠，并覆盖“两个起点相邻但前一个占两个字”的情况。
  */
@@ -351,10 +352,10 @@ export function describeModbusOverlap(
   overlap: ModbusOverlap,
   sourceOf?: (tagId: string) => string,
 ): string {
-  const firstSource = sourceOf?.(overlap.firstId) ?? '现有信号'
-  const secondSource = sourceOf?.(overlap.secondId) ?? '现有信号'
-  return `HMI013 重叠警告：设备「${overlap.deviceId}」的 ${MODBUS_AREA_NAMES[overlap.area]} 区，`
-    + `信号「${overlap.firstId}」占用 ${overlap.firstRange}，与「${overlap.secondId}」占用 ${overlap.secondRange} `
+  const firstSource = sourceOf?.(overlap.firstId) ?? '现有变量'
+  const secondSource = sourceOf?.(overlap.secondId) ?? '现有变量'
+  return `地址重叠：数据源「${overlap.deviceId}」的 ${MODBUS_AREA_NAMES[overlap.area]} 区，`
+    + `变量「${overlap.firstId}」占用 ${overlap.firstRange}，与「${overlap.secondId}」占用 ${overlap.secondRange} `
     + `在 ${overlap.start}–${overlap.end} 交叠（${firstSource}；${secondSource}）。`
-    + '重叠双方都不能用于本批采集，请核对设备映射表；系统不会按顺序保留其中一项。'
+    + '重叠双方都不能用于本批采集，请核对数据源映射表；系统不会按顺序保留其中一项。'
 }

@@ -18,11 +18,11 @@ function shell(over: ShellProps = {}) {
       revision={1} edges={[]} tags={[]} tagsMap={new Map()}
       editorState={{ selectedNodeId: null, selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false }}
       selectedNode={null} selectedEdge={null} selectedManifest={null} meta={{}}
-      saving={false} errorCount={0} zoomLabel="100%" gridVisible snapEnabled
+      saving={false} zoomLabel="100%" gridVisible snapEnabled
       canvasHost={{ current: null }}
       onAddWidget={noop} onDropWidget={noop} onSave={noop} onUndo={noop} onRedo={noop}
       onToggleGrid={noop} onToggleSnap={noop} onZoomIn={noop} onZoomOut={noop} onZoomToFit={noop}
-      onInsertText={noop} onDeleteSelected={noop} onOpenDiagnostics={noop} onUpdateNode={noop} onUpdateEdge={noop}
+      onInsertText={noop} onDeleteSelected={noop} onUpdateNode={noop} onUpdateEdge={noop}
       onBindTag={noop} onSwapWidget={() => undefined} onMetaChange={noop} onNotify={noop}
       {...over}
     >
@@ -31,25 +31,31 @@ function shell(over: ShellProps = {}) {
   )
 }
 
-it('offers the pick toggle only when AI authoring is available', () => {
-  expect(shell()).not.toContain('选择控件')
+it('leaves project checks to the top bar and keeps editing controls available', () => {
+  const markup = shell()
+  expect(markup).toContain('画面编辑工具栏')
+  expect(markup).toContain('保存')
+  expect(markup).toContain('aria-label="撤销"')
+  expect(markup).not.toMatch(/工程检查|工程诊断|\d+ (?:项)?错误/)
+})
 
-  const idle = shell({ aiAvailable: true, pickAvailable: true })
-  expect(idle).toContain('aria-label="选择控件"')
-  expect(idle).toContain('aria-pressed="false"')
-  expect(idle).toContain('选择控件')
-
-  const active = shell({ aiAvailable: true, pickAvailable: true, picking: true })
-  expect(active).toContain('aria-pressed="true"')
-  expect(active).toContain('class="hmi-btn hmi-btn--ghost hmi-btn--pick"')
-  expect(active).toContain('data-active="true"')
+it('keeps the toolbar free of AI controls and blocks editing during element picking', () => {
+  const idle = shell({ aiAvailable: true })
+  expect(idle).not.toContain('选择控件')
+  expect(idle).not.toContain('选择元素')
+  expect(idle).not.toContain('role="tablist"')
+  expect(idle).not.toMatch(/<button[^>]* title=/)
+  const active = shell({ aiAvailable: true, rightPanel: 'ai', picking: true })
+  expect(active).toMatch(/disabled="" aria-label="放大"/)
+  expect(active).toMatch(/disabled="" aria-label="缩小"/)
+  expect(active).toMatch(/disabled="">.*插入文字/)
 })
 
 it('disables deleting the device while a label is selected', () => {
   const owner = { selectedNodeId: 'device', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false }
-  expect(shell({ editorState: owner })).not.toMatch(/disabled="" title="删除选中节点或连线/)
+  expect(shell({ editorState: owner })).not.toMatch(/disabled="" aria-label="删除选中"/)
   const label = shell({ editorState: { ...owner, selectedLabelKey: 'overlay:2' } })
-  expect(label).toMatch(/disabled="" title="删除选中节点或连线/)
+  expect(label).toMatch(/disabled="" aria-label="删除选中"/)
   expect(label).toContain('标签已选中')
 })
 
@@ -87,11 +93,11 @@ it('places stacked alerts below the toolbar and gives conflict controls preceden
       revision={1} edges={[]} tags={[]} tagsMap={new Map()}
       editorState={{ selectedNodeId: null, selectedEdgeId: null, dirty: true, canUndo: false, canRedo: false }}
       selectedNode={null} selectedEdge={null} selectedManifest={null} meta={{}}
-      saving={false} errorCount={0} zoomLabel="100%" gridVisible={false} snapEnabled
+      saving={false} zoomLabel="100%" gridVisible={false} snapEnabled
       overlays={overlays} canvasHost={{ current: null }}
       onAddWidget={noop} onDropWidget={noop} onSave={noop} onUndo={noop} onRedo={noop}
       onToggleGrid={noop} onToggleSnap={noop} onZoomIn={noop} onZoomOut={noop} onZoomToFit={noop}
-      onInsertText={noop} onDeleteSelected={noop} onOpenDiagnostics={noop} onUpdateNode={noop} onUpdateEdge={noop}
+      onInsertText={noop} onDeleteSelected={noop} onUpdateNode={noop} onUpdateEdge={noop}
       onBindTag={noop} onSwapWidget={() => undefined} onMetaChange={noop} onNotify={noop}
     >
       <div className="test-canvas" />
@@ -99,8 +105,8 @@ it('places stacked alerts below the toolbar and gives conflict controls preceden
   )
 
   expect(markup).toContain('aria-label="切换网格" aria-pressed="false"')
-  expect(markup).toContain('title="切换对齐吸附" aria-pressed="true">吸附')
-  expect(markup.indexOf('保存画面（Ctrl+S）')).toBeLessThan(markup.indexOf('hmi-editor__canvas'))
+  expect(markup).toContain('aria-pressed="true">吸附')
+  expect(markup.indexOf('hmi-btn--save')).toBeLessThan(markup.indexOf('hmi-editor__canvas'))
   expect(markup).toContain('<div class="hmi-editor__canvas"><div class="test-canvas"></div><div class="hmi-overlay-stack">')
   expect(markup).toContain('画面版本冲突，已暂停保存')
   expect(markup).toContain('强制覆盖保存')

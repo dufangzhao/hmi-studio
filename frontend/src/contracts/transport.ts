@@ -274,6 +274,7 @@ export interface AiChatRequest {
   messages: AiChatMessage[]
   screenId: string
   selectedNodeId?: string | null
+  selectedNodeIds?: string[] | null
   currentDraftScreen?: ScreenJson | null
   model?: string
   attachments?: AiChatAttachment[]

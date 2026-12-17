@@ -52,6 +52,16 @@ describe('可见类型短名与 TwinCAT 类型别名', () => {
     }
   })
 
+  it('无法识别类型时保留单元格原文，建议列表只用短名', () => {
+    const parsed = normalizeDataType('float32_Custom')
+    expect(parsed.ok).toBe(false)
+    if (!parsed.ok) {
+      expect(parsed.message).toContain('「float32_Custom」')
+      expect(parsed.message).toContain('float、double')
+      expect(parsed.message).not.toMatch(/\bfloat(?:32|64)\b/)
+    }
+  })
+
   it('四种字节序均接受大小写混合并统一输出大写', () => {
     for (const value of ['ABCD', 'BADC', 'CDAB', 'DCBA'] as const) {
       for (const raw of [value, value.toLowerCase(), `${value[0]}${value.slice(1).toLowerCase()}`]) {
@@ -78,8 +88,8 @@ describe('寄存器原始类型', () => {
     }
   })
 
-  it('“随信号类型”表示显式清除；空单元格不会调用本函数', () => {
-    for (const raw of ['随信号类型', '跟随信号', '自动', 'auto', 'none', '未设置']) {
+  it('“随变量类型”和旧写法均表示显式清除，空单元格保留原值', () => {
+    for (const raw of ['随变量类型', '随信号类型', '跟随信号', '自动', 'auto', 'none', '未设置']) {
       expect(normalizeRawType(raw)).toEqual({ ok: true, value: null })
     }
   })
@@ -137,8 +147,11 @@ describe('倍福 TF6250 区域名称与中文表头', () => {
     expect(normalizeModbusArea('Output registers')).toEqual({ ok: true, value: 'holdingRegister' })
   })
 
-  it('中文基础表头可直接自动匹配', () => {
-    const rows = headerRow(['信号编号', '信号名称', '设备编号', '数据类型', '读写权限', '分组', '单位', '初始值'])
+  it.each([
+    ['信号编号', '信号名称', '设备编号'],
+    ['变量编号', '变量名称', '数据源编号'],
+  ])('中文基础表头可直接自动匹配（%s、%s、%s）', (id, name, source) => {
+    const rows = headerRow([id, name, source, '数据类型', '读写权限', '分组', '单位', '初始值'])
     const mapping = buildAutoMapping(rows, 0)
     expect(Object.values(mapping)).toEqual([
       'id', 'name', 'deviceId', 'dataType', 'access', 'group', 'unit', 'initialValue',

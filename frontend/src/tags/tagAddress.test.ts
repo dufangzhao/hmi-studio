@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  classifyS7Address, formatModbusOffset, MODBUS_AREA_HEX_HINT, MODBUS_AREA_RELATION_HINTS,
-  modbusNumberingHint, offsetToReference, parseModbusOffset,
+  classifyS7Address, describeAddress, describeAdsAddress, formatModbusOffset, MODBUS_AREA_HEX_HINT,
+  MODBUS_AREA_RELATION_HINTS, modbusNumberingHint, offsetToReference, parseModbusOffset,
 } from './tagAddress'
 
 describe('Modbus zero-based offset parsing', () => {
@@ -78,5 +78,44 @@ describe('S7 address classification', () => {
     const result = classifyS7Address('"Motor".Speed')
     expect(result.kind).toBe('symbolic')
     expect(result.message).toContain('核实')
+  })
+})
+
+describe('Beckhoff ADS address description', () => {
+  it('describes symbolPath and rawType without inventing addresses', () => {
+    expect(describeAdsAddress({
+      ads: { symbolPath: 'GVL.Temp', rawType: 'LREAL' },
+    })).toBe('ADS GVL.Temp · LREAL')
+    expect(describeAdsAddress({
+      ads: { symbolPath: 'MAIN.fbAxis.fPos', rawType: 'REAL' },
+    })).toBe('ADS MAIN.fbAxis.fPos · REAL')
+  })
+
+  it('shows an optional STRING length once without duplicating STRING(N)', () => {
+    expect(describeAdsAddress({
+      ads: { symbolPath: 'GVL.Name', rawType: 'STRING', stringLength: 64 },
+    })).toBe('ADS GVL.Name · STRING(64)')
+    expect(describeAdsAddress({
+      ads: { symbolPath: 'GVL.Name', rawType: 'string', stringLength: 32 },
+    })).toBe('ADS GVL.Name · STRING(32)')
+    expect(describeAdsAddress({
+      ads: { symbolPath: 'GVL.Name', rawType: 'STRING(64)', stringLength: 64 },
+    })).toBe('ADS GVL.Name · STRING(64)')
+    expect(describeAdsAddress({
+      ads: { symbolPath: 'GVL.Name', rawType: 'STRING' },
+    })).toBe('ADS GVL.Name · STRING')
+  })
+
+  it('is included in describeAddress alongside existing S7 and Modbus formats', () => {
+    expect(describeAddress({ ads: { symbolPath: 'GVL.Temp', rawType: 'LREAL' } }))
+      .toBe('ADS GVL.Temp · LREAL')
+    expect(describeAddress({
+      s7: { spec: 'DB1.DBW6' },
+      modbus: { area: 'inputRegister', offset: 410, byteOrder: 'ABCD' },
+      ads: { symbolPath: 'GVL.Temp', rawType: 'LREAL' },
+    })).toBe('输入寄存器（只读字） · 偏移 410 · 字节序 ABCD｜S7 DB1.DBW6｜ADS GVL.Temp · LREAL')
+    expect(describeAddress(undefined)).toBe('未配置')
+    expect(describeAdsAddress(undefined)).toBe('')
+    expect(describeAddress({ ads: { symbolPath: '  ', rawType: '  ' } })).toBe('未配置')
   })
 })

@@ -15,7 +15,7 @@ const REASON = '操作员手动操作'
 const STALE_PENDING = '配置或绑定已变更，请重新核对'
 const STALE_FEEDBACK = '当前反馈状态已变化，目标已不再与当前状态相反，请重新核对'
 const INVALID_VALUE = 'INVALID_VALUE'
-const FLOAT32_RANGE = '设定值超出该 float32 点位的可表示范围（约 ±3.4028235e38）'
+const FLOAT32_RANGE = '设定值超出该 float 变量的可表示范围（约 ±3.4028235e38）'
 
 type CommandMode = 'none' | 'bool' | 'select' | 'number' | 'toggle' | 'pair'
 type PendingValue = boolean | number

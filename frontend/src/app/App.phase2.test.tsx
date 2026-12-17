@@ -2,10 +2,14 @@ import type { ComponentProps, ComponentType, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HmiCanvas } from '../canvas/HmiCanvas'
+import * as selectInteraction from '../components/selectInteraction'
+import { Tooltip } from '../components/Tooltip'
 import type { AlarmEvent, AuthMeResponse, HmiRole, ProjectResponse, ScreenJson, TagDefinition } from '../contracts'
 import { getWidgetManifest } from '../core/widgetRegistry'
 import { EditorShell } from '../editor/EditorShell'
+import { AuditDrawer } from '../panels/AuditDrawer'
 import { LoginModal } from '../panels/LoginModal'
+import { UserManagementModal } from '../panels/UserManagementModal'
 import { alarmAudio } from '../services/alarmAudio'
 import { apiClient } from '../services/apiClient'
 import { authStore } from '../services/authStore'
@@ -14,6 +18,7 @@ import { wsClient } from '../services/wsClient'
 import { createHookRenderer, findElement } from '../test/renderHooks'
 import App, { navScreenId } from './App'
 import { ConfirmDialog } from './confirm'
+import { DiagnosticsDialog } from './DiagnosticsDialog'
 import { FaceplateHost } from './FaceplateHost'
 import { SimulatorDrawer } from './SimulatorDrawer'
 import { TopBar } from './TopBar'
@@ -113,7 +118,7 @@ function setup(options: {
     if (url === '/api/screens/alarm') {
       return Response.json({ ...screen, id: 'alarm', title: 'Alarm' }, { headers: { ETag: '"rev1"' } })
     }
-    if (url === '/api/diagnostics') return Response.json({ errorCount: 0, warningCount: 0 })
+    if (url === '/api/diagnostics') return Response.json({ valid: true, diagnostics: [], errorCount: 0, warningCount: 0 })
     if (url === '/api/simulator/drift') {
       if (init?.method === 'POST') drift = JSON.parse(String(init.body)).enabled
       return Response.json({ enabled: drift })
@@ -151,6 +156,80 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   notify.mockClear()
+})
+
+it('opens the same project check in run and edit mode and never shows an old success during a refresh', async () => {
+  const app = setup()
+  const top = (tree: ReactNode) => getProps(tree, TopBar)!
+  const markup = (tree: ReactNode) => renderToStaticMarkup(<TopBar {...top(tree)} />)
+  app.render()
+  await app.settle()
+  const run = await app.settle()
+  const runBar = markup(run)
+  expect(runBar).toContain('data-tone="good" aria-label="工程检查，未发现错误"')
+  expect(runBar).toContain('工程检查</button>')
+  expect(runBar).not.toContain('0 错误')
+
+  const bar = createHookRenderer()
+  const controls = bar.render(() => TopBar(top(run)))
+  const check = findElement<{ onClick: () => void }>(controls,
+    (item) => item.type === 'button' && item.props['aria-label'] === '工程检查，未发现错误')
+  const hint = findElement<{ content: string }>(controls,
+    (item) => item.type === Tooltip && item.props.children === check)
+  expect(hint?.props.content).toContain('已保存的工程配置、画面和变量绑定')
+  expect(hint?.props.content).toContain('不含未保存的草稿和现场报警')
+  const diagnostics = vi.spyOn(apiClient, 'getDiagnostics').mockResolvedValueOnce({
+    valid: false, errorCount: 2, warningCount: 1,
+    diagnostics: (['error', 'warn', 'error'] as const).map((severity, index) => ({
+      severity, message: '检查项', code: String(index), file: 'main.json', path: '',
+    })),
+  })
+  check!.props.onClick()
+  bar.unmount()
+  const loading = app.render()
+  expect(getProps(loading, DiagnosticsDialog)).toMatchObject({ open: true, loading: true, report: null })
+  expect(markup(loading)).toContain('data-tone="muted" aria-label="工程检查，暂无结果"')
+
+  const checked = await app.settle()
+  expect(getProps(checked, DiagnosticsDialog)?.report?.errorCount).toBe(2)
+  getProps(checked, DiagnosticsDialog)!.onClose()
+  top(checked).onToggleEdit()
+  const edit = app.render()
+  expect(getProps(edit, EditorShell)).toBeDefined()
+  const editBar = markup(edit)
+  expect(editBar.match(/aria-label="工程检查/g)).toHaveLength(1)
+  expect(editBar).toContain('data-tone="bad" aria-label="工程检查，2 项错误"')
+  expect(editBar).toContain('>2 项错误</strong>')
+  expect(editBar).toContain('aria-label="报警中心，0 条未确认"')
+
+  diagnostics.mockRejectedValueOnce(new Error('offline'))
+  top(edit).onOpenDiagnostics()
+  const unavailable = await app.settle()
+  expect(getProps(unavailable, DiagnosticsDialog)).toMatchObject({ open: true, loading: false, report: null })
+  expect(markup(unavailable)).toContain('data-tone="muted" aria-label="工程检查，暂无结果"')
+})
+
+it.each(['users', 'audit'])('lets an open select handle Escape before closing %s', (panel) => {
+  const browser = new EventTarget()
+  vi.stubGlobal('window', browser)
+  vi.spyOn(apiClient, 'listUsers').mockResolvedValue([])
+  vi.spyOn(apiClient, 'queryAudit').mockResolvedValue({ items: [], total: 0 })
+  const onClose = vi.fn()
+  renderer.render(() => panel === 'users'
+    ? UserManagementModal({ open: true, onClose, onNotify: notify })
+    : AuditDrawer({ open: true, canQuery: true, onClose }))
+
+  const isOpen = vi.spyOn(selectInteraction, 'isOpenSelectTarget').mockReturnValueOnce(true).mockReturnValue(false)
+  const escape = () => Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' })
+  const first = escape()
+  const stop = vi.spyOn(first, 'stopPropagation')
+  browser.dispatchEvent(first)
+  expect(isOpen).toHaveBeenCalledWith(browser)
+  expect(first.defaultPrevented).toBe(false)
+  expect(stop).not.toHaveBeenCalled()
+  expect(onClose).not.toHaveBeenCalled()
+  browser.dispatchEvent(escape())
+  expect(onClose).toHaveBeenCalledOnce()
 })
 
 describe('editing authorization', () => {
@@ -393,6 +472,8 @@ it('preserves the simulator switch and its pending request across drawer remount
   const drawer = () => getProps(app.render(), SimulatorDrawer)
   const markup = (props: ComponentProps<typeof SimulatorDrawer>) => renderToStaticMarkup(<SimulatorDrawer {...props} />)
   expect(markup(drawer()!)).toContain('aria-pressed="false"')
+  expect(markup(drawer()!)).toContain('aria-label="仿真变量面板"')
+  expect(markup(drawer()!)).toContain('搜索变量名称或编号')
 
   drawer()!.onDriftChange(true)
   drawer()!.onClose()

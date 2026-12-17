@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { AiConfigUpdate, AiConfigView, AiConnectionResult, AiModelsRequest } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
@@ -803,21 +804,22 @@ export function AiSettingsModal({
                             <ul className="hmi-ai-settings__model-list" role="listbox" aria-label="模型选项" ref={modelListRef}>
                               {filteredModels.map((name) => (
                                 <li key={name} role="none">
-                                  <button
-                                    type="button"
-                                    role="option"
-                                    aria-selected={form.model.trim() === name}
-                                    className="hmi-ai-settings__model-option"
-                                    title={name}
-                                    onClick={() => selectModel(name)}
-                                    onKeyDown={(event) => {
-                                      if (event.key === 'ArrowDown') moveOptionFocus(event, 1)
-                                      else if (event.key === 'ArrowUp') moveOptionFocus(event, -1)
-                                    }}
-                                  >
-                                    <span className="hmi-ai-settings__model-option-name">{name}</span>
-                                    {form.model.trim() === name ? <IconCheck size={12} /> : null}
-                                  </button>
+                                  <Tooltip content={name}>
+                                    <button
+                                      type="button"
+                                      role="option"
+                                      aria-selected={form.model.trim() === name}
+                                      className="hmi-ai-settings__model-option"
+                                      onClick={() => selectModel(name)}
+                                      onKeyDown={(event) => {
+                                        if (event.key === 'ArrowDown') moveOptionFocus(event, 1)
+                                        else if (event.key === 'ArrowUp') moveOptionFocus(event, -1)
+                                      }}
+                                    >
+                                      <span className="hmi-ai-settings__model-option-name">{name}</span>
+                                      {form.model.trim() === name ? <IconCheck size={12} /> : null}
+                                    </button>
+                                  </Tooltip>
                                 </li>
                               ))}
                             </ul>

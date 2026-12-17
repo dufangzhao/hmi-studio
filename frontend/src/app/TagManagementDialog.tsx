@@ -40,7 +40,11 @@ export function TagManagementDialog({
       return result
     } catch (cause) {
       active.throwIfAborted()
-      if (cause instanceof HmiApiError && cause.status === 403) onAccessDenied()
+      // ADS 白名单拒绝（403 ADS_TARGET_NOT_ALLOWED）只在 ADS 表单/面板内联提示，
+      // 不能当作会话权限不足把工程师踢出点表管理窗口。
+      if (cause instanceof HmiApiError && cause.status === 403 && cause.code !== 'ADS_TARGET_NOT_ALLOWED') {
+        onAccessDenied()
+      }
       throw cause
     }
   }, [signal, onAccessDenied])
@@ -85,6 +89,9 @@ export function TagManagementDialog({
       getRefs={(id) => run((active) => apiClient.getTagRefs(id, active))}
       onSave={(catalog: TagsJson, etag, local) => run((active) => saveCatalog(catalog, etag, active), local)}
       onReload={(local) => run(readCatalog, local)}
+      testAds={(body, local) => run((active) => apiClient.testAdsConnection(body, active), local)}
+      fetchAdsSymbols={(body, local) => run((active) => apiClient.fetchAdsSymbols(body, active), local)}
+      previewAdsImport={(body, local) => run((active) => apiClient.previewAdsImport(body, active), local)}
       onClose={onClose}
     />
   )

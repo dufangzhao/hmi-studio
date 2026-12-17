@@ -12,18 +12,18 @@ import { cellText } from './values'
  */
 export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
   {
-    key: 'id', label: '信号编号', group: '基础信息', requiredForNew: true,
-    hint: '按编号精确匹配已有信号，区分大小写；前导零按文本保留。',
+    key: 'id', label: '变量编号', group: '基础信息', requiredForNew: true,
+    hint: '按编号精确匹配已有变量，区分大小写；前导零按文本保留。',
     aliases: [
       '信号编号', '点位编号', '信号id', '信号标识', '编号', 'id', 'tagid', 'tag',
       'signalid', '变量编号', '变量id', '点名', '测点编号',
     ],
   },
   {
-    key: 'name', label: '信号名称', group: '基础信息', requiredForNew: true,
-    hint: '新增信号必填；已有信号只在单元格非空时更新。',
+    key: 'name', label: '变量名称', group: '基础信息', requiredForNew: true,
+    hint: '新增变量必填；已有变量只在单元格非空时更新。',
     aliases: [
-      '信号名称', '点位名称', '名称', '描述', '信号描述', '说明', '注释', '备注',
+      '变量名称', '信号名称', '点位名称', '名称', '描述', '信号描述', '说明', '注释', '备注',
       'name', 'description', 'comment', 'label', 'displayname', 'pointname',
     ],
   },
@@ -32,9 +32,9 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
     aliases: ['分组', '设备分组', '组', '所属分组', '组名', 'group', 'path', 'folder', '分组名称'],
   },
   {
-    key: 'deviceId', label: '设备编号', group: '基础信息', requiredForNew: true,
-    hint: '必须引用当前工程设备清单中的编号；不会自动创建设备。',
-    aliases: ['设备编号', '设备id', '设备', '所属设备', '设备号', 'device', 'deviceid', 'devicecode'],
+    key: 'deviceId', label: '数据源编号', group: '基础信息', requiredForNew: true,
+    hint: '请填写工程中已有的数据源编号。',
+    aliases: ['数据源编号', '数据源', '所属数据源', '设备编号', '设备id', '设备', '所属设备', '设备号', 'device', 'deviceid', 'devicecode'],
   },
   {
     key: 'dataType', label: '数据类型', group: '基础信息', requiredForNew: true,
@@ -43,7 +43,7 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
   },
   {
     key: 'access', label: '读写权限', group: '基础信息', requiredForNew: true,
-    hint: '空白不会自动获得写权限；新增信号需明确提供或选择统一默认值。',
+    hint: '空白不会自动获得写权限；新增变量需明确提供或选择统一默认值。',
     aliases: [
       '读写权限', '读写方式', '访问权限', '访问方式', '权限', '读写',
       'access', 'accessmode', 'accessright', 'rw', 'readwrite',
@@ -92,7 +92,7 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
   },
   {
     key: 'modbusRawType', label: '寄存器原始类型', group: '通信地址',
-    hint: '仅寄存器区使用：int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL）。留空保留旧值，写“随信号类型”才清除；不会补默认值。',
+    hint: '仅寄存器区使用：int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL）。留空保留旧值，写“随变量类型”才清除；不会补默认值。',
     aliases: [
       '寄存器原始类型', '原始类型', '寄存器数据类型', '寄存器里的类型', '寄存器数值类型',
       'rawtype', 'modbusrawtype', 'registerrawtype', 'rawdatatype', 'registerdatatype',
@@ -175,6 +175,11 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
     key: 'historyRetentionDays', label: '保留天数', group: '历史记录',
     aliases: ['保留天数', '保存天数', '历史保存天数', 'retentiondays', 'retention', 'retaindays'],
   },
+  { key: 'adsSymbolPath', label: 'ADS 变量路径', group: '通信地址', aliases: ['ADS 变量路径', 'symbolPath', 'ADS 符号路径'] },
+  { key: 'adsRawType', label: 'ADS 原始类型', group: '通信地址', aliases: ['ADS 原始类型', 'adsRawType'] },
+  { key: 'adsStringLength', label: 'ADS 字符串长度', group: '通信地址', aliases: ['ADS 字符串长度', 'stringLength'] },
+  { key: 'adsSourceIndexGroup', label: 'ADS 源索引组', group: '通信地址', aliases: ['ADS 源索引组', 'sourceIndexGroup'] },
+  { key: 'adsSourceIndexOffset', label: 'ADS 源索引偏移', group: '通信地址', aliases: ['ADS 源索引偏移', 'sourceIndexOffset'] },
 ]
 
 export const IMPORT_FIELD_LABEL = Object.fromEntries(
@@ -301,7 +306,7 @@ export function buildMappingIssues(
     }
   }
   if (!byField.has('id')) {
-    issues.push('缺少「信号编号」映射：请把表中唯一的编号列指给「信号编号」。')
+    issues.push('缺少「变量编号」映射：请把表中唯一的编号列指给「变量编号」。')
   }
   return issues
 }

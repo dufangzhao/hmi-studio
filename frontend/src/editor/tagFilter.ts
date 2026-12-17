@@ -1,5 +1,6 @@
 import type { TagDefinition, WidgetManifest, WidgetSlot } from '../contracts'
 import { resolveWidgetSlot } from '../core/widgetRegistry'
+import { tagTypeLabel } from '../tags/tagType'
 
 /** 槽位与点位的合法性：数据类型 + 读写方向双向校验（对齐后端 HMI007/HMI008）。 */
 export function isTagCompatible(tag: TagDefinition, slot: WidgetSlot): boolean {
@@ -19,7 +20,7 @@ export function compatibleTags(
 }
 
 export function slotTypesLabel(slot: WidgetSlot): string {
-  return slot.dataTypes.join(' / ')
+  return slot.dataTypes.map(tagTypeLabel).join(' / ')
 }
 
 /** 节点上已绑定、但不在固定 `tagSlots` 内的动态槽位（如 `temp1..temp6` / `led1..led8`）。 */

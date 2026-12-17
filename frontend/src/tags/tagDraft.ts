@@ -1,9 +1,9 @@
 import type {
-  DeviceDefinition, TagAccess, TagAddress, TagAlarm, TagDataType, TagDefinition, TagHistory,
+  AdsAddress, AdsDevice, DeviceDefinition, TagAccess, TagAddress, TagAlarm, TagDataType, TagDefinition, TagHistory,
   TagQuality, TagRuntimeValue, TagValue, TagsJson, TagsVersion,
 } from '../contracts'
 
-/** 草稿里的设备：协议字段允许缺省，便于表单在切换协议时保留公共字段。 */
+/** 草稿里的数据源：协议字段允许缺省，便于表单在切换协议时保留公共字段。 */
 export interface EditableDevice {
   id: string
   enabled: boolean
@@ -21,6 +21,7 @@ export interface EditableDevice {
     stopBits?: 1 | 2
     heartbeat?: { tagId?: string; timeoutMs?: number }
   }
+  ads?: Partial<AdsDevice>
 }
 
 /** 可编辑信号：`initialValue` 使用完整的 `TagValue`，保存前由校验保证与 `dataType` 一致。 */
@@ -68,6 +69,7 @@ export interface TagAddressPatch {
     bias?: number | null
     writeFunc?: ModbusWriteFunc | null
   } | null
+  ads?: AdsAddress | null
 }
 
 export interface TagAlarmPatch {
@@ -159,11 +161,17 @@ export function isCatalogDirty(catalog: CatalogDraft, base: CatalogDraft): boole
   return canonicalJson(catalog) !== canonicalJson(base)
 }
 
-const BLANK_TAG_ID_PATTERN = /^[\s\u0085]*$/
+const BLANK_TAG_ID_PATTERN = /^[\s\u0085\uFEFF]*$/
+const TRIM_BLANK_PATTERN = /^[\s\u0085\uFEFF]+|[\s\u0085\uFEFF]+$/g
 
-/** 判断信号编号是否为空或仅含空白字符（覆盖 ECMA `\s` 与 `.NET Char.IsWhiteSpace` 的 `\u0085`）。 */
+/** 判断信号编号是否为空或仅含空白字符（覆盖 ECMA `\s`、`.NET Char.IsWhiteSpace` 的 `\u0085` 与 `\uFEFF`）。 */
 export function isBlankTagId(value: string): boolean {
   return BLANK_TAG_ID_PATTERN.test(value)
+}
+
+/** 剥离首尾所有与后端 `char.IsWhiteSpace(ch) || ch == '\uFEFF'` 对齐的空白字符。 */
+export function trimBlankText(value: string): string {
+  return value.replace(TRIM_BLANK_PATTERN, '')
 }
 
 export function hasTagId(tags: readonly EditableTag[], id: string, exceptId?: string): boolean {
@@ -185,7 +193,7 @@ export function createTag(
 ): EditableTag {
   return {
     id: input.id.trim(),
-    name: input.name?.trim() || '新信号',
+    name: input.name?.trim() || '新变量',
     dataType: input.dataType ?? 'bool',
     access: input.access ?? 'ro',
     deviceId: input.deviceId,
@@ -230,6 +238,7 @@ export function protocolLabel(protocol: DeviceDefinition['protocol']): string {
     case 's7': return '西门子 S7'
     case 'modbus-tcp': return 'Modbus TCP'
     case 'modbus-rtu': return 'Modbus RTU'
+    case 'beckhoff-ads': return '倍福 ADS'
   }
 }
 
@@ -260,12 +269,23 @@ export function deviceDefaults(protocol: DeviceDefinition['protocol'], id: strin
         id, protocol, enabled: false, pollIntervalMs: 1000,
         modbus: { serialPort: '', baudRate: 9600, unitId: 1, dataBits: 8, parity: 'none', stopBits: 1 },
       }
+    case 'beckhoff-ads':
+      return {
+        id, protocol, enabled: false, pollIntervalMs: 1000,
+        ads: {
+          amsNetId: '127.0.0.1.1.1',
+          adsPort: 851,
+          timeoutMs: 2000,
+          readBatchSize: 250,
+          excludeSystemVars: true,
+        },
+      }
   }
 }
 
 /**
- * 切换协议只换协议私有段，保留编号、启用状态和轮询周期。
- * 原协议的字段立即丢弃，避免把 S7 主机写进 Modbus 设备。
+ * 切换协议只换协议私有段，保留编号、启用状态和读取间隔。
+ * 原协议的字段立即丢弃，避免把 S7 主机写进 Modbus 数据源。
  */
 export function switchDeviceProtocol(
   device: EditableDevice,
@@ -282,6 +302,7 @@ export function switchDeviceProtocol(
       next.modbus.heartbeat = clone(device.modbus.heartbeat)
     }
   }
+  if (defaults.ads) next.ads = clone(defaults.ads)
   return next
 }
 
@@ -294,6 +315,13 @@ export function formatDeviceEndpoint(device: EditableDevice): string {
       if (!device.modbus) return '未填写串口参数'
       const { serialPort, baudRate, dataBits, parity, stopBits, unitId } = device.modbus
       return `${serialPort ?? '未填写串口'} · ${baudRate ?? 9600} ${dataBits ?? 8}${parity === 'even' ? 'E' : parity === 'odd' ? 'O' : 'N'}${stopBits ?? 1} · 站号 ${unitId ?? 1}`
+    }
+    case 'beckhoff-ads': {
+      if (!device.ads) return '未填写 ADS 参数'
+      const amsNetId = trimBlankText(device.ads.amsNetId ?? '') || '未填写 AMS NetID'
+      const adsPort = device.ads.adsPort ?? 851
+      const targetHost = trimBlankText(device.ads.targetHost ?? '')
+      return `${amsNetId}:${adsPort}${targetHost ? ` (${targetHost})` : ''}`
     }
   }
 }
@@ -321,14 +349,24 @@ function mergeModbus(
   return next
 }
 
+function mergeAds(patch: AdsAddress): AdsAddress {
+  const next: AdsAddress = { symbolPath: patch.symbolPath, rawType: patch.rawType }
+  if (patch.stringLength !== undefined) next.stringLength = patch.stringLength
+  if (patch.sourceIndexGroup !== undefined) next.sourceIndexGroup = patch.sourceIndexGroup
+  if (patch.sourceIndexOffset !== undefined) next.sourceIndexOffset = patch.sourceIndexOffset
+  return next
+}
+
 function mergeAddress(current: TagAddress | undefined, patch: TagAddressPatch): TagAddress | undefined {
-  if (!current && !patch.s7 && !patch.modbus) return undefined
+  if (!current && !patch.s7 && !patch.modbus && !patch.ads) return undefined
   const next: TagAddress = { ...(current ?? {}) }
   if (patch.s7 === null) delete next.s7
   else if (patch.s7 !== undefined) next.s7 = { ...patch.s7 }
   if (patch.modbus === null) delete next.modbus
   else if (patch.modbus !== undefined) next.modbus = mergeModbus(next.modbus, patch.modbus)
-  return next.s7 || next.modbus ? next : undefined
+  if (patch.ads === null) delete next.ads
+  else if (patch.ads !== undefined) next.ads = mergeAds(patch.ads)
+  return next.s7 || next.modbus || next.ads ? next : undefined
 }
 
 function mergeAlarm(current: TagAlarm | undefined, patch: TagAlarmPatch): TagAlarm {

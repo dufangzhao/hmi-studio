@@ -60,6 +60,13 @@ describe('TwinCAT variable export', () => {
 
     chooseGroup('gBCDEMO')
     const html = renderToStaticMarkup(draw() as ReactElement)
+    expect(html).toContain('导出上位机点表')
+    expect(html).toContain('全部变量 · 共 7 个变量，保留数据源编号')
+    expect(html).toContain('aria-label="生成 TwinCAT 变量声明说明"')
+    expect(html).toContain('不向 PLC 写入')
+    expect(html).not.toContain('改名仅影响本次下载')
+    expect(html).toContain('变量分组')
+    expect(html).toContain('变量编号')
     for (const label of ['已选 6 / 6 个变量', '名称重复', '保留字', '英文字母或下划线开头',
       '暂不支持导出 string', 'float</code> · REAL', '模拟温度 [℃]']) expect(html).toContain(label)
     expect(html).not.toContain('模拟温度 [℃] [℃]')

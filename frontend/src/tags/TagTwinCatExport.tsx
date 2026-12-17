@@ -1,6 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PlcopenExportFile, PlcopenExportRequest, TagDefinition, TagsJson } from '../contracts'
 import { HmiApiError } from '../services/apiClient'
+import { SectionHint } from '../components/SectionHint'
+import { Tooltip } from '../components/Tooltip'
+import { downloadTagCatalog } from './import/csv'
+import { buildTagCatalogXlsx } from './import/xlsx'
+import { sourceLabel } from './dataSourceStatus'
 import { downloadBlob } from './download'
 import { groupOptions } from './tagFilters'
 import { tagTypeInfo } from './tagType'
@@ -8,6 +13,7 @@ import './import/import.css'
 
 export interface TagTwinCatExportProps {
   catalog: TagsJson
+  lockedDeviceId?: string
   signal: AbortSignal
   exportFile: (input: PlcopenExportRequest, signal: AbortSignal) => Promise<PlcopenExportFile>
   onCancel: () => void
@@ -47,7 +53,7 @@ function exportDescription(tag: TagDefinition): string {
   return `${tag.name} [${unit}]`
 }
 
-export function TagTwinCatExport({ catalog, signal, exportFile, onCancel }: TagTwinCatExportProps) {
+export function TagTwinCatExport({ catalog, lockedDeviceId, signal, exportFile, onCancel }: TagTwinCatExportProps) {
   const [group, setGroup] = useState<string | null>(null)
   const [groupName, setGroupName] = useState('')
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map())
@@ -107,6 +113,27 @@ export function TagTwinCatExport({ catalog, signal, exportFile, onCancel }: TagT
     clearFeedback()
   }
 
+  const source = catalog.devices.find(device => device.id === lockedDeviceId)
+  const filename = source ? `点表-${source.id}` : '点表-全部变量'
+  async function downloadExcel() {
+    if (signal.aborted || loading || activeRequest.current) return
+    const controller = new AbortController()
+    activeRequest.current = controller
+    setLoading(true)
+    clearFeedback()
+    try {
+      const blob = await buildTagCatalogXlsx(catalog)
+      if (!controller.signal.aborted && !signal.aborted) downloadBlob(filename + '.xlsx', blob)
+    } catch {
+      if (!controller.signal.aborted && !signal.aborted) setError('生成 Excel 文件失败，请重试或下载 CSV。')
+    } finally {
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+        if (!controller.signal.aborted && !signal.aborted) setLoading(false)
+      }
+    }
+  }
+
   async function download(): Promise<void> {
     if (!canDownload || activeRequest.current || signal.aborted) return
     const variables: PlcopenExportRequest['variables'] = []
@@ -130,7 +157,8 @@ export function TagTwinCatExport({ catalog, signal, exportFile, onCancel }: TagT
     } catch (cause) {
       if (active.aborted || (cause instanceof Error && cause.name === 'AbortError')) return
       const detail = cause instanceof HmiApiError ? cause.detail as { message?: unknown } | undefined : undefined
-      setError(typeof detail?.message === 'string' ? detail.message
+      setError(typeof detail?.message === 'string' ? detail.message.replaceAll('设备', '数据源')
+        : cause instanceof HmiApiError ? '导出失败，请检查变量定义和服务状态后重试。'
         : cause instanceof TypeError ? '无法连接 HMI 服务。请重试。'
         : cause instanceof Error ? cause.message : '导出失败，请重试。')
     } finally {
@@ -145,17 +173,30 @@ export function TagTwinCatExport({ catalog, signal, exportFile, onCancel }: TagT
     <section className="hmi-tag-import" aria-labelledby="hmi-twincat-export-title">
       <header className="hmi-tag-import__head">
         <div>
-          <h3 className="hmi-tag-import__title" id="hmi-twincat-export-title">导出 TwinCAT 变量表</h3>
-          <p className="hmi-tag-import__intro">从当前点表草稿选择一组信号。改名或排除条目只影响本次下载。</p>
+          <h3 className="hmi-tag-import__title" id="hmi-twincat-export-title">导出上位机点表</h3>
+          <p className="hmi-tag-import__intro">{source ? sourceLabel(source) : '全部变量'} · 共 {catalog.tags.length} 个变量，保留数据源编号</p>
+        </div>
+        <div className="hmi-tag-import__actions">
+          <Tooltip content="下载含数据源编号、通信地址、报警和历史配置的表格">
+            <button type="button" className="hmi-btn" disabled={loading || signal.aborted}
+              onClick={() => downloadTagCatalog(catalog, filename + '.csv')}>导出 CSV</button>
+          </Tooltip>
+          <button type="button" className="hmi-btn hmi-btn--primary" disabled={loading || signal.aborted}
+            onClick={() => void downloadExcel()}>导出 Excel</button>
         </div>
       </header>
       <div className="hmi-tag-import__panel">
+        <div className="hmi-tag-import__heading">
+          <h3 className="hmi-tag-import__title">生成 TwinCAT 变量声明</h3>
+          <SectionHint label="生成 TwinCAT 变量声明" content="请先选择分组，再核对变量名、类型和初始值。编号为“表名.变量名”时默认取变量名。改名仅影响本次下载。" />
+          <span className="hmi-muted">仅下载 XML，不向 PLC 写入。</span>
+        </div>
         <div className="hmi-tag-import__grid">
           <label className="hmi-form__row">
-            <span className="hmi-form__label">信号分组</span>
+            <span className="hmi-form__label">变量分组</span>
             <select ref={groupPicker} className="hmi-input" value={group === null ? '' : 'g' + group}
               disabled={loading} onChange={event => chooseGroup(event.target.value)}>
-              <option value="">请选择信号分组</option>
+              <option value="">请选择变量分组</option>
               {groups.map(item => <option key={item.group} value={'g' + item.group}>{item.group}（{item.count}）</option>)}
               {ungroupedCount > 0 && <option value="g">未分组（{ungroupedCount}）</option>}
             </select>
@@ -170,13 +211,12 @@ export function TagTwinCatExport({ catalog, signal, exportFile, onCancel }: TagT
         </div>
         {group !== null && (
           <>
-            <p className="hmi-form__hint">形如 <code>表名.变量名</code> 的信号编号会建议使用原变量名。请核对名称、类型、说明及初始值。</p>
             <div className="hmi-tag-import__preview-scroll">
               <table className="hmi-tag-import__table hmi-tag-export__table">
                 <thead>
                   <tr>
                     <th scope="col">导出</th>
-                    <th scope="col">信号编号</th>
+                    <th scope="col">变量编号</th>
                     <th scope="col">导出变量名</th>
                     <th scope="col">类型</th>
                     <th scope="col">说明</th>

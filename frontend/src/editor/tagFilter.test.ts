@@ -98,7 +98,9 @@ describe('dynamicBindingKeys', () => {
 describe('slotTypesLabel / dynamicSlotPatterns', () => {
   it('拼接允许类型并暴露动态槽位正则', () => {
     expect(slotTypesLabel(readSlot)).toBe('bool')
-    expect(slotTypesLabel({ ...readSlot, dataTypes: ['int16', 'float32'] })).toBe('int16 / float32')
+    const numeric: WidgetSlot = { ...readSlot, dataTypes: ['int16', 'float32', 'float64'] }
+    expect(slotTypesLabel(numeric)).toBe('int16 / float / double')
+    expect(numeric.dataTypes).toEqual(['int16', 'float32', 'float64'])
     expect(dynamicSlotPatterns(manifest)).toEqual(['temp\\d+'])
     expect(dynamicSlotPatterns({ ...manifest, dynamicSlots: undefined })).toEqual([])
   })

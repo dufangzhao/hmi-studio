@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/Tooltip'
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { WidgetManifest } from '../contracts'
@@ -68,10 +69,11 @@ export function widgetShortName(manifest: { id: string; name: string }): string 
 }
 
 export interface WidgetLibraryProps {
+  disabled?: boolean
   onAdd: (widgetId: string) => void
 }
 
-export function WidgetLibrary({ onAdd }: WidgetLibraryProps) {
+export function WidgetLibrary({ onAdd, disabled = false }: WidgetLibraryProps) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 
@@ -124,40 +126,43 @@ export function WidgetLibrary({ onAdd }: WidgetLibraryProps) {
           const open = !collapsed.has(group.category)
           return (
             <section key={group.category} className="hmi-library__group">
-              <button
-                type="button"
-                className="hmi-library__group-head"
-                aria-expanded={open}
-                title={group.hint}
-                onClick={() => toggle(group.category)}
-              >
-                <span className="hmi-library__caret" data-open={open} aria-hidden="true">▸</span>
-                <span className="hmi-section-title">{group.label}</span>
-                <span className="hmi-muted tabular-nums">{group.items.length}</span>
-              </button>
+              <Tooltip content={group.hint}>
+                <button
+                  type="button"
+                  className="hmi-library__group-head"
+                  aria-expanded={open}
+                  onClick={() => toggle(group.category)}
+                >
+                  <span className="hmi-library__caret" data-open={open} aria-hidden="true">▸</span>
+                  <span className="hmi-section-title">{group.label}</span>
+                  <span className="hmi-muted tabular-nums">{group.items.length}</span>
+                </button>
+              </Tooltip>
               {open
                 ? (
                   <ul className="hmi-library__items">
                     {group.items.map((manifest) => (
                       <li key={manifest.id}>
-                        <button
-                          type="button"
-                          className="hmi-library__item"
-                          draggable
-                          title={`${manifest.name}（${manifest.id}） · ${manifest.defaultSize.width}×${manifest.defaultSize.height}`}
-                          aria-label={`${manifest.name}（${manifest.id}）`}
-                          onClick={() => onAdd(manifest.id)}
-                          onDragStart={(event) => {
-                            event.dataTransfer.setData(DRAG_MIME, manifest.id)
-                            event.dataTransfer.setData('text/plain', manifest.id)
-                            event.dataTransfer.effectAllowed = 'copy'
-                          }}
-                        >
-                          <span className="hmi-library__glyph" aria-hidden="true">
-                            <WidgetGlyph manifest={manifest} />
-                          </span>
-                          <span className="hmi-library__name">{widgetShortName(manifest)}</span>
-                        </button>
+                        <Tooltip content={`${manifest.name}（${manifest.id}） · ${manifest.defaultSize.width}×${manifest.defaultSize.height}`}>
+                          <button
+                            type="button"
+                            className="hmi-library__item"
+                            draggable={!disabled}
+                            disabled={disabled}
+                            aria-label={`${manifest.name}（${manifest.id}）`}
+                            onClick={() => onAdd(manifest.id)}
+                            onDragStart={(event) => {
+                              event.dataTransfer.setData(DRAG_MIME, manifest.id)
+                              event.dataTransfer.setData('text/plain', manifest.id)
+                              event.dataTransfer.effectAllowed = 'copy'
+                            }}
+                          >
+                            <span className="hmi-library__glyph" aria-hidden="true">
+                              <WidgetGlyph manifest={manifest} />
+                            </span>
+                            <span className="hmi-library__name">{widgetShortName(manifest)}</span>
+                          </button>
+                        </Tooltip>
                       </li>
                     ))}
                   </ul>

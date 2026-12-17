@@ -179,63 +179,88 @@ describe('AiSidebar', () => {
     expect(picker!.props.config?.model).toBe('gpt-4o-mini')
     expect(findButtonByLabel(render(), '模型设置')).toBeDefined()
     expect(findButtonByLabel(render(), '清空对话')).toBeDefined()
-    // 运行态抽屉显示关闭按钮；编辑态面板不显示。
+    // 右侧面板和运行抽屉均可直接关闭。
     expect(findButtonByLabel(render(), '关闭 AI 助手')).toBeDefined()
-    expect(findButtonByLabel(render({ variant: 'panel' }), '关闭 AI 助手')).toBeUndefined()
+    expect(findButtonByLabel(render({ variant: 'panel' }), '关闭 AI 助手')).toBeDefined()
+  })
+
+  it('offers the picker only in the editor composer and lists removable references without sending', () => {
+    const chat = vi.spyOn(apiClient, 'chatWithAi')
+    const onTogglePick = vi.fn(), onRemoveSelectedNode = vi.fn(), onClearSelectedNodes = vi.fn()
+    expect(findButtonByLabel(render({ variant: 'drawer', onTogglePick }), '选择元素')).toBeUndefined()
+    const tree = render({
+      variant: 'panel', picking: true, onTogglePick, onRemoveSelectedNode, onClearSelectedNodes,
+      selectedNodes: [{ id: '1KM', name: '接触器' }, { id: '1QS', name: '隔离开关' }],
+    })
+    const actions = findElement(tree, (element) => element.props.className === 'hmi-ai__actions')
+    expect(findButtonByLabel(actions, '添加附件')).toBeDefined()
+    expect(findElement(actions, (element) => element.type === AiModelPicker)).toBeDefined()
+    const toggle = findButtonByLabel(actions, '选择元素')!
+    expect(toggle.props).toMatchObject({ 'aria-pressed': true })
+    toggle.props.onClick!()
+    expect(onTogglePick).toHaveBeenCalledOnce()
+    expect(text(tree)).toContain('接触器')
+    expect(text(tree)).toContain('隔离开关')
+    findButtonByLabel(tree, '移除元素 1QS')!.props.onClick!()
+    findButton(tree, '清空')!.props.onClick!()
+    expect(onRemoveSelectedNode).toHaveBeenCalledExactlyOnceWith('1QS')
+    expect(onClearSelectedNodes).toHaveBeenCalledOnce()
+    expect(chat).not.toHaveBeenCalled()
   })
 
   it('shows the live selected-node context in edit mode and an explicit empty state', () => {
     const selected = render({
-      variant: 'panel', selectedNodeId: 'n-1',
-      selectedNode: { id: 'n-1', name: 'G5.1QF', widgetName: '断路器 (QF)' },
+      variant: 'panel',
+      selectedNodes: [{ id: 'n-1', name: 'G5.1QF', widgetName: '断路器 (QF)' }],
     })
-    expect(text(selected)).toContain('当前选中')
+    expect(text(selected)).toContain('指定给 AI 的元素')
     expect(text(selected)).toContain('G5.1QF')
     expect(text(selected)).toContain('n-1')
     expect(text(selected)).toContain('断路器 (QF)')
-    expect(text(selected)).toContain('未绑定信号')
+    expect(text(selected)).toContain('未绑定变量')
 
     // 选中变化时，上下文条跟随渲染最新节点的名称与 ID。
     const next = render({
-      variant: 'panel', selectedNodeId: 'n-2',
-      selectedNode: { id: 'n-2', name: 'T02 试验变', widgetName: '双绕组变压器' },
+      variant: 'panel',
+      selectedNodes: [{ id: 'n-2', name: 'T02 试验变', widgetName: '双绕组变压器' }],
     })
     expect(text(next)).toContain('T02 试验变')
     expect(text(next)).not.toContain('G5.1QF')
 
-    const empty = render({ variant: 'panel', selectedNodeId: null, selectedNode: null })
-    expect(text(empty)).toContain('在画布上选择控件')
-    expect(text(empty)).not.toContain('所选控件详情')
+    const empty = render({ variant: 'panel', selectedNodes: [] })
+    expect(text(empty)).toContain('点击下方“选择元素”')
+    expect(text(empty)).not.toContain('查看元素详情')
   })
 
   it('shows compact pick details and removes the target without sending', () => {
     const remove = vi.fn()
     const notify = vi.fn()
     const tree = render({
-      variant: 'panel', selectedNodeId: 'n-1', onRemoveSelected: remove, onNotify: notify,
-      selectedNode: {
+      variant: 'panel', onRemoveSelectedNode: remove, onNotify: notify,
+      selectedNodes: [{
         id: 'n-1', name: 'G5.1QF 母线分段断路器', widgetName: '断路器 (QF)',
         screenId: 'main', widgetId: 'breaker-qf', label: 'G5.1QF 母线分段断路器', locked: true,
         slots: [
           { slot: 'status', label: '分合状态', tagId: 'G5.1QF.status' },
           { slot: 'interlock', label: '联锁条件', tagId: null },
         ],
-      },
+      }],
     })
     const markup = full(tree)
     expect(markup).toContain('G5.1QF 母线分段断路器')
     expect(markup).toContain('断路器 (QF)')
-    expect(markup).toContain('所选控件详情')
-    expect(markup).toContain('1 项信号绑定')
+    expect(markup).toContain('查看元素详情')
+    expect(markup).toContain('关联变量')
+    expect(markup).toContain('1 项变量绑定')
     expect(markup).not.toContain('槽位')
     expect(markup).not.toContain('拾取')
     expect(markup).toContain('main')
     expect(markup).toContain('breaker-qf')
     expect(markup).toContain('G5.1QF.status')
-    expect(markup).toContain('未绑定')
+    expect(markup).toContain('未绑定变量')
     expect(markup).toContain('锁定')
-    findButtonByLabel(tree, '取消选择')!.props.onClick!()
-    expect(remove).toHaveBeenCalledTimes(1)
+    findButtonByLabel(tree, '移除元素 n-1')!.props.onClick!()
+    expect(remove).toHaveBeenCalledExactlyOnceWith('n-1')
     // 点开/移除目标都不触发聊天或写入。
     expect(notify).not.toHaveBeenCalled()
   })
@@ -243,19 +268,12 @@ describe('AiSidebar', () => {
   it('refuses to send a selected id that is no longer in the current draft', async () => {
     const chat = vi.spyOn(apiClient, 'chatWithAi').mockResolvedValue(answer())
     const notify = vi.fn()
-    let tree = render({
-      variant: 'panel', selectedNodeId: 'n-gone', onNotify: notify,
-      selectedNode: { id: 'n-gone', name: '旧设备' },
-    })
-    tree = render({
-      variant: 'panel', selectedNodeId: 'n-gone', onNotify: notify,
-      selectedNode: { id: 'n-gone', name: '旧设备' },
-    })
-    textarea(tree)!.props.onChange!({ target: { value: '把旧设备名称移到上面' } })
-    tree = render({
-      variant: 'panel', selectedNodeId: 'n-gone', onNotify: notify,
-      selectedNode: { id: 'n-gone', name: '旧设备' },
-    })
+    const options = {
+      variant: 'panel' as const, onNotify: notify,
+      selectedNodes: [{ id: 'n-1', name: '电源' }, { id: 'n-gone', name: '旧设备' }],
+    }
+    textarea(render(options))!.props.onChange!({ target: { value: '把旧设备名称移到上面' } })
+    const tree = render(options)
     sendButton(tree)!.props.onClick!()
     await flush()
     expect(chat).not.toHaveBeenCalled()
@@ -269,19 +287,19 @@ describe('AiSidebar', () => {
       props: { label: 'G5.1QF' }, tagBindings: {},
     }] }
     const tree = render({
-      variant: 'panel', selectedNodeId: 'n-1', selectedNode: { id: 'n-1', name: 'G5.1QF' },
+      variant: 'panel', selectedNodes: [{ id: 'n-1', name: 'G5.1QF' }],
       readRequestScreen: () => ({ screen: live, etag: baseline.etag }),
     })
     textarea(tree)!.props.onChange!({ target: { value: '给这个设备加说明书' } })
     const ready = render({
-      variant: 'panel', selectedNodeId: 'n-1', selectedNode: { id: 'n-1', name: 'G5.1QF' },
+      variant: 'panel', selectedNodes: [{ id: 'n-1', name: 'G5.1QF' }],
       readRequestScreen: () => ({ screen: live, etag: baseline.etag }),
     })
     sendButton(ready)!.props.onClick!()
     await flush()
     expect(chat).toHaveBeenCalledTimes(1)
     expect(chat.mock.calls[0][0]).toMatchObject({
-      selectedNodeId: 'n-1', currentDraftScreen: expect.objectContaining({ nodes: live.nodes }),
+      selectedNodeId: 'n-1', selectedNodeIds: ['n-1'], currentDraftScreen: expect.objectContaining({ nodes: live.nodes }),
     })
     expect(chat.mock.calls[0][0]).not.toHaveProperty('tagBindings')
     expect(chat.mock.calls[0][0]).not.toHaveProperty('selectedNode')
@@ -290,10 +308,10 @@ describe('AiSidebar', () => {
 
   it('never shows a stale edit selection in the run-mode drawer', () => {
     const markup = text(render({
-      variant: 'drawer', selectedNodeId: 'n-1',
-      selectedNode: { id: 'n-1', name: 'G5.1QF', widgetName: '断路器 (QF)' },
+      variant: 'drawer',
+      selectedNodes: [{ id: 'n-1', name: 'G5.1QF', widgetName: '断路器 (QF)' }],
     }))
-    expect(markup).not.toContain('当前选中')
+    expect(markup).not.toContain('指定给 AI 的元素')
     expect(markup).not.toContain('G5.1QF')
     expect(markup).not.toContain('n-1')
   })
@@ -339,11 +357,11 @@ describe('AiSidebar', () => {
   it('sends with Enter, attaching the draft and selected node in edit mode', async () => {
     const chatWithAi = vi.spyOn(apiClient, 'chatWithAi').mockResolvedValue(answer())
     let tree = render({
-      variant: 'panel', selectedNodeId: 'n-1',
+      variant: 'panel', selectedNodes: [{ id: 'n-1', name: '电源' }],
     })
     const input = textarea(tree)!
     input.props.onChange!({ target: { value: '给 3AH 母线新增电流数值框' } })
-    tree = render({ variant: 'panel', selectedNodeId: 'n-1' })
+    tree = render({ variant: 'panel', selectedNodes: [{ id: 'n-1', name: '电源' }] })
     const preventDefault = vi.fn()
     textarea(tree)!.props.onKeyDown!({ key: 'Enter', preventDefault })
     expect(preventDefault).toHaveBeenCalled()
@@ -574,9 +592,9 @@ describe('AiSidebar', () => {
 
   it('never sends the local draft from run mode', async () => {
     const chatWithAi = vi.spyOn(apiClient, 'chatWithAi').mockResolvedValue(answer())
-    let tree = render({ variant: 'drawer', selectedNodeId: 'n-1' })
+    let tree = render({ variant: 'drawer', selectedNodes: [{ id: 'n-1', name: '电源' }] })
     textarea(tree)!.props.onChange!({ target: { value: '检查当前画面诊断错误' } })
-    tree = render({ variant: 'drawer', selectedNodeId: 'n-1' })
+    tree = render({ variant: 'drawer', selectedNodes: [{ id: 'n-1', name: '电源' }] })
     sendButton(tree)!.props.onClick!()
     await flush()
 
@@ -584,6 +602,7 @@ describe('AiSidebar', () => {
     expect(request).toMatchObject({ screenId: 'main' })
     expect(request).not.toHaveProperty('currentDraftScreen')
     expect(request).not.toHaveProperty('selectedNodeId')
+    expect(request).not.toHaveProperty('selectedNodeIds')
     expect(request).not.toHaveProperty('attachments')
   })
 
@@ -902,7 +921,7 @@ describe('AiSidebar', () => {
     const chat = vi.spyOn(apiClient, 'chatWithAi').mockResolvedValue(answer())
     const write = vi.fn()
     const tree = render({
-      variant: 'panel', selectedNodeId: 'n-1', draft: '已录入但未发送', onDraftChange: write,
+      variant: 'panel', selectedNodes: [{ id: 'n-1', name: '电源' }], draft: '已录入但未发送', onDraftChange: write,
     })
     sendButton(tree)!.props.onClick!()
     await flush()

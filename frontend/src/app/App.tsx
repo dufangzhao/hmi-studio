@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { HmiCanvas } from '../canvas/HmiCanvas'
+import { ButtonTitleTooltips } from '../components/Tooltip'
+import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { CanvasEditorState, HmiCanvasHandle } from '../canvas/HmiCanvas'
 import { ScreenConflictError } from '../contracts'
 import type {
@@ -151,16 +153,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const [aiConfigLoading, setAiConfigLoading] = useState(false)
   const aiConfigRequest = useRef<AbortController | null>(null)
   const [rightPanel, setRightPanel] = useState<EditorRightPanel>('props')
-  /**
-   * 拾取元素：仅编辑态、AI 可用时提供。开启后右栏自动切到 AI 页，
-   * 画布单击选择节点作为提问目标；选择本身不写盘、不发消息。
-   * 关闭时不亦步亦趋地清掉目标节点，方便继续提问。
-   */
+  // 只记录用户明确指定给 AI 的元素。画布编辑选区独立保存在 editorState。
+  const [aiPickedNodeIds, setAiPickedNodeIds] = useState<readonly string[]>([])
   const [picking, setPicking] = useState(false)
   const [aiTurns, setAiTurns] = useState<readonly AiChatTurn[]>([])
   /**
    * 编辑态 AI 未发送草稿：连同所属画面记录，只属于「当前编辑会话 + 当前画面」。
-   * 「属性 | AI 助手」页签切换会卸载 AI 面板，草稿因此留在壳层；退出编辑、切画面或换账号后按作用域失效。
+   * 关闭助手会卸载 AI 面板，草稿因此留在壳层；退出编辑、切画面或换账号后按作用域失效。
    */
   const [aiDraftState, setAiDraftState] = useState<{ scope: string | null; text: string }>({
     scope: null, text: '',
@@ -235,7 +234,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const aiVisible = editing ? rightPanel === 'ai' : aiOpen
   /**
    * 未发送草稿的作用域：离开编辑、切画面后立刻不成立，旧文字不会在新上下文闪现。
-   * 只有同一画面、同一编辑会话内的页签往返才原样恢复。
+   * 同一画面、同一编辑会话内关闭助手再打开时恢复。
    */
   const aiDraftScope = editing ? screen?.id ?? '' : null
   const aiDraft = aiDraftScope !== null && aiDraftState.scope === aiDraftScope ? aiDraftState.text : ''
@@ -550,7 +549,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
     canvasDirtyRef.current = next.dirty
     setEditorState(next)
     setDraft(snapshot)
-    if (next.selectedLabelKey) setRightPanel('props')
+    if (next.selectedLabelKey) {
+      setPicking(false)
+      setRightPanel('props')
+    }
   }, [])
 
   const refreshDraft = useCallback(() => {
@@ -593,6 +595,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setAiDraftState({ scope: null, text: '' })
     setAiComposerState({ scope: null, attachments: [], model: null })
     setPicking(false)
+    setAiPickedNodeIds([])
     // 登出/换用户后旧节点不再是“当前目标”，同时撤掉画布上的选中框。
     canvas.current?.clearSelection()
     pendingScreenApply.current = null
@@ -620,7 +623,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       : { scope: aiDraftScope, text: '' })
   }, [aiDraftScope])
 
-  // 附件与临时模型选择同样随作用域清空；页签切换不改变作用域，所以内容保持。
+  // 附件与临时模型选择同样随作用域清空；关闭助手不改变作用域。
   useEffect(() => {
     setAiComposerState((current) => current.scope === aiComposerScope
       ? current
@@ -662,16 +665,19 @@ function AppShell({ params }: { params: AppUrlParams }) {
     }
   }, [aiSessionSignal])
 
+  const changeRightPanel = useCallback((panel: EditorRightPanel) => {
+    setPicking(false)
+    if (panel === 'ai') canvas.current?.clearLabelSelection?.()
+    setRightPanel(panel)
+  }, [])
+
   const toggleAi = useCallback(() => {
     if (!aiAvailable) {
       notify('AI 助手仅在 dev 模式下对工程师及以上账号开放。', 'warn')
       return
     }
     if (editing) {
-      // 编辑态：TopBar 按钮在「属性 | AI 助手」Tab 间切换，右侧栏位宽度随之变化。
-      // 此处不动 `aiOpen`（那是运行态抽屉的开关），避免退出编辑后抽屉突然弹出。
-      canvas.current?.clearLabelSelection?.()
-      setRightPanel((panel) => panel === 'ai' ? 'props' : 'ai')
+      changeRightPanel(rightPanel === 'ai' ? 'props' : 'ai')
       return
     }
     setAiOpen((open) => {
@@ -683,7 +689,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       }
       return !open
     })
-  }, [aiAvailable, editing, notify])
+  }, [aiAvailable, changeRightPanel, editing, notify, rightPanel])
 
   const { readScreenVersions } = session
   const readTagDraftScreen = useCallback(() => {
@@ -751,7 +757,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
     if (editing) return commitScreenProposal(proposal, key)
     pendingScreenApply.current = { proposal, baseline, key }
     setApplyState(key, 'pending')
-    setRightPanel('ai')
+    setAiOpen(false)
+    setRightPanel('props')
     setMode('edit')
     setFaceplate(null)
   }
@@ -842,96 +849,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
     return () => window.removeEventListener('hmi:navigate', onNavigate)
   }, [editing, project, switchScreen])
 
-  const toggleEdit = useCallback(() => {
-    if (saving || session.switching) return
-    if (editing) {
-      guardDirty(() => {
-        if (session.retainedDraft) {
-          // The canvas still uses its original baseline after a save with newer edits.
-          void session.reloadScreen().then((ok) => {
-            if (ok) setMode('run')
-            else notify('重新加载磁盘版本失败。', 'error')
-          })
-          return
-        }
-        setMode('run')
-        resetEditor()
-      }, '退出编辑将丢弃当前画面未保存的编辑。')
-      return
-    }
-    if (!canEdit) {
-      notify('当前运行模式不允许编辑画面。', 'warn')
-      return
-    }
-    setMode('edit')
-    setFaceplate(null)
-    // 进入编辑态时以画布当前内容建立检查器基线。
-    setDraft(canvas.current?.exportScreen() ?? screen ?? null)
-  }, [canEdit, editing, guardDirty, notify, resetEditor, saving, screen, session])
-
-  const pickable = editing && aiAvailable
-
-  // 退出编辑、权限收紧或画面变化时结束拾取；目标节点仍保留，供下一次提问。
-  useEffect(() => {
-    if (!pickable) setPicking(false)
-  }, [pickable])
-
-  useEffect(() => {
-    setPicking(false)
-  }, [screen?.id])
-
-  // 切到属性检查器即结束拾取，不把画布留在不可见的拾取态。
-  useEffect(() => {
-    if (picking && rightPanel !== 'ai') setPicking(false)
-  }, [picking, rightPanel])
-
-  useEffect(() => {
-    if (!picking) return undefined
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-      // 弹窗（设置、确认等）优先消费 Esc；拾取只处理没有弹窗的场景。
-      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
-      event.preventDefault()
-      setPicking(false)
-    }
-    const options = { capture: true }
-    window.addEventListener('keydown', onKey, options)
-    return () => window.removeEventListener('keydown', onKey, options)
-  }, [picking])
-
-  const togglePicking = useCallback(() => {
-    if (!pickable) {
-      notify('请进入编辑画面并打开 AI 助手，再选择控件。', 'warn')
-      return
-    }
-    if (picking) {
-      setPicking(false)
-      return
-    }
-    canvas.current?.clearLabelSelection?.()
-    setRightPanel('ai')
-    setPicking(true)
-  }, [notify, pickable, picking])
-
-  /** 切到属性检查器立即结束拾取，不依赖下一帧的 prop 传递。 */
-  const changeRightPanel = useCallback((panel: EditorRightPanel) => {
-    if (panel !== 'ai') setPicking(false)
-    else canvas.current?.clearLabelSelection?.()
-    setRightPanel(panel)
-  }, [])
-
-  const removePickedTarget = useCallback(() => {
-    // 移除目标同时清掉画布选择，避免侧栏已无上下文但仍以旧标识发送。
-    canvas.current?.clearSelection()
-  }, [])
-
-  const performSave = useCallback(async (force: boolean) => {
-    if (!screen || canvasBaseline.current !== screen || !editing || !hasEditRole(authStore.getState())) return
+  const performSave = useCallback(async (force: boolean): Promise<'saved' | 'kept_draft' | 'failed'> => {
+    if (!screen || canvasBaseline.current !== screen || !editing || !hasEditRole(authStore.getState())) return 'failed'
     const handle = canvas.current
-    if (handle?.flushLabelEditor?.() === false) return
+    if (handle?.flushLabelEditor?.() === false) return 'failed'
     const exported = handle?.exportScreen() ?? screen
     const anchor = session.beginSave(editSeqRef.current)
-    if (!anchor) return
+    if (!anchor) return 'failed'
     const merged = applyScreenMeta({ ...exported, revision: anchor.revision }, metaRef.current)
     // AI 应用后的首次保存标注来源：服务端据此把审计动作记为 `ai.apply`。
     const aiTxId = handle?.getUnsavedAiTxId() ?? 0
@@ -946,7 +870,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         if (hasEditRole(authStore.getState())) {
           setConflict(toConflictSummary(cause, merged))
         }
-        return
+        return 'failed'
       }
       notify(`保存失败：${cause instanceof Error ? cause.message : String(cause)}`, 'error')
     } finally {
@@ -960,8 +884,93 @@ function AppShell({ params }: { params: AppUrlParams }) {
         ? '已保存上一版本，保存期间的新修改已保留在草稿中'
         : `画面已保存 · rev ${version.screen.revision}`, 'success')
       void diagnostics.refresh()
+      return keptDraft ? 'kept_draft' : 'saved'
     }
+    return 'failed'
   }, [diagnostics, editing, notify, screen, session])
+
+  const toggleEdit = useCallback(() => {
+    if (saving || session.switching) return
+    if (editing) {
+      const exit = () => {
+        setMode('run')
+        resetEditor()
+      }
+      if (!readEdits().dirty && !session.retainedDraft) {
+        exit()
+        return
+      }
+      setConfirmRequest({
+        title: '存在未保存修改',
+        message: '退出编辑前要保存当前画面的修改吗？',
+        cancelLabel: '继续编辑',
+        confirmLabel: '放弃修改',
+        tone: 'danger',
+        onConfirm: () => {
+          if (!session.retainedDraft) return exit()
+          // 保存期间发生过新修改，丢弃草稿时须读取已保存的磁盘版本。
+          void session.reloadScreen().then((ok) => {
+            if (ok) setMode('run')
+            else notify('重新加载磁盘版本失败。', 'error')
+          })
+        },
+        primaryAction: {
+          label: '保存并退出编辑',
+          onAction: async () => {
+            if (await performSave(false) === 'saved') exit()
+          },
+        },
+      })
+      return
+    }
+    if (!canEdit) {
+      notify('当前运行模式不允许编辑画面。', 'warn')
+      return
+    }
+    setAiOpen(false)
+    setRightPanel('props')
+    setMode('edit')
+    setFaceplate(null)
+    setDraft(canvas.current?.exportScreen() ?? screen ?? null)
+  }, [canEdit, editing, notify, performSave, readEdits, resetEditor, saving, screen, session])
+
+  const pickable = editing && aiAvailable && rightPanel === 'ai'
+  const pickingElements = pickable && picking
+
+  useLayoutEffect(() => {
+    setPicking(false)
+    setAiPickedNodeIds([])
+  }, [aiDraftScope])
+
+  useLayoutEffect(() => {
+    if (!draft) return
+    setAiPickedNodeIds((ids) => {
+      if (!ids.length) return ids
+      const live = new Set(draft.nodes.map(({ id }) => id))
+      const valid = ids.filter((id) => live.has(id))
+      return valid.length === ids.length ? ids : valid
+    })
+  }, [draft])
+
+  useEffect(() => {
+    if (!picking) return undefined
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (isOpenSelectTarget(event.target)) return
+      // 弹窗（设置、确认等）优先消费 Esc；拾取只处理没有弹窗的场景。
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
+      event.preventDefault()
+      setPicking(false)
+    }
+    const options = { capture: true }
+    window.addEventListener('keydown', onKey, options)
+    return () => window.removeEventListener('keydown', onKey, options)
+  }, [picking])
+
+  const toggleAiPickNode = useCallback((nodeId: string) => {
+    if (!pickingElements) return
+    setAiPickedNodeIds((ids) => ids.includes(nodeId) ? ids.filter((id) => id !== nodeId) : [...ids, nodeId])
+  }, [pickingElements])
 
   const save = useCallback(() => { void performSave(false) }, [performSave])
 
@@ -994,13 +1003,14 @@ function AppShell({ params }: { params: AppUrlParams }) {
       const target = event.target as HTMLElement | null
       if (target?.isContentEditable || target?.closest?.('input, textarea, select, [role="textbox"]')) return
       event.preventDefault()
+      if (pickingElements) return
       if (key === 'y' || event.shiftKey) canvas.current?.redo()
       else canvas.current?.undo()
     }
     const options = { capture: true }
     window.addEventListener('keydown', onKey, options)
     return () => window.removeEventListener('keydown', onKey, options)
-  }, [confirmRequest, editing, save])
+  }, [confirmRequest, editing, pickingElements, save])
 
   const addWidget = useCallback((widgetId: string, clientPoint?: Point) => {
     const manifest = getWidgetManifest(widgetId)
@@ -1192,41 +1202,41 @@ function AppShell({ params }: { params: AppUrlParams }) {
     [draft, editorState.selectedEdgeId],
   )
   const selectedManifest = selectedNode ? getWidgetManifest(selectedNode.widgetId) ?? null : null
-  // AI 上下文条只读展示：名称/ID 都取自当前节点与控件清单，运行态不保留编辑选择。
-  const aiSelectedNode = useMemo<AiSelectedNode | null>(() => {
-    if (!editing || !selectedNode) return null
-    const label = typeof selectedNode.props.label === 'string' ? selectedNode.props.label.trim() : ''
-    const text = typeof selectedNode.props.text === 'string' ? selectedNode.props.text.trim() : ''
-    const slots: AiSelectedSlot[] = selectedNode.tagBindings
-      ? Object.entries(selectedNode.tagBindings).map(([slot, tagId]) => ({
-        slot, label: selectedManifest?.tagSlots?.[slot]?.label || slot, tagId: tagId || null,
+  const aiSelectedNodes = useMemo<AiSelectedNode[]>(() => {
+    if (!editing || !draft || draft.id !== screen?.id || !aiPickedNodeIds.length) return []
+    const nodes = new Map(draft.nodes.map((node) => [node.id, node]))
+    return aiPickedNodeIds.flatMap((id) => {
+      const node = nodes.get(id)
+      if (!node) return []
+      const manifest = getWidgetManifest(node.widgetId)
+      const label = typeof node.props.label === 'string' ? node.props.label.trim() : ''
+      const text = typeof node.props.text === 'string' ? node.props.text.trim() : ''
+      const slots: AiSelectedSlot[] = Object.entries(node.tagBindings ?? {}).map(([slot, tagId]) => ({
+        slot, label: manifest?.tagSlots?.[slot]?.label || slot, tagId: tagId || null,
       }))
-      : []
-    return {
-      id: selectedNode.id,
-      name: label || text || selectedManifest?.name || selectedNode.widgetId,
-      widgetName: selectedManifest?.name ?? null,
-      screenId: screen?.id ?? null,
-      widgetId: selectedNode.widgetId,
-      label: label || text || null,
-      locked: selectedNode.locked === true,
-      slots,
-    }
-  }, [editing, screen?.id, selectedManifest, selectedNode])
-  const errorCount = diagnostics.report?.errorCount ?? null
+      return [{
+        id, name: label || text || manifest?.name || node.widgetId,
+        widgetName: manifest?.name ?? null, screenId: draft.id, widgetId: node.widgetId,
+        label: label || text || null, locked: node.locked === true, slots,
+      }]
+    })
+  }, [aiPickedNodeIds, draft, editing, screen?.id])
+  const diagnosticReport = diagnostics.loading ? null : diagnostics.report
   const currentAiBaseline = useMemo(() => {
     if (!aiAvailable || !aiVisible || !screen) return null
     const source = editing ? applyScreenMeta(draft ?? screen, meta) : screen
     return { signature: screenBaselineSignature(source), etag: session.observedScreenEtag }
   }, [aiAvailable, aiVisible, draft, editing, meta, screen, session.observedScreenEtag])
   const loginModal = !params.embed && (
-    <LoginModal
-      open={loginOpen}
-      devQuickAccounts={auth.devQuickAccounts}
-      hint={loginHint}
-      onClose={() => { setLoginOpen(false); setLoginHint(null) }}
-      onSuccess={onLoginSuccess}
-    />
+    <ButtonTitleTooltips>
+      <LoginModal
+        open={loginOpen}
+        devQuickAccounts={auth.devQuickAccounts}
+        hint={loginHint}
+        onClose={() => { setLoginOpen(false); setLoginHint(null) }}
+        onSuccess={onLoginSuccess}
+      />
+    </ButtonTitleTooltips>
   )
 
   if (session.loading || session.authRequired || session.error || !project || !screen) {
@@ -1260,7 +1270,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
       onDraftMutation={markCanvasMutation}
       onHistoryMetaChange={restoreHistoryMeta}
       onEditorStateChange={handleEditorState}
-      picking={picking && pickable}
+      picking={pickingElements}
+      aiPickedNodeIds={pickable ? aiPickedNodeIds : undefined}
+      onToggleAiPickNode={pickingElements ? toggleAiPickNode : undefined}
     />
   )
 
@@ -1297,7 +1309,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     : null
 
   // 编辑态才把最新草稿发给模型；运行态只带画面 ID，绝不外发本地脏草稿。
-  const aiPanel = aiAvailable
+  const aiPanel = aiAvailable && aiVisible
     ? (
       <AiSidebar
         variant={editing ? 'panel' : 'drawer'}
@@ -1305,8 +1317,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
         config={aiConfig}
         configLoading={aiConfigLoading}
         activeScreenId={session.activeScreenId ?? screen.id}
-        selectedNodeId={editing ? editorState.selectedNodeId : null}
-        selectedNode={editing ? aiSelectedNode : null}
+        selectedNodes={aiSelectedNodes}
+        picking={pickingElements}
+        onTogglePick={pickable ? () => setPicking((active) => !active) : undefined}
+        onRemoveSelectedNode={(nodeId) => setAiPickedNodeIds((ids) => ids.filter((id) => id !== nodeId))}
+        onClearSelectedNodes={() => setAiPickedNodeIds([])}
         readRequestScreen={readAiScreen}
         currentBaseline={currentAiBaseline}
         tagsEtag={session.tagsEtag}
@@ -1319,12 +1334,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
         selectedModel={aiSelectedModel}
         onSelectedModelChange={setAiSelectedModel}
         applyStates={aiApplyStates}
-        onClose={editing ? undefined : () => setAiOpen(false)}
+        onClose={editing ? () => changeRightPanel('props') : () => setAiOpen(false)}
         onOpenSettings={openAiSettings}
         onApplyScreen={applyScreenProposal}
         onApplyTags={(proposal, key) => { void applyTagsProposal(proposal, key) }}
         onNotify={notify}
-        onRemoveSelected={editing ? removePickedTarget : undefined}
         disabled={!aiAvailable}
         settingsOpen={aiSettingsOpen}
       />
@@ -1347,7 +1361,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
             canEdit={canEdit}
             simulatorAvailable={simulatorAvailable}
             simulatorOpen={simulatorOpen}
-            diagnosticErrors={errorCount}
+            diagnosticErrors={diagnosticReport?.errorCount ?? null}
             switching={session.switching}
             saving={saving}
             auth={auth}
@@ -1399,7 +1413,6 @@ function AppShell({ params }: { params: AppUrlParams }) {
               selectedManifest={selectedManifest}
               meta={meta}
               saving={saving}
-              errorCount={errorCount}
               zoomLabel={zoomLabel}
               gridVisible={gridVisible}
               snapEnabled={snapEnabled}
@@ -1407,10 +1420,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
               canvasHost={canvasHost}
               aiAvailable={aiAvailable}
               rightPanel={rightPanel}
-              onRightPanelChange={changeRightPanel}
-              pickAvailable={aiAvailable}
-              picking={picking && pickable}
-              onTogglePick={togglePicking}
+              picking={pickingElements}
               onClearLabelSelection={() => canvas.current?.clearLabelSelection?.()}
               aiPanel={aiPanel}
               onAddWidget={addWidget}
@@ -1425,7 +1435,6 @@ function AppShell({ params }: { params: AppUrlParams }) {
               onZoomToFit={() => canvas.current?.zoomToFit()}
               onInsertText={() => addWidget('text-label')}
               onDeleteSelected={() => canvas.current?.deleteSelected()}
-              onOpenDiagnostics={diagnostics.show}
               onUpdateNode={updateNode}
               onUpdateEdge={updateEdge}
               onBindTag={bindTag}
@@ -1457,15 +1466,17 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
         {simulatorOpen && simulatorAvailable
           ? (
-            <SimulatorDrawer
-              tags={simulatorTags}
-              values={simulatorValues}
-              drift={drift}
-              driftPending={driftPending || !driftLoaded}
-              onDriftChange={(enabled) => { void changeDrift(enabled) }}
-              onClose={() => setSimulatorOpen(false)}
-              onNotify={notify}
-            />
+            <ButtonTitleTooltips>
+              <SimulatorDrawer
+                tags={simulatorTags}
+                values={simulatorValues}
+                drift={drift}
+                driftPending={driftPending || !driftLoaded}
+                onDriftChange={(enabled) => { void changeDrift(enabled) }}
+                onClose={() => setSimulatorOpen(false)}
+                onNotify={notify}
+              />
+            </ButtonTitleTooltips>
           )
           : null}
 
@@ -1495,23 +1506,24 @@ function AppShell({ params }: { params: AppUrlParams }) {
         {!params.embed && !editing && aiOpen && aiAvailable ? aiPanel : null}
       </main>
 
-      <FaceplateHost
-        open={faceplate}
-        screen={screen}
-        tagTypes={tagTypes}
-        readonly={params.readonly || session.reconnectUnverified || project.project.dataSourceMode === 'live'}
-        reloading={session.reloadingScreen}
-        onClose={closeFaceplate}
-        onNotify={notify}
-      />
-
-      <DiagnosticsDialog
-        open={diagnostics.open}
-        report={diagnostics.report}
-        loading={diagnostics.loading}
-        onRefresh={() => { void diagnostics.refresh() }}
-        onClose={diagnostics.close}
-      />
+      <ButtonTitleTooltips>
+        <FaceplateHost
+          open={faceplate}
+          screen={screen}
+          tagTypes={tagTypes}
+          readonly={params.readonly || session.reconnectUnverified || project.project.dataSourceMode === 'live'}
+          reloading={session.reloadingScreen}
+          onClose={closeFaceplate}
+          onNotify={notify}
+        />
+        <DiagnosticsDialog
+          open={diagnostics.open}
+          report={diagnosticReport}
+          loading={diagnostics.loading}
+          onRefresh={() => { void diagnostics.refresh() }}
+          onClose={diagnostics.close}
+        />
+      </ButtonTitleTooltips>
 
       {loginModal}
 
@@ -1536,14 +1548,16 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
       {aiAvailable
         ? (
-          <AiSettingsModal
-            open={aiSettingsOpen}
-            config={aiConfig}
-            sessionSignal={aiSettingsScope.current?.signal}
-            onClose={closeAiSettings}
-            onSaved={acceptAiConfig}
-            onNotify={notify}
-          />
+          <ButtonTitleTooltips>
+            <AiSettingsModal
+              open={aiSettingsOpen}
+              config={aiConfig}
+              sessionSignal={aiSettingsScope.current?.signal}
+              onClose={closeAiSettings}
+              onSaved={acceptAiConfig}
+              onNotify={notify}
+            />
+          </ButtonTitleTooltips>
         )
         : null}
 

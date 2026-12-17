@@ -99,12 +99,13 @@ it('blocks deleting a connected point and explains that the line must be detache
 
   expect(markup).toContain('aria-disabled="true"')
   expect(markup).toContain(
-    'title="连接点「top」已有 1 条连线，请先在画布上断开对应连线，再删除该连接点。"',
+    'aria-description="连接点「top」已有 1 条连线，请先在画布上断开对应连线，再删除该连接点。"',
   )
   expect(markup.match(/删除前请先断开连线/g)).toHaveLength(1)
   expect(markup).not.toContain('hmi-cp__guard')
   // 未接线的 p1 仍可直接删除。
-  expect(markup).toContain('title="删除连接点 p1"')
+  expect(markup).toContain('aria-label="删除连接点 p1"')
+  expect(markup).not.toMatch(/<button[^>]* title=/)
 })
 
 it('locks every editor control while the node is locked', () => {

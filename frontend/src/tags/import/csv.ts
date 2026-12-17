@@ -11,8 +11,12 @@ const PROTECTED_TEXT_PREFIX = 'HMI文本:'
 const PROTECTION_HEADER_PREFIX = 'HMI CSV v1 文本保护 · '
 export const CSV_PROTECTION_HINT = '编辑导出的 CSV 时，请直接填写原数据列并保留右侧的「HMI CSV v1 文本保护」列。只有同行两格完全相同的保护文本才会还原。若要原样输入与保护格相同的文字，请清空对应保护格。旧版导出的保护单引号会作为原文读取，请从工程重新导出。'
 
-/** 模板与导出共用的中文表头，与列自动匹配保持一致。 */
-export const CSV_HEADERS = IMPORT_FIELDS.map((field) => field.label)
+/** CSV v1 的保护列按原始表头配对。模板和 Excel 也沿用同一套文件列名。 */
+export const CSV_HEADERS = IMPORT_FIELDS.map(({ key, label }) => {
+  if (key === 'id') return '信号编号'
+  if (key === 'name') return '信号名称'
+  return label
+})
 
 /** 按 CSV 语法处理引号、逗号和换行。 */
 function csvCell(value: CsvCellValue): string {
@@ -56,7 +60,7 @@ export function restoreTagCsvText(sheet: ParsedTagSheet): ParsedTagSheet {
   const headers = sheet.rows[0]?.cells
   if (!headers) return sheet
   const pairs = new Map<number, number>()
-  for (const label of CSV_HEADERS) {
+  for (const label of [...CSV_HEADERS, '设备编号', '变量编号', '变量名称']) {
     const dataColumn = headers.indexOf(label)
     const protectionHeader = PROTECTION_HEADER_PREFIX + label
     const protectionColumn = headers.indexOf(protectionHeader)
@@ -88,7 +92,7 @@ function modbusOf(tag: { address?: TagAddress }): NonNullable<TagAddress['modbus
 }
 
 /** 完整点表配置 CSV：只含信号配置与设备编号引用，不含实时值、凭据或设备通信参数。 */
-export function buildTagCatalogCsv(catalog: TagsJson): string {
+export function catalogRows(catalog: TagsJson): CsvCellValue[][] {
   const rows: CsvCellValue[][] = []
   for (const tag of catalog.tags) {
     const modbus = modbusOf(tag)
@@ -130,9 +134,18 @@ export function buildTagCatalogCsv(catalog: TagsJson): string {
       history?.intervalSec,
       history?.deadband,
       history?.retentionDays,
+      tag.address?.ads?.symbolPath,
+      tag.address?.ads?.rawType,
+      tag.address?.ads?.stringLength,
+      tag.address?.ads?.sourceIndexGroup,
+      tag.address?.ads?.sourceIndexOffset,
     ])
   }
-  return csvDocument(rows)
+  return rows
+}
+
+export function buildTagCatalogCsv(catalog: TagsJson): string {
+  return csvDocument(catalogRows(catalog))
 }
 
 /**
@@ -160,7 +173,7 @@ export function buildTagTemplateCsv(deviceId = 'sim-1'): string {
       false, '', '', '', 30,
     ],
   ]
-  return csvDocument(rows)
+  return csvDocument(rows.map(row => CSV_HEADERS.map((_, index) => row[index])))
 }
 
 function triggerDownload(filename: string, content: string): void {

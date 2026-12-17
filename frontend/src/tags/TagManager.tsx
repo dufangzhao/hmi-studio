@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
 import type {
+  AdsPreviewRequest, AdsPreviewResponse, AdsSymbolsRequest, AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
   DataSourceMode, DeviceStatusResponse, ScreenJson, TagRefsResponse, TagRuntimeValue, TagsJson, TagsVersion,
 } from '../contracts'
 import { IconClose, IconRefresh, IconSave, IconWarning } from '../app/icons'
+import { isOpenSelectTarget } from '../components/selectInteraction'
 import { HmiApiError } from '../services/apiClient'
 import { cycleDialogTab, focusFirst } from './dialogFocus'
-import type { CatalogDiff, CatalogDraft, EditableTag, TagPatch } from './tagDraft'
+import type { CatalogDiff, CatalogDraft, EditableDevice, EditableTag, TagPatch } from './tagDraft'
 import {
-  applyTagPatch, catalogFromVersion, cloneCatalog, diffCatalog, diffTotal, isCatalogDirty, removeDevice, removeTag,
+  accessLabel, applyTagPatch, catalogFromVersion, cloneCatalog, diffCatalog, diffTotal, isCatalogDirty, removeDevice, removeTag,
   tagsUsingDevice, toTagsJson, upsertDevice, upsertTag,
 } from './tagDraft'
 import type { PageSize, TagFilterState, TagSort, TagSortKey } from './tagFilters'
 import {
-  DEFAULT_TAG_SORT, EMPTY_TAG_FILTERS, filterTags, groupOptions, paginate, sortTags,
+  DEFAULT_TAG_SORT, EMPTY_TAG_FILTERS, filterTags, groupOptions, paginate, sortTags, tagFilterCounts,
 } from './tagFilters'
 import type { CatalogIssue } from './tagValidation'
 import {
@@ -24,10 +26,12 @@ import type { TagUsageReference } from './tagRefs'
 import {
   isTagInUse, mergeTagReferences, screenReferencesForTag,
 } from './tagRefs'
+import { Tooltip } from '../components/Tooltip'
+import { useDeviceStatus } from './useDeviceStatus'
 import { TagDeviceView } from './TagDeviceView'
 import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
 import { TagSignalTable } from './TagSignalTable'
-import { TagImportWizard } from './import'
+import { ADS_READ_LABEL, AdsImportPanel, TagImportWizard } from './import'
 import type { TagImportWizardProps } from './import'
 import { TagTwinCatExport } from './TagTwinCatExport'
 import type { TagTwinCatExportProps } from './TagTwinCatExport'
@@ -52,6 +56,12 @@ export interface TagManagerProps {
   onSave: (catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>
   onClose: () => void
   onReload: (signal: AbortSignal) => Promise<TagsVersion>
+  /** 可选 ADS 连接测试回调；由 TagManagementDialog 注入并共享会话中止与权限守卫。 */
+  testAds?: (body: AdsTestRequest, signal: AbortSignal) => Promise<AdsTestResponse>
+  /** 可选 ADS 在线变量树读取回调；与 `previewAdsImport` 同时提供时启用 ADS 导入来源。 */
+  fetchAdsSymbols?: (body: AdsSymbolsRequest, signal: AbortSignal) => Promise<AdsSymbolsResponse>
+  /** 可选 ADS 导入非破坏性预览回调。 */
+  previewAdsImport?: (body: AdsPreviewRequest, signal: AbortSignal) => Promise<AdsPreviewResponse>
 }
 
 type View = 'signals' | 'devices' | 'import' | 'export'
@@ -66,7 +76,8 @@ function errorMessage(cause: unknown): string {
   if (cause instanceof HmiApiError && cause.code === 'INVALID_TAGS') {
     return '服务端校验未通过。请重新检查点表和画面引用。'
   }
-  if (cause instanceof TypeError) return '无法连接 HMI 服务。'
+  if (cause instanceof HmiApiError) return '请求未完成。请检查上位机服务和账号权限后重试。'
+  if (cause instanceof TypeError) return '无法连接上位机服务。请检查网络后重试。'
   if (cause instanceof Error && cause.message) return cause.message
   return String(cause)
 }
@@ -87,9 +98,8 @@ function isAbort(cause: unknown): boolean {
 
 function emptyDetail(): ReactElement {
   return (
-    <aside className="hmi-tagmanager__detail hmi-tagmanager__detail--empty" aria-label="信号属性">
-      <p className="hmi-muted">从中间信号表选择一个信号，查看实时读数、地址、报警、历史和画面引用。</p>
-      <p className="hmi-muted">编号保存后不可修改；新增或复制时才会要求填写唯一编号。</p>
+    <aside className="hmi-tagmanager__detail hmi-tagmanager__detail--empty" aria-label="变量属性">
+      <p className="hmi-muted">选择变量后可查看读数和配置。</p>
     </aside>
   )
 }
@@ -99,7 +109,12 @@ function IssueList({ issues, tone }: { issues: readonly CatalogIssue[]; tone: 'e
   if (filtered.length === 0) return null
   return (
     <ul className={tone === 'error' ? 'hmi-tagmanager__error-list' : 'hmi-tagmanager__warn-list'} role={tone === 'error' ? 'alert' : 'status'}>
-      {filtered.map((issue, index) => <li key={issueKey(issue, index)}>{catalogIssueText(issue)}</li>)}
+      {filtered.map((issue, index) => (
+        <li key={issueKey(issue, index)}>
+          {catalogIssueText(issue)}
+          {issue.technical && <details><summary>技术详情</summary>{issue.technical}</details>}
+        </li>
+      ))}
     </ul>
   )
 }
@@ -129,6 +144,9 @@ export function TagManager(props: TagManagerProps) {
   const [refsState, setRefsState] = useState<Record<string, RefsState>>({})
   const [refsGeneration, setRefsGeneration] = useState(0)
   const [deleteChecking, setDeleteChecking] = useState(false)
+  const [importSource, setImportSource] = useState<'file' | 'ads'>('file')
+  const [fileDeviceId, setFileDeviceId] = useState<string | null>(null)
+  const [fileOrigin, setFileOrigin] = useState<'signals' | 'devices'>('signals')
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const signalsTabRef = useRef<HTMLButtonElement>(null)
@@ -163,6 +181,8 @@ export function TagManager(props: TagManagerProps) {
   const sorted = useMemo(() => sortTags(filtered, sort, catalog.devices), [filtered, sort, catalog.devices])
   const pageSlice = useMemo(() => paginate(sorted, page, pageSize), [sorted, page, pageSize])
   const groups = useMemo(() => groupOptions(catalog.tags), [catalog.tags])
+  const counts = useMemo(() => tagFilterCounts(catalog.tags), [catalog.tags])
+  const visibleTagId = pageSlice.items.some(tag => tag.id === selectedTagId) ? selectedTagId : null
   // 导入向导只在草稿真正变化时换 catalog 引用；实时值刷新不会重置向导步骤。
   const importCatalog = useMemo(() => toTagsJson(catalog), [catalog])
 
@@ -189,6 +209,21 @@ export function TagManager(props: TagManagerProps) {
 
   const busy = saving || checking || reloading || deleteChecking
   const fileView = view === 'import' || view === 'export'
+  const adsImportAvailable = Boolean(props.fetchAdsSymbols && props.previewAdsImport)
+
+  const creating = editor?.kind === 'new-device'
+  const filteredSource = catalog.devices.find(device => device.id === filters.deviceId)
+  const fileDevice = importCatalog.devices.find(device => device.id === fileDeviceId)
+  const exportCatalog = useMemo(() => fileDeviceId === null ? importCatalog : {
+    ...importCatalog, devices: importCatalog.devices.filter(item => item.id === fileDeviceId),
+    tags: importCatalog.tags.filter(tag => tag.deviceId === fileDeviceId),
+  }, [fileDeviceId, importCatalog])
+  const statusSource = {
+    signal: props.signal, mode: props.dataSourceMode, etag, observedEtag: props.observedTagsEtag,
+    paused: busy || Boolean(pendingSave || deleteConfirm || conflict || closeConfirm || reloadConfirm),
+    read: props.readDeviceStatus,
+  }
+  const fileStatus = useDeviceStatus({ ...statusSource, paused: statusSource.paused || view !== 'import' })
 
   const notify = useCallback((message: string, tone: Tone = 'info') => setNotice({ tone, message }), [])
 
@@ -305,20 +340,22 @@ export function TagManager(props: TagManagerProps) {
       notify('正在保存或校验，请等待完成后再关闭。', 'warn')
       return
     }
-    if (dirty) {
+    if (dirty || creating) {
       setCloseConfirm(true)
       return
     }
     finishClose()
-  }, [checking, closeConfirm, deleteConfirm, dirty, finishClose, notify, pendingSave, reloadConfirm, reloading, saving])
+  }, [checking, closeConfirm, deleteConfirm, dirty, creating, finishClose, notify, pendingSave, reloadConfirm, reloading, saving])
 
   const createTagAndSelect = (tag: EditableTag) => {
     updateCatalog((current) => ({ ...current, tags: upsertTag(current.tags, tag) }))
     setEditor(null)
     setView('signals')
     setSelectedTagId(tag.id)
-    setFilters({ ...EMPTY_TAG_FILTERS })
-    setPage(1)
+    setFilters(EMPTY_TAG_FILTERS)
+    // 清除筛选后新行可能在后续页，详情与选中的行要同时可见。
+    const index = sortTags([...catalog.tags, tag], sort, catalog.devices).indexOf(tag)
+    setPage(Math.floor(index / pageSize) + 1)
     notify(`已新增 ${tag.id} 到草稿；保存后才会写入工程。`, 'success')
   }
 
@@ -369,7 +406,7 @@ export function TagManager(props: TagManagerProps) {
     if (busy) return
     const used = tagsUsingDevice(catalog.tags, id)
     if (used.length > 0) {
-      notify(`${id} 被 ${used.length} 个信号引用，不能删除：${used.slice(0, 6).map((tag) => tag.id).join('、')}${used.length > 6 ? '…' : ''}`, 'error')
+      notify(`${id} 被 ${used.length} 个变量引用，不能删除：${used.slice(0, 6).map((tag) => tag.id).join('、')}${used.length > 6 ? '…' : ''}`, 'error')
       return
     }
     setDeleteConfirm({ kind: 'device', id })
@@ -379,7 +416,7 @@ export function TagManager(props: TagManagerProps) {
     updateCatalog((current) => ({ ...current, devices: removeDevice(current.devices, id) }))
     setDeleteConfirm(null)
     setSelectedDeviceId(null)
-    notify(`已从草稿删除设备 ${id}；保存后才会影响工程。`, 'info')
+    notify(`已从草稿删除数据源 ${id}；保存后才会影响工程。`, 'info')
   }
 
   const prepareSave = async () => {
@@ -408,7 +445,7 @@ export function TagManager(props: TagManagerProps) {
         return
       }
       const server = issuesFromDiagnostics(report.diagnostics)
-      if (!report.valid && server.length === 0) {
+      if ((!report.valid || report.errorCount > 0) && !hasBlockingIssue(server)) {
         server.push({
           severity: 'error',
           code: 'SERVER_INVALID',
@@ -432,6 +469,32 @@ export function TagManager(props: TagManagerProps) {
     }
   }
 
+  // 独立保存只使用磁盘基线。其余草稿不会随暂停或新建操作一起写入。
+  const saveSource = async (source: EditableDevice, variables: EditableTag[] = [], create = false) => {
+    if (busy || saveAbort.current || props.signal.aborted) return
+    const existing = base.devices.find(item => item.id === source.id)
+    if (create && (existing || catalog.devices.some(item => item.id === source.id))) {
+      notify(`数据源编号 ${source.id} 已存在。请换一个编号。`, 'error')
+      return
+    }
+    if (!create && !existing) {
+      notify('请先保存数据源配置。', 'warn')
+      return
+    }
+    const occupied = new Set([...base.tags, ...catalog.tags].map(tag => tag.id))
+    if (variables.some(tag => tag.deviceId !== source.id || occupied.has(tag.id))) {
+      notify('变量归属或编号冲突，请返回连接参数并重新选择。', 'error')
+      return
+    }
+    const apply = (current: CatalogDraft): CatalogDraft => ({
+      ...current,
+      devices: create ? [...current.devices, source] : current.devices.map(item =>
+        item.id === source.id ? { ...item, enabled: source.enabled } : item),
+      tags: create ? [...current.tags, ...variables] : current.tags,
+    })
+    await persist(apply(base), { device: source, apply, create })
+  }
+
   const confirmSave = async () => {
     const pending = pendingSave
     if (!pending || busy || saveAbort.current || hasBlockingIssue(pending.issues)) return
@@ -440,24 +503,65 @@ export function TagManager(props: TagManagerProps) {
       notify('点表有新修改，请重新检查后保存。', 'warn')
       return
     }
+    await persist(pending.catalog)
+  }
+
+  async function persist(snapshot: CatalogDraft, source?: {
+    device: EditableDevice; apply: (draft: CatalogDraft) => CatalogDraft; create: boolean
+  }) {
     const controller = new AbortController()
     saveAbort.current = controller
     setSaving(true)
     setNotice(null)
     try {
-      const saved = await props.onSave(toTagsJson(pending.catalog), etagRef.current, controller.signal)
+      const payload = toTagsJson(snapshot)
+      if (source) {
+        setPendingSave(null)
+        setDeleteConfirm(null)
+        const local = [...validateCatalog(snapshot), ...validateDraftScreen(snapshot, props.draftScreen)]
+        const issue = local.find(item => item.severity === 'error')
+        if (issue) {
+          notify(`配置未保存。请检查：${catalogIssueText(issue)}`, 'error')
+          return
+        }
+        const report = await props.validate(payload, controller.signal)
+        if (!mounted.current || controller.signal.aborted || props.signal.aborted) return
+        const error = report.diagnostics.find(item => item.severity === 'error')
+        if (!report.valid || report.errorCount || error) {
+          notify(`配置未保存。请检查数据源和变量地址。${error?.message.replaceAll('设备', '数据源') ?? ''}`, 'error')
+          return
+        }
+      }
+      const saved = await props.onSave(payload, etagRef.current, controller.signal)
       if (!mounted.current || controller.signal.aborted) return
       const next = catalogFromVersion(saved)
       setBase(cloneCatalog(next))
       // 只替换本次已确认的草稿。迟到的保存结果不能覆盖之后的本地修改。
-      setCatalog(current => current === pending.catalog ? cloneCatalog(next) : current)
+      setCatalog(current => source
+        ? current === catalog && !dirty ? cloneCatalog(next) : source.apply(current)
+        : current === snapshot ? cloneCatalog(next) : current)
       setEtag(saved.etag)
       setPendingSave(null)
       setConflict(null)
       refsCache.current.clear()
       setRefsState({})
       setRefsGeneration((current) => current + 1)
-      notify('本次确认的点表已保存。', 'success')
+      if (source) {
+        const { device } = source
+        if (source.create) {
+          setEditor(null)
+          setSelectedDeviceId(device.id)
+        }
+        const simPlc = props.dataSourceMode === 'simulator' && device.protocol !== 'simulator'
+        const message = simPlc
+          ? (device.enabled
+            ? '已启用，但当前工程处于仿真模式，不会持续读取现场 PLC；需现场读数时请先切换为现场数据模式。'
+            : '已保存配置，当前未采集。工程处于仿真模式，即使恢复采集也不会持续读取现场 PLC；需现场读数时请先切换为现场数据模式。')
+          : !device.enabled
+            ? '未采集，可在数据源页恢复采集。'
+            : '已请求采集，请查看状态灯。'
+        notify(`${device.id} 已保存。${message}`, 'success')
+      } else notify('本次确认的点表已保存。', 'success')
     } catch (cause) {
       if (controller.signal.aborted || isAbort(cause)) return
       setPendingSave(null)
@@ -473,7 +577,7 @@ export function TagManager(props: TagManagerProps) {
   }
 
   const doReload = async () => {
-    if (reloading) return
+    if (busy || saveAbort.current) return
     const controller = new AbortController()
     reloadAbort.current = controller
     setReloading(true)
@@ -495,6 +599,7 @@ export function TagManager(props: TagManagerProps) {
       setRefsState({})
       setRefsGeneration((current) => current + 1)
       setSelectedTagId((current) => current && next.tags.some((tag) => tag.id === current) ? current : null)
+      setFilters(EMPTY_TAG_FILTERS)
       setSelectedDeviceId((current) => current && next.devices.some((device) => device.id === current) ? current : null)
       setPage(1)
       notify(`已重新加载磁盘版本 ${version.etag}；本地草稿已丢弃。`, 'info')
@@ -516,11 +621,36 @@ export function TagManager(props: TagManagerProps) {
   }
 
   const closeFileView = () => {
-    changeView('signals')
+    changeView(fileOrigin)
+    if (fileOrigin === 'signals') signalsTabRef.current?.focus({ preventScroll: true })
+  }
+
+  function openFiles(next: 'import' | 'export', id: string | null, source: 'file' | 'ads' = 'file') {
+    if (busy || saveAbort.current || reloadAbort.current || creating) return
+    setFileOrigin(view === 'devices' ? 'devices' : 'signals')
+    setImportSource(source)
+    setFileDeviceId(id)
+    changeView(next)
+  }
+
+  const openAdsImport = (id: string) => openFiles('import', id, 'ads')
+
+  function applyImport(next: TagsJson, summary: string) {
+    if (props.signal.aborted || saveAbort.current || reloadAbort.current) return
+    setCatalog(current => cloneCatalog({ ...current, tags: next.tags as EditableTag[] }))
+    setPendingSave(null)
+    setDeleteConfirm(null)
+    setEditor(null)
+    setSelectedTagId(null)
+    setFilters({ ...EMPTY_TAG_FILTERS, deviceId: fileDeviceId ?? '' })
+    setPage(1)
+    setView('signals')
     signalsTabRef.current?.focus({ preventScroll: true })
+    notify(`${summary}，尚未保存。请点击底部保存写入工程。`, 'success')
   }
 
   const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDialogElement>) => {
+    if (isOpenSelectTarget(event.target)) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -533,6 +663,35 @@ export function TagManager(props: TagManagerProps) {
   }
 
   const selectedIssueCount = liveIssues.length
+
+  function cancelTagDelete() {
+    if (deleteChecking) {
+      deleteEpoch.current++
+      setDeleteChecking(false)
+    }
+    if (deleteConfirm?.kind === 'tag') setDeleteConfirm(null)
+  }
+
+  function changePage(next: number) {
+    cancelTagDelete()
+    setPage(next)
+  }
+
+  function changeFilters(next: TagFilterState) {
+    setFilters(next)
+    changePage(1)
+  }
+
+  function filterItem(label: string, count: number, active: boolean, patch: Partial<TagFilterState>) {
+    return (
+      <button key={label} type="button" className="hmi-tagmanager__filter-item"
+        aria-pressed={active} data-active={active ? 'true' : undefined}
+        onClick={() => changeFilters({ ...filters, ...patch })}>
+        <span>{label}</span>
+        <span className="tabular-nums">{count}</span>
+      </button>
+    )
+  }
 
   return (
     <dialog
@@ -557,7 +716,7 @@ export function TagManager(props: TagManagerProps) {
       <header className="hmi-dialog__head hmi-tagmanager__head">
         <div className="hmi-tagmanager__brand">
           <span className="hmi-dialog__title" id="hmi-tagmanager-title">点表管理</span>
-          <span className="hmi-dialog__sub">信号、设备与地址草稿 · 保存后写入工程</span>
+          <span className="hmi-dialog__sub">变量、数据源与地址草稿 · 保存后写入工程</span>
         </div>
         <div className="hmi-tabs hmi-tagmanager__tabs" role="tablist" aria-label="点表视图">
           <button
@@ -567,9 +726,13 @@ export function TagManager(props: TagManagerProps) {
             className="hmi-tab"
             aria-selected={view === 'signals'}
             data-active={view === 'signals' ? 'true' : undefined}
-            onClick={() => changeView('signals')}
+            disabled={busy || creating}
+            onClick={() => {
+              changeFilters(EMPTY_TAG_FILTERS)
+              if (view !== 'signals') changeView('signals')
+            }}
           >
-            信号 <span className="tabular-nums">{catalog.tags.length}</span>
+            全部变量 <span className="tabular-nums">{catalog.tags.length}</span>
           </button>
           <button
             type="button"
@@ -577,39 +740,21 @@ export function TagManager(props: TagManagerProps) {
             className="hmi-tab"
             aria-selected={view === 'devices'}
             data-active={view === 'devices' ? 'true' : undefined}
+            disabled={busy || creating}
             onClick={() => changeView('devices')}
           >
-            设备 <span className="tabular-nums">{catalog.devices.length}</span>
+            数据源 <span className="tabular-nums">{catalog.devices.length}</span>
           </button>
-          <button
-            type="button"
-            role="tab"
-            className="hmi-tab"
-            aria-selected={view === 'import'}
-            disabled={busy}
-            data-active={view === 'import' ? 'true' : undefined}
-            onClick={() => changeView('import')}
-          >
-            导入
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className="hmi-tab"
-            aria-selected={view === 'export'}
-            disabled={busy}
-            data-active={view === 'export' ? 'true' : undefined}
-            onClick={() => changeView('export')}
-          >
-            导出 TwinCAT 变量表
-          </button>
+          {view === 'signals' && filteredSource?.protocol === 'beckhoff-ads' && adsImportAvailable &&
+            <button type="button" className="hmi-btn" disabled={busy}
+              onClick={() => openAdsImport(filteredSource.id)}>{ADS_READ_LABEL}</button>}
         </div>
-        <span className="hmi-badge hmi-tagmanager__dirty" data-dirty={dirty ? 'true' : 'false'}>
-          {dirty ? `未保存 · ${diffTotal(diff)} 项` : '已与磁盘版本一致'}
+        <span className="hmi-badge hmi-tagmanager__dirty" data-dirty={dirty || creating ? 'true' : 'false'}>
+          {creating ? '数据源尚未保存' : dirty ? `未保存 · ${diffTotal(diff)} 项` : '已与磁盘版本一致'}
         </span>
-        <button type="button" className="hmi-icon-btn" aria-label="关闭点表管理" onClick={requestClose}>
+        <Tooltip content="关闭点表管理"><button type="button" className="hmi-icon-btn" aria-label="关闭点表管理" onClick={requestClose}>
           <IconClose size={15} />
-        </button>
+        </button></Tooltip>
       </header>
 
       {notice
@@ -651,8 +796,8 @@ export function TagManager(props: TagManagerProps) {
             <IconWarning size={14} />
             <span>
               {deleteConfirm.kind === 'tag'
-                ? `确认从草稿删除信号 ${deleteConfirm.id}？保存后才会影响工程。`
-                : `确认从草稿删除设备 ${deleteConfirm.id}？保存后才会影响工程。`}
+                ? `确认从草稿删除变量 ${deleteConfirm.id}？保存后才会影响工程。`
+                : `确认从草稿删除数据源 ${deleteConfirm.id}？保存后才会影响工程。`}
             </span>
             <button type="button" className="hmi-btn hmi-btn--tiny" autoFocus onClick={() => setDeleteConfirm(null)}>取消</button>
             <button
@@ -673,82 +818,30 @@ export function TagManager(props: TagManagerProps) {
       <div className="hmi-tagmanager__body" data-view={view}>
         {view === 'signals'
           ? (
-            <aside className="hmi-tagmanager__filters" aria-label="设备与分组筛选">
-          <div className="hmi-tagmanager__filter-section">
-            <div className="hmi-tagmanager__filter-title">设备</div>
-            <button
-              type="button"
-              className="hmi-tagmanager__filter-item"
-              data-active={!filters.deviceId ? 'true' : undefined}
-              onClick={() => {
-                setFilters({ ...filters, deviceId: '' })
-                setPage(1)
-              }}
-            >
-              <span>全部设备</span>
-              <span className="tabular-nums">{catalog.tags.length}</span>
-            </button>
-            {catalog.devices.map((device) => {
-              const count = tagsUsingDevice(catalog.tags, device.id).length
-              return (
-                <button
-                  key={device.id}
-                  type="button"
-                  className="hmi-tagmanager__filter-item"
-                  data-active={filters.deviceId === device.id ? 'true' : undefined}
-                  onClick={() => {
-                    setFilters({ ...filters, deviceId: device.id })
-                    setPage(1)
-                  }}
-                >
-                  <span className="tabular-nums">{device.id}</span>
-                  <span className="tabular-nums">{count}</span>
-                </button>
-              )
-            })}
-          </div>
-          <div className="hmi-tagmanager__filter-section">
-            <div className="hmi-tagmanager__filter-title">分组</div>
-            <button
-              type="button"
-              className="hmi-tagmanager__filter-item"
-              data-active={!filters.group ? 'true' : undefined}
-              onClick={() => {
-                setFilters({ ...filters, group: '' })
-                setPage(1)
-              }}
-            >
-              <span>全部分组</span>
-            </button>
-            {groups.map((item) => (
-              <button
-                key={item.group}
-                type="button"
-                className="hmi-tagmanager__filter-item"
-                data-active={filters.group === item.group ? 'true' : undefined}
-                onClick={() => {
-                  setFilters({ ...filters, group: item.group })
-                  setPage(1)
-                }}
-              >
-                <span>{item.group}</span>
-                <span className="tabular-nums">{item.count}</span>
-              </button>
-            ))}
-          </div>
-          <div className="hmi-tagmanager__filter-section">
-            <label className="hmi-tagmanager__check">
-              <input
-                type="checkbox"
-                checked={filters.changedOnly}
-                onChange={(event) => {
-                  setFilters({ ...filters, changedOnly: event.target.checked })
-                  setPage(1)
-                }}
-              />
-              只看已修改（{changedIds.size}）
-            </label>
-          </div>
+            <aside className="hmi-tagmanager__filters" aria-label="变量筛选">
+              <div className="hmi-tagmanager__filter-section" role="group" aria-label="数据源">
+                <div className="hmi-tagmanager__filter-title">数据源</div>
+                {filterItem('全部数据源', catalog.tags.length, !filters.deviceId, { deviceId: '' })}
+                {catalog.devices.map(({ id }) =>
+                  filterItem(id, counts.devices.get(id) ?? 0, filters.deviceId === id, { deviceId: id }))}
+              </div>
+              <div className="hmi-tagmanager__filter-section" role="group" aria-label="分组">
+                <div className="hmi-tagmanager__filter-title">分组</div>
+                {filterItem('全部分组', catalog.tags.length, !filters.group, { group: '' })}
+                {groups.map(({ group, count }) =>
+                  filterItem(group, count, filters.group === group, { group }))}
+              </div>
+              <div className="hmi-tagmanager__filter-section" role="group" aria-label="权限">
+                <div className="hmi-tagmanager__filter-title">权限</div>
+                {filterItem('全部权限', catalog.tags.length, !filters.access, { access: '' })}
+                {(['ro', 'rw', 'wo'] as const).map(access =>
+                  filterItem(accessLabel(access), counts.access[access], filters.access === access, { access }))}
+              </div>
+              <div className="hmi-tagmanager__filter-section" role="group" aria-label="启用状态">
+                <div className="hmi-tagmanager__filter-title">启用状态</div>
+                {filterItem('已启用历史', counts.history, filters.history, { history: !filters.history })}
+                {filterItem('已启用报警', counts.alarm, filters.alarm, { alarm: !filters.alarm })}
+              </div>
             </aside>
           )
           : null}
@@ -763,28 +856,26 @@ export function TagManager(props: TagManagerProps) {
               sort={sort}
               devices={catalog.devices}
               values={props.values}
-              selectedId={selectedTagId}
+              selectedId={visibleTagId}
               changedIds={changedIds}
               draftCount={catalog.tags.length}
-              importAvailable
               busy={busy}
               onSelect={(id) => {
+                cancelTagDelete()
                 setSelectedTagId(id)
                 setEditor(null)
               }}
               onSort={(key: TagSortKey) => {
+                cancelTagDelete()
                 setSort((current) => current.key === key
                   ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
                   : { key, direction: 'asc' })
               }}
-              onFilters={(next) => {
-                setFilters(next)
-                setPage(1)
-              }}
-              onPage={setPage}
+              onFilters={changeFilters}
+              onPage={changePage}
               onPageSize={(size) => {
                 setPageSize(size)
-                setPage(1)
+                changePage(1)
               }}
               onAdd={() => {
                 setEditor({ kind: 'new-tag' })
@@ -792,16 +883,24 @@ export function TagManager(props: TagManagerProps) {
                 setDeleteConfirm(null)
               }}
               onCopy={() => {
-                if (selectedTagId) {
-                  setEditor({ kind: 'copy-tag', sourceId: selectedTagId })
+                if (visibleTagId) {
+                  setEditor({ kind: 'copy-tag', sourceId: visibleTagId })
                   setDeleteConfirm(null)
                 }
               }}
               onDelete={() => {
-                if (selectedTagId) void startDeleteTag(selectedTagId)
+                if (visibleTagId) void startDeleteTag(visibleTagId)
               }}
-              onOpenImport={() => changeView('import')}
-            />
+            >
+              <Tooltip content={filteredSource ? `仅导入到数据源 ${filteredSource.id}` : '按文件中的数据源编号批量导入变量'}>
+                <button type="button" className="hmi-btn" disabled={busy}
+                  onClick={() => openFiles('import', filteredSource?.id ?? null)}>导入变量</button>
+              </Tooltip>
+              <Tooltip content={filteredSource ? `导出数据源 ${filteredSource.id} 的全部变量` : '导出工程中所有数据源的全部变量'}>
+                <button type="button" className="hmi-btn" disabled={busy}
+                  onClick={() => openFiles('export', filteredSource?.id ?? null)}>导出变量</button>
+              </Tooltip>
+            </TagSignalTable>
           )
           : null}
 
@@ -811,14 +910,7 @@ export function TagManager(props: TagManagerProps) {
               devices={catalog.devices}
               tags={catalog.tags}
               unsavedDeviceIds={[...diff.addedDevices, ...diff.modifiedDevices]}
-              statusSource={{
-                signal: props.signal,
-                mode: props.dataSourceMode,
-                etag,
-                observedEtag: props.observedTagsEtag,
-                paused: busy || Boolean(pendingSave || deleteConfirm || conflict || closeConfirm || reloadConfirm),
-                read: props.readDeviceStatus,
-              }}
+              statusSource={statusSource}
               selectedId={selectedDeviceId}
               mode={editor?.kind === 'new-device' ? 'new' : selectedDevice ? 'existing' : null}
               busy={busy}
@@ -827,28 +919,33 @@ export function TagManager(props: TagManagerProps) {
                 setEditor(null)
               }}
               onAdd={() => {
+                setPendingSave(null)
+                setDeleteConfirm(null)
+                setNotice(null)
                 setEditor({ kind: 'new-device' })
                 setSelectedDeviceId(null)
               }}
-              onCreate={(device) => {
-                if (catalog.devices.some(item => item.id === device.id)) {
-                  notify(`设备编号 ${device.id} 已存在。请换一个编号，或从列表中选择原设备进行修改。`, 'error')
-                  return
-                }
-                updateCatalog((current) => ({ ...current, devices: upsertDevice(current.devices, device) }))
-                setEditor(null)
-                setSelectedDeviceId(device.id)
-                notify(`已新增设备 ${device.id} 到草稿。`, 'success')
+              onCreate={(device, variables) => saveSource(device, variables, true)}
+              onToggle={id => {
+                const device = base.devices.find(item => item.id === id)
+                if (device) return saveSource({ ...device, enabled: !device.enabled })
               }}
+              onOpenFile={id => openFiles('import', id)}
+              onExport={id => openFiles('export', id)}
+              online={props.fetchAdsSymbols && props.previewAdsImport ? {
+                fetchAdsSymbols: props.fetchAdsSymbols, previewAdsImport: props.previewAdsImport, validate: props.validate,
+              } : undefined}
               onApply={(device) => {
                 updateCatalog((current) => ({ ...current, devices: upsertDevice(current.devices, device) }))
-                notify(`设备 ${device.id} 的修改已进入草稿。`, 'success')
+                notify(`数据源 ${device.id} 的修改已进入草稿。`, 'success')
               }}
               onDelete={() => {
                 if (selectedDeviceId) startDeleteDevice(selectedDeviceId)
               }}
               onBack={() => setSelectedDeviceId(null)}
-              onCancelCreate={() => setEditor(null)}
+              onCancelCreate={() => { setEditor(null); setNotice(null) }}
+              onTestAds={props.testAds}
+              onBrowseAds={adsImportAvailable ? openAdsImport : undefined}
             />
           )
           : null}
@@ -856,30 +953,62 @@ export function TagManager(props: TagManagerProps) {
         {view === 'import'
           ? (
             <div className="hmi-tagmanager__import">
-              <TagImportWizard
-                catalog={importCatalog}
-                parseFile={props.parseFile}
-                validate={props.validate}
-                onApply={(next) => {
-                  if (props.signal.aborted || saveAbort.current || reloadAbort.current) return
-                  setCatalog((current) => cloneCatalog({
-                    schemaVersion: '1.0',
-                    devices: current.devices,
-                    tags: next.tags as EditableTag[],
-                  }))
-                  setPendingSave(null)
-                  setConflict(null)
-                  setDeleteConfirm(null)
-                  setEditor(null)
-                  setSelectedTagId(null)
-                  setFilters(EMPTY_TAG_FILTERS)
-                  setPage(1)
-                  setView('signals')
-                  signalsTabRef.current?.focus({ preventScroll: true })
-                  notify(`导入结果已应用到草稿（共 ${next.tags.length} 条信号），尚未保存。`, 'success')
-                }}
-                onCancel={closeFileView}
-              />
+              {adsImportAvailable && (!fileDeviceId || fileDevice?.protocol === 'beckhoff-ads') ? (
+                <div className="hmi-ads-import__source-bar" role="group" aria-label="导入来源">
+                  <button
+                    type="button"
+                    className="hmi-btn hmi-btn--tiny"
+                    aria-pressed={importSource === 'file'}
+                    data-active={importSource === 'file' ? 'true' : undefined}
+                    onClick={() => setImportSource('file')}
+                  >
+                    文件导入（Excel / CSV / TwinCAT XML）
+                  </button>
+                  <button
+                    type="button"
+                    className="hmi-btn hmi-btn--tiny"
+                    aria-pressed={importSource === 'ads'}
+                    data-active={importSource === 'ads' ? 'true' : undefined}
+                    onClick={() => setImportSource('ads')}
+                  >
+                    {ADS_READ_LABEL}
+                  </button>
+                </div>
+              ) : null}
+              {importSource === 'ads' && adsImportAvailable ? (
+                <AdsImportPanel
+                  key={fileDeviceId ?? 'ads-default'}
+                  catalog={importCatalog}
+                  initialDeviceId={fileDeviceId}
+                  lockedDeviceId={fileDeviceId ?? undefined}
+                  readings={fileStatus.data?.devices}
+                  unsavedDeviceIds={[...diff.addedDevices, ...diff.modifiedDevices]}
+                  fetchAdsSymbols={props.fetchAdsSymbols!}
+                  previewAdsImport={props.previewAdsImport!}
+                  validate={props.validate}
+                  onApply={(next, summary) => {
+                    const details = [
+                      `新增 ${summary.createCount} 条`,
+                      `保留属性更新 ${summary.preservedCount} 条`,
+                    ]
+                    if (summary.conflictCount > 0) details.push(`阻断类型冲突 ${summary.conflictCount} 条`)
+                    if (summary.unsupportedCount > 0) details.push(`跳过不支持 ${summary.unsupportedCount} 条`)
+                    applyImport(next, `ADS 导入已应用到草稿（${details.join('、')}）`)
+                  }}
+                  onCancel={closeFileView}
+                />
+              ) : (
+                <TagImportWizard
+                  lockedDeviceId={fileDeviceId ?? undefined}
+                  mode={props.dataSourceMode}
+                  readings={fileStatus.data?.devices}
+                  catalog={importCatalog}
+                  parseFile={props.parseFile}
+                  validate={props.validate}
+                  onApply={next => applyImport(next, `导入结果已应用到草稿（共 ${next.tags.length} 个变量）`)}
+                  onCancel={closeFileView}
+                />
+              )}
             </div>
           )
           : null}
@@ -887,7 +1016,8 @@ export function TagManager(props: TagManagerProps) {
         {view === 'export' && (
           <div className="hmi-tagmanager__import">
             <TagTwinCatExport
-              catalog={importCatalog}
+              catalog={exportCatalog}
+              lockedDeviceId={fileDeviceId ?? undefined}
               signal={props.signal}
               exportFile={props.exportFile}
               onCancel={closeFileView}
@@ -901,7 +1031,7 @@ export function TagManager(props: TagManagerProps) {
               mode="new"
               devices={catalog.devices}
               existingIds={catalog.tags.map((tag) => tag.id)}
-              defaultDeviceId={catalog.devices[0]?.id ?? ''}
+              defaultDeviceId={filteredSource?.id ?? catalog.devices[0]?.id ?? ''}
               busy={busy}
               onCancel={() => setEditor(null)}
               onBack={() => setEditor(null)}
@@ -910,24 +1040,25 @@ export function TagManager(props: TagManagerProps) {
           )
           : null}
 
-        {view === 'signals' && editor?.kind === 'copy-tag' && copySource
-          ? (
+        {/* 暂时筛掉原变量时，复制和编辑表单都保留输入，但不允许提交。 */}
+        {view === 'signals' && editor?.kind === 'copy-tag' && copySource && (
+          <div className="hmi-tagmanager__split" hidden={visibleTagId !== copySource.id}>
             <TagCreateForm
               mode="copy"
               source={copySource}
               devices={catalog.devices}
               existingIds={catalog.tags.map((tag) => tag.id)}
               defaultDeviceId={copySource.deviceId}
-              busy={busy}
+              busy={busy || visibleTagId !== copySource.id}
               onCancel={() => setEditor(null)}
               onBack={() => setEditor(null)}
               onCreate={createTagAndSelect}
             />
-          )
-          : null}
+          </div>
+        )}
 
-        {view === 'signals' && !editor && selectedTag
-          ? (
+        {view === 'signals' && !editor && selectedTag && (
+          <div className="hmi-tagmanager__split" hidden={!visibleTagId}>
             <TagSignalDetail
               key={`${selectedTag.id}:${JSON.stringify(selectedTag)}`}
               tag={selectedTag}
@@ -937,17 +1068,17 @@ export function TagManager(props: TagManagerProps) {
               refs={mergedRefs}
               refsLoading={refsLoading}
               refsError={refsError}
-              busy={busy}
+              busy={busy || !visibleTagId}
               onRetryRefs={() => loadRefs(selectedTag.id, true)}
               onApply={(patch) => applyPatch(selectedTag, patch)}
               onCopy={() => setEditor({ kind: 'copy-tag', sourceId: selectedTag.id })}
               onDelete={() => void startDeleteTag(selectedTag.id)}
               onBack={() => setSelectedTagId(null)}
             />
-          )
-          : null}
+          </div>
+        )}
 
-        {view === 'signals' && !editor && !selectedTag ? emptyDetail() : null}
+        {view === 'signals' && editor?.kind !== 'new-tag' && !visibleTagId ? emptyDetail() : null}
       </div>
 
       {pendingSave
@@ -963,10 +1094,10 @@ export function TagManager(props: TagManagerProps) {
               {pendingSave.diff.modifiedTags.length > 0 ? <span><b>修改</b> {pendingSave.diff.modifiedTags.slice(0, 12).join('、')}{pendingSave.diff.modifiedTags.length > 12 ? '…' : ''}</span> : null}
               {pendingSave.diff.removedTags.length > 0 ? <span><b>删除</b> {pendingSave.diff.removedTags.slice(0, 12).join('、')}{pendingSave.diff.removedTags.length > 12 ? '…' : ''}</span> : null}
               {pendingSave.diff.addedDevices.length + pendingSave.diff.modifiedDevices.length + pendingSave.diff.removedDevices.length > 0
-                ? <span><b>设备变更</b> {[...pendingSave.diff.addedDevices, ...pendingSave.diff.modifiedDevices, ...pendingSave.diff.removedDevices].join('、')}</span>
+                ? <span><b>数据源变更</b> {[...pendingSave.diff.addedDevices, ...pendingSave.diff.modifiedDevices, ...pendingSave.diff.removedDevices].join('、')}</span>
                 : null}
               {pendingSave.diff.addedTags.length + pendingSave.diff.modifiedTags.length + pendingSave.diff.removedTags.length === 0
-                ? <span className="hmi-muted">信号没有字段变化。</span>
+                ? <span className="hmi-muted">变量没有字段变化。</span>
                 : null}
             </div>
             <IssueList issues={pendingSave.issues} tone="error" />
@@ -991,7 +1122,7 @@ export function TagManager(props: TagManagerProps) {
 
       <footer className="hmi-dialog__foot hmi-tagmanager__foot">
         <span className="hmi-muted tabular-nums">
-          全表 {catalog.tags.length} 条信号 · {catalog.devices.length} 个设备
+          全表 {catalog.tags.length} 个变量 · {catalog.devices.length} 个数据源
           {filtered.length !== catalog.tags.length ? ` · 当前筛选 ${filtered.length} 条` : ''}
         </span>
         <span className="hmi-muted" data-tone={liveCounts.errors ? 'error' : undefined}>
@@ -1005,7 +1136,7 @@ export function TagManager(props: TagManagerProps) {
         <button
           type="button"
           className="hmi-btn"
-          disabled={busy || fileView}
+          disabled={busy || fileView || creating}
           onClick={() => {
             if (dirty) setReloadConfirm(true)
             else void doReload()
@@ -1013,7 +1144,7 @@ export function TagManager(props: TagManagerProps) {
         >
           <IconRefresh size={13} /> 重新加载
         </button>
-        <button type="button" className="hmi-btn hmi-btn--primary" disabled={busy || fileView} onClick={() => void prepareSave()}>
+        <button type="button" className="hmi-btn hmi-btn--primary" disabled={busy || fileView || creating} onClick={() => void prepareSave()}>
           <IconSave size={13} /> {checking ? '校验中…' : '保存…'}
         </button>
         <button type="button" className="hmi-btn" disabled={saving || reloading} onClick={requestClose}>关闭</button>

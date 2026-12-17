@@ -1017,25 +1017,6 @@
   position: relative;
 }
 
-/* 拾取开关：与网格/吸附同属画布操作，激活后保持与保存、撤销同一视觉层级。 */
-.hmi-editor-toolbar .hmi-btn--pick[data-active='true'] {
-  border-color: color-mix(in srgb, var(--hmi-accent) 52%, var(--hmi-border));
-  background: color-mix(in srgb, var(--hmi-accent) 14%, var(--hmi-surface));
-  color: var(--hmi-accent);
-}
-
-.hmi-editor-toolbar .hmi-btn--pick[data-active='true']:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--hmi-accent) 20%, var(--hmi-surface));
-}
-
-.hmi-btn__live {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent);
-}
 
 .hmi-dirty-dot {
   width: 6px;
@@ -1363,6 +1344,14 @@
   padding: 10px 12px;
   border-top: 1px solid var(--hmi-border);
   background: var(--hmi-surface-elevated);
+}
+
+.hmi-confirm__actions {
+  flex-wrap: wrap;
+}
+
+.hmi-confirm__actions > :first-child {
+  margin-right: auto;
 }
 
 .hmi-dialog__foot > .hmi-muted {

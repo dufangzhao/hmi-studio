@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/Tooltip'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { AiConfigView } from '../contracts'
@@ -181,20 +182,21 @@ export function AiModelPicker({
         if (!rootRef.current?.contains(event.relatedTarget as Node | null)) close(false)
       }}
     >
-      <button
-        ref={buttonRef}
-        type="button"
-        className="hmi-ai__model-trigger"
-        aria-label={`选择模型，当前 ${buttonLabel}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={`${activeModel ?? buttonLabel}${configured ? '' : '（点击打开模型设置）'}`}
-        disabled={disabled || settingsOpen || configLoading}
-        onClick={openMenu}
-      >
-        <span className="hmi-ai__model-name">{buttonLabel}</span>
-        <IconChevronDown size={12} className="hmi-ai__model-chevron" />
-      </button>
+      <Tooltip content={`${activeModel ?? buttonLabel}${configured ? '' : '（点击打开模型设置）'}`}>
+        <button
+          ref={buttonRef}
+          type="button"
+          className="hmi-ai__model-trigger"
+          aria-label={`选择模型，当前 ${buttonLabel}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={disabled || settingsOpen || configLoading}
+          onClick={openMenu}
+        >
+          <span className="hmi-ai__model-name">{buttonLabel}</span>
+          <IconChevronDown size={12} className="hmi-ai__model-chevron" />
+        </button>
+      </Tooltip>
 
       {open
         ? (
@@ -264,7 +266,7 @@ export function AiModelPicker({
                             <span className="hmi-ai-model__option-main">
                               <span className="hmi-ai-model__option-name">默认模型</span>
                               {defaultModel
-                                ? <span className="hmi-ai-model__option-sub" title={defaultModel}>{defaultModel}</span>
+                                ? <Tooltip content={defaultModel}><span className="hmi-ai-model__option-sub">{defaultModel}</span></Tooltip>
                                 : <span className="hmi-ai-model__option-sub">沿用模型设置</span>}
                             </span>
                             {value === null ? <IconCheck size={12} /> : null}
@@ -274,26 +276,28 @@ export function AiModelPicker({
                       : null}
                     {filtered.map((name) => (
                       <li key={name} role="none">
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={value === name}
-                          className="hmi-ai-model__option"
-                          title={name}
-                          onClick={() => choose(name)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                              choose(name)
-                            } else if (event.key === 'ArrowDown') moveOptionFocus(event, 1)
-                            else if (event.key === 'ArrowUp') moveOptionFocus(event, -1)
-                          }}
-                        >
-                          <span className="hmi-ai-model__option-main">
-                            <span className="hmi-ai-model__option-name">{name}</span>
-                          </span>
-                          {value === name ? <IconCheck size={12} /> : null}
-                        </button>
+                        <Tooltip content={name}>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={value === name}
+                            className="hmi-ai-model__option"
+                            aria-label={name}
+                            onClick={() => choose(name)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault()
+                                choose(name)
+                              } else if (event.key === 'ArrowDown') moveOptionFocus(event, 1)
+                              else if (event.key === 'ArrowUp') moveOptionFocus(event, -1)
+                            }}
+                          >
+                            <span className="hmi-ai-model__option-main">
+                              <span className="hmi-ai-model__option-name">{name}</span>
+                            </span>
+                            {value === name ? <IconCheck size={12} /> : null}
+                          </button>
+                        </Tooltip>
                       </li>
                     ))}
                   </ul>

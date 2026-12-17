@@ -1,8 +1,10 @@
+import { Tooltip } from '../components/Tooltip'
 import type {
   DiagnosticItem, ScreenEdge, ScreenNode, ScreenProposal, TagsProposal, TagDefinition,
 } from '../contracts'
 import { canApplyScreenProposal, canApplyTagsProposal } from '../contracts'
 import { IconError, IconWarning } from '../app/icons'
+import { formatAdsTypeDisplay } from '../tags/tagType'
 import './ai.css'
 
 export interface ScreenProposalCardProps {
@@ -94,7 +96,7 @@ function edgeDetail(edge: ScreenEdge | undefined): string | undefined {
 
 function tagDetail(tag: TagDefinition | undefined): string | undefined {
   if (!tag) return undefined
-  return [tag.name, tag.dataType, tag.unit].filter(Boolean).join(' · ') || undefined
+  return [tag.name, formatAdsTypeDisplay(tag.dataType, tag.address?.ads?.rawType), tag.unit].filter(Boolean).join(' · ') || undefined
 }
 
 const KIND_LABEL: Readonly<Record<DiffKind, string>> = {
@@ -260,15 +262,16 @@ export function ProposalDiffCard({
           : disabledReason
             ? <span className="hmi-ai-card__blocked" role="status">{disabledReason}</span>
             : null}
-        <button
-          type="button"
-          className="hmi-btn hmi-btn--primary hmi-btn--tiny"
-          disabled={!canApply || applied || pending || Boolean(stale)}
-          title={appliedHint ?? disabledReason ?? '应用 AI 画面提案到编辑草稿'}
-          onClick={() => onApply(proposal)}
-        >
-          {pending ? '准备画布…' : applied ? '已应用' : '应用到画布'}
-        </button>
+        <Tooltip content={appliedHint ?? disabledReason ?? '应用 AI 画面提案到编辑草稿'}>
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--primary hmi-btn--tiny"
+            disabled={!canApply || applied || pending || Boolean(stale)}
+            onClick={() => onApply(proposal)}
+          >
+            {pending ? '准备画布…' : applied ? '已应用' : '应用到画布'}
+          </button>
+        </Tooltip>
       </footer>
     </section>
   )
@@ -312,7 +315,7 @@ export function TagsProposalDiffCard({ proposal, applied, pending, stale, onAppl
 
       <p className="hmi-ai-card__summary">{proposal.summary}</p>
 
-      <DiffBadges noun="点位" counts={{
+      <DiffBadges noun="变量" counts={{
         added: proposal.diff.addedTags.length,
         modified: proposal.diff.modifiedTags.length,
         removed: proposal.diff.removedTags.length,
@@ -320,9 +323,9 @@ export function TagsProposalDiffCard({ proposal, applied, pending, stale, onAppl
 
       <IdDetails
         groups={[
-          { title: '新增点位', kind: 'added', lines: tagLines(proposal.diff.addedTags, 'added') },
-          { title: '修改点位', kind: 'modified', lines: tagLines(proposal.diff.modifiedTags, 'modified') },
-          { title: '删除点位', kind: 'removed', lines: tagLines(proposal.diff.removedTags, 'removed') },
+          { title: '新增变量', kind: 'added', lines: tagLines(proposal.diff.addedTags, 'added') },
+          { title: '修改变量', kind: 'modified', lines: tagLines(proposal.diff.modifiedTags, 'modified') },
+          { title: '删除变量', kind: 'removed', lines: tagLines(proposal.diff.removedTags, 'removed') },
         ]}
       />
 
@@ -334,15 +337,16 @@ export function TagsProposalDiffCard({ proposal, applied, pending, stale, onAppl
           : disabledReason
             ? <span className="hmi-ai-card__blocked" role="status">{disabledReason}</span>
             : null}
-        <button
-          type="button"
-          className="hmi-btn hmi-btn--primary hmi-btn--tiny"
-          disabled={!canApply || applied || pending || Boolean(stale)}
-          title={appliedHint ?? disabledReason ?? '应用 AI 点表提案（带 ETag 乐观锁落盘）'}
-          onClick={() => onApply(proposal)}
-        >
-          {pending ? '写入中…' : applied ? '已应用' : '应用到点表'}
-        </button>
+        <Tooltip content={appliedHint ?? disabledReason ?? '核对版本后保存 AI 点表提案'}>
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--primary hmi-btn--tiny"
+            disabled={!canApply || applied || pending || Boolean(stale)}
+            onClick={() => onApply(proposal)}
+          >
+            {pending ? '写入中…' : applied ? '已应用' : '应用到点表'}
+          </button>
+        </Tooltip>
       </footer>
     </section>
   )

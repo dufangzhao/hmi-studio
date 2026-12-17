@@ -212,7 +212,7 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
               <div className="hmi-trend__empty">
                 <strong>该时间窗内没有历史数据</strong>
                 <span className="hmi-muted">
-                  请在点表管理中确认该信号已开启历史记录，然后等待有效读数。
+                  请在点表管理中确认该变量已开启历史记录，然后等待有效读数。
                 </span>
               </div>
             )
@@ -435,7 +435,7 @@ function exportCsv(
 function describeHistoryError(cause: unknown): string {
   if (cause instanceof HmiApiError) {
     if (cause.status === 400) return '历史查询参数不合法（400）：检查时间窗与 maxPoints 范围 4–10000。'
-    if (cause.status === 404) return '点位不存在或已被删除（404）。'
+    if (cause.status === 404) return '变量不存在或已被删除（404）。'
     if (cause.status === 401) return '登录已失效，请重新登录（401）。'
     return `读取历史数据失败（HTTP ${cause.status}）。`
   }

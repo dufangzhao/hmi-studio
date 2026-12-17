@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { ScreenNode, TagDefinition, TagRefsResponse, TagRuntimeValue, WidgetManifest, WidgetSlot } from '../contracts'
 import { apiClient } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
@@ -53,14 +54,14 @@ export function TagBindingPanel({ node, manifest, tags, onBind, onNotify }: TagB
           <input
             type="search"
             value={query}
-            aria-label="搜索 Tag 点位"
-            placeholder="按点位 ID、名称或分组搜索"
+            aria-label="搜索变量"
+            placeholder="按变量编号、名称或分组搜索"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
       ) : null}
       {rows.length === 0 && patterns.length === 0
-        ? <p className="hmi-muted">这个控件无需绑定信号。</p>
+        ? <p className="hmi-muted">这个控件无需绑定变量。</p>
         : null}
       {rows.map(({ slotKey, slot, required }) => (
         <SlotRow
@@ -77,14 +78,7 @@ export function TagBindingPanel({ node, manifest, tags, onBind, onNotify }: TagB
           onShowRefs={showRefs}
         />
       ))}
-      {patterns.length > 0
-        ? (
-          <p className="hmi-form__hint">
-            可扩展的信号名称格式为 {patterns.join(' / ')}
-            {dynamicKeys.length === 0 ? '（当前未绑定）' : ''}
-          </p>
-        )
-        : null}
+      {patterns.length > 0 && dynamicKeys.length === 0 && <p className="hmi-form__hint">尚未绑定扩展变量。</p>}
       {refs
         ? (
           <RefsPopover
@@ -135,9 +129,9 @@ function SlotRow({ slotKey, slot, required, options, boundId, boundTag, searchin
           className="hmi-input"
           value={boundId ?? ''}
           onChange={(event) => onBind(event.target.value || null)}
-          aria-label={`${slot.label} 绑定点位`}
+          aria-label={`${slot.label} 绑定变量`}
         >
-          <option value="">{missingRequired ? '必填，请选择点位' : '未绑定'}</option>
+          <option value="">{missingRequired ? '必填，请选择变量' : '未绑定变量'}</option>
           {options.map((tag) => (
             <option key={tag.id} value={tag.id}>{`${tag.name} · ${tag.id}`}</option>
           ))}
@@ -147,19 +141,20 @@ function SlotRow({ slotKey, slot, required, options, boundId, boundTag, searchin
         </select>
         {boundId
           ? (
-            <button
-              type="button"
-              className="hmi-icon-btn"
-              title="查看引用该点位的节点"
-              aria-label="查看引用"
-              onClick={() => onShowRefs(boundId)}
-            >
-              <IconRefs size={14} />
-            </button>
+            <Tooltip content="查看引用该变量的控件">
+              <button
+                type="button"
+                className="hmi-icon-btn"
+                aria-label={`查看${slot.label}的变量引用`}
+                onClick={() => onShowRefs(boundId)}
+              >
+                <IconRefs size={14} />
+              </button>
+            </Tooltip>
           )
           : null}
       </div>
-      {searching && options.length === 0 ? <p className="hmi-form__hint" role="status">没有匹配且兼容的点位。</p> : null}
+      {searching && options.length === 0 ? <p className="hmi-form__hint" role="status">没有匹配且兼容的变量。</p> : null}
       {boundId
         ? (
           <div className="hmi-binding__value" data-quality={runtime?.quality ?? 'bad'}>
@@ -182,7 +177,7 @@ function RefsPopover({ data, tagsMap, onClose }: {
 }) {
   const tag = tagsMap.get(data.tagId)
   return (
-    <div className="hmi-popover" role="dialog" aria-label="点位引用">
+    <div className="hmi-popover" role="dialog" aria-label="变量引用">
       <header className="hmi-popover__head">
         <span className="hmi-section-title">{tag?.name ?? data.tagId}</span>
         <span className="hmi-muted tabular-nums">{data.nodeRefs.length} 处引用</span>
@@ -196,7 +191,7 @@ function RefsPopover({ data, tagsMap, onClose }: {
           ? <div className="hmi-muted">报警：{data.alarmEnabled ? '已启用' : '已配置但未启用'}</div>
           : null}
         {data.nodeRefs.length === 0
-          ? <p className="hmi-muted">暂无节点引用该点位。</p>
+          ? <p className="hmi-muted">暂无控件引用该变量。</p>
           : (
             <ul className="hmi-refs">
               {data.nodeRefs.map((ref) => (

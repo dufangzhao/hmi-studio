@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { SectionHint } from '../components/SectionHint'
+import { Tooltip } from '../components/Tooltip'
 import type { KeyboardEvent } from 'react'
 import type { ScreenNode, WidgetManifest } from '../contracts'
 import type { LabelPatch, LabelStyle } from '../core/editableLabels'
@@ -187,8 +189,8 @@ function textFieldLabel(kind: LabelKind): string {
 }
 
 function textHint(kind: LabelKind): string | undefined {
-  if (kind === 'value') return '实际数值仍由绑定信号提供。修改单位不会换算数值。'
-  if (kind === 'led') return '灯的亮灭由绑定信号决定，这里只改说明文字。'
+  if (kind === 'value') return '读数来自绑定变量。修改单位不会换算数值。'
+  if (kind === 'led') return '灯的亮灭由绑定的变量决定。'
   return undefined
 }
 
@@ -251,8 +253,8 @@ export function LabelInspector({
           <div className="hmi-label-inspector__signal">
             <span className="hmi-muted">控件内编号</span>
             <code>{label.slot || '未指定'}</code>
-            <span className="hmi-muted">信号名称</span>
-            <code data-bound={boundTag ? 'true' : 'false'}>{boundTag || '未绑定'}</code>
+            <span className="hmi-muted">变量编号</span>
+            <code data-bound={boundTag ? 'true' : 'false'}>{boundTag || '未绑定变量'}</code>
           </div>
         ) : null}
 
@@ -288,8 +290,9 @@ export function LabelInspector({
 
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
-          <span className="hmi-section-title">位置</span>
-          <span className="hmi-muted">相对自动排版</span>
+          <span className="hmi-section-title">
+            位置<SectionHint label="位置" content="偏移量从自动位置算起。向左或向上填负数，留空恢复自动位置。" />
+          </span>
         </header>
         <div className="hmi-grid2">
           <NumberDraftField
@@ -313,7 +316,6 @@ export function LabelInspector({
             onCommit={(dy) => onPatch({ style: { dy } })}
           />
         </div>
-        <p className="hmi-form__hint">支持负数，向左或向上为负；留空恢复自动位置。</p>
         <button
           type="button"
           className="hmi-btn hmi-btn--ghost hmi-btn--block"
@@ -326,7 +328,9 @@ export function LabelInspector({
 
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
-          <span className="hmi-section-title">外观</span>
+          <span className="hmi-section-title">
+            外观<SectionHint label="外观" content="设置只影响当前标签。关闭加粗可恢复默认字重。底色与边框跟随主题。" />
+          </span>
           <span className="hmi-muted">{hasAppearance ? '含自定义样式' : '沿用控件默认'}</span>
         </header>
         <div className="hmi-grid2">
@@ -334,7 +338,7 @@ export function LabelInspector({
             id="label-font-size"
             label="字号"
             value={style.fontSize}
-            suffix="px"
+            suffix="8–48 px"
             placeholder="默认"
             min={8}
             max={48}
@@ -351,7 +355,6 @@ export function LabelInspector({
             onToggle={() => onPatch(toggleStylePatch('bold', style.bold, false))}
           />
         </div>
-        <p className="hmi-form__hint">字号 8–48 px；加粗关闭恢复控件默认字重。</p>
 
         <ColorField
           id="label-color"
@@ -379,7 +382,6 @@ export function LabelInspector({
             onToggle={() => onPatch(toggleStylePatch('border', style.border, true))}
           />
         </div>
-        <p className="hmi-form__hint">底色与边框沿用主题；关闭只影响这一条标签。</p>
         <button
           type="button"
           className="hmi-btn hmi-btn--ghost hmi-btn--block"
@@ -772,19 +774,18 @@ function ColorField({ id, value, fallback, disabled, onCommit }: ColorFieldProps
           onCompositionStart={() => { composingRef.current = true }}
           onCompositionEnd={() => { composingRef.current = false }}
         />
-        <button
-          type="button"
-          className="hmi-btn hmi-btn--ghost hmi-label-inspector__reset"
-          disabled={disabled || value === undefined}
-          title="恢复控件默认文字颜色"
-          onClick={() => onCommit(null)}
-        >
-          默认
-        </button>
+        <Tooltip content="恢复控件默认文字颜色">
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--ghost hmi-label-inspector__reset"
+            disabled={disabled || value === undefined}
+            onClick={() => onCommit(null)}
+          >
+            默认
+          </button>
+        </Tooltip>
       </div>
-      {error
-        ? <span className="hmi-form__error">颜色格式应为 #RRGGBB</span>
-        : <span className="hmi-form__hint">只接受 #RRGGBB；默认颜色随主题和控件。</span>}
+      {error && <span className="hmi-form__error" role="alert">颜色格式应为 #RRGGBB</span>}
     </div>
   )
 }

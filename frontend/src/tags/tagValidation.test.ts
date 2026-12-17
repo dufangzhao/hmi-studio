@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { TagHistory } from '../contracts'
-import { catalogFromVersion, removeTag, toTagsJson, upsertTag } from './tagDraft'
+import {
+  catalogFromVersion, removeTag, toTagsJson, upsertTag,
+  type CatalogDraft, type EditableDevice, type EditableTag,
+} from './tagDraft'
 import { countIssues, hasBlockingIssue, issuesFromDiagnostics, saveSummary, validateCatalog, validateDraftScreen } from './tagValidation'
 import { draftScreen, tagsVersion } from './tagFixtures'
 
@@ -41,6 +44,7 @@ describe('local catalog validation', () => {
     catalog.tags[2] = { ...catalog.tags[2], deviceId: 'missing-device' }
     const issues = validateCatalog(catalog)
     expect(issues.some((issue) => issue.code === 'TAG_DUPLICATE')).toBe(true)
+    expect(issues.find(issue => issue.code === 'TAG_DUPLICATE')?.message).toContain('变量编号')
     expect(issues.some((issue) => issue.code === 'TAG_NAME')).toBe(true)
     expect(issues.some((issue) => issue.code === 'TAG_DEVICE_MISSING')).toBe(true)
     expect(hasBlockingIssue(issues)).toBe(true)
@@ -159,8 +163,15 @@ describe('local catalog validation', () => {
       { severity: 'warn', code: 'HMI009', message: '提示', file: 'tags.json', path: '' },
     ])
     expect(issues).toHaveLength(2)
-    expect(issues[0].message).toContain('nodes[0]')
+    expect(issues[0].message).toBe('类型不兼容')
+    expect(issues[0].technical).toContain('nodes[0]')
     expect(countIssues(issues)).toEqual({ errors: 1, warnings: 1 })
+  })
+
+  it('保留后端诊断中的原始变量名', () => {
+    const message = '「信号 A」与画面绑定类型不兼容'
+    const [issue] = issuesFromDiagnostics([{ severity: 'error', code: 'HMI007', message, file: 'tags.json', path: '' }])
+    expect(issue.message).toBe(message)
   })
 
   it('summarizes a full-catalog save instead of only the filtered rows', () => {
@@ -168,8 +179,8 @@ describe('local catalog validation', () => {
     const summary = saveSummary(catalog, {
       addedTags: ['A'], modifiedTags: ['B'], removedTags: [], addedDevices: [], modifiedDevices: [], removedDevices: [],
     })
-    expect(summary).toContain('3 条信号')
-    expect(summary).toContain('2 条信号变更')
+    expect(summary).toContain('3 个变量')
+    expect(summary).toContain('2 个变量变更')
     expect(summary).toContain('新增 1')
   })
 })
@@ -268,7 +279,7 @@ describe('Modbus heartbeat validation', () => {
       code: 'HMI011',
       deviceId: 'meter-mb-1',
       field: 'modbus.heartbeat.tagId',
-      message: expect.stringContaining('必须属于设备'),
+      message: expect.stringContaining('必须属于数据源'),
     }))
   })
 
@@ -317,6 +328,445 @@ describe('Modbus heartbeat validation', () => {
         modbus: { ...catalog.devices[2].modbus!, heartbeat: { tagId: 'MB.Heartbeat', timeoutMs } },
       }
       expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+    }
+  })
+})
+
+describe('Beckhoff ADS validation', () => {
+  function validAds(): NonNullable<EditableDevice['ads']> {
+    return {
+      amsNetId: '127.0.0.1.1.1',
+      adsPort: 851,
+      timeoutMs: 2000,
+      readBatchSize: 250,
+      excludeSystemVars: true,
+    }
+  }
+
+  function adsDevice(overrides: Partial<EditableDevice> = {}): EditableDevice {
+    return {
+      id: 'plc-ads-1',
+      protocol: 'beckhoff-ads',
+      enabled: false,
+      pollIntervalMs: 1000,
+      ads: validAds(),
+      ...overrides,
+    }
+  }
+
+  function deviceIssues(ads: EditableDevice['ads'], id = 'plc-ads-1') {
+    const catalog = catalogFromVersion(tagsVersion())
+    const device: EditableDevice = {
+      id, protocol: 'beckhoff-ads', enabled: false, pollIntervalMs: 1000,
+    }
+    if (ads !== undefined) device.ads = ads
+    catalog.devices.push(device)
+    return validateCatalog(catalog).filter((issue) => issue.deviceId === id)
+  }
+
+  function adsTag(overrides: Partial<EditableTag> = {}): EditableTag {
+    return {
+      id: 'ADS.Temp',
+      name: 'ADS 温度',
+      dataType: 'float32',
+      access: 'ro',
+      deviceId: 'plc-ads-1',
+      address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } },
+      ...overrides,
+    }
+  }
+
+  function makeCatalog(tags: EditableTag[], devices: EditableDevice[] = [adsDevice()]): CatalogDraft {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.devices.push(...devices)
+    catalog.tags.push(...tags)
+    return catalog
+  }
+
+  it('accepts a valid beckhoff-ads device and ADS tag', () => {
+    expect(deviceIssues(validAds())).toEqual([])
+    expect(deviceIssues({ amsNetId: 'local', adsPort: 851 })).toEqual([])
+    expect(deviceIssues({
+      amsNetId: '192.168.1.30.1.1', adsPort: 65535,
+      targetHost: '192.168.1.30', timeoutMs: 200, readBatchSize: 1,
+    })).toEqual([])
+    expect(deviceIssues({
+      amsNetId: '1.0.0.0.0.1', adsPort: 1, timeoutMs: 30000, readBatchSize: 1000,
+    })).toEqual([])
+
+    const issues = validateCatalog(makeCatalog([adsTag()]))
+    expect(issues.filter((issue) => issue.severity === 'error')).toEqual([])
+    expect(issues.filter((issue) => issue.code === 'HMI013')).toEqual([])
+  })
+
+  it('requires a valid amsNetId and adsPort on beckhoff-ads devices', () => {
+    for (const amsNetId of [
+      '', 'localhost', '127.0.0.1.1', '127.0.0.1.1.1.1', '256.0.0.0.0.0',
+      '127.0.0.1.1.01', '127.0.0.1.1.1 ', 'LOCAL',
+      '0.0.0.0.0.0', '255.255.255.255.255.255',
+    ]) {
+      expect(deviceIssues({ ...validAds(), amsNetId })).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'DEVICE_ADS_AMS_NET_ID',
+        deviceId: 'plc-ads-1',
+        field: 'ads.amsNetId',
+      }))
+    }
+    expect(deviceIssues({ ...validAds(), amsNetId: '0.0.0.0.0.0' })).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'DEVICE_ADS_AMS_NET_ID',
+      field: 'ads.amsNetId',
+      message: expect.stringContaining('空 NetID'),
+    }))
+    expect(deviceIssues({ ...validAds(), amsNetId: '255.255.255.255.255.255' })).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'DEVICE_ADS_AMS_NET_ID',
+      field: 'ads.amsNetId',
+      message: expect.stringContaining('广播 NetID'),
+    }))
+    for (const ads of [
+      { amsNetId: 'local' },
+      { amsNetId: 'local', adsPort: 0 },
+      { amsNetId: 'local', adsPort: 65536 },
+      { amsNetId: 'local', adsPort: 851.5 },
+      { amsNetId: 'local', adsPort: Number.NaN },
+    ] as EditableDevice['ads'][]) {
+      expect(deviceIssues(ads)).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'DEVICE_ADS_PORT',
+        deviceId: 'plc-ads-1',
+        field: 'ads.adsPort',
+      }))
+    }
+    const missing = deviceIssues(undefined)
+    expect(missing.map((issue) => issue.field)).toEqual(['ads.amsNetId', 'ads.adsPort'])
+    for (const adsPort of [1, 851, 65535]) {
+      expect(deviceIssues({ amsNetId: 'local', adsPort })).toEqual([])
+    }
+  })
+
+  it('validates optional ADS targetHost, timeoutMs and readBatchSize', () => {
+    for (const targetHost of ['', '   ', '\t', '\u0085', '\uFEFF']) {
+      expect(deviceIssues({ ...validAds(), targetHost })).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'DEVICE_ADS_TARGET_HOST',
+        field: 'ads.targetHost',
+      }))
+    }
+    expect(deviceIssues({ ...validAds(), targetHost: 'plc-01.local' })).toEqual([])
+
+    for (const timeoutMs of [199, 30001, 2000.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(deviceIssues({ ...validAds(), timeoutMs })).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'DEVICE_ADS_TIMEOUT',
+        field: 'ads.timeoutMs',
+      }))
+    }
+    for (const timeoutMs of [200, 2000, 30000]) {
+      expect(deviceIssues({ ...validAds(), timeoutMs })).toEqual([])
+    }
+
+    for (const readBatchSize of [0, 1001, 1.5, Number.NaN]) {
+      expect(deviceIssues({ ...validAds(), readBatchSize })).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'DEVICE_ADS_BATCH_SIZE',
+        field: 'ads.readBatchSize',
+      }))
+    }
+    for (const readBatchSize of [1, 250, 1000]) {
+      expect(deviceIssues({ ...validAds(), readBatchSize })).toEqual([])
+    }
+  })
+
+  it('requires address.ads on beckhoff-ads tags and forbids address.modbus', () => {
+    for (const address of [undefined, {}, { s7: { spec: 'DB1.DBW0' } }]) {
+      const issues = validateCatalog(makeCatalog([adsTag({ address })]))
+      expect(issues).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI011',
+        tagId: 'ADS.Temp',
+        field: 'address.ads',
+      }))
+    }
+
+    const conflict = validateCatalog(makeCatalog([adsTag({
+      address: {
+        ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' },
+        modbus: { area: 'holdingRegister', offset: 0, rawType: 'float32', byteOrder: 'ABCD' },
+      },
+    })]))
+    expect(conflict).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      tagId: 'ADS.Temp',
+      field: 'address.modbus',
+    }))
+    expect(conflict.filter((issue) => issue.field === 'address.ads')).toEqual([])
+  })
+
+  it('validates ADS addresses even when the tag uses another protocol device', () => {
+    const tag = adsTag({ id: 'SIM.Adr', deviceId: 'sim-1', address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } } })
+    expect(validateCatalog(makeCatalog([tag])).filter((issue) => issue.severity === 'error')).toEqual([])
+    const bad = adsTag({
+      id: 'SIM.Bad', deviceId: 'sim-1',
+      address: { ads: { symbolPath: 'GVL.Bad', rawType: 'LINT' } },
+    })
+    expect(validateCatalog(makeCatalog([bad]))).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'HMI011', tagId: 'SIM.Bad', field: 'address.ads.rawType',
+    }))
+  })
+
+  it('rejects blank symbolPath, unsupported rawType and mismatched dataType as HMI011', () => {
+    for (const symbolPath of ['', '   ', '\t\u3000', '\u0085']) {
+      const issues = validateCatalog(makeCatalog([adsTag({
+        address: { ads: { symbolPath, rawType: 'REAL' } },
+      })]))
+      expect(issues).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI011',
+        tagId: 'ADS.Temp',
+        field: 'address.ads.symbolPath',
+      }))
+    }
+    const spacedPath = validateCatalog(makeCatalog([adsTag({
+      address: { ads: { symbolPath: ' GVL.Temp ', rawType: 'REAL' } },
+    })]))
+    expect(spacedPath.filter((issue) => issue.field === 'address.ads.symbolPath')).toEqual([])
+
+    for (const [rawType, pattern] of [
+      ['LINT', /53 位|安全整数|精度/],
+      ['ULINT', /53 位|安全整数|精度/],
+      ['LWORD', /53 位|安全整数|精度/],
+      ['WSTRING', /WSTRING|宽字符串/],
+      ['TIME', /时间|暂不支持/],
+      ['ARRAY[1..3] OF INT', /复合类型|未展开/],
+      ['', /不能为空/],
+    ] as const) {
+      const issues = validateCatalog(makeCatalog([adsTag({
+        address: { ads: { symbolPath: 'GVL.X', rawType } },
+      })]))
+      expect(issues).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI011',
+        tagId: 'ADS.Temp',
+        field: 'address.ads.rawType',
+        message: expect.stringMatching(pattern),
+      }))
+    }
+
+    const mismatch = validateCatalog(makeCatalog([adsTag({
+      dataType: 'float64',
+      address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } },
+    })]))
+    expect(mismatch).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      tagId: 'ADS.Temp',
+      field: 'address.ads.rawType',
+      message: expect.stringMatching(/REAL.*\bfloat\b.*\bdouble\b/),
+    }))
+
+    const matching = validateCatalog(makeCatalog([adsTag({
+      dataType: 'float64',
+      address: { ads: { symbolPath: 'GVL.Temp', rawType: 'LREAL' } },
+    })]))
+    expect(matching.filter((issue) => issue.field === 'address.ads.rawType')).toEqual([])
+  })
+
+  it('validates stringLength only for STRING and blocks conflicts with STRING(N)', () => {
+    const stringTag = (rawType: string, stringLength?: number) => adsTag({
+      dataType: 'string',
+      address: {
+        ads: stringLength === undefined
+          ? { symbolPath: 'GVL.Name', rawType }
+          : { symbolPath: 'GVL.Name', rawType, stringLength },
+      },
+    })
+
+    expect(validateCatalog(makeCatalog([stringTag('STRING(64)', 64)])).filter((issue) => issue.severity === 'error')).toEqual([])
+    expect(validateCatalog(makeCatalog([stringTag('STRING', 32)])).filter((issue) => issue.severity === 'error')).toEqual([])
+    expect(validateCatalog(makeCatalog([stringTag('STRING')])).filter((issue) => issue.severity === 'error')).toEqual([])
+
+    const conflict = validateCatalog(makeCatalog([stringTag('STRING(64)', 32)]))
+    expect(conflict).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      tagId: 'ADS.Temp',
+      field: 'address.ads.stringLength',
+      message: expect.stringMatching(/冲突.*64|64.*冲突/),
+    }))
+
+    const numeric = validateCatalog(makeCatalog([adsTag({
+      dataType: 'int16',
+      address: { ads: { symbolPath: 'GVL.Count', rawType: 'INT', stringLength: 8 } },
+    })]))
+    expect(numeric).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      tagId: 'ADS.Temp',
+      field: 'address.ads.stringLength',
+      message: expect.stringContaining('仅可用于 STRING'),
+    }))
+
+    for (const stringLength of [0, 65536, 12.5]) {
+      const issues = validateCatalog(makeCatalog([stringTag('STRING', stringLength)]))
+      expect(issues).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI011',
+        tagId: 'ADS.Temp',
+        field: 'address.ads.stringLength',
+      }))
+    }
+  })
+
+  it('warns HMI013 for duplicate symbols on the same device after trim and case folding', () => {
+    const first = adsTag({ id: 'ADS.A', address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } } })
+    const second = adsTag({ id: 'ADS.B', address: { ads: { symbolPath: ' gvl.temp ', rawType: 'REAL' } } })
+    const issues = validateCatalog(makeCatalog([first, second]))
+    const duplicates = issues.filter((issue) => issue.code === 'HMI013')
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0]).toMatchObject({
+      severity: 'warn',
+      tagId: 'ADS.B',
+      field: 'address.ads.symbolPath',
+    })
+    expect(duplicates[0].message).toContain('ADS.A')
+    expect(duplicates[0].message).toContain('ADS.B')
+    expect(duplicates[0].message).toContain('GVL.Temp')
+    expect(hasBlockingIssue(issues)).toBe(false)
+
+    const otherDeviceIssues = validateCatalog(makeCatalog([
+      first,
+      adsTag({
+        id: 'ADS.C',
+        deviceId: 'plc-ads-2',
+        address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } },
+      }),
+    ], [adsDevice(), adsDevice({ id: 'plc-ads-2' })]))
+    expect(otherDeviceIssues.filter((issue) => issue.code === 'HMI013')).toEqual([])
+
+    const differentPath = validateCatalog(makeCatalog([
+      first,
+      adsTag({ id: 'ADS.D', address: { ads: { symbolPath: 'GVL.Other', rawType: 'REAL' } } }),
+    ]))
+    expect(differentPath.filter((issue) => issue.code === 'HMI013')).toEqual([])
+  })
+
+  it('normalizes ADS raw types and symbol paths with C#-compatible whitespace', () => {
+    for (const rawType of ['\u0085REAL\u0085', '\uFEFF\u0085\uFEFFREAL']) {
+      const issues = validateCatalog(makeCatalog([adsTag({
+        address: { ads: { symbolPath: 'GVL.Temp', rawType } },
+      })]))
+      expect(issues.filter((issue) => issue.severity === 'error')).toEqual([])
+    }
+
+    expect(validateCatalog(makeCatalog([adsTag({
+      dataType: 'string',
+      address: { ads: { symbolPath: 'GVL.Name', rawType: '\uFEFF\u0085STRING(64)\u0085', stringLength: 64 } },
+    })])).filter((issue) => issue.severity === 'error')).toEqual([])
+
+    const first = adsTag({ id: 'ADS.A', address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } } })
+    const second = adsTag({ id: 'ADS.B', address: { ads: { symbolPath: '\u0085GVL.Temp\u0085', rawType: 'REAL' } } })
+    const duplicates = validateCatalog(makeCatalog([first, second])).filter((issue) => issue.code === 'HMI013')
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0]).toMatchObject({
+      severity: 'warn', tagId: 'ADS.B', field: 'address.ads.symbolPath',
+    })
+    expect(duplicates[0].message).toContain('「GVL.Temp」')
+
+    const paddedFirst = adsTag({
+      id: 'ADS.C', address: { ads: { symbolPath: '\uFEFFgvl.temp\u0085', rawType: 'REAL' } },
+    })
+    const paddedSecond = adsTag({
+      id: 'ADS.D', address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } },
+    })
+    const reversed = validateCatalog(makeCatalog([paddedFirst, paddedSecond])).filter((issue) => issue.code === 'HMI013')
+    expect(reversed).toHaveLength(1)
+    expect(reversed[0]).toMatchObject({
+      severity: 'warn', tagId: 'ADS.D', field: 'address.ads.symbolPath',
+    })
+    expect(reversed[0].message).toContain('「gvl.temp」')
+    expect(reversed[0].message).not.toMatch(/[\u0085\uFEFF]/)
+  })
+
+  it('does not double-report invalid STRING(0) padded with NEL when stringLength is set', () => {
+    const issues = validateCatalog(makeCatalog([adsTag({
+      dataType: 'string',
+      address: { ads: { symbolPath: 'GVL.Name', rawType: '\u0085STRING(0)', stringLength: 10 } },
+    })]))
+    expect(issues.filter((issue) => issue.severity === 'error')).toEqual([
+      expect.objectContaining({
+        severity: 'error', code: 'HMI011', tagId: 'ADS.Temp', field: 'address.ads.rawType',
+      }),
+    ])
+  })
+
+  it('validates sourceIndexGroup and sourceIndexOffset as unsigned 32-bit integers', () => {
+    for (const field of ['sourceIndexGroup', 'sourceIndexOffset'] as const) {
+      for (const value of [0, 4294967295]) {
+        const issues = validateCatalog(makeCatalog([adsTag({
+          address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL', [field]: value } },
+        })]))
+        expect(issues.filter((issue) => issue.severity === 'error')).toEqual([])
+      }
+      for (const value of [-1, 4294967296, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const issues = validateCatalog(makeCatalog([adsTag({
+          address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL', [field]: value } },
+        })]))
+        expect(issues).toContainEqual(expect.objectContaining({
+          severity: 'error',
+          code: 'HMI011',
+          tagId: 'ADS.Temp',
+          field: `address.ads.${field}`,
+        }))
+      }
+    }
+  })
+
+  it('rejects ads blocks on non-ADS devices and modbus or s7 blocks on ADS devices', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.devices[0] = { ...catalog.devices[0], ads: validAds() }
+    expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      deviceId: 'sim-1',
+      field: 'ads',
+    }))
+
+    const withModbus = validateCatalog(makeCatalog([], [adsDevice({
+      modbus: { host: '192.168.1.20', port: 502, unitId: 1 },
+    })]))
+    expect(withModbus).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      deviceId: 'plc-ads-1',
+      field: 'modbus',
+    }))
+
+    const withS7 = validateCatalog(makeCatalog([], [adsDevice({
+      s7: { cpu: 'S71500', host: '192.168.1.10', rack: 0, slot: 1 },
+    })]))
+    expect(withS7).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      deviceId: 'plc-ads-1',
+      field: 's7',
+    }))
+  })
+
+  it('requires ADS excludeSystemVars to be a boolean when present', () => {
+    for (const excludeSystemVars of ['true', 1, null, {}] as unknown as boolean[]) {
+      expect(deviceIssues({ ...validAds(), excludeSystemVars })).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'DEVICE_ADS_EXCLUDE_SYSTEM_VARS',
+        deviceId: 'plc-ads-1',
+        field: 'ads.excludeSystemVars',
+      }))
+    }
+    const omitting = validAds()
+    delete omitting.excludeSystemVars
+    for (const ads of [{ ...validAds(), excludeSystemVars: true }, { ...validAds(), excludeSystemVars: false }, omitting]) {
+      expect(deviceIssues(ads)).toEqual([])
     }
   })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { HmiRole } from '../contracts'
 import { HmiApiError } from '../services/apiClient'
 import { authStore } from '../services/authStore'
@@ -140,16 +141,17 @@ export function LoginModal({ open, devQuickAccounts = [], hint, onClose, onSucce
                 </p>
                 <div className="hmi-chip-row">
                   {devQuickAccounts.map((role) => (
-                    <button
-                      key={role} type="button" className="hmi-chip" disabled={pending}
-                      title={`${roleLabel(role)} · ${DEMO_CREDENTIALS[role]?.username ?? role}`}
-                      onClick={() => fill(role)}
-                    >
-                      {roleLabel(role)}
-                      <span className="hmi-login__chip-id">
-                        {DEMO_CREDENTIALS[role]?.username ?? role}
-                      </span>
-                    </button>
+                    <Tooltip key={role} content={`${roleLabel(role)} · ${DEMO_CREDENTIALS[role]?.username ?? role}`}>
+                      <button
+                        type="button" className="hmi-chip" disabled={pending}
+                        onClick={() => fill(role)}
+                      >
+                        {roleLabel(role)}
+                        <span className="hmi-login__chip-id">
+                          {DEMO_CREDENTIALS[role]?.username ?? role}
+                        </span>
+                      </button>
+                    </Tooltip>
                   ))}
                 </div>
               </div>

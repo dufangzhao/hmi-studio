@@ -1,13 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { ReactElement } from 'react'
+import type { EditableDevice, EditableTag, TagPatch } from './tagDraft'
 import { boolTag, draftScreen, editableDevices, editableTags, runtimeValues, tempTag } from './tagFixtures'
 import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
+import type { TagSignalDetailProps } from './TagSignalDetail'
 import { screenReferencesForTag } from './tagRefs'
+import { createHookRenderer, findElement } from '../test/renderHooks'
 
-function detail(tag = tempTag): string {
+vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
+
+function detail(tag = tempTag, deviceId = 'meter-mb-1'): string {
   return renderToStaticMarkup(
     <TagSignalDetail
-      tag={tag}
+      tag={{ ...tag, deviceId }}
       tags={editableTags()}
       devices={editableDevices()}
       values={runtimeValues()}
@@ -25,22 +31,44 @@ function detail(tag = tempTag): string {
 }
 
 describe('signal detail', () => {
-  it('shows the English type short name with the TwinCAT explanation as help', () => {
-    const html = detail()
-    expect(html).toMatch(/<option value="float32"[^>]*selected=""[^>]*>float<\/option>/)
-    expect(html).toContain('32 位浮点数，对应 TwinCAT REAL')
-    expect(html).toContain('float = TwinCAT REAL')
-    expect(html).not.toContain('REAL32')
+  it('属性和操作使用变量，保留用户名称中的“信号”原文', () => {
+    const html = detail({ ...tempTag, name: '主变信号 A' })
+    expect(html).toContain('aria-label="变量属性"')
+    expect(html).toContain('aria-label="复制变量"')
+    expect(html).toContain('aria-label="删除变量"')
+    expect(html).toContain('变量名称')
+    expect(html).toContain('value="主变信号 A"')
   })
 
-  it('presents Modbus before S7 and explains Beckhoff mapping and zero-based hex offsets', () => {
+  it('shows one short TwinCAT equivalent below the type picker without a second type row', () => {
+    const html = detail()
+    expect(html).toMatch(/<option value="float32"[^>]*selected=""[^>]*>float<\/option>/)
+    expect(html).toContain('</select><span class="hmi-form__hint">对应 TwinCAT REAL</span>')
+    expect(html).not.toMatch(/当前类型|类型概览|双显|32 位浮点数|这是画面显示类型|REAL32/)
+    expect(html).toContain('当前读数（只读）')
+    expect(html).toContain('读写权限')
+    expect(html).toContain('<option value="ro" selected="">只读</option><option value="rw">读写</option><option value="wo">只写</option>')
+    for (const label of ['基础信息', '通信地址', '阈值与报警', '历史记录']) {
+      expect(html.split(`aria-label="${label}说明"`)).toHaveLength(2)
+    }
+    expect(html).not.toMatch(/实时值只用于查看|与实时值分开保存|名称、分组、类型与权限|只影响后续采样/)
+  })
+
+  it('keeps protocol instructions off the form while showing the current address and validation', () => {
     const html = detail()
     expect(html).toContain('Modbus 区域')
-    expect(html).toContain('0x8000 / 16#8000')
-    expect(html).toContain('32768')
-    expect(html).toContain('变量名不等于寄存器地址')
-    expect(html).toContain('S7 地址（非倍福首选路径）')
-    expect(html.indexOf('Modbus 区域')).toBeLessThan(html.indexOf('S7 地址（非倍福首选路径）'))
+    expect(html).toContain('占用地址 410–411')
+    expect(html).not.toMatch(/TF6250|按映射表选区域|参考编号对照|数据源发送整数|原始值 × 比例|变量名不等于寄存器地址/)
+    expect(html).not.toContain('>S7 地址<')
+    const s7 = detail(tempTag, 'plc-s7-1')
+    expect(s7).toContain('>S7 地址<')
+    expect(s7).toContain('aria-label="通信地址说明"')
+    expect(s7).not.toMatch(/数据块双字|格式可识别/)
+    expect(s7).not.toContain('Modbus 区域')
+    const invalid = detail({ ...tempTag, address: { s7: { spec: 'DB2.DBX0.9' } } }, 'plc-s7-1')
+    expect(invalid).toContain('role="alert">位号必须在 0–7 之间')
+    const symbolic = detail({ ...tempTag, address: { s7: { spec: 'Motor.Speed' } } }, 'plc-s7-1')
+    expect(symbolic).toContain('请对照 PLC 符号表')
   })
 
   it('does not auto-fill 32768 or invent an area/byte order', () => {
@@ -70,20 +98,22 @@ describe('signal detail', () => {
     const html = detail()
     expect(html).toContain('画面数据类型')
     expect(html).toContain('寄存器原始类型')
-    expect(html).toContain('>随信号类型</option>')
+    expect(html).toContain('>随变量类型</option>')
     expect(html).toContain('>float · REAL</option>')
     expect(html).toContain('>uint16 · UINT</option>')
-    expect(html).toContain('title="TwinCAT UINT，16 位无符号"')
-    expect(html).toContain('624')
-    expect(html).toContain('62.4')
-    expect(html).toContain('占用 起点 410（跨度未确认）')
-    expect(html).toContain('未设置寄存器原始类型')
+    expect(html).not.toContain('数据源发送整数 624')
+    expect(html).toContain('占用地址 410–411')
   })
 
-  it('does not show a raw type selector for a bit area, and explains the bool rule', () => {
+  it('only surfaces the bit-area restrictions when a correction is needed', () => {
     const html = detail(boolTag)
     expect(html).not.toContain('<span class="hmi-form__label">寄存器原始类型</span>')
-    expect(html).toContain('数字量区只接受 bool')
+    expect(html).not.toContain('数字量区只接受 bool')
+    expect(html).toContain('占用地址 33')
+    const invalid = detail({ ...tempTag, address: { modbus: { area: 'coil', offset: 33, rawType: 'int16' } } })
+    expect(invalid).toContain('数字量区只接受 bool')
+    expect(invalid).toContain('清除寄存器原始类型')
+    expect(invalid).toContain('不能设置寄存器原始类型')
   })
 
   it('shows the selected raw type and warns when a two-register value has no byte order', () => {
@@ -93,8 +123,24 @@ describe('signal detail', () => {
     }
     const html = detail(rawTag)
     expect(html).toMatch(/<option value="float32"[^>]*selected=""[^>]*>float · REAL<\/option>/)
-    expect(html).toContain('必须按设备映射表确认')
+    expect(html).toContain('<option value="" selected="">未设置，无法采集</option>')
     expect(html).toContain('留空不会被当作 ABCD')
+    expect(detail()).not.toContain('未设置，无法采集')
+    expect(detail({ ...tempTag, address: { modbus: { area: 'inputRegister', offset: 7, rawType: 'uint16' } } }))
+      .not.toContain('未设置，无法采集')
+  })
+
+  it('keeps the offset overflow, suspicious reference and incompatible write function visible', () => {
+    const overflow = detail({ ...tempTag, address: { modbus: { area: 'inputRegister', offset: 65535 } } })
+    expect(overflow).toContain('超过末地址 65535')
+    const invalid = detail({ ...tempTag, address: { modbus: { area: 'holdingRegister', offset: 40001, writeFunc: 'fc05' } } })
+    expect(invalid).toContain('看起来像 4xxxx 参考编号')
+    expect(invalid).toContain('写功能码与 Modbus 区域不匹配')
+    const unknown = detail({
+      ...tempTag, dataType: 'float64', initialValue: null, address: { modbus: { area: 'inputRegister', offset: 2 } },
+    })
+    expect(unknown).toContain('起点 2（类型不支持，跨度未确认）')
+    expect(unknown).not.toContain('占用地址 2')
   })
 
   it('shows both signal IDs and occupied ranges when a new mapping overlaps', () => {
@@ -125,7 +171,7 @@ describe('signal detail', () => {
         onBack={() => {}}
       />,
     )
-    expect(html).toContain('HMI013')
+    expect(html).toContain('地址重叠')
     expect(html).toContain('T02.Temp1')
     expect(html).toContain('T02.Temp2')
     expect(html).toContain('410–411')
@@ -145,10 +191,217 @@ describe('signal detail', () => {
         onCreate={() => {}}
       />,
     )
-    expect(html).toContain('新增信号')
-    expect(html).toContain('信号编号')
+    expect(html).toContain('新增变量')
+    expect(html).toContain('aria-label="新增变量说明"')
+    expect(html).toContain('对应 TwinCAT BOOL')
+    expect(html).toContain('<option value="ro" selected="">只读</option>')
+    expect(html).not.toMatch(/先确认唯一编号|新增不默认授予写权限/)
+    expect(html).toContain('变量编号')
     expect(html).toMatch(/<option value="float32"[^>]*>float<\/option>/)
     expect(html).toMatch(/<option value="float64"[^>]*>double<\/option>/)
     expect(html).not.toContain('dataTypeLabel')
+  })
+})
+
+const adsDevice: EditableDevice = {
+  id: 'ads-plc-1',
+  protocol: 'beckhoff-ads',
+  enabled: true,
+  pollIntervalMs: 1000,
+  ads: { amsNetId: 'local', adsPort: 851 },
+}
+
+const adsTag: EditableTag = {
+  id: 'ADS.Temp',
+  name: 'ADS 温度',
+  group: 'ADS',
+  dataType: 'float64',
+  access: 'ro',
+  deviceId: 'ads-plc-1',
+  initialValue: 1.5,
+  address: {
+    ads: {
+      symbolPath: 'GVL.Temperature',
+      rawType: 'LREAL',
+      sourceIndexGroup: 4040,
+      sourceIndexOffset: 16,
+    },
+  },
+}
+
+function formProps(tag: EditableTag): TagSignalDetailProps {
+  return {
+    tag, tags: [tag], devices: [adsDevice, ...editableDevices()], values: {},
+    refs: [], refsLoading: false, refsError: null, busy: false,
+    onRetryRefs: vi.fn(), onApply: vi.fn(), onCopy: vi.fn(), onDelete: vi.fn(), onBack: vi.fn(),
+  }
+}
+
+function adsDetailHtml(tag: EditableTag): string {
+  return renderToStaticMarkup(<TagSignalDetail {...formProps(tag)} />)
+}
+
+it('updates the type and occupancy in the draft without writing changes on selection', () => {
+  const renderer = createHookRenderer()
+  const props = formProps({ ...tempTag, deviceId: 'meter-mb-1' })
+  const draw = () => renderer.render(() => TagSignalDetail(props))
+  try {
+    const hint = findElement<{ hint: string }>(draw(), node => node.props.title === '通信地址')!.props.hint
+    expect(hint).toMatch(/按映射表选区域.*偏移从 0 起/)
+    expect(hint).toContain('字节序')
+    expect(hint).toContain('原始值 × 比例 + 偏置')
+    expect(hint.split('\n')).toHaveLength(3)
+    const change = (value: string) => findElement<{ onChange: (event: unknown) => void }>(
+      draw(), node => node.props['aria-label'] === '画面数据类型',
+    )!.props.onChange({ target: { value } })
+    change('uint16')
+    const html = renderToStaticMarkup(draw())
+    expect(html).toContain('对应 TwinCAT UINT')
+    expect(html).toContain('占用地址 410</span>')
+    expect(html).not.toContain('对应 TwinCAT REAL')
+    change('float32')
+    expect(renderToStaticMarkup(draw())).toContain('占用地址 410–411')
+    expect(props.onApply).not.toHaveBeenCalled()
+  } finally {
+    renderer.unmount()
+  }
+})
+
+describe('Beckhoff ADS signal detail', () => {
+  it('follows WORD and UINT edits without changing the stored type, access or original address', () => {
+    const tag: EditableTag = {
+      ...adsTag, dataType: 'uint16', initialValue: 0, address: { ads: { symbolPath: 'GVL.W', rawType: 'WORD' } },
+    }
+    const renderer = createHookRenderer()
+    const props = formProps(tag)
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      const addressHint = findElement<{ hint: string }>(draw(), node => node.props.title === '通信地址')!.props.hint
+      expect(addressHint).toContain('变量路径')
+      expect(addressHint).not.toMatch(/寄存器|字节序/)
+      expect(renderToStaticMarkup(draw())).toContain('对应 TwinCAT WORD')
+      const raw = findElement<{ onChange: (event: unknown) => void }>(
+        draw(), node => node.props['aria-label'] === 'ADS 原始类型',
+      )!
+      raw.props.onChange({ target: { value: 'uint' } })
+      const html = renderToStaticMarkup(draw())
+      expect(html).toContain('对应 TwinCAT UINT')
+      expect(html).not.toContain('对应 TwinCAT WORD')
+      expect(html).toContain('有未应用的修改')
+      expect(props.onApply).not.toHaveBeenCalled()
+      expect(tag).toMatchObject({ dataType: 'uint16', access: 'ro', address: { ads: { rawType: 'WORD' } } })
+
+      const copy = renderToStaticMarkup(<TagCreateForm mode="copy" source={tag} devices={[adsDevice]}
+        existingIds={[tag.id]} defaultDeviceId={adsDevice.id} busy={false}
+        onCancel={vi.fn()} onBack={vi.fn()} onCreate={vi.fn()} />)
+      expect(copy).toContain('aria-label="复制变量说明"')
+      expect(copy).toContain('对应 TwinCAT WORD')
+      expect(copy).toContain('<option value="ro" selected="">只读</option>')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('shows the actual TwinCAT type and keeps the ADS read-only status visible', () => {
+    const html = adsDetailHtml(adsTag)
+    expect(html).toContain('倍福 ADS 符号地址')
+    expect(html).toContain('对应 TwinCAT LREAL')
+    expect(html).not.toMatch(/当前类型|double · LREAL|无损映射为 HMI|规范原始类型/)
+    expect(html).toContain('aria-label="通信地址说明"')
+    expect(html).toMatch(/<option value="float64"[^>]*selected=""[^>]*>double<\/option>/)
+    expect(html).toContain('value="GVL.Temperature"')
+    expect(html).toContain('value="LREAL"')
+    expect(html).toContain('value="4040"')
+    expect(html).toContain('value="16"')
+    expect(html).not.toMatch(/>[^<]*float(?:32|64)/)
+    expect(html).toContain('ADS 只读')
+    expect(html).not.toContain('Modbus 区域')
+    expect(html).not.toContain('>S7 地址<')
+    expect(html).not.toContain('symbolPath')
+  })
+
+  it('shows real-time rejection reasons for LINT, ULINT and LWORD without converting them', () => {
+    for (const rawType of ['LINT', 'ULINT', 'LWORD'] as const) {
+      const html = adsDetailHtml({
+        ...adsTag,
+        dataType: 'int16',
+        initialValue: null,
+        address: { ads: { symbolPath: 'GVL.Big', rawType } },
+      })
+      expect(html).toContain(`不支持 64 位类型 ${rawType}`)
+      expect(html).toContain('禁止静默截断')
+      expect(html).toContain(`value="${rawType}"`)
+      expect(html).not.toContain('对应 TwinCAT')
+    }
+  })
+
+  it('validates STRING length and raw type mapping live', () => {
+    const valid = adsDetailHtml({
+      ...adsTag,
+      dataType: 'string',
+      initialValue: null,
+      address: { ads: { symbolPath: 'GVL.Name', rawType: 'STRING', stringLength: 64 } },
+    })
+    expect(valid).toContain('对应 TwinCAT STRING')
+    expect(valid).toContain('value="64"')
+
+    const conflict = adsDetailHtml({
+      ...adsTag,
+      dataType: 'string',
+      initialValue: null,
+      address: { ads: { symbolPath: 'GVL.Name', rawType: 'STRING(64)', stringLength: 32 } },
+    })
+    expect(conflict).toContain('ADS 字符串长度 32')
+    expect(conflict).toContain('冲突')
+
+    const mismatch = adsDetailHtml({
+      ...adsTag,
+      dataType: 'float64',
+      address: { ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' } },
+    })
+    expect(mismatch).toContain('REAL 只能映射到 HMI 类型 float，与当前数据类型 double 不一致')
+    expect(mismatch).not.toContain('对应 TwinCAT')
+  })
+
+  it('does not show the ADS symbol form for ordinary Simulator tags', () => {
+    const html = detail(tempTag, 'sim-1')
+    expect(html).not.toContain('倍福 ADS 符号地址')
+    expect(html).not.toContain('Modbus 区域')
+    expect(html).not.toContain('>通信地址<')
+  })
+
+  it('applies edited ADS address fields from the detail form', () => {
+    const renderer = createHookRenderer()
+    const applied: TagPatch[] = []
+    const props = formProps(adsTag)
+    props.onApply = (patch) => { applied.push(patch) }
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    const input = (ariaLabel: string) => findElement<{ value: string; onChange: (event: unknown) => void }>(
+      draw() as ReactElement,
+      (element) => element.type === 'input' && element.props['aria-label'] === ariaLabel,
+    )!.props
+    try {
+      input('ADS 符号路径').onChange({ target: { value: 'GVL.Pressure' } })
+      input('ADS 源索引组').onChange({ target: { value: '4100' } })
+      const apply = findElement<{ disabled?: boolean; onClick: () => void }>(
+        draw() as ReactElement,
+        (element) => element.type === 'button'
+          && [element.props.children].flat().join('') === '应用修改',
+      )!.props
+      expect(apply.disabled).toBe(false)
+      apply.onClick()
+      expect(applied).toEqual([{
+        address: {
+          ads: {
+            symbolPath: 'GVL.Pressure',
+            rawType: 'LREAL',
+            sourceIndexGroup: 4100,
+            sourceIndexOffset: 16,
+          },
+        },
+      }])
+    } finally {
+      renderer.unmount()
+    }
   })
 })

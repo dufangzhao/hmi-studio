@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/Tooltip'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AlarmEvent, AlarmPriority, AlarmScope } from '../contracts'
 import { isAlarmUnacknowledged } from '../contracts'
@@ -161,7 +162,7 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
         <label className="hmi-search">
           <IconSearch size={13} />
           <input
-            type="search" value={query} placeholder="按点位或消息筛选"
+            type="search" value={query} placeholder="按变量编号或消息筛选" aria-label="按变量编号或消息筛选"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
@@ -179,14 +180,15 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
         </div>
         {scope === 'active' && rows.length > 0
           ? (
-            <button
-              type="button" className="hmi-btn hmi-btn--tiny hmi-btn--block"
-              disabled={!canAck || ackingAll || unackCount === 0}
-              title={canAck ? '确认当前全部未确认报警' : '需要操作员及以上账号才能确认报警'}
-              onClick={() => void ackAll()}
-            >
-              {ackingAll ? '确认中…' : `全部确认（${unackCount}）`}
-            </button>
+            <Tooltip content={canAck ? '确认当前全部未确认报警' : '需要操作员及以上账号才能确认报警'}>
+              <button
+                type="button" className="hmi-btn hmi-btn--tiny hmi-btn--block"
+                disabled={!canAck || ackingAll || unackCount === 0}
+                onClick={() => void ackAll()}
+              >
+                {ackingAll ? '确认中…' : `全部确认（${unackCount}）`}
+              </button>
+            </Tooltip>
           )
           : null}
         {!canAck
@@ -212,7 +214,7 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
                 <span className="hmi-alarm-row__badge" data-priority={alarm.priority}>
                   {PRIORITY_LABEL[alarm.priority] ?? alarm.priority}
                 </span>
-                <span className="hmi-alarm-row__tag tabular-nums" title={alarm.tagId}>{alarm.tagId}</span>
+                <Tooltip content={alarm.tagId}><span className="hmi-alarm-row__tag tabular-nums">{alarm.tagId}</span></Tooltip>
                 <span className="hmi-alarm-row__state" data-state={alarm.state}>
                   {STATE_LABEL[alarm.state] ?? alarm.state}
                 </span>
@@ -238,14 +240,15 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
               {ackable
                 ? (
                   <div className="hmi-alarm-row__actions">
-                    <button
-                      type="button" className="hmi-btn hmi-btn--tiny hmi-btn--primary"
-                      disabled={!canAck || busy.has(alarm.id)}
-                      title={canAck ? '确认该报警' : '需要操作员及以上账号'}
-                      onClick={() => void ack(alarm)}
-                    >
-                      {busy.has(alarm.id) ? '确认中…' : '确认'}
-                    </button>
+                    <Tooltip content={canAck ? '确认该报警' : '需要操作员及以上账号'}>
+                      <button
+                        type="button" className="hmi-btn hmi-btn--tiny hmi-btn--primary"
+                        disabled={!canAck || busy.has(alarm.id)}
+                        onClick={() => void ack(alarm)}
+                      >
+                        {busy.has(alarm.id) ? '确认中…' : '确认'}
+                      </button>
+                    </Tooltip>
                   </div>
                 )
                 : null}

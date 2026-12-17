@@ -1,14 +1,24 @@
-import type { KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { TagRuntimeValue } from '../contracts'
-import { IconChevron, IconDownload, IconPlus, IconSearch, IconTrash } from '../app/icons'
+import { IconChevron, IconPlus, IconSearch, IconTrash } from '../app/icons'
 import { formatTagValue, isQualityReliable } from '../core/quality'
 import { describeAddress, formatModbusOffset, MODBUS_AREA_LABELS } from './tagAddress'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { accessLabel, runtimeFor } from './tagDraft'
 import { modbusOccupancy, rawTypeLabel } from './modbusMapping'
 import type { PageSize, PageSlice, TagFilterState, TagSort, TagSortKey } from './tagFilters'
-import { groupOptions, hasActiveFilters, PAGE_SIZES } from './tagFilters'
-import { tagTypeHint, tagTypeLabel, VISIBLE_TAG_TYPES } from './tagType'
+import { EMPTY_TAG_FILTERS, hasActiveFilters, PAGE_SIZES } from './tagFilters'
+import { formatAdsTypeDisplay, tagTypeHint } from './tagType'
+import { TagTableResize, TagTableSettings } from './TagTableControls'
+import {
+  columnSize, DEFAULT_TAG_TABLE, readTagTablePreferences, saveTagTablePreferences, TAG_TABLE_COLUMNS,
+} from './tagTableLayout'
+import type { TagTableColumn, TagTableKey, TagTablePreferences } from './tagTableLayout'
+import './tagTable.css'
+
+const CHANGED_ONLY_HINT = '只显示已加入草稿、尚未保存的新增或修改变量。实时值变化不计入。'
 
 const QUALITY_LABEL: Record<string, string> = {
   good: '正常', simulated: '仿真', uncertain: '不确定', bad: '故障',
@@ -36,8 +46,9 @@ export interface TagSignalTableProps {
   selectedId: string | null
   changedIds: ReadonlySet<string>
   draftCount: number
-  importAvailable: boolean
   busy: boolean
+  /** 管理窗口按数据源范围提供的导入、导出按钮。 */
+  children?: ReactNode
   onSelect: (id: string) => void
   onSort: (key: TagSortKey) => void
   onFilters: (filters: TagFilterState) => void
@@ -46,16 +57,11 @@ export interface TagSignalTableProps {
   onAdd: () => void
   onCopy: () => void
   onDelete: () => void
-  onOpenImport: () => void
 }
 
-export function TagSignalTable(props: TagSignalTableProps) {
-  const {
-    tags, page, pageSize, filters, sort, devices, values, selectedId, changedIds,
-    draftCount, importAvailable, busy,
-  } = props
+function tableRows(props: TagSignalTableProps, columns: readonly TagTableColumn[]) {
+  const { page, devices, values, selectedId, changedIds, draftCount } = props
   const deviceMap = new Map(devices.map((device) => [device.id, device]))
-  const groups = groupOptions(tags)
 
   function handleRowKey(event: KeyboardEvent<HTMLTableRowElement>, index: number): void {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -73,114 +79,208 @@ export function TagSignalTable(props: TagSignalTableProps) {
     rows?.[next]?.focus()
   }
 
-  const sortable = (key: TagSortKey, label: string) => (
-    <th key={key} scope="col" aria-sort={sort.key === key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
-      <button
-        type="button"
-        className="hmi-tagmanager__sort"
-        onClick={() => props.onSort(key)}
-        title={`按${label}排序`}
+  if (!page.items.length) {
+    return (
+      <tr>
+        <td colSpan={columns.length}>
+          <p className="hmi-muted hmi-tagmanager__empty">
+            {draftCount === 0 ? '草稿里还没有变量。' : '没有符合当前搜索和筛选条件的变量。'}
+          </p>
+        </td>
+      </tr>
+    )
+  }
+
+  function cell(key: TagTableKey, tag: EditableTag, changed: boolean) {
+    switch (key) {
+      case 'id':
+        return (
+          <td key={key} className="tabular-nums hmi-tagmanager__id" title={tag.id || undefined}>
+            {changed ? <span className="hmi-tagmanager__dot" title="已修改" aria-label="已修改" /> : null}
+            {tag.id}
+          </td>
+        )
+      case 'name':
+        return <td key={key} className="hmi-tagmanager__name" title={tag.name || undefined}>{tag.name}</td>
+      case 'group':
+        return <td key={key} className="hmi-muted" title={tag.group || undefined}>{tag.group || '—'}</td>
+      case 'device':
+        return <td key={key} className="tabular-nums" title={tag.deviceId || undefined}>{tag.deviceId}</td>
+      case 'dataType': {
+        const raw = tag.address?.ads?.rawType?.trim()
+        const display = formatAdsTypeDisplay(tag.dataType, raw)
+        return (
+          <td key={key} className={raw ? 'hmi-tagmanager__dual-type' : undefined}
+            title={raw ? display : `${display}：${tagTypeHint(tag.dataType)}`}>{display}</td>
+        )
+      }
+      case 'access':
+        return <td key={key}>{accessLabel(tag.access)}</td>
+      case 'address': {
+        const address = describeAddress(tag.address)
+        const modbus = tag.address?.modbus
+        const occupancy = modbus && modbusOccupancy(modbus, tag.dataType, deviceMap.get(tag.deviceId))
+        return (
+          <td key={key} className="hmi-tagmanager__address" title={address || undefined}>
+            {modbus ? (
+              <>
+                {MODBUS_AREA_LABELS[modbus.area]}<br />偏移 {formatModbusOffset(modbus.offset)}
+                {occupancy && (
+                  <span className="hmi-tagmanager__range">
+                    {occupancy.unit === '位'
+                      ? '按位 · 占 1 位'
+                      : occupancy.reservation
+                        ? `原始未确认 · 起点 ${occupancy.start}`
+                        : modbus.rawType
+                          ? `原始 ${rawTypeLabel(modbus.rawType)} · 占 ${occupancy.compactText}`
+                          : `原始随类型 · 占 ${occupancy.compactText}`}
+                  </span>
+                )}
+              </>
+            ) : address}
+          </td>
+        )
+      }
+      case 'unit':
+        return <td key={key} className="hmi-muted" title={tag.unit || undefined}>{tag.unit || '—'}</td>
+      case 'reading': {
+        const runtime = runtimeFor(values, tag.id)
+        const reading = runtime ? formatTagValue(runtime, { unit: tag.unit, format: tag.format }) : '—'
+        return (
+          <td key={key} className="tabular-nums">
+            <span className="hmi-tagmanager__reading" data-quality={runtime?.quality ?? 'none'} title={reading || undefined}>
+              {reading}
+            </span>
+            <span className="hmi-tagmanager__quality" data-quality={runtime?.quality ?? 'none'}>
+              {runtime ? QUALITY_LABEL[runtime.quality] ?? runtime.quality : '无实时值'}
+              {runtime && !isQualityReliable(runtime.quality) ? '（不可信）' : ''}
+            </span>
+          </td>
+        )
+      }
+      case 'history':
+      case 'alarm': {
+        const label = key === 'history' ? historyLabel(tag) : alarmLabel(tag)
+        return <td key={key} className="hmi-muted" title={label}>{label}</td>
+      }
+    }
+  }
+
+  return page.items.map((tag, index) => {
+    const selected = tag.id === selectedId
+    const changed = changedIds.has(tag.id)
+    return (
+      <tr
+        key={tag.id}
+        data-tag-row="true"
+        data-changed={changed ? 'true' : undefined}
+        data-selected={selected ? 'true' : undefined}
+        aria-selected={selected}
+        tabIndex={selected || index === 0 ? 0 : -1}
+        onClick={() => props.onSelect(tag.id)}
+        onKeyDown={(event) => handleRowKey(event, index)}
       >
-        {label}
-        <span className="hmi-tagmanager__sort-mark" aria-hidden="true">
-          {sort.key === key ? (sort.direction === 'asc' ? '▲' : '▼') : ''}
-        </span>
-      </button>
-    </th>
-  )
+        {columns.map(column => cell(column.key, tag, changed))}
+      </tr>
+    )
+  })
+}
+
+export function TagSignalTable(props: TagSignalTableProps) {
+  const { page, pageSize, filters, sort, selectedId, draftCount, busy } = props
+  const viewport = useRef<HTMLDivElement>(null)
+  const [available, setAvailable] = useState(0)
+  const [moreRight, setMoreRight] = useState(false)
+  const [preferences, setPreferences] = useState(readTagTablePreferences)
+  const [preview, setPreview] = useState<{ key: TagTableKey; width: number } | null>(null)
+  const { hidden, widths } = preferences
+  const columns = useMemo(() => TAG_TABLE_COLUMNS.filter(column => !hidden.includes(column.key)), [hidden])
+  // 拖动时只改变表头和 colgroup 的尺寸，不反复生成整页实时值与地址。
+  const rows = useMemo(() => tableRows(props, columns), [props, columns])
+  const sizes = columns.map(column => columnSize(column, available,
+    preview?.key === column.key ? preview.width : widths[column.key]))
+  const tableWidth = sizes.reduce((sum, size) => sum + size.width, 0)
+  // 连两列最小宽度和一列短标签都放不下时，允许整表横向滚动。
+  const pinned = available === 0 || available >= 152
+
+  useEffect(() => {
+    const wrap = viewport.current
+    if (!wrap) return
+    const measure = () => setAvailable(wrap.clientWidth)
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(wrap)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+
+  function updateHint() {
+    const wrap = viewport.current
+    if (wrap) setMoreRight(wrap.clientWidth > 0 && wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft > 1)
+  }
+
+  useEffect(() => {
+    if (!preview) {
+      viewport.current?.querySelector('thead :focus-visible')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    updateHint()
+  }, [tableWidth, available, preview])
+
+  function save(next: TagTablePreferences) {
+    setPreferences(next)
+    saveTagTablePreferences(next)
+  }
+
+  function resize(key: TagTableKey, width?: number) {
+    const next = { ...widths }
+    if (width === undefined) delete next[key]
+    else next[key] = width
+    save({ hidden, widths: next })
+  }
 
   return (
-    <section className="hmi-tagmanager__main" aria-label="信号表">
+    <section className="hmi-tagmanager__main hmi-tag-table" aria-label="变量表">
       <div className="hmi-tagmanager__toolbar">
         <label className="hmi-search hmi-tagmanager__search">
           <IconSearch size={13} />
           <input
             type="search"
             value={filters.query}
-            aria-label="搜索信号"
-            placeholder="搜索编号、名称、分组、设备或地址"
+            aria-label="搜索变量"
+            placeholder="搜索编号、名称、类型或地址"
             onChange={(event) => props.onFilters({ ...filters, query: event.target.value })}
           />
         </label>
-        <select
-          className="hmi-input hmi-tagmanager__filter"
-          aria-label="按设备筛选"
-          value={filters.deviceId}
-          onChange={(event) => props.onFilters({ ...filters, deviceId: event.target.value })}
-        >
-          <option value="">全部设备</option>
-          {devices.map((device) => <option key={device.id} value={device.id}>{device.id}</option>)}
-        </select>
-        <select
-          className="hmi-input hmi-tagmanager__filter"
-          aria-label="按分组筛选"
-          value={filters.group}
-          onChange={(event) => props.onFilters({ ...filters, group: event.target.value })}
-        >
-          <option value="">全部分组</option>
-          {groups.map((item) => <option key={item.group} value={item.group}>{item.group}（{item.count}）</option>)}
-        </select>
-        <select
-          className="hmi-input hmi-tagmanager__filter"
-          aria-label="按类型筛选"
-          title="float = TwinCAT REAL，double = LREAL，int16 = INT，int32 = DINT"
-          value={filters.dataType}
-          onChange={(event) => props.onFilters({ ...filters, dataType: event.target.value as TagFilterState['dataType'] })}
-        >
-          <option value="">全部类型</option>
-          {VISIBLE_TAG_TYPES.map((type) => <option key={type} value={type}>{tagTypeLabel(type)}</option>)}
-        </select>
-        <select
-          className="hmi-input hmi-tagmanager__filter"
-          aria-label="按读写权限筛选"
-          value={filters.access}
-          onChange={(event) => props.onFilters({ ...filters, access: event.target.value as TagFilterState['access'] })}
-        >
-          <option value="">全部权限</option>
-          <option value="ro">只读</option>
-          <option value="rw">读写</option>
-          <option value="wo">只写</option>
-        </select>
-        <select
-          className="hmi-input hmi-tagmanager__filter"
-          aria-label="按历史状态筛选"
-          value={filters.history}
-          onChange={(event) => props.onFilters({ ...filters, history: event.target.value as TagFilterState['history'] })}
-        >
-          <option value="">历史：全部</option>
-          <option value="on">历史：已启用</option>
-          <option value="off">历史：未启用</option>
-        </select>
-        <select
-          className="hmi-input hmi-tagmanager__filter"
-          aria-label="按报警状态筛选"
-          value={filters.alarm}
-          onChange={(event) => props.onFilters({ ...filters, alarm: event.target.value as TagFilterState['alarm'] })}
-        >
-          <option value="">报警：全部</option>
-          <option value="on">报警：已启用</option>
-          <option value="off">报警：未启用</option>
-        </select>
-        <label className="hmi-tagmanager__check">
-          <input
-            type="checkbox"
-            checked={filters.changedOnly}
-            onChange={(event) => props.onFilters({ ...filters, changedOnly: event.target.checked })}
-          />
-          只看已修改
-        </label>
-        {hasActiveFilters(filters)
-          ? (
-            <button type="button" className="hmi-btn hmi-btn--link" onClick={() => props.onFilters({
-              query: '', deviceId: '', group: '', dataType: '', access: '', history: '', alarm: '', changedOnly: false,
-            })}>
-              清除筛选
-            </button>
-          )
-          : null}
+        <Tooltip content={CHANGED_ONLY_HINT}>
+          <label className="hmi-tagmanager__check">
+            <input
+              type="checkbox"
+              aria-description={CHANGED_ONLY_HINT}
+              checked={filters.changedOnly}
+              onChange={(event) => props.onFilters({ ...filters, changedOnly: event.target.checked })}
+            />
+            只看已修改
+          </label>
+        </Tooltip>
+        {props.children}
+        {hasActiveFilters(filters) && (
+          <button type="button" className="hmi-btn hmi-btn--link" onClick={() => props.onFilters(EMPTY_TAG_FILTERS)}>
+            清除筛选
+          </button>
+        )}
         <div className="hmi-tagmanager__toolbar-actions">
+          <TagTableSettings hidden={hidden}
+            onToggle={(key) => save({ widths, hidden: hidden.includes(key)
+              ? hidden.filter(item => item !== key) : [...hidden, key] })}
+            onReset={() => {
+              save(DEFAULT_TAG_TABLE)
+              if (viewport.current) viewport.current.scrollLeft = 0
+            }} />
           <button type="button" className="hmi-btn hmi-btn--primary" onClick={props.onAdd} disabled={busy}>
-            <IconPlus size={13} /> 新增信号
+            <IconPlus size={13} /> 新增变量
           </button>
           <button type="button" className="hmi-btn" onClick={props.onCopy} disabled={!selectedId || busy}>
             复制
@@ -188,112 +288,50 @@ export function TagSignalTable(props: TagSignalTableProps) {
           <button type="button" className="hmi-btn hmi-btn--danger-outline" onClick={props.onDelete} disabled={!selectedId || busy}>
             <IconTrash size={13} /> 删除
           </button>
-          {importAvailable
-            ? (
-              <button type="button" className="hmi-btn" onClick={props.onOpenImport} disabled={busy}>
-                <IconDownload size={13} /> 导入
-              </button>
-            )
-            : null}
         </div>
       </div>
 
-      <div className="hmi-tagmanager__table-wrap">
-        <table className="hmi-tagmanager__table">
-          <thead>
+      <div ref={viewport} className="hmi-tagmanager__table-wrap" data-pinned={pinned || undefined} onScroll={updateHint}
+        style={{
+          '--tag-id-width': `${sizes[0].width}px`,
+          '--tag-visible-width': available ? `${available}px` : '100%',
+          scrollPaddingLeft: pinned ? sizes[0].width + sizes[1].width : 0,
+        } as CSSProperties}>
+        <table className="hmi-tagmanager__table" style={{ width: tableWidth }}>
+          <colgroup>
+            {columns.map(({ key }, index) => <col key={key} style={{ width: sizes[index].width }} />)}
+          </colgroup>
+          <thead onFocus={(event) => {
+            if (event.target.matches(':focus-visible')) {
+              event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+            }
+          }}>
             <tr>
-              {sortable('id', '编号')}
-              {sortable('name', '名称')}
-              {sortable('group', '分组')}
-              {sortable('device', '设备')}
-              {sortable('dataType', '类型')}
-              {sortable('access', '权限')}
-              <th scope="col">地址</th>
-              <th scope="col">单位</th>
-              <th scope="col">实时值（只读）</th>
-              <th scope="col">历史</th>
-              <th scope="col">报警</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.items.length === 0
-              ? (
-                <tr>
-                  <td colSpan={11}>
-                    <p className="hmi-muted hmi-tagmanager__empty">
-                      {draftCount === 0 ? '草稿里还没有信号。' : '没有符合当前搜索和筛选条件的信号。'}
-                    </p>
-                  </td>
-                </tr>
-              )
-              : page.items.map((tag, index) => {
-                const runtime = runtimeFor(values, tag.id)
-                const selected = tag.id === selectedId
-                const changed = changedIds.has(tag.id)
-                const reliable = runtime ? isQualityReliable(runtime.quality) : false
-                const modbus = tag.address?.modbus
-                const occupancy = modbus
-                  ? modbusOccupancy(modbus, tag.dataType, deviceMap.get(tag.deviceId))
-                  : null
-                const fullAddress = describeAddress(tag.address)
+              {columns.map((column, index) => {
+                const { key, label } = column
+                const sorted = sort.key === key
                 return (
-                  <tr
-                    key={tag.id}
-                    data-tag-row="true"
-                    data-changed={changed ? 'true' : undefined}
-                    data-selected={selected ? 'true' : undefined}
-                    aria-selected={selected}
-                    tabIndex={selected || index === 0 ? 0 : -1}
-                    onClick={() => props.onSelect(tag.id)}
-                    onKeyDown={(event) => handleRowKey(event, index)}
-                  >
-                    <td className="tabular-nums hmi-tagmanager__id">
-                      {changed ? <span className="hmi-tagmanager__dot" title="已修改" aria-label="已修改" /> : null}
-                      {tag.id}
-                    </td>
-                    <td className="hmi-tagmanager__name" title={tag.name}>{tag.name}</td>
-                    <td className="hmi-muted">{tag.group || '—'}</td>
-                    <td className="tabular-nums">{deviceMap.get(tag.deviceId)?.id ?? tag.deviceId}</td>
-                    <td title={`${tagTypeLabel(tag.dataType)}：${tagTypeHint(tag.dataType)}`}>{tagTypeLabel(tag.dataType)}</td>
-                    <td>{accessLabel(tag.access)}</td>
-                    <td className="hmi-tagmanager__address" title={fullAddress}>
-                      {modbus
-                        ? (
-                          <>
-                            {MODBUS_AREA_LABELS[modbus.area]}<br />偏移 {formatModbusOffset(modbus.offset)}
-                            {occupancy
-                              ? (
-                                <span className="hmi-tagmanager__range">
-                                  {occupancy.unit === '位'
-                                    ? '按位 · 占 1 位'
-                                    : occupancy.reservation
-                                      ? `原始未确认 · 起点 ${occupancy.start}`
-                                      : modbus.rawType
-                                        ? `原始 ${rawTypeLabel(modbus.rawType)} · 占 ${occupancy.compactText}`
-                                        : `原始随类型 · 占 ${occupancy.compactText}`}
-                                </span>
-                              )
-                              : null}
-                          </>
-                        )
-                        : fullAddress}
-                    </td>
-                    <td className="hmi-muted">{tag.unit || '—'}</td>
-                    <td className="tabular-nums">
-                      <span className="hmi-tagmanager__reading" data-quality={runtime?.quality ?? 'none'}>
-                        {runtime ? formatTagValue(runtime, { unit: tag.unit, format: tag.format }) : '—'}
-                      </span>
-                      <span className="hmi-tagmanager__quality" data-quality={runtime?.quality ?? 'none'}>
-                        {runtime ? QUALITY_LABEL[runtime.quality] ?? runtime.quality : '无实时值'}
-                        {runtime && !reliable ? '（不可信）' : ''}
-                      </span>
-                    </td>
-                    <td className="hmi-muted">{historyLabel(tag)}</td>
-                    <td className="hmi-muted">{alarmLabel(tag)}</td>
-                  </tr>
+                  <th key={key} scope="col" aria-label={label}
+                    aria-sort={sorted ? (sort.direction === 'asc' ? 'ascending' : 'descending') : column.sortable ? 'none' : undefined}>
+                    {column.sortable ? (
+                      <Tooltip content={`按${label}排序`}>
+                        <button type="button" className="hmi-tagmanager__sort" onClick={() => props.onSort(column.key)}>
+                          {label}
+                          <span className="hmi-tagmanager__sort-mark" aria-hidden="true">
+                            {sorted ? (sort.direction === 'asc' ? '▲' : '▼') : ''}
+                          </span>
+                        </button>
+                      </Tooltip>
+                    ) : label}
+                    <TagTableResize label={label} {...sizes[index]}
+                      onPreview={(width) => setPreview(width === null ? null : { key, width })}
+                      onCommit={(width) => resize(key, width)} />
+                  </th>
                 )
               })}
-          </tbody>
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
         </table>
       </div>
 
@@ -301,7 +339,8 @@ export function TagSignalTable(props: TagSignalTableProps) {
         <span className="hmi-muted tabular-nums">
           显示 {page.start}–{page.end} / 共 {page.total} 条 · 草稿共 {draftCount} 条
         </span>
-        <span className="hmi-muted">筛选和分页只改变视图；保存始终写入完整草稿。</span>
+        <span className="hmi-muted">保存始终写入完整草稿。</span>
+        {moreRight && <span className="hmi-tag-table__more">右侧还有列 <IconChevron size={12} /></span>}
         <label className="hmi-muted">
           每页
           <select

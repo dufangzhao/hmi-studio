@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ScreenEdge, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
 import { computeWidgetSwap } from '../core/swapWidget'
 import { resolveWidgetSlot, widgetManifests } from '../core/widgetRegistry'
+import { tagTypeLabel } from '../tags/tagType'
 import { IconClose, IconSearch, IconSwap } from '../app/icons'
 
 const CATEGORY_LABEL: Record<WidgetManifest['category'], string> = {
@@ -112,11 +113,11 @@ export function SwapWidgetPreview({ node, current, target, tagsMap, edges }: Swa
     const slot = resolveWidgetSlot(target, key)
     const previous = resolveWidgetSlot(current, key)
     const tag = tagsMap.get(tagId)
-    if (!slot) return '新控件没有对应的信号'
-    if (!tag) return '点表中无此点位'
-    if (previous && previous.direction !== slot.direction) return '新旧控件对这个信号的读写要求不同'
-    if (!slot.dataTypes.includes(tag.dataType)) return `新控件的这项信号不支持 ${tag.dataType} 类型`
-    return slot.direction === 'read' ? '新控件需要读取该点位，但它只允许写入' : '新控件需要写入该点位，但它只允许读取'
+    if (!slot) return '新控件没有对应的变量绑定项'
+    if (!tag) return '点表中无此变量'
+    if (previous && previous.direction !== slot.direction) return '新旧控件对该变量的读写要求不同'
+    if (!slot.dataTypes.includes(tag.dataType)) return `新控件的这项绑定不支持 ${tagTypeLabel(tag.dataType)} 类型的变量`
+    return slot.direction === 'read' ? '新控件需要读取该变量，但它只允许写入' : '新控件需要写入该变量，但它只允许读取'
   }
 
   return (

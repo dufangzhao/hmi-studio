@@ -1,90 +1,55 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconLock, IconPlus, IconTrash } from '../app/icons'
-import type { DeviceReadState, DeviceReadStatus } from '../contracts'
+import type { AdsTestRequest, AdsTestResponse, DeviceReadStatus } from '../contracts'
+import { SectionHint } from '../components/SectionHint'
+import { Tooltip } from '../components/Tooltip'
+import { DataSourceStatusLight } from './DataSourceStatusLight'
+import { sourceLabel } from './dataSourceStatus'
+import { SourceError } from './SourceError'
+import { AdsImportPanel, type AdsImportPanelProps } from './import/AdsImportPanel'
+import { ADS_READ_LABEL, formatAdsError } from './import/adsTree'
 import type { EditableDevice, EditableTag } from './tagDraft'
-import { canonicalJson, formatDeviceEndpoint, isBlankTagId, protocolLabel, tagsUsingDevice } from './tagDraft'
+import { toTagsJson, canonicalJson, formatDeviceEndpoint, isBlankTagId, protocolLabel, tagsUsingDevice } from './tagDraft'
 import type { DeviceFormState } from './tagForm'
-import { deviceFormFromDevice, deviceFormWithProtocol, parseDeviceForm } from './tagForm'
+import { deviceFormFromDevice, deviceFormWithProtocol, parseAdsTestRequest, parseDeviceForm } from './tagForm'
 import { MODBUS_BECKHOFF_HINT } from './tagType'
 import { useDeviceStatus, type DeviceStatusSource } from './useDeviceStatus'
-
-const STATE_LABELS: Record<DeviceReadState, string> = {
-  simulated: '仿真',
-  disabled: '已停用',
-  unconfigured: '待配置',
-  blocked: '目标未获允许',
-  connecting: '连接中',
-  connected: '正常',
-  partial: '部分无效',
-  stale: 'PLC 心跳停滞',
-  disconnected: '已断开',
-  retrying: '正在重试',
-  unsupported: '协议暂不支持',
-}
 
 interface DeviceStatusView {
   reading?: DeviceReadStatus
   unsaved: boolean
 }
 
-function StatusBadge({ reading, unsaved }: DeviceStatusView) {
-  const state = reading?.state
-  const known = state !== undefined && Object.hasOwn(STATE_LABELS, state)
-  return (
-    <span className="hmi-badge hmi-badge--micro hmi-tagmanager__device-state" data-state={known ? state : 'unknown'}>
-      {unsaved ? '草稿未保存' : known ? STATE_LABELS[state] : '状态未知'}
-    </span>
-  )
-}
+const INTERVAL_HINT = '读取间隔填 1000 ms 时，上位机每秒读取一次变量。'
 
-function DeviceStatusDetail({ reading, unsaved }: DeviceStatusView) {
-  const stamp = reading?.lastSuccessMs
-  return (
-    <section className="hmi-tagmanager__device-read" aria-label="设备读取状态">
-      <div className="hmi-tagmanager__inline">
-        <strong>设备读取状态</strong>
-        <StatusBadge reading={reading} unsaved={unsaved} />
-      </div>
-      {unsaved ? <p>设备参数有未保存的修改。保存后才可查看这份配置的状态。</p> : null}
-      {reading ? (
-        <>
-          <p>{reading.message}</p>
-          <p className="tabular-nums hmi-tagmanager__device-timing">
-            <span>最近成功读取 {typeof stamp === 'number' ? new Date(stamp).toLocaleString('zh-CN', { hour12: false }) : '暂无记录'}</span>
-            <span>连续失败 {reading.failureCount} 次</span>
-          </p>
-          {reading.issues.length > 0 ? (
-            <details>
-              <summary>未读取的信号及其他问题（{reading.issues.length} 项）</summary>
-              <ul>
-                {reading.issues.map(({ tagId, code, message }, index) =>
-                  <li key={`${tagId ?? reading.deviceId}:${code}:${index}`}>{tagId ? `${tagId}：` : ''}{message}</li>)}
-              </ul>
-            </details>
-          ) : null}
-        </>
-      ) : null}
-    </section>
-  )
-}
+type AdsTestState =
+  | { kind: 'idle' | 'loading' }
+  | { kind: 'result'; result: AdsTestResponse }
+  | { kind: 'error'; messages?: string[]; detail?: string }
 
-function DeviceServiceStatus({ mode, connected, message }: {
-  mode: DeviceStatusSource['mode']
-  connected: boolean
-  message?: string
-}) {
+function AdsTestResultCard({ result, isNew }: { result: AdsTestResponse; isNew: boolean }) {
   return (
-    <div className="hmi-tagmanager__device-service">
-      <span>{connected ? '浏览器已连接上位机服务' : '浏览器与上位机服务未连接'}</span>
-      <span className="hmi-muted">{mode === 'live' ? '现场数据 · 只读' : '仿真模式'}</span>
-      {message ? <span className="hmi-tagmanager__device-message">{message}</span> : null}
+    <div className="hmi-tagmanager__ads-test-result" data-reachable={result.reachable} role="status" aria-label="ADS 连接测试结果">
+      <strong>{result.reachable
+        ? isNew ? '测试通过（尚未保存，未开始持续采集）' : '测试通过（仅本次检测）'
+        : '未连通，请检查 PLC 地址、端口与网络后重试。'}</strong>
+      {result.reachable && result.adsState && result.adsState !== 'Run' &&
+        <p>PLC 程序没有运行，请联系现场人员确认。</p>}
+      <details>
+        <summary>技术详情</summary>
+        <div>{result.amsNetId}:{result.adsPort} · 延迟 {result.latencyMs} ms</div>
+        {result.reachable && <div>ADS 状态 {result.adsState} · 符号版本 {result.symbolVersion ?? '—'} ·
+          变量数量估算 {result.symbolCountEstimate ?? '—'}</div>}
+        {result.diagnostic && <div>{result.diagnostic.code}：{result.diagnostic.message}</div>}
+      </details>
     </div>
   )
 }
 
-function Field({ label, hint, error, children }: {
+function Field({ label, hint, error, unit, children }: {
   label: string
+  unit?: string
   hint?: string
   error?: string
   children: ReactNode
@@ -92,7 +57,7 @@ function Field({ label, hint, error, children }: {
   return (
     <div className="hmi-form__row">
       <span className="hmi-form__label">{label}</span>
-      {children}
+      {unit ? <div className="hmi-tagmanager__number">{children}<span>{unit}</span></div> : children}
       {error ? <span className="hmi-form__error" role="alert">{error}</span> : null}
       {!error && hint ? <span className="hmi-form__hint">{hint}</span> : null}
     </div>
@@ -109,11 +74,19 @@ export interface TagDeviceViewProps {
   busy: boolean
   onSelect: (id: string) => void
   onAdd: () => void
-  onCreate: (device: EditableDevice) => void
+  onCreate: (device: EditableDevice, variables?: EditableTag[]) => void
+  onToggle?: (id: string) => void
+  onOpenFile?: (id: string) => void
+  onExport?: (id: string) => void
+  online?: Pick<AdsImportPanelProps, 'fetchAdsSymbols' | 'previewAdsImport' | 'validate'>
   onApply: (device: EditableDevice) => void
   onDelete: () => void
   onBack: () => void
   onCancelCreate: () => void
+  /** 可选 ADS 连接测试回调；未接线时按钮禁用，保持对 TagManager 已有调用的兼容。 */
+  onTestAds?: (request: AdsTestRequest, signal: AbortSignal) => Promise<AdsTestResponse>
+  /** 从已有数据源读取 ADS 变量的入口，仅在表单没有待应用修改时可用。 */
+  onBrowseAds?: (deviceId: string) => void
 }
 
 function DeviceTable({
@@ -123,28 +96,26 @@ function DeviceTable({
   serviceStatus: ReactNode
 }) {
   return (
-    <section className="hmi-tagmanager__main" aria-label="设备表">
+    <section className="hmi-tagmanager__main" aria-label="数据源表">
       <div className="hmi-tagmanager__toolbar">
-        <span className="hmi-section-title">设备与通信参数</span>
+        <span className="hmi-section-title">数据源与通信参数</span>
         <div className="hmi-tagmanager__toolbar-actions">
           <button type="button" className="hmi-btn hmi-btn--primary" onClick={onAdd} disabled={busy}>
-            <IconPlus size={13} /> 新增设备
+            <IconPlus size={13} /> 添加数据源
           </button>
         </div>
       </div>
       {serviceStatus}
-      <span className="hmi-muted hmi-tagmanager__device-hint">状态来自已保存的点表。选择设备查看详情。</span>
       <div className="hmi-tagmanager__table-wrap">
         <table className="hmi-tagmanager__table hmi-tagmanager__device-table">
           <thead>
             <tr>
-              <th scope="col">设备编号</th>
+              <th scope="col">数据源编号</th>
+              <th scope="col">采集状态</th>
               <th scope="col">协议</th>
-              <th scope="col">启用</th>
-              <th scope="col">读取状态</th>
               <th scope="col">通信参数</th>
-              <th scope="col">轮询</th>
-              <th scope="col">引用信号</th>
+              <th scope="col">读取间隔</th>
+              <th scope="col">引用变量</th>
             </tr>
           </thead>
           <tbody>
@@ -166,10 +137,11 @@ function DeviceTable({
                   }}
                 >
                   <td className="tabular-nums hmi-tagmanager__id">{device.id}</td>
+                  <td><DataSourceStatusLight device={device} {...statusFor(device.id)} /></td>
                   <td>{protocolLabel(device.protocol)}</td>
-                  <td><span className="hmi-badge hmi-badge--micro" data-on={device.enabled}>{device.enabled ? '启用' : '停用'}</span></td>
-                  <td><StatusBadge {...statusFor(device.id)} /></td>
-                  <td className="hmi-tagmanager__address" title={formatDeviceEndpoint(device)}>{formatDeviceEndpoint(device)}</td>
+                  <Tooltip content={formatDeviceEndpoint(device)}>
+                    <td className="hmi-tagmanager__address">{formatDeviceEndpoint(device)}</td>
+                  </Tooltip>
                   <td className="tabular-nums">{device.pollIntervalMs ? `${device.pollIntervalMs} ms` : '默认'}</td>
                   <td className="tabular-nums">{count}</td>
                 </tr>
@@ -179,30 +151,35 @@ function DeviceTable({
         </table>
       </div>
       <div className="hmi-tagmanager__pager">
-        <span className="hmi-muted">共 {devices.length} 个设备；被信号引用的设备不能删除。</span>
+        <span className="hmi-muted">共 {devices.length} 个数据源；被变量引用的数据源不能删除。</span>
       </div>
     </section>
   )
 }
 
 function DeviceForm({
-  device, tags, isNew, busy, status, serviceStatus, onEdited, onCreate, onApply, onDelete, onCancel, onBack,
-}: {
+  device, devices, tags, isNew, busy, status, serviceStatus, onEdited, onCreate, onApply, onDelete, onCancel, onBack,
+  onTestAds, onBrowseAds, onOpenFile, onExport, onToggle, online, simulatorMode,
+}: Pick<TagDeviceViewProps, 'devices' | 'tags' | 'busy' | 'onCreate' | 'onApply' | 'onDelete' | 'onBack' |
+  'onTestAds' | 'onBrowseAds' | 'onOpenFile' | 'onExport' | 'onToggle' | 'online'> & {
   device: EditableDevice
-  tags: readonly EditableTag[]
   isNew: boolean
-  busy: boolean
+  simulatorMode?: boolean
   status: DeviceStatusView
   serviceStatus: ReactNode
   onEdited?: (edited: boolean) => void
-  onCreate: (device: EditableDevice) => void
-  onApply: (device: EditableDevice) => void
-  onDelete: () => void
   onCancel: () => void
-  onBack: () => void
 }) {
+  const [step, setStep] = useState<'connection' | 'variables' | 'confirm'>('connection')
+  const [candidate, setCandidate] = useState<EditableDevice>()
+  const [variables, setVariables] = useState<EditableTag[]>([])
+  const temporaryCatalog = useMemo(() => candidate && toTagsJson({
+    schemaVersion: '1.0', devices: [...devices, candidate], tags: [...tags],
+  }), [candidate, devices, tags])
   const [form, setForm] = useState<DeviceFormState>(() => deviceFormFromDevice(device))
   const [errors, setErrors] = useState<ReturnType<typeof parseDeviceForm>['errors']>([])
+  const [adsTest, setAdsTest] = useState<AdsTestState>({ kind: 'idle' })
+  const testAbortRef = useRef<AbortController | null>(null)
   const usage = useMemo(() => tagsUsingDevice(tags, device.id), [tags, device.id])
   const heartbeatTags = useMemo(
     () => usage.filter((tag) => (tag.access === 'ro' || tag.access === 'rw') && !isBlankTagId(tag.id)),
@@ -210,6 +187,21 @@ function DeviceForm({
   )
   const heartbeatTagInvalid = form.heartbeatTagId !== ''
     && !heartbeatTags.some((tag) => tag.id === form.heartbeatTagId)
+
+  useEffect(() => () => {
+    const controller = testAbortRef.current
+    testAbortRef.current = null
+    controller?.abort()
+  }, [device.id])
+
+  function stopAdsTest(clearResult: boolean): void {
+    const controller = testAbortRef.current
+    testAbortRef.current = null
+    controller?.abort()
+    if (clearResult) {
+      setAdsTest((current) => (current.kind === 'idle' ? current : { kind: 'idle' }))
+    }
+  }
 
   function updateForm(next: DeviceFormState): void {
     setForm(next)
@@ -219,6 +211,49 @@ function DeviceForm({
 
   function patch<K extends keyof DeviceFormState>(key: K, value: DeviceFormState[K]): void {
     updateForm({ ...form, [key]: value })
+  }
+
+  type AdsFormKey =
+    | 'adsAmsNetId' | 'adsPort' | 'adsTargetHost' | 'adsTimeoutMs' | 'adsReadBatchSize' | 'adsExcludeSystemVars'
+
+  function patchAds<K extends AdsFormKey>(key: K, value: DeviceFormState[K]): void {
+    stopAdsTest(true)
+    patch(key, value)
+  }
+
+  function handleTestAds(): void {
+    if (!onTestAds || busy) return
+    const parsed = parseAdsTestRequest(form)
+    stopAdsTest(false)
+    if (!parsed.request) {
+      setAdsTest({ kind: 'error', messages: parsed.errors.map((issue) => issue.message) })
+      return
+    }
+    const controller = new AbortController()
+    testAbortRef.current = controller
+    setAdsTest({ kind: 'loading' })
+    let pending: Promise<AdsTestResponse>
+    try {
+      pending = onTestAds(parsed.request, controller.signal)
+    } catch (cause) {
+      if (testAbortRef.current === controller) testAbortRef.current = null
+      setAdsTest({ kind: 'error', detail: formatAdsError(cause) })
+      return
+    }
+    void pending.then((result) => {
+      if (controller.signal.aborted || testAbortRef.current !== controller) return
+      testAbortRef.current = null
+      setAdsTest({ kind: 'result', result })
+    }, (cause: unknown) => {
+      if (controller.signal.aborted || testAbortRef.current !== controller) return
+      testAbortRef.current = null
+      setAdsTest({ kind: 'error', detail: formatAdsError(cause) })
+    })
+  }
+
+  function handleBrowseAds(): void {
+    if (!onBrowseAds || busy || adsFormDirty) return
+    onBrowseAds(device.id)
   }
 
   function changeHeartbeatTag(tagId: string): void {
@@ -233,53 +268,146 @@ function DeviceForm({
     })
   }
 
-  function submit(): void {
-    const result = parseDeviceForm(form, isNew ? undefined : device.id)
-    setErrors(result.errors)
-    if (!result.device) return
-    if (isNew) onCreate(result.device)
-    else onApply(result.device)
+  function submit(selectVariables = false): void {
+    const { errors, device: next } = parseDeviceForm(form, isNew ? undefined : device.id)
+    setErrors(errors)
+    if (!next) return
+    if (!isNew) {
+      onApply(next)
+      return
+    }
+    if (devices.some(item => item.id === next.id)) {
+      setErrors([{ field: 'device.id', message: '数据源编号已存在，请换一个编号。' }])
+      return
+    }
+    setCandidate({ ...next, enabled: false })
+    setVariables([])
+    setStep(selectVariables ? 'variables' : 'confirm')
   }
 
   const error = (field: string) => errors.find((issue) => issue.field === field)?.message
+  const adsTestLoading = adsTest.kind === 'loading'
+  const adsFormDirty = canonicalJson(form) !== canonicalJson(deviceFormFromDevice(device))
+  const browseAdsDisabled = busy || adsFormDirty || !onBrowseAds
+  const canChoose = isNew && online && form.protocol === 'beckhoff-ads' && adsTest.kind === 'result' && adsTest.result.reachable
+  const unsupported = form.protocol === 's7' || form.protocol === 'modbus-rtu'
+  const simulatedPlc = isNew && simulatorMode && form.protocol !== 'simulator'
+  const acquisitionNotice = (unsupported || simulatedPlc) && (
+    <p className="hmi-tagmanager__warn" role="status">
+      {simulatedPlc && <><strong>当前工程为仿真模式。</strong>保存后不会持续读取真实 PLC 数据，状态灯将保持“未采集”。</>}
+      {unsupported
+        ? <>当前服务不支持「{protocolLabel(form.protocol)}」现场采集。</>
+        : '如需采集现场实时值，请在工程配置中切换到现场数据模式。'}
+    </p>
+  )
+  const displayedDevice = adsFormDirty || isNew
+    ? parseDeviceForm(form).device ?? { id: form.id, protocol: form.protocol, enabled: false }
+    : device
+  if (isNew && step !== 'connection' && candidate && temporaryCatalog) {
+    return (
+      <section className="hmi-source-wizard" aria-label="添加数据源">
+        <header className="hmi-tagmanager__toolbar">
+          <strong>{step === 'variables' ? ADS_READ_LABEL : '确认保存'}</strong>
+          <button type="button" className="hmi-btn" disabled={busy}
+            onClick={() => {
+              setCandidate(undefined)
+              setVariables([])
+              setStep('connection')
+            }}>返回连接参数</button>
+        </header>
+        {online && (step === 'variables' || variables.length > 0) && (
+          <div className="hmi-tagmanager__import" hidden={step !== 'variables'}>
+            <AdsImportPanel {...online} catalog={temporaryCatalog} lockedDeviceId={candidate.id} embedded
+              onCancel={onCancel}
+              onApply={next => {
+                setVariables(next.tags.filter(tag => tag.deviceId === candidate.id) as EditableTag[])
+                setStep('confirm')
+              }} />
+          </div>
+        )}
+        {step === 'confirm' && (
+          <div className="hmi-source-review">
+            <div className="hmi-tagmanager__inline">
+              <strong>数据源：{sourceLabel(candidate)}</strong>
+              <DataSourceStatusLight device={candidate} unsaved />
+            </div>
+            <div>已选 {variables.length} 个变量</div>
+            {variables.length === 0 && <p className="hmi-muted">还没有变量。添加可读变量后才能看到读数。</p>}
+            {canChoose && <button className="hmi-btn" type="button" disabled={busy}
+              onClick={() => setStep('variables')}>{variables.length ? '选择变量' : ADS_READ_LABEL}</button>}
+            <p className="hmi-muted">只保存本数据源和所选变量。其他草稿保持不变。</p>
+            {acquisitionNotice}
+            <div className="hmi-tagmanager__inline">
+              <button type="button" className="hmi-btn" disabled={busy} onClick={onCancel}>取消</button>
+              <Tooltip content="保存配置，暂时不读取变量">
+                <button type="button" className="hmi-btn" disabled={busy}
+                  onClick={() => onCreate({ ...candidate, enabled: false }, variables)}>仅保存配置</button>
+              </Tooltip>
+              <Tooltip content={unsupported
+                ? '保存并启用此数据源，当前服务不支持该协议的现场采集'
+                : simulatedPlc
+                  ? '保存并启用此数据源，切换到现场数据模式后才会持续读取 PLC 数据'
+                  : '保存后由上位机读取变量，不会启停 PLC'}>
+                <button type="button" className="hmi-btn hmi-btn--primary" disabled={busy}
+                  onClick={() => onCreate({ ...candidate, enabled: true }, variables)}>保存并开始采集</button>
+              </Tooltip>
+            </div>
+          </div>
+        )}
+      </section>
+    )
+  }
 
   return (
-    <aside className="hmi-tagmanager__detail" aria-label={isNew ? '新增设备' : '设备属性'}>
+    <aside className="hmi-tagmanager__detail" data-new={isNew || undefined} aria-label={isNew ? '添加数据源' : '数据源属性'}>
       <header className="hmi-tagmanager__detail-head">
-        <button type="button" className="hmi-btn hmi-btn--tiny hmi-tagmanager__back" onClick={onBack}>返回列表</button>
+        <button type="button" className="hmi-btn hmi-btn--tiny hmi-tagmanager__back" disabled={busy} onClick={onBack}>返回列表</button>
         <div className="hmi-tagmanager__detail-title">
-          <span className="hmi-tagmanager__detail-name">{isNew ? '新增设备' : device.id}</span>
-          <span className="hmi-tagmanager__detail-id">{isNew ? '选择协议并填写通信参数' : protocolLabel(device.protocol)}</span>
+          <span className="hmi-tagmanager__detail-name">{isNew ? '添加数据源' : device.id}</span>
+          {!isNew && <span className="hmi-tagmanager__detail-id">{protocolLabel(device.protocol)}</span>}
         </div>
-        {!isNew
-          ? (
-            <button
-              type="button"
-              className="hmi-icon-btn"
-              title={usage.length ? `被 ${usage.length} 个信号引用，不能删除` : '删除设备'}
-              aria-label="删除设备"
-              onClick={onDelete}
-              disabled={busy || usage.length > 0}
-            >
-              <IconTrash size={14} />
-            </button>
-          )
-          : null}
+        <DataSourceStatusLight device={displayedDevice} {...status} />
+        {!isNew && (
+          <Tooltip content="删除数据源">
+            <button type="button" className="hmi-icon-btn" aria-label="删除数据源" onClick={onDelete}
+              disabled={busy || usage.length > 0}><IconTrash size={14} /></button>
+          </Tooltip>
+        )}
       </header>
-      <div className="hmi-tagmanager__detail-scroll">
+      <fieldset className="hmi-tagmanager__detail-scroll" disabled={busy}>
         <div className="hmi-tagmanager__device-service-mobile">{serviceStatus}</div>
-        <DeviceStatusDetail {...status} />
+        {!isNew && status.unsaved && !adsFormDirty &&
+          <p className="hmi-tagmanager__warn">通信参数尚未保存。暂停或恢复采集只影响已保存的连接。</p>}
+        {!isNew && (
+          <div className="hmi-tagmanager__inline">
+            {onToggle && <Tooltip content="只影响上位机对本数据源的读取，不会启停 PLC">
+              <button type="button" className="hmi-btn" disabled={busy || adsFormDirty}
+                onClick={() => onToggle(device.id)}>{device.enabled ? '暂停采集' : '恢复采集'}</button>
+            </Tooltip>}
+            {onOpenFile && <button type="button" className="hmi-btn" disabled={busy || adsFormDirty}
+              onClick={() => onOpenFile(device.id)}>导入文件</button>}
+            {onExport && <button type="button" className="hmi-btn" disabled={busy || adsFormDirty}
+              onClick={() => onExport(device.id)}>导出本数据源</button>}
+          </div>
+        )}
         {!isNew ? (
           <div className="hmi-tagmanager__lock">
             <IconLock size={13} />
-            <span>设备编号保存后不可修改；被信号引用的设备不能删除。</span>
+            <span>{adsFormDirty ? '请先应用修改或重置表单。' : '数据源编号保存后不可修改。'}</span>
           </div>
         ) : null}
+        <div className="hmi-tagmanager__section-head">
+          <span className="hmi-section-title">
+            基本参数
+            <SectionHint label="基本参数" content={form.protocol === 'modbus-tcp'
+              ? `${INTERVAL_HINT}\n${MODBUS_BECKHOFF_HINT}` : INTERVAL_HINT} />
+          </span>
+        </div>
         <div className="hmi-tagmanager__grid2">
-          <Field label="设备编号" error={error('device.id')} hint="同一工程内唯一。">
+          <Field label="数据源编号" error={error('device.id')}>
             <input
               className="hmi-input hmi-input--code"
-              value={form.id}
+              aria-label="数据源编号" value={form.id}
               autoFocus={isNew}
               disabled={!isNew}
               spellCheck={false}
@@ -287,32 +415,179 @@ function DeviceForm({
               onChange={(event) => patch('id', event.target.value)}
             />
           </Field>
-          <Field label="协议" hint="倍福 TwinCAT 优先选择 Modbus TCP；切换协议会清空旧协议的地址段。">
+          <Field label="协议" hint="切换协议会清空旧通信参数。">
             <select
               className="hmi-input"
+              aria-label="数据源协议"
               value={form.protocol}
-              onChange={(event) => updateForm(deviceFormWithProtocol(form, event.target.value as DeviceFormState['protocol']))}
+              onChange={(event) => {
+                const protocol = event.target.value as DeviceFormState['protocol']
+                if (protocol !== 'beckhoff-ads') stopAdsTest(true)
+                updateForm(deviceFormWithProtocol(form, protocol))
+              }}
             >
               <option value="modbus-tcp">Modbus TCP</option>
               <option value="modbus-rtu">Modbus RTU</option>
+              <option value="beckhoff-ads">倍福 ADS</option>
               <option value="s7">西门子 S7</option>
               <option value="simulator">模拟器</option>
             </select>
           </Field>
-          <Field label="轮询周期（毫秒）" error={error('device.poll')} hint="留空使用默认值；不低于 50 ms。">
-            <input className="hmi-input hmi-input--num" value={form.pollIntervalMs} onChange={(event) => patch('pollIntervalMs', event.target.value)} />
+          <Field label="读取间隔" unit="ms" error={error('device.poll')}>
+            <input aria-label="读取间隔" className="hmi-input hmi-input--num" value={form.pollIntervalMs}
+              onChange={(event) => patch('pollIntervalMs', event.target.value)} />
           </Field>
-          <div className="hmi-tagmanager__inline">
-            <label className="hmi-tagmanager__check">
-              <input type="checkbox" checked={form.enabled} onChange={(event) => patch('enabled', event.target.checked)} />
-              启用设备
-            </label>
-            <span className="hmi-muted">保存后，上位机服务才会按新配置读取。</span>
-          </div>
         </div>
 
+        {acquisitionNotice}
         {form.protocol === 'simulator'
-          ? <p className="hmi-muted">模拟器使用工程内置数据，不需要主机或串口参数。</p>
+          ? <p className="hmi-muted">模拟器使用工程内置数据。</p>
+          : null}
+
+        {form.protocol === 'beckhoff-ads'
+          ? (
+            <section className="hmi-tagmanager__section hmi-tagmanager__ads" aria-label="倍福 ADS 参数">
+              <div className="hmi-tagmanager__section-head">
+                <span className="hmi-section-title">
+                  倍福 ADS 通信参数
+                  <SectionHint label="倍福 ADS 通信参数"
+                    content="PLC 与上位机服务同机时可填 local，远程填六段 AMS NetID。主机备注不参与连接。通常可隐藏 TwinCAT 系统变量。" />
+                </span>
+                <span className="hmi-muted">只读 · 仅限获准的地址和端口</span>
+              </div>
+              <div className="hmi-tagmanager__grid2">
+                <Field
+                  label="AMS NetID"
+                  error={error('device.adsAmsNetId')}
+                >
+                  <input
+                    className="hmi-input hmi-input--code"
+                    aria-label="AMS NetID"
+                    value={form.adsAmsNetId}
+                    placeholder="127.0.0.1.1.1"
+                    spellCheck={false}
+                    onChange={(event) => patchAds('adsAmsNetId', event.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="ADS 端口"
+                  error={error('device.adsPort')}
+                >
+                  <input
+                    className="hmi-input hmi-input--num"
+                    aria-label="ADS 端口"
+                    value={form.adsPort}
+                    placeholder="851"
+                    onChange={(event) => patchAds('adsPort', event.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="目标主机备注"
+                  error={error('device.adsTargetHost')}
+                >
+                  <input
+                    className="hmi-input"
+                    aria-label="目标主机备注"
+                    value={form.adsTargetHost}
+                    placeholder="可选，如 192.168.1.30"
+                    onChange={(event) => patchAds('adsTargetHost', event.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="超时" unit="ms"
+                  error={error('device.adsTimeoutMs')}
+                >
+                  <input
+                    className="hmi-input hmi-input--num"
+                    aria-label="ADS 超时（毫秒）"
+                    value={form.adsTimeoutMs}
+                    placeholder="2000"
+                    onChange={(event) => patchAds('adsTimeoutMs', event.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="每批变量数" unit="条"
+                  error={error('device.adsReadBatchSize')}
+                >
+                  <input
+                    className="hmi-input hmi-input--num"
+                    aria-label="每批变量数"
+                    value={form.adsReadBatchSize}
+                    placeholder="250"
+                    onChange={(event) => patchAds('adsReadBatchSize', event.target.value)}
+                  />
+                </Field>
+              </div>
+              <label className="hmi-tagmanager__check">
+                <input
+                  type="checkbox"
+                  aria-label="默认隐藏系统变量"
+                  checked={form.adsExcludeSystemVars}
+                  onChange={(event) => patchAds('adsExcludeSystemVars', event.target.checked)}
+                />
+                默认隐藏系统变量
+              </label>
+              <div className="hmi-tagmanager__ads-test-bar">
+                <Tooltip content="仅检测连接，不会开始持续采集">
+                  <button
+                    type="button"
+                    className="hmi-btn"
+                    aria-busy={adsTestLoading ? 'true' : undefined}
+                    disabled={busy || adsTestLoading || !onTestAds}
+                    onClick={handleTestAds}
+                  >
+                    {adsTestLoading ? '测试中…' : '测试连接'}
+                  </button>
+                </Tooltip>
+                {!isNew && onBrowseAds ? (
+                  <button
+                    type="button"
+                    className="hmi-btn"
+                    disabled={browseAdsDisabled}
+                    onClick={handleBrowseAds}
+                  >
+                    {ADS_READ_LABEL}
+                  </button>
+                ) : null}
+                {canChoose && <button type="button" className="hmi-btn hmi-btn--primary"
+                  disabled={busy} onClick={() => submit(true)}>{ADS_READ_LABEL}</button>}
+              </div>
+              {!isNew && onBrowseAds && adsFormDirty
+                ? (
+                  <p className="hmi-form__hint hmi-tagmanager__warn" role="status">
+                    请先点击「应用修改」再读取变量。
+                  </p>
+                )
+                : null}
+              {!isNew && onBrowseAds && !adsFormDirty && busy
+                ? (
+                  <p className="hmi-form__hint" role="status">
+                    正在保存或校验，请稍候再读取变量。
+                  </p>
+                )
+                : null}
+              {!onTestAds
+                ? <p className="hmi-form__hint">当前服务不支持测试连接。</p>
+                : null}
+              {adsTestLoading
+                ? <p className="hmi-tagmanager__ads-test hmi-muted" role="status">正在测试 ADS 连接…</p>
+                : null}
+              {adsTest.kind === 'error'
+                ? (
+                  <div className="hmi-tagmanager__ads-test-result" data-reachable="false" role="alert">
+                    <div className="hmi-tagmanager__ads-result-head">
+                      <strong>ADS 连接测试未通过</strong>
+                    </div>
+                    {adsTest.detail && <SourceError detail={adsTest.detail} />}
+                    <ul className="hmi-tagmanager__error-list">
+                      {adsTest.messages?.map((message, index) => <li key={`${index}-${message}`}>{message}</li>)}
+                    </ul>
+                  </div>
+                )
+                : null}
+              {adsTest.kind === 'result' ? <AdsTestResultCard result={adsTest.result} isNew={isNew} /> : null}
+            </section>
+          )
           : null}
 
         {form.protocol === 's7'
@@ -338,13 +613,13 @@ function DeviceForm({
           ? (
             <div className="hmi-tagmanager__grid2">
               <Field label="主机地址" error={error('device.modbusHost')}>
-                <input className="hmi-input" value={form.modbusHost} placeholder="192.168.1.20" onChange={(event) => patch('modbusHost', event.target.value)} />
+                <input className="hmi-input" aria-label="主机地址" value={form.modbusHost} placeholder="192.168.1.20" onChange={(event) => patch('modbusHost', event.target.value)} />
               </Field>
               <Field label="端口" error={error('device.modbusPort')}>
-                <input className="hmi-input hmi-input--num" value={form.modbusPort} onChange={(event) => patch('modbusPort', event.target.value)} />
+                <input className="hmi-input hmi-input--num" aria-label="端口" value={form.modbusPort} onChange={(event) => patch('modbusPort', event.target.value)} />
               </Field>
               <Field label="站号（Unit ID）" error={error('device.modbusUnitId')}>
-                <input className="hmi-input hmi-input--num" value={form.modbusUnitId} onChange={(event) => patch('modbusUnitId', event.target.value)} />
+                <input className="hmi-input hmi-input--num" aria-label="站号" value={form.modbusUnitId} onChange={(event) => patch('modbusUnitId', event.target.value)} />
               </Field>
             </div>
           )
@@ -360,7 +635,7 @@ function DeviceForm({
                 <input className="hmi-input hmi-input--num" value={form.baudRate} onChange={(event) => patch('baudRate', event.target.value)} />
               </Field>
               <Field label="站号（Unit ID）" error={error('device.modbusUnitId')}>
-                <input className="hmi-input hmi-input--num" value={form.modbusUnitId} onChange={(event) => patch('modbusUnitId', event.target.value)} />
+                <input className="hmi-input hmi-input--num" aria-label="站号" value={form.modbusUnitId} onChange={(event) => patch('modbusUnitId', event.target.value)} />
               </Field>
               <Field label="数据位">
                 <select className="hmi-input" value={form.dataBits} onChange={(event) => patch('dataBits', event.target.value as '7' | '8')}>
@@ -387,15 +662,18 @@ function DeviceForm({
 
         {form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu'
           ? (
-            <section className="hmi-tagmanager__section hmi-tagmanager__heartbeat" aria-label="PLC 心跳防停机监视">
+            <section className="hmi-tagmanager__section hmi-tagmanager__heartbeat" aria-label="PLC 心跳监视">
               <div className="hmi-tagmanager__section-head">
-                <strong>PLC 心跳防停机监视（可选）</strong>
+                <span className="hmi-section-title">
+                  PLC 心跳监视（可选）
+                  <SectionHint label="PLC 心跳监视" content="选择本数据源中定期变化的可读变量。超时时间应长于变量的变化周期。" />
+                </span>
               </div>
               <div className="hmi-tagmanager__grid2">
-                <Field label="PLC 心跳信号" error={error('device.heartbeatTagId')} hint="只列出本设备下具备读权限（只读/读写）的信号。">
+                <Field label="PLC 心跳变量" error={error('device.heartbeatTagId')}>
                   <select
                     className="hmi-input"
-                    aria-label="PLC 心跳信号"
+                    aria-label="PLC 心跳变量"
                     value={form.heartbeatTagId}
                     onChange={(event) => changeHeartbeatTag(event.target.value)}
                   >
@@ -408,7 +686,7 @@ function DeviceForm({
                       : null}
                   </select>
                 </Field>
-                <Field label="心跳超时（毫秒）" error={error('device.heartbeatTimeoutMs')} hint="整数 500–300000，推荐 3000。">
+                <Field label="心跳超时" unit="ms" error={error('device.heartbeatTimeoutMs')} hint="500–300000 ms">
                   <input
                     className="hmi-input hmi-input--num"
                     aria-label="心跳超时（毫秒）"
@@ -418,13 +696,11 @@ function DeviceForm({
                   />
                 </Field>
               </div>
-              <p className="hmi-form__hint">当连接正常但 PLC 心跳信号超过设定时间不变时自动判定数据失效。未指定心跳信号即不启用。</p>
-              {heartbeatTags.length === 0
-                ? <p className="hmi-form__hint">当前设备还没有具备读权限的信号，请先在信号页建立信号后再配置心跳。</p>
-                : null}
               {heartbeatTagInvalid
-                ? <p className="hmi-form__hint hmi-tagmanager__warn">当前心跳信号不在本设备的可读信号中，请重新选择或改为“不启用”。</p>
-                : null}
+                ? <p className="hmi-form__hint hmi-tagmanager__warn">当前心跳变量不在本数据源的可读变量中，请重新选择或改为“不启用”。</p>
+                : form.heartbeatTagId
+                  ? <p className="hmi-form__hint">心跳超时未变化时，上位机会将本数据源的读数标为无效。</p>
+                  : heartbeatTags.length === 0 && <p className="hmi-form__hint">请先在「全部变量」中添加可读变量。</p>}
             </section>
           )
           : null}
@@ -432,29 +708,32 @@ function DeviceForm({
         {!isNew && usage.length > 0
           ? (
             <div className="hmi-tagmanager__usage">
-              <span>被 {usage.length} 个信号引用，不能删除：</span>
+              <span>被 {usage.length} 个变量引用，不能删除：</span>
               <span className="tabular-nums">{usage.slice(0, 8).map((tag) => tag.id).join('、')}{usage.length > 8 ? '…' : ''}</span>
             </div>
           )
           : null}
-        {form.protocol === 'modbus-tcp' ? <p className="hmi-form__hint">{MODBUS_BECKHOFF_HINT}</p> : null}
         {errors.length > 0
           ? <ul className="hmi-tagmanager__error-list" role="alert">{errors.map((issue) => <li key={`${issue.field}-${issue.message}`}>{issue.message}</li>)}</ul>
           : null}
-      </div>
+      </fieldset>
       <footer className="hmi-tagmanager__detail-foot">
         <button
           type="button"
           className="hmi-btn"
+          disabled={busy}
           onClick={() => {
             if (isNew) onCancel()
-            else updateForm(deviceFormFromDevice(device))
+            else {
+              stopAdsTest(true)
+              updateForm(deviceFormFromDevice(device))
+            }
           }}
         >
           {isNew ? '取消' : '重置'}
         </button>
-        <button type="button" className="hmi-btn hmi-btn--primary" onClick={submit} disabled={busy}>
-          {isNew ? '创建设备' : '应用修改'}
+        <button type="button" className="hmi-btn hmi-btn--primary" onClick={() => submit()} disabled={busy || adsTestLoading}>
+          {isNew ? canChoose ? '跳过选变量' : '下一步：确认保存' : '应用修改'}
         </button>
       </footer>
     </aside>
@@ -465,20 +744,21 @@ export function TagDeviceView(props: TagDeviceViewProps) {
   const selected = props.devices.find((device) => device.id === props.selectedId)
   const formKey = selected ? `${selected.id}:${canonicalJson(selected)}` : null
   const [editedFormKey, setEditedFormKey] = useState<string | null>(null)
-  const { data, connected, message } = useDeviceStatus(props.statusSource)
+  const { data, message } = useDeviceStatus(props.statusSource)
   const statusFor = (id: string): DeviceStatusView => {
     const unsaved = props.unsavedDeviceIds.includes(id) ||
       (id === selected?.id && formKey !== null && editedFormKey === formKey)
     return { unsaved, reading: unsaved ? undefined : data?.devices.find((item) => item.deviceId === id) }
   }
-  const serviceStatus = <DeviceServiceStatus mode={props.statusSource.mode} connected={connected} message={message} />
+  const serviceStatus = message ? <p className="hmi-tagmanager__warn" role="status">{message}</p> : null
   return (
     <div className="hmi-tagmanager__split">
-      <DeviceTable
+      {props.mode !== 'new' && <DeviceTable
         devices={props.devices}
         tags={props.tags}
         selectedId={props.selectedId}
         onSelect={(id) => {
+          if (props.busy) return
           if (id !== selected?.id) setEditedFormKey(null)
           props.onSelect(id)
         }}
@@ -486,14 +766,17 @@ export function TagDeviceView(props: TagDeviceViewProps) {
         busy={props.busy}
         serviceStatus={serviceStatus}
         statusFor={statusFor}
-      />
+      />}
       {props.mode === 'new'
         ? (
           <DeviceForm
             key="new-device"
             device={{ id: '', protocol: 'modbus-tcp', enabled: false, pollIntervalMs: 1000, modbus: { host: '', port: 502, unitId: 1 } }}
             tags={props.tags}
+            devices={props.devices}
+            online={props.online}
             isNew
+            simulatorMode={props.statusSource.mode === 'simulator'}
             busy={props.busy}
             status={{ unsaved: true }}
             serviceStatus={serviceStatus}
@@ -502,6 +785,8 @@ export function TagDeviceView(props: TagDeviceViewProps) {
             onDelete={props.onDelete}
             onCancel={props.onCancelCreate}
             onBack={props.onCancelCreate}
+            onTestAds={props.onTestAds}
+            onBrowseAds={props.onBrowseAds}
           />
         )
         : selected
@@ -510,6 +795,10 @@ export function TagDeviceView(props: TagDeviceViewProps) {
               key={formKey}
               device={selected}
               tags={props.tags}
+              devices={props.devices}
+              onToggle={props.onToggle}
+              onOpenFile={props.onOpenFile}
+              onExport={props.onExport}
               isNew={false}
               busy={props.busy}
               status={statusFor(selected.id)}
@@ -526,11 +815,13 @@ export function TagDeviceView(props: TagDeviceViewProps) {
                 setEditedFormKey(null)
                 props.onBack()
               }}
+              onTestAds={props.onTestAds}
+              onBrowseAds={props.onBrowseAds}
             />
           )
           : (
-            <aside className="hmi-tagmanager__detail hmi-tagmanager__detail--empty" aria-label="设备属性">
-              <p className="hmi-muted">从左侧设备表选择设备，或新增一个设备。</p>
+            <aside className="hmi-tagmanager__detail hmi-tagmanager__detail--empty" aria-label="数据源属性">
+              <p className="hmi-muted">从左侧数据源表选择数据源，或新增一个数据源。</p>
             </aside>
           )}
     </div>

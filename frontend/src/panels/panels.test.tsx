@@ -3,6 +3,8 @@ import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AlarmEvent, AuditEntry } from '../contracts'
+import { Tooltip } from '../components/Tooltip'
+import { findElement } from '../test/renderHooks'
 import { AlarmBanner } from './AlarmBanner'
 import { AlarmDrawer } from './AlarmDrawer'
 import { AuditDetail, AuditDrawer, AuditRow } from './AuditDrawer'
@@ -132,6 +134,7 @@ it('renders the alarm center with live active rows, state labels and permission 
 
   expect(markup).toContain('报警中心')
   expect(markup).toContain('当前活动')
+  expect(markup).toContain('按变量编号或消息筛选')
   expect(markup).toContain('历史报警')
   expect(markup).toContain('活动 · 未确认')
   expect(markup).toContain('已恢复 · 未确认')
@@ -161,7 +164,7 @@ it('renders the audit drawer filters and refuses to query without permission', (
   expect(allowed).toContain('控制写点')
   expect(allowed).toContain('联锁拦截')
   expect(allowed).toContain('操作人')
-  expect(allowed).toContain('点位编号')
+  expect(allowed).toContain('变量编号')
   // 枚举键只保留为筛选项的 value，绝不作为可见文案出现。
   expect(allowed).toContain('value="command.write"')
   expect(allowed).not.toContain('>command.write<')
@@ -244,10 +247,10 @@ describe('audit localization', () => {
     // reason 的三种真实形态：保存动作名、报警编号、后端英文提示。
     expect(auditReasonText('screen.save')).toBe('画面保存')
     expect(auditReasonText('Alarm 12')).toBe('报警 #12')
-    expect(auditReasonText('The target tag is read-only.')).toBe('目标点位为只读，不允许写入。')
+    expect(auditReasonText('The target tag is read-only.')).toBe('目标变量为只读，不允许写入。')
     expect(auditReasonText('Expected a non-null float64 value.')).toBe('数值类型应为 64 位浮点数，且不能为空。')
     expect(auditReasonText("Interlock 'qf1.lock' is active or unavailable."))
-      .toBe('联锁点位「qf1.lock」已动作或不可用。')
+      .toBe('联锁变量「qf1.lock」已动作或不可用。')
     // 操作人手填的原因原样保留，不能被改写或丢弃。
     expect(auditReasonText('检修后复归')).toBe('检修后复归')
     expect(auditReasonText(null)).toBe('—')
@@ -285,7 +288,7 @@ describe('audit localization', () => {
 
     for (const label of [
       '操作人', '角色', '请求编号', '来源地址', '操作来源', '变更前', '变更后',
-      '联锁点位', '联锁值', '画面', '节点', '原因', '错误码',
+      '联锁变量', '联锁值', '画面', '节点', '原因', '错误码',
     ]) {
       expect(markup).toContain(`<dt>${label}</dt>`)
     }
@@ -306,11 +309,12 @@ describe('audit localization', () => {
     expect(markup).toContain('<dd class="hmi-audit-row__mono tabular-nums">是 · 正常</dd>') // 联锁值 + 质量
     expect(markup).toContain('main-power')
     expect(markup).toContain('N1')
-    expect(markup).toContain('联锁点位「qf1.lock」已动作或不可用。')
+    expect(markup).toContain('联锁变量「qf1.lock」已动作或不可用。')
     expect(markup).toContain('联锁条件未满足')
-    // 原始错误码只保留在 title 中供排查，不作为可见文本裸露。
+    // 原始错误码只在悬停时展示。
     expect(markup).not.toContain('>BLOCKED_INTERLOCK<')
-    expect(markup).toContain('title="BLOCKED_INTERLOCK"')
+    expect(findElement(AuditDetail({ entry: blockedEntry }), (node) =>
+      node.type === Tooltip && node.props.content === 'BLOCKED_INTERLOCK')).toBeDefined()
   })
 
   it('renders the summary row in Chinese and keeps raw keys only as tooltips', () => {
@@ -320,8 +324,11 @@ describe('audit localization', () => {
     expect(open).toContain('操作员')
     expect(open).toContain('zhang.gong')
     expect(open).toContain('qf1.open')
-    expect(open).toContain('title="command.write"')
-    expect(open).toContain('title="blocked_interlock"')
+    const row = AuditRow({ entry: blockedEntry, open: true, onToggle: noop })
+    for (const content of ['command.write', 'blocked_interlock']) {
+      expect(findElement(row, (node) => node.type === Tooltip && node.props.content === content)).toBeDefined()
+    }
+    expect(open).not.toContain('title=')
     expect(open).not.toContain('>command.write<')
     expect(open).not.toContain('>blocked_interlock<')
     expect(open).not.toContain('>operator<')
@@ -339,7 +346,7 @@ describe('audit localization', () => {
     expect(markup).toContain('AI 应用')
     expect(markup).toContain('AI 提案')
     expect(markup).toContain('画面保存') // reason 里的动作名同样翻译
-    expect(markup).not.toContain('联锁点位')
+    expect(markup).not.toContain('联锁变量')
     expect(markup).not.toContain('错误码')
   })
 })
@@ -417,7 +424,7 @@ describe('gate G-P3-1 regressions', () => {
     const raw = 'The JSON value could not be converted to System.Boolean.'
     const entry: AuditEntry = { ...blockedEntry, reason: raw, code: 'INVALID_COMMAND' }
     const markup = render(<AuditDetail entry={entry} />)
-    expect(markup).toContain(`title="${raw}"`)
+    expect(findElement(AuditDetail({ entry }), (node) => node.type === Tooltip && node.props.content === raw)).toBeDefined()
     expect(markup).toContain('指令报文解析失败')
     expect(markup).not.toContain('>The JSON value could not be converted')
   })

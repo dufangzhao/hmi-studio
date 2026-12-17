@@ -30,6 +30,21 @@ function tag(catalog: TagsJson, id: string): TagDefinition | undefined {
 }
 
 describe('按编号合并与预览差异', () => {
+  it('重复编号提示区分用户原表头和 TwinCAT 生成的表头', () => {
+    const { rows } = sheet(['信号编号', '信号名称', '分组', '数据类型', '初始值'], [
+      ['PLC.Temp', '温度信号', 'PLC', 'REAL', '25'],
+      ['PLC.Temp', '温度信号', 'PLC', 'REAL', '25'],
+    ])
+    const input = { catalog: demoCatalog, rows, headerRowIndex: 0, mapping: autoMapping(rows),
+      defaults: { deviceId: 'sim-1', access: 'ro' as const } }
+    const file = buildTagImportPreview(input)
+    const native = buildTagImportPreview({ ...input, twinCat: { preserveExisting: new Set() } })
+    expect(file.errors.find(issue => issue.code === 'DUPLICATE_ID')?.column).toBe('信号编号')
+    expect(native.errors.find(issue => issue.code === 'DUPLICATE_ID')).toMatchObject({
+      column: '变量编号', message: expect.stringContaining('变量编号「PLC.Temp」'),
+    })
+  })
+
   it('新增两条、改名一条、保留未提供字段，并重复导入无变化', () => {
     const { preview } = run(demoCatalog, basicHeaders, [
       ['T02.Temp1', 'T02 主变油温', '', '', '', ''],
@@ -485,7 +500,7 @@ describe('寄存器原始类型与地址补充', () => {
     ]).preview
     expect(cleared.applicable).toBe(true)
     expect(tag(cleared.catalog, 'A')?.address?.modbus?.rawType).toBeUndefined()
-    expect(cleared.rows[0].changes.find((item) => item.field === 'modbusRawType')?.after).toBe('随信号类型')
+    expect(cleared.rows[0].changes.find((item) => item.field === 'modbusRawType')?.after).toBe('随变量类型')
   })
 
   it('拒绝不支持的原始类型与数字量区原始类型', () => {
@@ -548,7 +563,7 @@ describe('寄存器原始类型与地址补充', () => {
       area: 'inputRegister', offset: 100, rawType: 'uint16',
     })
     expect(preview.rows.find((row) => row.id === 'MISSING.1')?.errors)
-      .toEqual([expect.objectContaining({ code: 'UNMATCHED_ID', message: expect.stringContaining('不会自动新建信号') })])
+      .toEqual([expect.objectContaining({ code: 'UNMATCHED_ID', message: expect.stringContaining('不会自动新建变量') })])
     expect(preview.summary).toMatchObject({ matched: 2, pendingAddress: 1, unmatched: 1, conflicts: 0 })
   })
 
@@ -640,13 +655,13 @@ describe('寄存器原始类型与地址补充', () => {
     expect(preview.summary.conflicts).toBe(1)
     const warning = preview.rows.find((row) => row.id === 'A')?.warnings
       .find((item) => item.code === 'MODBUS_OVERLAP')
-    expect(warning?.message).toContain('HMI013')
+    expect(warning?.message).toContain('地址重叠')
     expect(warning?.message).toContain('A')
     expect(warning?.message).toContain('B')
     expect(warning?.message).toContain('100–101')
     expect(warning?.message).toContain('101')
     expect(warning?.message).toContain('源表第 2 行')
-    expect(warning?.message).toContain('现有信号')
+    expect(warning?.message).toContain('现有变量')
     expect(preview.rows.find((row) => row.id === 'C')?.warnings.some(
       (item) => item.code === 'MODBUS_OVERLAP',
     )).toBe(false)
@@ -654,7 +669,9 @@ describe('寄存器原始类型与地址补充', () => {
 
   it('无法确定寄存器宽度时仍检查已知起点，但不推测下一个地址', () => {
     const headers = ['信号编号', '数据类型', 'Modbus偏移']
-    const same = run(modbusCatalog, headers, [['A', 'double', 33000], ['B', 'uint16', 33000]]).preview
+    const unknownWidth = structuredClone(modbusCatalog)
+    unknownWidth.tags[0].dataType = 'float64'
+    const same = run(unknownWidth, headers, [['A', 'double', 33000], ['B', 'uint16', 33000]]).preview
     expect(same.applicable).toBe(true)
     expect(same.summary.conflicts).toBe(1)
     for (const row of same.rows) {
@@ -663,7 +680,7 @@ describe('寄存器原始类型与地址补充', () => {
       expect(message).toContain('源表第 2 行')
       expect(message).toContain('源表第 3 行')
     }
-    const adjacent = run(modbusCatalog, headers, [['A', 'double', 33000], ['B', 'uint16', 33001]]).preview
+    const adjacent = run(unknownWidth, headers, [['A', 'double', 33000], ['B', 'uint16', 33001]]).preview
     expect(adjacent.summary.conflicts).toBe(0)
   })
 
@@ -674,7 +691,7 @@ describe('寄存器原始类型与地址补充', () => {
     const repeat = run(first.catalog, headers, [['B', 11]]).preview
     expect(repeat.counts).toMatchObject({ added: 0, modified: 0, unchanged: 1 })
     expect(repeat.summary.conflicts).toBe(1)
-    expect(repeat.rows[0].warnings.find(issue => issue.code === 'MODBUS_OVERLAP')?.message).toContain('现有信号')
+    expect(repeat.rows[0].warnings.find(issue => issue.code === 'MODBUS_OVERLAP')?.message).toContain('现有变量')
     expect(repeat.catalog).toEqual(first.catalog)
     const unrelated = run(first.catalog, basicHeaders, [['C', '新信号', '', 'bool', 'ro', 'sim-1']]).preview
     expect(unrelated.summary.conflicts).toBe(0)
@@ -693,7 +710,7 @@ describe('寄存器原始类型与地址补充', () => {
     const preview = run(catalog, ['信号编号', 'Modbus偏移'], [['Temp', 32770]]).preview
     expect(preview.applicable).toBe(true)
     expect(preview.summary.conflicts).toBe(0)
-    expect(preview.rows[0].warnings.some(issue => issue.message.includes('可能与相邻信号重叠'))).toBe(true)
+    expect(preview.rows[0].warnings.some(issue => issue.message.includes('可能与相邻变量重叠'))).toBe(true)
     expect(tag(preview.catalog, 'Temp')?.address?.modbus).toEqual({ area: 'inputRegister', offset: 32770 })
   })
 
@@ -717,5 +734,51 @@ describe('寄存器原始类型与地址补充', () => {
     expect(preview.applicable).toBe(true)
     expect(preview.summary.conflicts).toBe(0)
     expect(preview.warnings.filter((item) => item.code === 'MODBUS_OVERLAP')).toEqual([])
+  })
+})
+
+describe('点表归属和重导保护', () => {
+  it('ADS 类型冲突用短名核对，保留原表中的类型、名称和地址', () => {
+    const headers = [...basicHeaders, 'ADS 变量路径', 'ADS 原始类型']
+    const catalog: TagsJson = {
+      schemaVersion: '1.0',
+      devices: [{ id: 'plc', protocol: 'beckhoff-ads', enabled: true, ads: { amsNetId: 'local', adsPort: 851 } }],
+      tags: [],
+    }
+    const row = ['A', 'float64 温度', '℃', 'float64', 'ro', 'plc', 'GVL.Temp']
+    const { parsed, preview } = run(catalog, headers, [[...row, 'REAL']])
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors).toContainEqual(expect.objectContaining({
+      code: 'ADS_TYPE_CONFLICT', message: expect.stringMatching(/REAL.*\bfloat\b.*\bdouble\b/),
+    }))
+    expect(parsed.rows[1].cells).toEqual([...row, 'REAL'])
+    const fixed = run(catalog, headers, [[...row, 'LREAL']]).preview
+    expect(fixed.applicable).toBe(true)
+    expect(fixed.rows[0].changes.find(change => change.field === 'dataType')?.after).toBe('double')
+    expect(fixed.catalog.tags[0]).toMatchObject({
+      name: 'float64 温度', dataType: 'float64', address: { ads: { symbolPath: 'GVL.Temp', rawType: 'LREAL' } },
+    })
+  })
+
+  it('锁定来源时，即使取消列映射也阻断跨源行，并保护其他来源已有的同编号变量', () => {
+    const parsed = sheet(['信号编号', '信号名称', '数据类型', '读写权限', 'deviceId'], [
+      ['foreign', '来自文件', 'REAL', 'ro', 'sim-1'],
+      ['T02.Temp1', '已有同编号', 'REAL', 'ro', ''],
+      ['local', '本地', 'REAL', 'ro', ''],
+    ])
+    const preview = buildTagImportPreview({ catalog: demoCatalog, rows: parsed.rows, lockedDeviceId: 'mb-1',
+      mapping: { 0: 'id', 1: 'name', 2: 'dataType', 3: 'access', 4: null }, headerRowIndex: 0 })
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors.map(item => item.code)).toEqual(['SOURCE_CONFLICT', 'SOURCE_CONFLICT'])
+    expect(preview.errors[0].message).toContain('全部变量')
+    expect(preview.catalog.tags[0]).toEqual(demoCatalog.tags[0])
+    expect(preview.catalog.tags.at(-1)?.deviceId).toBe('mb-1')
+  })
+
+  it('重导已有编号的不同类型时保留原变量且明确阻断', () => {
+    const preview = run(demoCatalog, basicHeaders, [['T02.Temp1', '新名', 'kW', 'double', 'ro', 'sim-1']]).preview
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors[0].message).toContain('类型冲突')
+    expect(preview.catalog.tags).toEqual(demoCatalog.tags)
   })
 })

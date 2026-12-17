@@ -1,6 +1,8 @@
 import { ScreenConflictError } from '../contracts'
 import type {
-  AckAllResponse, AiChatRequest, AiChatResponse, AiConfigUpdate, AiConfigView, AiConnectionResult,
+  AckAllResponse, AdsPreviewRequest, AdsPreviewResponse, AdsPreviewSelectedSymbol, AdsSymbolsRequest,
+  AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
+  AiChatRequest, AiChatResponse, AiConfigUpdate, AiConfigView, AiConnectionResult,
   AiModelsRequest, AiModelsResponse,
   AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
   CommandWriteResponse, CreateUserRequest, DeviceStatusResponse, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
@@ -341,6 +343,72 @@ export async function validateTagCatalog(
   return json(await request('/api/tags/validate', { ...jsonBody('POST', { catalog, draftScreen }), signal }))
 }
 
+function projectAdsTestRequest(body: AdsTestRequest): AdsTestRequest {
+  // 仅保留后端 AdsTestRequest 声明的 3 个字段，多余字段会被 UnmappedMemberHandling.Disallow 拒绝。
+  const projected: AdsTestRequest = { amsNetId: body.amsNetId, adsPort: body.adsPort }
+  if (body.timeoutMs !== undefined) projected.timeoutMs = body.timeoutMs
+  return projected
+}
+
+function projectAdsSymbolsRequest(body: AdsSymbolsRequest): AdsSymbolsRequest {
+  // 仅保留后端 AdsSymbolsRequest 声明的 9 个字段并省略 undefined，防止透传展示字段触发 400。
+  const projected: AdsSymbolsRequest = { amsNetId: body.amsNetId, adsPort: body.adsPort }
+  if (body.timeoutMs !== undefined) projected.timeoutMs = body.timeoutMs
+  if (body.parentPath !== undefined) projected.parentPath = body.parentPath
+  if (body.search !== undefined) projected.search = body.search
+  if (body.excludeSystemVars !== undefined) projected.excludeSystemVars = body.excludeSystemVars
+  if (body.maxNodes !== undefined) projected.maxNodes = body.maxNodes
+  if (body.expandArrays !== undefined) projected.expandArrays = body.expandArrays
+  if (body.maxArrayExpand !== undefined) projected.maxArrayExpand = body.maxArrayExpand
+  return projected
+}
+
+/**
+ * 只读测试 ADS 目标连通性。后端强制白名单 `HMI_ADS_TARGETS`、工程师/管理员角色与 `dev` 模式。
+ */
+export async function testAdsConnection(body: AdsTestRequest, signal: AbortSignal): Promise<AdsTestResponse> {
+  return json(await request('/api/ads/test', { ...jsonBody('POST', projectAdsTestRequest(body)), signal }))
+}
+
+/**
+ * 读取或按 `parentPath` 增量展开在线 ADS 变量树；请求体字段严格投影为 `AdsSymbolsRequest`。
+ */
+export async function fetchAdsSymbols(body: AdsSymbolsRequest, signal: AbortSignal): Promise<AdsSymbolsResponse> {
+  return json(await request('/api/ads/symbols', { ...jsonBody('POST', projectAdsSymbolsRequest(body)), signal }))
+}
+
+function projectAdsPreviewSymbol(item: AdsPreviewSelectedSymbol): AdsPreviewSelectedSymbol {
+  // 逐字段投影，绝不透传 AdsSymbolNode 的 hmiType / canBind / hasChildren 等展示字段：
+  // 后端启用了 UnmappedMemberHandling.Disallow，任何多余属性都会触发 400。
+  const projected: AdsPreviewSelectedSymbol = {
+    symbolPath: item.symbolPath,
+    rawType: item.rawType,
+  }
+  if (item.name !== undefined) projected.name = item.name
+  if (item.comment !== undefined) projected.comment = item.comment
+  if (item.stringLength !== undefined) projected.stringLength = item.stringLength
+  if (item.sourceIndexGroup !== undefined) projected.sourceIndexGroup = item.sourceIndexGroup
+  if (item.sourceIndexOffset !== undefined) projected.sourceIndexOffset = item.sourceIndexOffset
+  return projected
+}
+
+function projectAdsPreviewRequest(body: AdsPreviewRequest): AdsPreviewRequest {
+  const projected: AdsPreviewRequest = {
+    deviceId: body.deviceId,
+    selectedSymbols: body.selectedSymbols.map(projectAdsPreviewSymbol),
+  }
+  if (body.defaultGroup !== undefined) projected.defaultGroup = body.defaultGroup
+  if (body.catalog !== undefined) projected.catalog = body.catalog
+  return projected
+}
+
+/**
+ * ADS 符号导入预览（不保存配置）。发送前显式剔除未定义的字段，并仅保留后端允许的 7 个符号属性。
+ */
+export async function previewAdsImport(body: AdsPreviewRequest, signal: AbortSignal): Promise<AdsPreviewResponse> {
+  return json(await request('/api/tags/import/ads-preview', { ...jsonBody('POST', projectAdsPreviewRequest(body)), signal }))
+}
+
 /**
  * `PUT /api/tags`：带 `If-Match` 乐观锁与 `.bak` 安全落盘。
  * 冲突以 `HmiApiError(409)` + `REVISION_CONFLICT` 结构化返回，由调用方决定是否重载。
@@ -418,6 +486,6 @@ export const apiClient = {
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
   getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,
-  validateTagCatalog,
+  validateTagCatalog, testAdsConnection, fetchAdsSymbols, previewAdsImport,
   getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,
 }

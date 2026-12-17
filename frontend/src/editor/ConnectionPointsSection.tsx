@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Tooltip } from '../components/Tooltip'
 import type { ChangeEvent, KeyboardEvent } from 'react'
 import type { NodePatch } from '../canvas/HmiCanvas'
 import type { ScreenEdge, ScreenNode, WidgetManifest } from '../contracts'
@@ -438,17 +439,19 @@ function ConnectionPointRow({
           />
           <span className="hmi-cp__percent">%</span>
         </span>
-        <button
-          type="button"
-          className="hmi-cp__remove"
-          aria-label={`删除连接点 ${point.id}`}
-          aria-disabled={locked || connected ? true : undefined}
-          disabled={locked}
-          title={locked ? '节点已锁定，请先解锁' : removeGuard ?? `删除连接点 ${point.id}`}
-          onClick={() => onRemove(point.id)}
-        >
-          <IconTrash size={13} />
-        </button>
+        <Tooltip content={locked ? '节点已锁定，请先解锁' : removeGuard ?? `删除连接点 ${point.id}`}>
+          <button
+            type="button"
+            className="hmi-cp__remove"
+            aria-label={`删除连接点 ${point.id}`}
+            aria-disabled={locked || connected ? true : undefined}
+            disabled={locked}
+            aria-description={removeGuard ?? undefined}
+            onClick={() => onRemove(point.id)}
+          >
+            <IconTrash size={13} />
+          </button>
+        </Tooltip>
       </div>
 
       {error ? <p id={errorId} className="hmi-cp__error" role="status">{error}</p> : null}

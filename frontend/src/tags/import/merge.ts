@@ -13,7 +13,9 @@ import {
   describeModbusOverlap, findModbusOverlaps, isBitArea, isRegisterArea, modbusAddressProblems,
   modbusOccupancy, rawTypeLabel,
 } from '../modbusMapping'
-import { buildMappingIssues, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
+import { adsTypeMismatchMessage, mapAdsRawTypeToHmi, tagTypeLabel } from '../tagType'
+import { ADS_READ_LABEL } from './adsTree'
+import { resolveImportField, buildMappingIssues, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
 import type {
   ImportChange,
   ImportFieldKey,
@@ -45,13 +47,13 @@ import {
   parseModbusAddress,
   parseNumberText,
   parseZeroBasedOffset,
-  tagTypeLabel,
   token,
 } from './values'
 
 type ModbusArea = NonNullable<TagAddress['modbus']>['area']
 
 interface WorkingAddress {
+  ads?: TagAddress['ads']
   s7?: { spec?: string }
   modbus?: {
     area?: ModbusArea
@@ -102,6 +104,7 @@ interface WorkingTag {
 }
 
 export interface TagImportPreviewInput {
+  lockedDeviceId?: string
   catalog: TagsJson
   rows: readonly ParsedTagRow[]
   headerRowIndex: number
@@ -129,10 +132,13 @@ const MODBUS_PROPERTY_FIELDS: ImportFieldKey[] = [
  * 调用方不得应用候选。
  */
 export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPreview {
-  const { catalog, rows, headerRowIndex, mapping, defaults = {}, twinCat } = input
+  const { catalog, rows, headerRowIndex, mapping, lockedDeviceId, twinCat } = input
+  const defaults = lockedDeviceId ? { ...input.defaults, deviceId: lockedDeviceId } : input.defaults ?? {}
   const header = rows[headerRowIndex]
   const headers = headersOf(rows, headerRowIndex)
   const blockers = buildMappingIssues(headers, mapping)
+  const ownerColumns = headers.flatMap((label, index) =>
+    resolveImportField(label, { siemensPlcTags: false }) === 'deviceId' ? [index] : [])
   if (!header) blockers.push('请选择有效的表头行。')
   const dataRows = header ? rows.slice(headerRowIndex + 1) : []
   if (header && dataRows.length === 0) {
@@ -156,7 +162,9 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
 
   const columnName = (field: ImportFieldKey): string => {
     const column = columns.get(field)
-    return column === undefined ? '—' : columnLabel(headers, column)
+    if (column === undefined) return '—'
+    // TwinCAT 的表头由解析服务生成，CSV 和 Excel 则保留用户原表头以便定位。
+    return twinCat ? IMPORT_FIELD_LABEL[field] : columnLabel(headers, column)
   }
 
   if (columns.has('id')) {
@@ -170,7 +178,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       if (!id) continue
       const first = firstRows.get(id)
       if (first && first !== outcome.result) {
-        const message = `信号编号「${id}」与第 ${first.rowNumber} 行重复；整批不会应用，请删除或改正重复行。`
+        const message = `变量编号「${id}」与第 ${first.rowNumber} 行重复；整批不会应用，请删除或改正重复行。`
         outcome.result.errors.push({
           code: 'DUPLICATE_ID',
           severity: 'error',
@@ -184,7 +192,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           first.errors.push({
             code: 'DUPLICATE_ID',
             severity: 'error',
-            message: `信号编号「${id}」与第 ${outcome.result.rowNumber} 行重复；整批不会应用，请删除或改正重复行。`,
+            message: `变量编号「${id}」与第 ${outcome.result.rowNumber} 行重复；整批不会应用，请删除或改正重复行。`,
             rowNumber: first.rowNumber,
             column: columnName('id'),
             field: 'id',
@@ -233,7 +241,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     const secondRow = rowById.get(overlap.secondId)
     if (!firstRow && !secondRow) continue
     conflicts += 1
-    const sourceOf = (row: ImportRowResult | undefined) => row ? `源表第 ${row.rowNumber} 行` : '现有信号'
+    const sourceOf = (row: ImportRowResult | undefined) => row ? `源表第 ${row.rowNumber} 行` : '现有变量'
     const message = describeModbusOverlap(overlap, (id) => sourceOf(rowById.get(id)))
     for (const row of [firstRow, secondRow]) {
       if (!row) continue
@@ -258,12 +266,18 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     errors: results.filter((row) => row.errors.length > 0).length,
     warnings: warnings.length,
   }
+  const outputById = new Map(outTags.map(tag => [tag.id, tag]))
   const summary: TagImportSummary = {
     matched: results.filter((row) => row.id !== null && tags.has(row.id) && row.errors.length === 0).length,
     pendingAddress: results.filter((row) => {
       if (!row.id || row.errors.length > 0) return false
-      const tag = outCatalog.tags.find((item) => item.id === row.id)
-      return tag !== undefined && !tag.address?.modbus
+      const tag = outputById.get(row.id)
+      if (!tag) return false
+      switch (devices.get(tag.deviceId)?.protocol) {
+        case 'beckhoff-ads': return !tag.address?.ads
+        case 's7': return !tag.address?.s7
+        default: return !tag.address?.modbus
+      }
     }).length,
     unmatched: results.filter((row) => row.errors.some((issue) => issue.code === 'UNMATCHED_ID')).length,
     conflicts,
@@ -310,16 +324,11 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         severity,
         message,
         rowNumber: row.rowNumber,
-        column: field ? columnLabelOf(field) : '—',
+        column: field ? columnName(field) : '—',
       }
       if (field) issue.field = field
       if (severity === 'error') result.errors.push(issue)
       else result.warnings.push(issue)
-    }
-
-    function columnLabelOf(field: ImportFieldKey): string {
-      const column = columns.get(field)
-      return column === undefined ? '—' : columnLabel(headers, column)
     }
 
     function pushChange(
@@ -340,17 +349,17 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
 
     const idColumn = columns.get('id')
     if (idColumn === undefined) {
-      addIssue('error', 'MISSING_ID_MAPPING', '未映射「信号编号」列，无法匹配信号。')
+      addIssue('error', 'MISSING_ID_MAPPING', '未映射「变量编号」列，无法匹配变量。')
       return { result }
     }
     const idCell = row.cells[idColumn]
     const id = cellText(idCell)
     if (!id) {
-      addIssue('error', 'MISSING_ID', '本行缺少信号编号；新信号和更新都必须有编号。', 'id')
+      addIssue('error', 'MISSING_ID', '本行缺少变量编号；新变量和更新都必须有编号。', 'id')
       return { result }
     }
     if (typeof idCell === 'boolean') {
-      addIssue('error', 'INVALID_ID', '信号编号不能是布尔值。', 'id')
+      addIssue('error', 'INVALID_ID', '变量编号不能是布尔值。', 'id')
       return { result }
     }
     result.id = id
@@ -358,20 +367,33 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       addIssue(
         'warn',
         'ID_NUMERIC',
-        `信号编号「${id}」在表格中是数字类型，前导零可能已被表格软件去掉；请核对是否应使用文本格式。`,
+        `变量编号「${id}」在表格中是数字类型，前导零可能已被表格软件去掉；请核对是否应使用文本格式。`,
         'id',
       )
     }
 
     const existing = tags.get(id)
+    result.deviceId = source('deviceId') ?? existing?.deviceId ?? defaults.deviceId ?? undefined
+    if (lockedDeviceId) {
+      // 即使用户忽略了原始归属列，单源导入也不能挪用其他来源的变量。
+      const owners = [existing?.deviceId, source('deviceId'),
+        ...ownerColumns.map(column => isEmptyCell(row.cells[column]) ? undefined : cellText(row.cells[column]))]
+      const foreign = owners.find(owner => owner && owner !== lockedDeviceId)
+      if (foreign) {
+        result.deviceId = foreign
+        addIssue('error', 'SOURCE_CONFLICT',
+          `「${id}」属于其他数据源「${foreign}」。请改用「全部变量」批量导入，或仅保留「${lockedDeviceId}」的行。`, 'deviceId')
+        return { result }
+      }
+    }
     // 补充地址表（没有数据类型列）不得用默认字段给未匹配编号新建信号。
     // 完整点表仍按既有规则新增。
     if (!existing && !columns.has('dataType')) {
       addIssue(
         'error',
         'UNMATCHED_ID',
-        `当前点表没有编号「${id}」；这张表没有数据类型列，按补充地址表处理，不会自动新建信号。`
-        + '请先在点表中建立信号，或改用包含名称、类型、权限、设备的完整点表。',
+        `当前点表没有编号「${id}」；这张表没有数据类型列，按补充地址表处理，不会自动新建变量。`
+        + '请先在点表中建立变量，或改用包含名称、类型、权限、数据源的完整点表。',
         'id',
       )
       return { result }
@@ -388,9 +410,9 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       else {
         if (existing && existing.dataType !== parsed.value) {
           addIssue(
-            'warn',
+            'error',
             'DATA_TYPE_CHANGED',
-            `数据类型由 ${tagTypeLabel(existing.dataType)} 改为 ${tagTypeLabel(parsed.value)}，保存前会再次校验画面绑定兼容性。`,
+            `类型冲突：原变量为 ${tagTypeLabel(existing.dataType)}，文件为 ${tagTypeLabel(parsed.value)}。请核对类型，原变量未修改。`,
             'dataType',
           )
         }
@@ -422,9 +444,12 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         addIssue(
           'error',
           'UNKNOWN_DEVICE',
-          `设备编号「${deviceRaw}」不在当前工程设备清单中；请先在设备视图建立设备。`,
+          `数据源编号「${deviceRaw}」不在当前工程数据源清单中；请先在数据源视图建立数据源。`,
           'deviceId',
         )
+      } else if (existing && existing.deviceId !== deviceRaw) {
+        addIssue('error', 'SOURCE_CONFLICT',
+          `编号「${id}」已属于「${existing.deviceId}」，与文件中的「${deviceRaw}」不一致。请核对数据源编号。`, 'deviceId')
       } else if (tag.deviceId !== deviceRaw) {
         pushChange('deviceId', existing?.deviceId, deviceRaw)
         tag.deviceId = deviceRaw
@@ -491,7 +516,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           addIssue(
             'error',
             'DEFAULT_DEVICE_UNKNOWN',
-            `统一默认设备「${defaults.deviceId}」不在当前工程设备清单中。`,
+            `统一默认数据源「${defaults.deviceId}」不在当前工程数据源清单中。`,
             'deviceId',
           )
         } else {
@@ -524,6 +549,45 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       }
     }
 
+    const prevAds = existing?.address?.ads
+    const symbolPath = source('adsSymbolPath') ?? prevAds?.symbolPath
+    const rawType = source('adsRawType') ?? prevAds?.rawType
+    const ads = { ...prevAds, symbolPath, rawType }
+    for (const [field, key] of [
+      ['adsStringLength', 'stringLength'], ['adsSourceIndexGroup', 'sourceIndexGroup'],
+      ['adsSourceIndexOffset', 'sourceIndexOffset'],
+    ] as const) {
+      const raw = source(field)
+      if (raw === undefined) continue
+      const number = parseIntegerText(raw)
+      const length = key === 'stringLength'
+      if (!number.ok || number.value < (length ? 1 : 0) || number.value > (length ? 65535 : 4294967295)) {
+        addIssue('error', 'INVALID_ADS_NUMBER', '请核对 ADS 长度或索引范围。', field)
+      } else if (ads[key] !== number.value) {
+        pushChange(field, ads[key], number.value)
+        ads[key] = number.value
+      }
+    }
+    if (symbolPath || rawType || ads.stringLength != null || ads.sourceIndexGroup != null || ads.sourceIndexOffset != null) {
+      if (!symbolPath || !rawType) {
+        addIssue('error', 'ADS_INCOMPLETE', '请同时填写 ADS 变量路径和原始类型。', 'adsSymbolPath')
+      } else {
+        const mapped = mapAdsRawTypeToHmi(rawType)
+        if (!mapped.ok || mapped.dataType !== tag.dataType) {
+          const message = mapped.ok && tag.dataType
+            ? adsTypeMismatchMessage(mapped, tag.dataType)
+            : 'ADS 原始类型与变量类型冲突，请核对。'
+          addIssue('error', 'ADS_TYPE_CONFLICT', message, 'adsRawType')
+        }
+        if (symbolPath !== prevAds?.symbolPath) pushChange('adsSymbolPath', prevAds?.symbolPath, symbolPath)
+        if (rawType !== prevAds?.rawType) pushChange('adsRawType', prevAds?.rawType, rawType)
+        ensureAddress().ads = { ...ads, symbolPath, rawType }
+        addressTouched = true
+      }
+    } else if (tag.deviceId && devices.get(tag.deviceId)?.protocol === 'beckhoff-ads') {
+      addIssue('error', 'ADS_INCOMPLETE', `缺少 ADS 地址，请补充变量路径和原始类型，或改用「${ADS_READ_LABEL}」。`, 'adsSymbolPath')
+    }
+
     applyModbus()
 
     if (addressTouched && address) {
@@ -534,8 +598,8 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           'Modbus 地址必须同时包含区域和从 0 起的偏移，当前配置不完整。',
           address.modbus.offset === undefined ? 'modbusOffset' : 'modbusArea',
         )
-      } else if (!address.s7 && !address.modbus) {
-        addIssue('error', 'ADDRESS_EMPTY', '地址配置为空；请提供 S7 或 Modbus 地址。', 's7Spec')
+      } else if (!address.s7 && !address.modbus && !address.ads) {
+        addIssue('error', 'ADDRESS_EMPTY', '地址配置为空，请填写与数据源协议匹配的地址。', 's7Spec')
       } else {
         tag.address = address as TagAddress
       }
@@ -544,22 +608,22 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     applyAlarm()
     applyHistory()
 
-    if (twinCat && !tag.address?.modbus && !tag.address?.s7) {
+    if (twinCat && !tag.address?.modbus && !tag.address?.s7 && !tag.address?.ads) {
       addIssue('warn', 'ADDRESS_NOT_PROVIDED', '待补地址。变量文件未提供通信地址。')
     }
 
     if (!existing) {
       if (!tag.name) {
-        addIssue('error', 'MISSING_NAME', '新增信号缺少名称；请映射「信号名称」或填写该单元格。', 'name')
+        addIssue('error', 'MISSING_NAME', '新增变量缺少名称；请映射「变量名称」或填写该单元格。', 'name')
       }
       if (!tag.dataType) {
-        addIssue('error', 'MISSING_DATA_TYPE', '新增信号缺少数据类型。', 'dataType')
+        addIssue('error', 'MISSING_DATA_TYPE', '新增变量缺少数据类型。', 'dataType')
       }
       if (!tag.access) {
         addIssue(
           'error',
           'MISSING_ACCESS',
-          '新增信号缺少读写权限；请映射该列或在上方明确选择统一默认值（不会自动授予写权限）。',
+          '新增变量缺少读写权限；请映射该列或在上方明确选择统一默认值（不会自动授予写权限）。',
           'access',
         )
       }
@@ -567,7 +631,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         addIssue(
           'error',
           'MISSING_DEVICE',
-          '新增信号缺少设备编号；请映射该列或在上方明确选择统一默认设备。',
+          '新增变量缺少数据源编号；请映射该列或在上方明确选择统一默认数据源。',
           'deviceId',
         )
       }
@@ -693,7 +757,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         addIssue(
           'error',
           'INVALID_MODBUS_RAW_TYPE',
-          '数字量区不能设置寄存器原始类型；请把该格留空/写“随信号类型”，或改用寄存器区。',
+          '数字量区不能设置寄存器原始类型；请把该格留空/写“随变量类型”，或改用寄存器区。',
           'modbusRawType',
         )
         blocked = true
@@ -727,7 +791,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           addIssue(
             'error',
             'MODBUS_OFFSET_REQUIRED',
-            '新信号只提供了 Modbus 区域，缺少地址或偏移；无法建立不完整地址。',
+            '新变量只提供了 Modbus 区域，缺少地址或偏移；无法建立不完整地址。',
             'modbusOffset',
           )
           blocked = true
@@ -764,7 +828,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         if (rawTypeProvided) {
           if (rawTypeClear) {
             if (modbus.rawType !== undefined) {
-              pushChange('modbusRawType', rawTypeLabel(modbus.rawType), '随信号类型')
+              pushChange('modbusRawType', rawTypeLabel(modbus.rawType), '随变量类型')
               delete modbus.rawType
               addressTouched = true
             }
@@ -826,7 +890,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           pushChange(
             'modbusRawType',
             rawTypeLabel(modbus.rawType),
-            '随信号类型',
+            '随变量类型',
             '数字量区不配置寄存器原始类型，已随区域切换清除',
           )
           delete modbus.rawType

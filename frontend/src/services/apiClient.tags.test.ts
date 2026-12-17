@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ScreenJson, TagsJson } from '../contracts'
+import type {
+  AdsPreviewRequest, AdsPreviewResponse, AdsPreviewSelectedSymbol, AdsSymbolsRequest, AdsSymbolsResponse,
+  AdsTestRequest, AdsTestResponse, ScreenJson, TagsJson,
+} from '../contracts'
 import { apiClient, HmiApiError } from './apiClient'
 
 const catalog: TagsJson = {
@@ -213,4 +216,194 @@ it('takes the manual save baseline from the PUT body and leaves the AI request m
     headers: { 'Content-Type': 'application/json', 'If-Match': previous }, body: JSON.stringify(catalog) })
   expect(fetch.mock.calls[1][1].headers).toMatchObject({ 'If-Match': '"saved"' })
   expect(fetch.mock.calls[2][1].headers).toMatchObject({ 'If-Match': '"external"', 'X-Hmi-Action': 'ai.apply' })
+})
+
+it('posts ADS connection tests with cancellation and returns the structured runtime state', async () => {
+  const request: AdsTestRequest = { amsNetId: '127.0.0.1.1.1', adsPort: 851, timeoutMs: 2000 }
+  const response: AdsTestResponse = {
+    reachable: true, amsNetId: '127.0.0.1.1.1', adsPort: 851,
+    adsState: 'Run', rawAdsState: 5, deviceState: 0, symbolVersion: 42,
+    symbolCountEstimate: 7, latencyMs: 12, diagnostic: null,
+  }
+  const fetch = mockFetch(Response.json(response))
+  const { signal } = new AbortController()
+  expect(await apiClient.testAdsConnection(request, signal)).toEqual(response)
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/ads/test', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  })
+})
+
+it('posts ADS symbol tree queries with all lazy expansion fields intact', async () => {
+  const request: AdsSymbolsRequest = {
+    amsNetId: 'local', adsPort: 851, timeoutMs: 2000, parentPath: 'GVL',
+    search: 'Temp', excludeSystemVars: true, maxNodes: 200, expandArrays: true, maxArrayExpand: 50,
+  }
+  const response: AdsSymbolsResponse = {
+    amsNetId: 'local', adsPort: 851, adsState: 'Run', symbolVersion: 9,
+    nodes: [{
+      symbolPath: 'GVL.Temp', name: 'Temp', rawType: 'LREAL', hmiType: 'float64',
+      canBind: true, rejectReason: null, hasChildren: false, arrayBounds: null, isSystem: false,
+      isBitString: false, stringLength: null, comment: '油温', sourceIndexGroup: 4040,
+      sourceIndexOffset: 8, childCount: 0, truncated: false,
+    }],
+    totalCount: 1, visibleCount: 1, systemHiddenCount: 0, bindableCount: 1, truncated: false, parentPath: 'GVL',
+  }
+  const fetch = mockFetch(Response.json(response))
+  const { signal } = new AbortController()
+  expect(await apiClient.fetchAdsSymbols(request, signal)).toEqual(response)
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/ads/symbols', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  })
+})
+
+it('projects ADS test and symbol requests to whitelisted fields and omits undefined values', async () => {
+  const testResponse: AdsTestResponse = {
+    reachable: false, amsNetId: 'local', adsPort: 851, adsState: null, rawAdsState: null,
+    deviceState: null, symbolVersion: null, symbolCountEstimate: null, latencyMs: 1, diagnostic: null,
+  }
+  const symbolsResponse: AdsSymbolsResponse = {
+    amsNetId: 'local', adsPort: 851, adsState: 'Run', symbolVersion: 9,
+    nodes: [], totalCount: 0, visibleCount: 0, systemHiddenCount: 0, bindableCount: 0,
+    truncated: false, parentPath: null,
+  }
+  const fetch = mockFetch(Response.json(testResponse), Response.json(symbolsResponse), Response.json(symbolsResponse))
+  const { signal } = new AbortController()
+  const testExtra = {
+    amsNetId: 'local', adsPort: 851, timeoutMs: undefined, displayName: 'never send',
+  } as unknown as AdsTestRequest
+  await apiClient.testAdsConnection(testExtra, signal)
+  const testSent = JSON.parse(String(fetch.mock.calls[0][1].body))
+  expect(testSent).toEqual({ amsNetId: 'local', adsPort: 851 })
+  expect(Object.keys(testSent).sort()).toEqual(['adsPort', 'amsNetId'])
+
+  const symbolsExtra = {
+    amsNetId: 'local', adsPort: 851, timeoutMs: 2000, parentPath: 'GVL', search: 'Temp',
+    excludeSystemVars: true, maxNodes: 200, expandArrays: true, maxArrayExpand: 50,
+    displayName: 'never send', hmiType: 'float64',
+  } as unknown as AdsSymbolsRequest
+  await apiClient.fetchAdsSymbols(symbolsExtra, signal)
+  const symbolsSent = JSON.parse(String(fetch.mock.calls[1][1].body))
+  expect(symbolsSent).toEqual({
+    amsNetId: 'local', adsPort: 851, timeoutMs: 2000, parentPath: 'GVL', search: 'Temp',
+    excludeSystemVars: true, maxNodes: 200, expandArrays: true, maxArrayExpand: 50,
+  })
+  expect(Object.keys(symbolsSent).sort()).toEqual([
+    'adsPort', 'amsNetId', 'excludeSystemVars', 'expandArrays', 'maxArrayExpand', 'maxNodes',
+    'parentPath', 'search', 'timeoutMs',
+  ])
+
+  await apiClient.fetchAdsSymbols({
+    amsNetId: 'local', adsPort: 851, timeoutMs: undefined, parentPath: undefined, search: undefined,
+    excludeSystemVars: undefined, maxNodes: undefined, expandArrays: undefined, maxArrayExpand: undefined,
+  }, signal)
+  expect(JSON.parse(String(fetch.mock.calls[2][1].body))).toEqual({ amsNetId: 'local', adsPort: 851 })
+})
+
+it('projects ADS preview symbols to exactly the seven backend fields and removes undefined or display fields', async () => {
+  const response: AdsPreviewResponse = {
+    deviceId: 'ads-1',
+    summary: { total: 2, createCount: 2, preservedCount: 0, conflictCount: 0, unsupportedCount: 0 },
+    items: [],
+    candidateTags: [],
+  }
+  const fetch = mockFetch(Response.json(response))
+  const symbolWithExtras = {
+    symbolPath: 'GVL.Temp', name: '油温', rawType: 'LREAL', comment: '上层油温',
+    stringLength: undefined, sourceIndexGroup: 4040, sourceIndexOffset: undefined,
+    hmiType: 'float64', canBind: true, rejectReason: null, hasChildren: false, arrayBounds: null,
+    isSystem: false, isBitString: false, childCount: 0, truncated: false,
+  } as unknown as AdsPreviewSelectedSymbol
+  const request: AdsPreviewRequest = {
+    deviceId: 'ads-1',
+    selectedSymbols: [
+      symbolWithExtras,
+      { symbolPath: 'GVL.Name', rawType: 'STRING(64)', stringLength: 64, comment: '' },
+    ],
+    defaultGroup: 'HV/T01',
+    catalog,
+  }
+  const { signal } = new AbortController()
+  expect(await apiClient.previewAdsImport(request, signal)).toEqual(response)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const [url, options] = fetch.mock.calls[0]
+  expect(url).toBe('/api/tags/import/ads-preview')
+  expect(options).toMatchObject({
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+  })
+  const sent = JSON.parse(String(options.body)) as AdsPreviewRequest
+  expect(sent).toEqual({
+    deviceId: 'ads-1',
+    selectedSymbols: [
+      { symbolPath: 'GVL.Temp', name: '油温', rawType: 'LREAL', comment: '上层油温', sourceIndexGroup: 4040 },
+      { symbolPath: 'GVL.Name', rawType: 'STRING(64)', stringLength: 64, comment: '' },
+    ],
+    defaultGroup: 'HV/T01',
+    catalog,
+  })
+  expect(Object.keys(sent.selectedSymbols[0]).sort()).toEqual([
+    'comment', 'name', 'rawType', 'sourceIndexGroup', 'symbolPath',
+  ])
+  for (const forbidden of [
+    'hmiType', 'canBind', 'rejectReason', 'hasChildren', 'arrayBounds', 'isSystem',
+    'isBitString', 'childCount', 'truncated', 'stringLength', 'sourceIndexOffset',
+  ]) {
+    expect(Object.hasOwn(sent.selectedSymbols[0], forbidden)).toBe(false)
+  }
+})
+
+it('omits undefined optional ADS preview request fields instead of serializing nulls', async () => {
+  const response: AdsPreviewResponse = {
+    deviceId: 'ads-1',
+    summary: { total: 1, createCount: 1, preservedCount: 0, conflictCount: 0, unsupportedCount: 0 },
+    items: [],
+    candidateTags: [],
+  }
+  const fetch = mockFetch(Response.json(response))
+  const { signal } = new AbortController()
+  await apiClient.previewAdsImport({
+    deviceId: 'ads-1',
+    selectedSymbols: [{ symbolPath: 'GVL.Flag', rawType: 'BOOL', name: undefined, comment: undefined }],
+    defaultGroup: undefined,
+    catalog: undefined,
+  }, signal)
+  const sent = JSON.parse(String(fetch.mock.calls[0][1].body))
+  expect(sent).toEqual({
+    deviceId: 'ads-1',
+    selectedSymbols: [{ symbolPath: 'GVL.Flag', rawType: 'BOOL' }],
+  })
+})
+
+it('passes through 403 ADS_TARGET_NOT_ALLOWED as HmiApiError without emitting a session-expiry notice', async () => {
+  const failure = {
+    code: 'ADS_TARGET_NOT_ALLOWED',
+    message: 'ADS 目标「127.0.0.1.1.1:852」未列入允许读取的白名单（HMI_ADS_TARGETS）。',
+  }
+  const fetch = mockFetch(Response.json(failure, { status: 403 }))
+  const expired = vi.fn()
+  const unsubscribe = apiClient.onUnauthorized(expired)
+  const { signal } = new AbortController()
+  try {
+    const thrown = await apiClient.previewAdsImport({
+      deviceId: 'ads-1',
+      selectedSymbols: [{ symbolPath: 'GVL.Temp', rawType: 'LREAL' }],
+    }, signal).catch((cause: unknown) => cause)
+    expect(thrown).toBeInstanceOf(HmiApiError)
+    expect(thrown).toMatchObject({ status: 403, detail: failure })
+    expect((thrown as HmiApiError).code).toBe('ADS_TARGET_NOT_ALLOWED')
+    expect(expired).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  } finally {
+    unsubscribe()
+  }
 })

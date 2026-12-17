@@ -2,21 +2,21 @@ import { useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import type { TagDataType, TagQuality, TagRuntimeValue } from '../contracts'
 import { IconClose, IconEdit, IconLock, IconRefs, IconTrash } from '../app/icons'
+import { SectionHint } from '../components/SectionHint'
+import { Tooltip } from '../components/Tooltip'
 import { formatTagValue, isQualityReliable } from '../core/quality'
 import {
-  classifyS7Address, formatModbusOffset, MODBUS_AREA_HEX_HINT, MODBUS_AREA_LABELS, MODBUS_AREA_RELATION_HINTS,
-  MODBUS_AREAS, MODBUS_BYTE_ORDERS, MODBUS_WRITE_FUNCS, modbusNumberingHint, offsetToReference,
-  parseModbusOffset, S7_ADDRESS_EXAMPLES,
+  MODBUS_AREA_LABELS, MODBUS_AREAS, MODBUS_BYTE_ORDERS, MODBUS_WRITE_FUNCS, modbusNumberingHint, parseModbusOffset,
 } from './tagAddress'
 import type { EditableDevice, EditableTag, ModbusArea, ModbusByteOrder, ModbusRawType, ModbusWriteFunc, TagPatch } from './tagDraft'
 import { applyTagPatch, copyTag, createTag, suggestCopyId } from './tagDraft'
 import {
-  describeModbusOverlap, findModbusOverlaps, isBitArea, isRegisterArea, MODBUS_RAW_TYPES,
-  modbusOccupancy, rawTypeHint, rawTypeLabel,
+  describeModbusOverlap, findModbusOverlaps, isBitArea, isModbusDevice, isRegisterArea, MODBUS_RAW_TYPES,
+  modbusOccupancy, rawTypeLabel,
 } from './modbusMapping'
 import type { FormIssue, TagFormState } from './tagForm'
 import { formHasChanges, patchFromForm, tagFormFromTag } from './tagForm'
-import { MODBUS_BECKHOFF_HINT, tagTypeHint, tagTypeInfo, tagTypeLabel, VISIBLE_TAG_TYPES } from './tagType'
+import { tagTypeInfo, tagTypeLabel, twinCatTypeHint, VISIBLE_TAG_TYPES } from './tagType'
 import type { TagUsageReference } from './tagRefs'
 import { describeReferenceSource, referencesByScreen } from './tagRefs'
 
@@ -24,33 +24,52 @@ const QUALITY_LABEL: Record<string, string> = {
   good: '正常', simulated: '仿真', uncertain: '不确定', bad: '故障',
 }
 
-function Field({ label, hint, error, children, wide }: {
+function Field({ label, hint, error, unit, children, wide }: {
   label: string
   hint?: string
   error?: string
   children: ReactNode
   wide?: boolean
+  unit?: string
 }) {
   return (
     <div className="hmi-form__row" data-wide={wide ? 'true' : undefined}>
       <span className="hmi-form__label">{label}</span>
-      {children}
+      {unit ? <div className="hmi-tagmanager__number">{children}<span>{unit}</span></div> : children}
       {error ? <span className="hmi-form__error" role="alert">{error}</span> : null}
       {!error && hint ? <span className="hmi-form__hint">{hint}</span> : null}
     </div>
   )
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Section({ title, hint, status, children }: { title: string; hint?: string; status?: string; children: ReactNode }) {
   return (
     <section className="hmi-tagmanager__section">
       <header className="hmi-tagmanager__section-head">
-        <h3 className="hmi-section-title">{title}</h3>
-        {hint ? <span className="hmi-muted">{hint}</span> : null}
+        <div className="hmi-tagmanager__signal-heading">
+          <h3 className="hmi-section-title">{title}</h3>
+          {hint && <SectionHint label={title} content={hint} />}
+        </div>
+        {status && <span className="hmi-badge hmi-badge--micro">{status}</span>}
       </header>
       {children}
     </section>
   )
+}
+
+function addressHint(protocol: EditableDevice['protocol'], bitArea: boolean): string | undefined {
+  switch (protocol) {
+    case 'modbus-tcp':
+    case 'modbus-rtu':
+      return '按映射表选区域，偏移从 0 起（支持 0x 和 16#）。\n'
+        + (bitArea
+          ? '位区只用 bool，比例填 1，偏置填 0。'
+          : '按表选原始类型。占两个寄存器时需确认字节序。\n画面值 = 原始值 × 比例 + 偏置。')
+    case 'beckhoff-ads':
+      return '按 TwinCAT 声明填写完整变量路径和原始类型。\nSTRING 长度应与声明一致。'
+    case 's7':
+      return '按 PLC 地址表填写。位地址如 DB2.DBX0.0，字地址如 DB1.DBW6。'
+  }
 }
 
 function fieldError(errors: readonly FormIssue[], field: string): string | undefined {
@@ -88,6 +107,8 @@ export function TagSignalDetail({
   const occupancy = previewTag.address?.modbus
     ? modbusOccupancy(previewTag.address.modbus, previewTag.dataType, device)
     : null
+  const addressRange = occupancy && (occupancy.reservation || occupancy.unsupported
+    ? occupancy.rangeText : `占用地址 ${occupancy.compactText}`)
   const overlapWarnings = useMemo(() => {
     if (!previewTag.address?.modbus) return []
     const hypothetical = tags.map((item) => item.id === tag.id ? previewTag : item)
@@ -101,7 +122,6 @@ export function TagSignalDetail({
   )
   const runtime = values[tag.id]
   const reliable = runtime ? isQualityReliable(runtime.quality) : false
-  const s7Check = form.s7.trim() ? classifyS7Address(form.s7) : null
   const offsetParse = parseModbusOffset(form.modbusOffset)
   const offset = offsetParse.value
   const numberingHint = form.modbusArea ? modbusNumberingHint(form.modbusArea, offset, offsetParse.source) : null
@@ -109,6 +129,9 @@ export function TagSignalDetail({
   const registerArea = form.modbusArea ? isRegisterArea(form.modbusArea) : false
   const bitArea = form.modbusArea ? isBitArea(form.modbusArea) : false
   const rawTypeError = fieldError(preview.errors, 'modbusRawType')
+  const isAdsDevice = device?.protocol === 'beckhoff-ads'
+  const showModbus = isModbusDevice(device)
+  const needsByteOrder = occupancy?.width === 2 && !occupancy.reservation && !form.modbusByteOrder
 
   function patchField<K extends keyof TagFormState>(key: K, value: TagFormState[K]): void {
     setForm((current) => ({ ...current, [key]: value }))
@@ -133,29 +156,26 @@ export function TagSignalDetail({
   }
 
   return (
-    <aside className="hmi-tagmanager__detail" aria-label="信号属性" onKeyDown={onFormKeyDown}>
+    <aside className="hmi-tagmanager__detail" aria-label="变量属性" onKeyDown={onFormKeyDown}>
       <header className="hmi-tagmanager__detail-head">
         <button type="button" className="hmi-btn hmi-btn--tiny hmi-tagmanager__back" onClick={onBack}>
           返回列表
         </button>
         <div className="hmi-tagmanager__detail-title">
           <span className="hmi-tagmanager__detail-name">{tag.name}</span>
-          <span className="hmi-tagmanager__detail-id tabular-nums">{tag.id}</span>
+          <span className="hmi-tagmanager__detail-id tabular-nums" aria-label={`编号 ${tag.id}，不可修改`}>
+            <IconLock size={11} /> {tag.id}
+          </span>
         </div>
-        <button type="button" className="hmi-icon-btn" title="复制信号" aria-label="复制信号" onClick={onCopy} disabled={busy}>
+        <Tooltip content="复制变量"><button type="button" className="hmi-icon-btn" aria-label="复制变量" onClick={onCopy} disabled={busy}>
           <IconEdit size={14} />
-        </button>
-        <button type="button" className="hmi-icon-btn" title="删除信号" aria-label="删除信号" onClick={onDelete} disabled={busy}>
+        </button></Tooltip>
+        <Tooltip content="删除变量"><button type="button" className="hmi-icon-btn" aria-label="删除变量" onClick={onDelete} disabled={busy}>
           <IconTrash size={14} />
-        </button>
+        </button></Tooltip>
       </header>
 
       <div className="hmi-tagmanager__detail-scroll">
-        <div className="hmi-tagmanager__lock">
-          <IconLock size={13} />
-          <span>编号保存后不可修改；需要换编号请复制成新信号。</span>
-        </div>
-
         <section className="hmi-tagmanager__live" aria-label="实时读数（只读）">
           <div>
             <span className="hmi-muted">当前读数（只读）</span>
@@ -170,18 +190,17 @@ export function TagSignalDetail({
             </span>
             <span className="tabular-nums">{runtime ? new Date(runtime.tsMs).toLocaleTimeString('zh-CN') : '未收到推送'}</span>
           </div>
-          <p className="hmi-form__hint">实时值只用于查看，不写入点表草稿，也不触发设备通信。</p>
         </section>
 
-        <Section title="基础信息" hint="名称、分组、类型与权限">
-          <Field label="信号名称" error={fieldError(preview.errors, 'name')}>
+        <Section title="基础信息" hint="换编号请复制变量。单位只影响显示。初始值与实时读数分开保存，0 和 false 都是有效值。">
+          <Field label="变量名称" error={fieldError(preview.errors, 'name')}>
             <input className="hmi-input" value={form.name} onChange={(event) => patchField('name', event.target.value)} />
           </Field>
-          <div className="hmi-tagmanager__grid2">
+          <div className="hmi-tagmanager__grid2 hmi-tagmanager__signal-basics">
             <Field label="分组">
               <input className="hmi-input" value={form.group} placeholder="例如 HV/T02" onChange={(event) => patchField('group', event.target.value)} />
             </Field>
-            <Field label="设备" error={fieldError(preview.errors, 'deviceId')}>
+            <Field label="所属数据源" error={fieldError(preview.errors, 'deviceId')}>
               <select className="hmi-input" value={form.deviceId} onChange={(event) => patchField('deviceId', event.target.value)}>
                 {form.deviceId && !devices.some((item) => item.id === form.deviceId)
                   ? <option value={form.deviceId}>{form.deviceId}（不存在）</option>
@@ -192,30 +211,30 @@ export function TagSignalDetail({
             <Field
               label="画面数据类型"
               error={fieldError(preview.errors, 'dataType')}
-              hint={`${tagTypeHint(form.dataType)} 这是画面显示类型，不是寄存器里的类型。`}
+              hint={twinCatTypeHint(form.dataType, isAdsDevice ? form.adsRawType : undefined)}
             >
               <select
                 className="hmi-input"
-                title="float = TwinCAT REAL，double = LREAL，int16 = INT，int32 = DINT"
+                aria-label="画面数据类型"
                 value={form.dataType}
                 onChange={(event) => patchField('dataType', event.target.value as TagDataType)}
               >
                 {VISIBLE_TAG_TYPES.map((type) => (
-                  <option key={type} value={type} title={tagTypeHint(type)}>{tagTypeLabel(type)}</option>
+                  <option key={type} value={type}>{tagTypeLabel(type)}</option>
                 ))}
               </select>
             </Field>
             <Field label="读写权限" error={fieldError(preview.errors, 'access')}>
               <select className="hmi-input" value={form.access} onChange={(event) => patchField('access', event.target.value as TagFormState['access'])}>
-                <option value="ro">只读（HMI 只能看）</option>
-                <option value="rw">读写（允许下发）</option>
-                <option value="wo">只写（不显示读数）</option>
+                <option value="ro">只读</option>
+                <option value="rw">读写</option>
+                <option value="wo">只写</option>
               </select>
             </Field>
-            <Field label="单位" hint="只用于显示，不参与数值换算；换算用比例/偏置。">
+            <Field label="单位">
               <input className="hmi-input" value={form.unit} placeholder="例如 ℃、kV" onChange={(event) => patchField('unit', event.target.value)} />
             </Field>
-            <Field label="显示格式" hint="例如 0.0 表示保留一位小数">
+            <Field label="显示格式">
               <input className="hmi-input" value={form.format} placeholder="0.0" onChange={(event) => patchField('format', event.target.value)} />
             </Field>
             <Field label="初始质量">
@@ -232,7 +251,7 @@ export function TagSignalDetail({
               </select>
             </Field>
           </div>
-          <Field label="初始值" error={fieldError(preview.errors, 'initialValue')} hint="与实时值分开保存；清除后为空，0 和 false 都是有效初始值。">
+          <Field label="初始值" error={fieldError(preview.errors, 'initialValue')}>
             <div className="hmi-tagmanager__inline">
               {form.dataType === 'bool'
                 ? (
@@ -274,9 +293,97 @@ export function TagSignalDetail({
           </Field>
         </Section>
 
-        <Section title="通信地址" hint="Modbus TCP 优先；只改点表配置，不会连接现场设备">
-          <p className="hmi-form__hint">{MODBUS_BECKHOFF_HINT}</p>
-          <Field label="Modbus 区域" hint="留空表示不配置 Modbus 地址；原 S7 地址会保留。">
+        {device && device.protocol !== 'simulator' && <Section
+          title="通信地址"
+          hint={addressHint(device.protocol, bitArea)}
+          status={isAdsDevice ? 'ADS 只读' : undefined}
+        >
+          {isAdsDevice && form.modbusArea && (
+            <button type="button" className="hmi-btn" onClick={() => patchField('modbusArea', '')}>
+              移除旧的 Modbus 地址后使用 ADS
+            </button>
+          )}
+          {isAdsDevice
+            ? (
+              <div role="group" aria-label="倍福 ADS 符号地址">
+                <div className="hmi-tagmanager__grid2">
+                  <Field
+                    label="变量路径"
+                    error={fieldError(preview.errors, 'adsSymbolPath')}
+                  >
+                    <input
+                      className="hmi-input hmi-input--code"
+                      aria-label="ADS 符号路径"
+                      value={form.adsSymbolPath}
+                      placeholder="例如 GVL.Temp"
+                      spellCheck={false}
+                      onChange={(event) => patchField('adsSymbolPath', event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="PLC 原始类型"
+                    error={fieldError(preview.errors, 'adsRawType')}
+                  >
+                    <input
+                      className="hmi-input hmi-input--code"
+                      aria-label="ADS 原始类型"
+                      value={form.adsRawType}
+                      placeholder="例如 REAL"
+                      spellCheck={false}
+                      onChange={(event) => patchField('adsRawType', event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="STRING 长度（可选）"
+                    error={fieldError(preview.errors, 'adsStringLength')}
+                  >
+                    <input
+                      className="hmi-input hmi-input--num"
+                      aria-label="ADS STRING 长度"
+                      value={form.adsStringLength}
+                      placeholder="64"
+                      onChange={(event) => patchField('adsStringLength', event.target.value)}
+                    />
+                  </Field>
+                </div>
+                <details>
+                  <summary>技术详情</summary>
+                  <div className="hmi-tagmanager__grid2">
+                  <Field
+                    label="源索引组（可选，仅诊断）"
+                    error={fieldError(preview.errors, 'adsSourceIndexGroup')}
+                  >
+                    <input
+                      className="hmi-input hmi-input--num"
+                      aria-label="ADS 源索引组"
+                      value={form.adsSourceIndexGroup}
+                      placeholder="4040"
+                      onChange={(event) => patchField('adsSourceIndexGroup', event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="源索引偏移（可选，仅诊断）"
+                    error={fieldError(preview.errors, 'adsSourceIndexOffset')}
+                  >
+                    <input
+                      className="hmi-input hmi-input--num"
+                      aria-label="ADS 源索引偏移"
+                      value={form.adsSourceIndexOffset}
+                      placeholder="0"
+                      onChange={(event) => patchField('adsSourceIndexOffset', event.target.value)}
+                    />
+                  </Field>
+                  </div>
+                </details>
+              </div>
+            )
+            : null}
+
+          {showModbus && <>
+          <Field
+            label="Modbus 区域"
+            error={fieldError(preview.errors, 'modbusArea')}
+          >
             <select
               className="hmi-input"
               value={form.modbusArea}
@@ -289,15 +396,11 @@ export function TagSignalDetail({
           {form.modbusArea
             ? (
               <>
-                <p className="hmi-form__hint">{MODBUS_AREA_RELATION_HINTS[form.modbusArea]}</p>
-                <p className="hmi-form__hint hmi-tagmanager__hex-hint">{MODBUS_AREA_HEX_HINT}</p>
                 <div className="hmi-tagmanager__grid2">
                   <Field
                     label="偏移（从 0 起）"
                     error={fieldError(preview.errors, 'modbusOffset')}
-                    hint={offset !== null
-                      ? `将保存为十进制 ${formatModbusOffset(offset)}${offsetParse.source === 'hex' ? '（十六进制按零基解析）' : ''}${occupancy ? `；占用 ${occupancy.rangeText}` : ''}`
-                      : '支持十进制 32768 或 0x8000 / 16#8000'}
+                    hint={offset !== null && addressRange ? addressRange : undefined}
                   >
                     <input
                       className="hmi-input hmi-input--num"
@@ -312,16 +415,15 @@ export function TagSignalDetail({
                       <Field
                         label="寄存器原始类型"
                         error={fieldError(preview.errors, 'modbusRawType')}
-                        hint="按设备实际存储的类型选择。右侧为 TwinCAT 类型名。"
                       >
                         <select
                           className="hmi-input"
                           value={form.modbusRawType}
                           onChange={(event) => patchField('modbusRawType', event.target.value as '' | ModbusRawType)}
                         >
-                          <option value="">随信号类型</option>
+                          <option value="">随变量类型</option>
                           {MODBUS_RAW_TYPES.map((type) => (
-                            <option key={type} value={type} title={rawTypeHint(type)}>
+                            <option key={type} value={type}>
                               {rawTypeLabel(type)} · {tagTypeInfo(type).tcType}
                             </option>
                           ))}
@@ -329,22 +431,18 @@ export function TagSignalDetail({
                       </Field>
                     )
                     : null}
-                  <Field
-                    label="字节序"
-                    hint={occupancy && !occupancy.reservation && occupancy.width === 2
-                      ? '占两个寄存器，必须按设备映射表确认；留空不会被当作 ABCD。'
-                      : occupancy && !occupancy.reservation && occupancy.width === 1 ? '单字值不需要高低字顺序。' : undefined}
-                  >
+                  <Field label="字节序" error={fieldError(preview.errors, 'modbusByteOrder')}>
                     <select
                       className="hmi-input"
+                      aria-label="字节序"
                       value={form.modbusByteOrder}
                       onChange={(event) => patchField('modbusByteOrder', event.target.value as '' | ModbusByteOrder)}
                     >
-                      <option value="">未设置</option>
+                      <option value="">{needsByteOrder ? '未设置，无法采集' : '未设置'}</option>
                       {MODBUS_BYTE_ORDERS.map((order) => <option key={order} value={order}>{order}</option>)}
                     </select>
                   </Field>
-                  <Field label="比例" error={fieldError(preview.errors, 'modbusScale')} hint="原始值 × 比例 + 偏置；624 × 0.1 = 62.4。">
+                  <Field label="比例" error={fieldError(preview.errors, 'modbusScale')}>
                     <input
                       className="hmi-input hmi-input--num"
                       value={form.modbusScale}
@@ -360,7 +458,7 @@ export function TagSignalDetail({
                       onChange={(event) => patchField('modbusBias', event.target.value)}
                     />
                   </Field>
-                  <Field label="写入功能码">
+                  <Field label="写入功能码" error={fieldError(preview.errors, 'modbusWriteFunc')}>
                     <select
                       className="hmi-input"
                       value={form.modbusWriteFunc}
@@ -371,64 +469,28 @@ export function TagSignalDetail({
                     </select>
                   </Field>
                 </div>
-                {bitArea
-                  ? (
-                    <>
-                      <p className="hmi-form__hint">
-                        数字量区只接受 bool，按位读取；不配置寄存器原始类型，比例按 1、偏置按 0。
-                        需要缩放或 16/32 位数值时请改用寄存器区。
-                      </p>
-                      {form.modbusRawType
-                        ? (
-                          <div className="hmi-tagmanager__inline">
-                            <span className="hmi-form__error" role="alert">
-                              {rawTypeError ?? '数字量区不能设置寄存器原始类型。'}
-                            </span>
-                            <button
-                              type="button"
-                              className="hmi-btn hmi-btn--tiny"
-                              onClick={() => patchField('modbusRawType', '')}
-                            >
-                              清除寄存器原始类型
-                            </button>
-                          </div>
-                        )
-                        : null}
-                    </>
-                  )
-                  : null}
-                {registerArea
-                  ? (
-                    <>
-                      <p className="hmi-form__hint">
-                        设备发送整数 624 时，选 uint16，比例填 0.1。设备直接发送 62.4 时，选 float，比例填 1。
-                        两种情况都显示 62.4。修改单位不会换算数值。
-                      </p>
-                      {occupancy?.reservation
-                        ? (
-                          <p className="hmi-form__hint">
-                            未设置寄存器原始类型。这个预留地址仅确定了起点，采集前请核对占用的寄存器数量。
-                          </p>
-                        )
-                        : null}
-                    </>
-                  )
-                  : null}
-                {numberingHint ? <p className="hmi-form__hint hmi-tagmanager__warn">{numberingHint}</p> : null}
-                {offset !== null
-                  ? <p className="hmi-form__hint">参考编号对照（仅当手册使用 3xxxx/4xxxx 规则）：{offsetToReference(form.modbusArea, offset)}。仅作核对，不会自动改写地址。</p>
-                  : null}
-                <p className="hmi-form__hint">
-                  系统按从 0 起的偏移保存；40001→0 之类的换算只在明确采用该手册规则时由你确认。
-                  多字值未填字节序时只提示核对，不会自动补 ABCD。
-                </p>
+                {bitArea && form.modbusRawType && (
+                  <div className="hmi-tagmanager__inline">
+                    <span className="hmi-form__error" role="alert">
+                      {rawTypeError ?? '数字量区不能设置寄存器原始类型。'}
+                    </span>
+                    <button
+                      type="button"
+                      className="hmi-btn hmi-btn--tiny"
+                      onClick={() => patchField('modbusRawType', '')}
+                    >
+                      清除寄存器原始类型
+                    </button>
+                  </div>
+                )}
+                {numberingHint && <p className="hmi-form__hint hmi-tagmanager__warn" role="status">{numberingHint}</p>}
               </>
             )
             : null}
 
-          <details className="hmi-tagmanager__examples">
-            <summary>S7 地址（非倍福首选路径）</summary>
-            <Field label="S7 地址" error={fieldError(preview.errors, 's7')} hint="例：DB2.DBX0.0、DB1.DBW6。符号寻址需自行核实。">
+          </>}
+          {device.protocol === 's7' && (
+            <Field label="S7 地址" error={fieldError(preview.errors, 's7')}>
               <input
                 className="hmi-input hmi-input--code"
                 value={form.s7}
@@ -436,19 +498,14 @@ export function TagSignalDetail({
                 placeholder="DB2.DBX0.0"
                 onChange={(event) => patchField('s7', event.target.value)}
               />
-              {s7Check && s7Check.kind !== 'empty'
-                ? <span className={s7Check.kind === 'invalid' ? 'hmi-form__error' : 'hmi-form__hint'}>{s7Check.message || '格式可识别。'}</span>
-                : null}
             </Field>
-            <ul className="hmi-tagmanager__example-list">
-              {S7_ADDRESS_EXAMPLES.map((item) => (
-                <li key={item.spec}><code>{item.spec}</code> · {item.label}：{item.note}</li>
-              ))}
-            </ul>
-          </details>
-        </Section>
+          )}
+        </Section>}
 
-        <Section title="阈值与报警" hint="按信号类型显示可用项">
+        <Section title="阈值与报警" hint={!form.alarmConfigured ? undefined
+          : form.dataType === 'bool' ? '达到所选状态时报警。未设置动作值时不按状态触发。'
+            : form.dataType === 'string' ? '文本变量没有数值阈值，报警仅记录状态。'
+              : '只填写需要的限值。留空表示不设置，填 0 表示限值为 0。'}>
           {!form.alarmConfigured
             ? (
               <button type="button" className="hmi-btn" onClick={() => patchField('alarmConfigured', true)}>
@@ -476,7 +533,7 @@ export function TagSignalDetail({
                 </div>
                 {form.dataType === 'bool'
                   ? (
-                    <Field label="动作值" hint="开关量报警在指定状态时触发；未设置表示不按状态触发。">
+                    <Field label="动作值">
                       <select
                         className="hmi-input"
                         value={form.alarmOnState}
@@ -489,7 +546,7 @@ export function TagSignalDetail({
                     </Field>
                   )
                   : form.dataType === 'string'
-                    ? <p className="hmi-muted">字符串信号没有数值阈值，报警只作为状态记录。</p>
+                    ? null
                     : (
                       <div className="hmi-tagmanager__grid2">
                         <Field label="高高限 HH" error={fieldError(preview.errors, 'alarm.hh')}>
@@ -510,7 +567,7 @@ export function TagSignalDetail({
                   <Field label="死区" error={fieldError(preview.errors, 'alarm.deadband')}>
                     <input className="hmi-input hmi-input--num" value={form.alarmDeadband} onChange={(event) => patchField('alarmDeadband', event.target.value)} />
                   </Field>
-                  <Field label="延时（秒）" error={fieldError(preview.errors, 'alarm.delaySec')}>
+                  <Field label="延时" unit="秒" error={fieldError(preview.errors, 'alarm.delaySec')}>
                     <input className="hmi-input hmi-input--num" value={form.alarmDelaySec} onChange={(event) => patchField('alarmDelaySec', event.target.value)} />
                   </Field>
                   <Field label="优先级">
@@ -534,7 +591,7 @@ export function TagSignalDetail({
             )}
         </Section>
 
-        <Section title="历史记录" hint="只影响后续采样，不删除已有历史">
+        <Section title="历史记录" hint={form.historyConfigured ? '按固定周期记录时需填写采样周期。移除配置会保留已有记录。' : undefined}>
           {!form.historyConfigured
             ? (
               <button type="button" className="hmi-btn" onClick={() => patchField('historyConfigured', true)}>
@@ -571,7 +628,7 @@ export function TagSignalDetail({
                       <option value="interval">按固定周期</option>
                     </select>
                   </Field>
-                  <Field label="采样周期（秒）" error={fieldError(preview.errors, 'history.interval')}>
+                  <Field label="采样周期" unit="秒" error={fieldError(preview.errors, 'history.interval')}>
                     <input
                       className="hmi-input hmi-input--num"
                       value={form.historyIntervalSec}
@@ -582,7 +639,7 @@ export function TagSignalDetail({
                   <Field label="死区" error={fieldError(preview.errors, 'history.deadband')}>
                     <input className="hmi-input hmi-input--num" value={form.historyDeadband} onChange={(event) => patchField('historyDeadband', event.target.value)} />
                   </Field>
-                  <Field label="保留天数" error={fieldError(preview.errors, 'history.retention')}>
+                  <Field label="保留时间" unit="天" error={fieldError(preview.errors, 'history.retention')}>
                     <input className="hmi-input hmi-input--num" value={form.historyRetentionDays} onChange={(event) => patchField('historyRetentionDays', event.target.value)} />
                   </Field>
                 </div>
@@ -590,7 +647,7 @@ export function TagSignalDetail({
             )}
         </Section>
 
-        <Section title="使用位置" hint="保存前核对画面绑定">
+        <Section title="使用位置">
           {refsLoading ? <p className="hmi-muted">正在读取画面引用…</p> : null}
           {refsError
             ? (
@@ -601,7 +658,7 @@ export function TagSignalDetail({
             )
             : null}
           {!refsLoading && !refsError && refs.length === 0
-            ? <p className="hmi-muted">暂无画面引用；删除前仍会再次核对。</p>
+            ? <p className="hmi-muted">暂无画面引用</p>
             : null}
           {refGroups.map((group) => (
             <div key={group.screenId} className="hmi-tagmanager__ref-group">
@@ -677,8 +734,12 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
   const [dataType, setDataType] = useState<TagDataType>(source?.dataType ?? 'bool')
   const [access, setAccess] = useState<TagFormState['access']>(source?.access ?? 'ro')
   const [error, setError] = useState<string | null>(null)
+  const title = mode === 'copy' ? '复制变量' : '新增变量'
+  const device = devices.find((item) => item.id === deviceId)
+  const adsRawType = device?.protocol === 'beckhoff-ads' ? source?.address?.ads?.rawType : undefined
 
   function submit(): void {
+    if (busy || devices.length === 0) return
     const trimmed = id.trim()
     if (!trimmed) {
       setError('请填写唯一编号。')
@@ -693,7 +754,7 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
       return
     }
     if (!deviceId) {
-      setError('请先选择设备。')
+      setError('请先选择数据源。')
       return
     }
     if (mode === 'copy' && source) {
@@ -701,27 +762,26 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
       onCreate({ ...copy, name: name.trim() || copy.name, deviceId, dataType, access })
       return
     }
-    onCreate(createTag({ id: trimmed, name: name.trim() || '新信号', deviceId, dataType, access }))
+    onCreate(createTag({ id: trimmed, name, deviceId, dataType, access }))
   }
 
   return (
-    <aside className="hmi-tagmanager__detail" aria-label={mode === 'copy' ? '复制信号' : '新增信号'}>
+    <aside className="hmi-tagmanager__detail" aria-label={title}>
       <header className="hmi-tagmanager__detail-head">
         <button type="button" className="hmi-btn hmi-btn--tiny hmi-tagmanager__back" onClick={onBack}>返回列表</button>
         <div className="hmi-tagmanager__detail-title">
-          <span className="hmi-tagmanager__detail-name">{mode === 'copy' ? '复制信号' : '新增信号'}</span>
-          <span className="hmi-tagmanager__detail-id">先确认唯一编号</span>
+          <div className="hmi-tagmanager__signal-heading">
+            <span className="hmi-tagmanager__detail-name">{title}</span>
+            <SectionHint label={title} content={mode === 'copy'
+              ? '请填写新编号。副本保留原地址、报警与历史配置和初始值，请核对通信地址。'
+              : '编号区分大小写，保存后不能更改。创建后可在变量属性中填写地址。'} />
+          </div>
         </div>
         <button type="button" className="hmi-icon-btn" aria-label="取消" onClick={onCancel}><IconClose size={14} /></button>
       </header>
       <div className="hmi-tagmanager__detail-scroll">
-        <p className="hmi-form__hint">
-          {mode === 'copy'
-            ? '复制会保留地址、报警、历史和初始值等配置，只要求新的唯一编号。名称可继续修改。'
-            : '新信号默认不授予写权限；地址可稍后在属性区配置。'}
-        </p>
         <div className="hmi-tagmanager__grid2">
-          <Field label="信号编号" error={error ?? undefined} hint="保存后不可修改；区分大小写。">
+          <Field label="变量编号" error={error ?? undefined}>
             <input
               className="hmi-input hmi-input--code"
               value={id}
@@ -740,10 +800,10 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
               }}
             />
           </Field>
-          <Field label="信号名称">
+          <Field label="变量名称">
             <input className="hmi-input" value={name} placeholder="例如 T02 上层油温" onChange={(event) => setName(event.target.value)} />
           </Field>
-          <Field label="设备">
+          <Field label="所属数据源">
             <select className="hmi-input" value={deviceId} onChange={(event) => setDeviceId(event.target.value)}>
               {deviceId && !devices.some((item) => item.id === deviceId)
                 ? <option value={deviceId}>{deviceId}（不存在）</option>
@@ -751,19 +811,19 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
               {devices.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
             </select>
           </Field>
-          <Field label="画面数据类型" hint={tagTypeHint(dataType)}>
+          <Field label="画面数据类型" hint={twinCatTypeHint(dataType, adsRawType)}>
             <select
               className="hmi-input"
-              title="float = TwinCAT REAL，double = LREAL，int16 = INT，int32 = DINT"
+              aria-label="画面数据类型"
               value={dataType}
               onChange={(event) => setDataType(event.target.value as TagDataType)}
             >
               {VISIBLE_TAG_TYPES.map((type) => (
-                <option key={type} value={type} title={tagTypeHint(type)}>{tagTypeLabel(type)}</option>
+                <option key={type} value={type}>{tagTypeLabel(type)}</option>
               ))}
             </select>
           </Field>
-          <Field label="读写权限" hint="新增不默认授予写权限。">
+          <Field label="读写权限">
             <select className="hmi-input" value={access} onChange={(event) => setAccess(event.target.value as TagFormState['access'])}>
               <option value="ro">只读</option>
               <option value="rw">读写</option>
@@ -771,12 +831,12 @@ export function TagCreateForm({ mode, source, devices, existingIds, defaultDevic
             </select>
           </Field>
         </div>
-        {devices.length === 0 ? <p className="hmi-form__error">还没有设备，请先到“设备”页建立设备。</p> : null}
+        {devices.length === 0 ? <p className="hmi-form__error">还没有数据源，请先到“数据源”页建立数据源。</p> : null}
       </div>
       <footer className="hmi-tagmanager__detail-foot">
         <button type="button" className="hmi-btn" onClick={onCancel}>取消</button>
         <button type="button" className="hmi-btn hmi-btn--primary" onClick={submit} disabled={devices.length === 0 || busy}>
-          {mode === 'copy' ? '创建副本' : '创建信号'}
+          {mode === 'copy' ? '创建副本' : '创建变量'}
         </button>
       </footer>
     </aside>

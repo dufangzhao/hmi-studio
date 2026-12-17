@@ -1,6 +1,8 @@
 import type { ModbusRawType, TagAccess, TagAddress, TagAlarm, TagDataType, TagQuality } from '../../contracts'
 import type { ParsedCell, ModbusNumberingMode } from './types'
 
+export { tagTypeLabel } from '../tagType'
+
 export type ParsedValue<T> = { ok: true; value: T } | { ok: false; message: string }
 
 type ModbusArea = NonNullable<TagAddress['modbus']>['area']
@@ -53,22 +55,6 @@ const DATA_TYPE_ALIASES = new Map<string, TagDataType>([
   ['文本', 'string'], ['字符', 'string'],
 ])
 
-const TYPE_LABELS: Record<TagDataType, string> = {
-  bool: 'bool',
-  int16: 'int16',
-  uint16: 'uint16',
-  int32: 'int32',
-  uint32: 'uint32',
-  float32: 'float',
-  float64: 'double',
-  string: 'string',
-}
-
-/** 界面、预览、模板与导出的统一可见类型短名；内部仍保存 schema 的 float32/float64。 */
-export function tagTypeLabel(type: TagDataType): string {
-  return TYPE_LABELS[type]
-}
-
 export function normalizeDataType(raw: string): ParsedValue<TagDataType> {
   const value = DATA_TYPE_ALIASES.get(token(raw))
   if (value) return { ok: true, value }
@@ -82,7 +68,7 @@ export function normalizeDataType(raw: string): ParsedValue<TagDataType> {
   }
   return {
     ok: false,
-    message: `数据类型「${raw}」无法识别；可用 bool、int16、uint16、int32、uint32、float、double、string（也接受 float32/float64 与 TwinCAT 的 BOOL/INT/UINT/DINT/UDINT/REAL/LREAL/STRING）。`,
+    message: `数据类型「${raw}」无法识别。可用 bool、int16、uint16、int32、uint32、float、double、string，也接受 TwinCAT 的 BOOL/INT/UINT/DINT/UDINT/REAL/LREAL/STRING。`,
   }
 }
 
@@ -97,11 +83,12 @@ const RAW_TYPE_ALIASES = new Map<string, ModbusRawType>([
 ])
 
 const RAW_TYPE_CLEAR = new Set([
+  '随变量类型',
   '随信号类型', '随信号', '跟随信号', '跟随信号类型', '自动', 'auto', 'none', '不设置', '未设置',
 ])
 
 /**
- * 寄存器原始类型。空单元格不调用本函数（保留旧值）；显式写“随信号类型”才清除。
+ * 寄存器原始类型。空单元格保留旧值；显式写“随变量类型”才清除，兼容旧表用词。
  * 显示和导出统一用 float，内部保存 float32。
  */
 export function normalizeRawType(raw: string): ParsedValue<ModbusRawType | null> {
@@ -124,7 +111,7 @@ export function normalizeRawType(raw: string): ParsedValue<ModbusRawType | null>
   }
   return {
     ok: false,
-    message: `寄存器原始类型「${raw}」无法识别；可用 int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL，或写“随信号类型”清除）。`,
+    message: `寄存器原始类型「${raw}」无法识别；可用 int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL，或写“随变量类型”清除）。`,
   }
 }
 

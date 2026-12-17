@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Tooltip } from '../../components/Tooltip'
 import type { CommandWriteResponse, FaceplateProps } from '../../contracts'
 import { roleAllows } from '../../contracts'
 import { isInterlockActive, isQualityReliable } from '../../core/quality'
@@ -277,12 +278,14 @@ function ActionButton({ tone, label: text, disabled, title, onClick }: {
   title: string
   onClick: () => void
 }) {
-  return <button
-    type="button" className="hmi-faceplate-button" data-tone={tone}
-    disabled={disabled} title={title} onClick={onClick}
-  >
-    {text}
-  </button>
+  return <Tooltip content={title}>
+    <button
+      type="button" className="hmi-faceplate-button" data-tone={tone}
+      disabled={disabled} aria-description={title} onClick={onClick}
+    >
+      {text}
+    </button>
+  </Tooltip>
 }
 
 function label(node: FaceplateProps['node']): string {

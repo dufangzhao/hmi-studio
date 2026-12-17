@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { EditableDevice } from './tagDraft'
+import type { EditableDevice, EditableTag } from './tagDraft'
 import { applyTagPatch, switchDeviceProtocol, toTagsJson } from './tagDraft'
 import {
-  deviceFormFromDevice, deviceFormWithProtocol, newDeviceForm, parseDeviceForm, patchFromForm, tagFormFromTag,
+  deviceFormFromDevice, deviceFormWithProtocol, newDeviceForm, parseAdsTestRequest, parseDeviceForm, patchFromForm,
+  tagFormFromTag,
 } from './tagForm'
 import { boolTag, doubleTag, modbusDevice, tempTag } from './tagFixtures'
 
@@ -21,6 +22,19 @@ describe('tag detail form preserves original data until explicitly applied', () 
     const result = patchFromForm(form, tempTag)
     expect(result.patch).toEqual({ name: 'T02 油温（改名）' })
     expect(applyTagPatch(tempTag, result.patch)).toEqual({ ...tempTag, name: 'T02 油温（改名）' })
+  })
+
+  it('checks alarm order only when both limits are set, including explicit zero', () => {
+    const tag = { ...tempTag, alarm: { enabled: true, h: 80, l: -10 } }
+    const form = tagFormFromTag(tag)
+    const result = patchFromForm(form, tag)
+    expect(result.patch).toEqual({})
+    expect(result.warnings.join(' ')).not.toContain('阈值顺序')
+
+    const zero = patchFromForm({ ...form, alarmHh: '0', alarmLl: '0' }, tag)
+    expect(zero.patch.alarm).toEqual({ hh: 0, ll: 0 })
+    expect(zero.warnings.join(' ')).toContain('高高限低于高限')
+    expect(zero.warnings.join(' ')).toContain('低限低于低低限')
   })
 
   it('does not rewrite the original tag when a field is edited locally', () => {
@@ -286,7 +300,7 @@ describe('device heartbeat form', () => {
     expect(onlyTimeout.device).toBeNull()
     expect(onlyTimeout.errors).toContainEqual(expect.objectContaining({
       field: 'device.heartbeatTagId',
-      message: expect.stringContaining('未选择 PLC 心跳信号'),
+      message: expect.stringContaining('未选择 PLC 心跳变量'),
     }))
 
     const onlyTag = parseDeviceForm({ ...base, heartbeatTagId: 'MB.Heartbeat' }, modbusDevice.id)
@@ -330,7 +344,7 @@ describe('device heartbeat form', () => {
       expect(blankTag.device).toBeNull()
       expect(blankTag.errors).toContainEqual(expect.objectContaining({
         field: 'device.heartbeatTagId',
-        message: expect.stringContaining('未选择 PLC 心跳信号'),
+        message: expect.stringContaining('未选择 PLC 心跳变量'),
       }))
 
       const blankOnly = parseDeviceForm({ ...base, heartbeatTagId: blankTagId, heartbeatTimeoutMs: '' }, modbusDevice.id)
@@ -382,6 +396,386 @@ describe('device heartbeat form', () => {
     expect(switchDeviceProtocol(heartbeatDevice, 'modbus-rtu').modbus?.heartbeat).toEqual({
       tagId: 'MB.Heartbeat',
       timeoutMs: 3000,
+    })
+  })
+})
+
+describe('Beckhoff ADS device form', () => {
+  const adsDevice: EditableDevice = {
+    id: 'ads-plc-1',
+    protocol: 'beckhoff-ads',
+    enabled: true,
+    pollIntervalMs: 500,
+    ads: {
+      amsNetId: '127.0.0.1.1.1',
+      adsPort: 851,
+      targetHost: '192.168.1.30',
+      timeoutMs: 2000,
+      readBatchSize: 250,
+      excludeSystemVars: true,
+    },
+  }
+
+  it('round-trips ADS parameters and fills 851 / 2000 / 250 / hidden-system defaults', () => {
+    const fresh = newDeviceForm('beckhoff-ads', 'ads-new')
+    expect(fresh).toMatchObject({
+      protocol: 'beckhoff-ads',
+      adsAmsNetId: '127.0.0.1.1.1',
+      adsPort: '851',
+      adsTargetHost: '',
+      adsTimeoutMs: '2000',
+      adsReadBatchSize: '250',
+      adsExcludeSystemVars: true,
+    })
+    const created = parseDeviceForm(fresh, 'ads-new')
+    expect(created.errors).toEqual([])
+    expect(created.device).toEqual({
+      id: 'ads-new',
+      protocol: 'beckhoff-ads',
+      enabled: false,
+      pollIntervalMs: 1000,
+      ads: {
+        amsNetId: '127.0.0.1.1.1',
+        adsPort: 851,
+        timeoutMs: 2000,
+        readBatchSize: 250,
+        excludeSystemVars: true,
+      },
+    })
+
+    const existingForm = deviceFormFromDevice(adsDevice)
+    expect(existingForm).toMatchObject({
+      adsAmsNetId: '127.0.0.1.1.1',
+      adsPort: '851',
+      adsTargetHost: '192.168.1.30',
+      adsTimeoutMs: '2000',
+      adsReadBatchSize: '250',
+      adsExcludeSystemVars: true,
+    })
+    const roundTrip = parseDeviceForm(existingForm, adsDevice.id)
+    expect(roundTrip.errors).toEqual([])
+    expect(roundTrip.device).toEqual(adsDevice)
+    expect(switchDeviceProtocol(adsDevice, 'modbus-tcp')).not.toHaveProperty('ads')
+
+    const switched = deviceFormWithProtocol(deviceFormFromDevice(modbusDevice), 'beckhoff-ads')
+    expect(switched.adsAmsNetId).toBe('127.0.0.1.1.1')
+    expect(switched.adsPort).toBe('851')
+    expect(switched.adsExcludeSystemVars).toBe(true)
+    const back = deviceFormWithProtocol(switched, 'modbus-tcp')
+    expect(back.adsAmsNetId).toBe('')
+    expect(back.adsPort).toBe('')
+    expect(back.adsExcludeSystemVars).toBe(true)
+  })
+
+  it('validates AMS NetID, port, timeout and batch size consistently with the schema', () => {
+    const base = deviceFormFromDevice(adsDevice)
+    for (const adsAmsNetId of [
+      '', '   ', 'LOCAL', '127.0.0.1.1', '127.0.0.1.1.1.1', '256.0.0.1.1.1', '01.0.0.1.1.1',
+      '0.0.0.0.0.0', '255.255.255.255.255.255',
+    ]) {
+      const result = parseDeviceForm({ ...base, adsAmsNetId }, adsDevice.id)
+      expect(result.device).toBeNull()
+      expect(result.errors).toContainEqual(expect.objectContaining({ field: 'device.adsAmsNetId' }))
+    }
+    expect(parseDeviceForm({ ...base, adsAmsNetId: '0.0.0.0.0.0' }, adsDevice.id).errors)
+      .toContainEqual(expect.objectContaining({
+        field: 'device.adsAmsNetId',
+        message: expect.stringContaining('空 NetID'),
+      }))
+    expect(parseDeviceForm({ ...base, adsAmsNetId: '255.255.255.255.255.255' }, adsDevice.id).errors)
+      .toContainEqual(expect.objectContaining({
+        field: 'device.adsAmsNetId',
+        message: expect.stringContaining('广播 NetID'),
+      }))
+    for (const adsAmsNetId of [
+      'local', '127.0.0.1.1.1', '192.168.1.30.1.1', '1.0.0.0.0.1', ' 127.0.0.1.1.1 ',
+    ]) {
+      const result = parseDeviceForm({ ...base, adsAmsNetId }, adsDevice.id)
+      expect(result.errors).toEqual([])
+    }
+    expect(parseDeviceForm({ ...base, adsAmsNetId: ' 127.0.0.1.1.1 ' }, adsDevice.id).device?.ads?.amsNetId)
+      .toBe('127.0.0.1.1.1')
+
+    for (const adsPort of ['0', '65536', '1.5', 'abc']) {
+      const result = parseDeviceForm({ ...base, adsPort }, adsDevice.id)
+      expect(result.device).toBeNull()
+      expect(result.errors).toContainEqual(expect.objectContaining({ field: 'device.adsPort' }))
+    }
+    for (const adsPort of ['1', '65535']) {
+      expect(parseDeviceForm({ ...base, adsPort }, adsDevice.id).errors).toEqual([])
+    }
+    expect(parseDeviceForm({ ...base, adsPort: '' }, adsDevice.id).device?.ads?.adsPort).toBe(851)
+
+    for (const adsTimeoutMs of ['199', '30001', '2000.5', 'abc']) {
+      const result = parseDeviceForm({ ...base, adsTimeoutMs }, adsDevice.id)
+      expect(result.device).toBeNull()
+      expect(result.errors).toContainEqual(expect.objectContaining({ field: 'device.adsTimeoutMs' }))
+    }
+    for (const adsTimeoutMs of ['200', '30000']) {
+      expect(parseDeviceForm({ ...base, adsTimeoutMs }, adsDevice.id).errors).toEqual([])
+    }
+    const noTimeout = parseDeviceForm({ ...base, adsTimeoutMs: '' }, adsDevice.id)
+    expect(noTimeout.errors).toEqual([])
+    expect(noTimeout.device?.ads).not.toHaveProperty('timeoutMs')
+
+    for (const adsReadBatchSize of ['0', '1001', '2.5', 'abc']) {
+      const result = parseDeviceForm({ ...base, adsReadBatchSize }, adsDevice.id)
+      expect(result.device).toBeNull()
+      expect(result.errors).toContainEqual({
+        field: 'device.adsReadBatchSize', message: '每批变量数应为 1 到 1000 之间的整数。',
+      })
+    }
+    for (const adsReadBatchSize of ['1', '1000']) {
+      expect(parseDeviceForm({ ...base, adsReadBatchSize }, adsDevice.id).errors).toEqual([])
+    }
+    const noBatch = parseDeviceForm({ ...base, adsReadBatchSize: '' }, adsDevice.id)
+    expect(noBatch.errors).toEqual([])
+    expect(noBatch.device?.ads).not.toHaveProperty('readBatchSize')
+
+    const blankHost = parseDeviceForm({ ...base, adsTargetHost: '   ' }, adsDevice.id)
+    expect(blankHost.errors).toEqual([])
+    expect(blankHost.device?.ads).not.toHaveProperty('targetHost')
+    const spacedHost = parseDeviceForm({ ...base, adsTargetHost: ' plc-host ', adsExcludeSystemVars: false }, adsDevice.id)
+    expect(spacedHost.errors).toEqual([])
+    expect(spacedHost.device?.ads).toMatchObject({ targetHost: 'plc-host', excludeSystemVars: false })
+  })
+
+  it('builds ADS test requests only after net id, port and timeout validation passes', () => {
+    const base = deviceFormFromDevice(adsDevice)
+    expect(parseAdsTestRequest({ ...base, adsAmsNetId: 'local', adsPort: '852', adsTimeoutMs: '' }))
+      .toEqual({ request: { amsNetId: 'local', adsPort: 852 }, errors: [] })
+    expect(parseAdsTestRequest({ ...base, adsPort: '', adsTimeoutMs: '1500' }))
+      .toEqual({ request: { amsNetId: '127.0.0.1.1.1', adsPort: 851, timeoutMs: 1500 }, errors: [] })
+
+    const invalid = parseAdsTestRequest({ ...base, adsAmsNetId: 'bad', adsPort: '0', adsTimeoutMs: '100' })
+    expect(invalid.request).toBeNull()
+    expect(invalid.errors.map((issue) => issue.field)).toEqual([
+      'device.adsAmsNetId', 'device.adsPort', 'device.adsTimeoutMs',
+    ])
+    for (const adsAmsNetId of ['0.0.0.0.0.0', '255.255.255.255.255.255']) {
+      const reserved = parseAdsTestRequest({ ...base, adsAmsNetId })
+      expect(reserved.request).toBeNull()
+      expect(reserved.errors).toEqual([expect.objectContaining({
+        field: 'device.adsAmsNetId',
+        message: expect.stringMatching(adsAmsNetId === '0.0.0.0.0.0' ? /空 NetID/ : /广播 NetID/),
+      })])
+    }
+  })
+})
+
+describe('Beckhoff ADS tag address form', () => {
+  const adsDevice: EditableDevice = {
+    id: 'ads-plc-1',
+    protocol: 'beckhoff-ads',
+    enabled: true,
+    pollIntervalMs: 1000,
+    ads: { amsNetId: 'local', adsPort: 851 },
+  }
+  const adsTag: EditableTag = {
+    id: 'ADS.Temp',
+    name: 'ADS 温度',
+    dataType: 'float64',
+    access: 'ro',
+    deviceId: 'ads-plc-1',
+    initialValue: 12.5,
+    address: { ads: { symbolPath: 'GVL.Temperature', rawType: 'LREAL' } },
+  }
+
+  it('round-trips an untouched ADS tag without inventing a patch', () => {
+    const result = patchFromForm(tagFormFromTag(adsTag), adsTag, adsDevice)
+    expect(result.errors).toEqual([])
+    expect(result.patch).toEqual({})
+  })
+
+  it('adds address.ads to an unaddressed ADS signal and preserves it when editing other fields', () => {
+    const blank: EditableTag = { ...adsTag, address: undefined }
+    const blankForm = tagFormFromTag(blank)
+    const missing = patchFromForm(blankForm, blank, adsDevice)
+    expect(missing.errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'adsSymbolPath' }),
+      expect.objectContaining({ field: 'adsRawType' }),
+    ]))
+
+    const filled = patchFromForm(
+      { ...blankForm, adsSymbolPath: 'GVL.Pressure', adsRawType: 'LREAL' },
+      blank,
+      adsDevice,
+    )
+    expect(filled.errors).toEqual([])
+    expect(filled.patch).toEqual({ address: { ads: { symbolPath: 'GVL.Pressure', rawType: 'LREAL' } } })
+
+    const withAdsAndS7: EditableTag = {
+      ...tempTag,
+      address: {
+        s7: { spec: 'DB1.DBW6' },
+        ads: { symbolPath: 'GVL.Temp', rawType: 'REAL' },
+      },
+    }
+    const s7Result = patchFromForm(
+      { ...tagFormFromTag(withAdsAndS7), s7: 'DB1.DBW8' },
+      withAdsAndS7,
+      modbusDevice,
+    )
+    expect(s7Result.errors).toEqual([])
+    expect(s7Result.patch).toEqual({ address: { s7: { spec: 'DB1.DBW8' } } })
+    expect(applyTagPatch(withAdsAndS7, s7Result.patch).address?.ads)
+      .toEqual({ symbolPath: 'GVL.Temp', rawType: 'REAL' })
+  })
+
+  it('edits symbolPath, rawType, stringLength and diagnostic indexes without changing siblings', () => {
+    const form = {
+      ...tagFormFromTag(adsTag),
+      adsSymbolPath: ' GVL.Pressure ',
+      adsSourceIndexGroup: '4040',
+      adsSourceIndexOffset: '16',
+    }
+    const result = patchFromForm(form, adsTag, adsDevice)
+    expect(result.errors).toEqual([])
+    expect(result.patch).toEqual({
+      address: {
+        ads: {
+          symbolPath: 'GVL.Pressure',
+          rawType: 'LREAL',
+          sourceIndexGroup: 4040,
+          sourceIndexOffset: 16,
+        },
+      },
+    })
+    const applied = applyTagPatch(adsTag, result.patch)
+    expect(applied.address?.ads).toEqual({
+      symbolPath: 'GVL.Pressure',
+      rawType: 'LREAL',
+      sourceIndexGroup: 4040,
+      sourceIndexOffset: 16,
+    })
+  })
+
+  it('requires non-blank symbolPath and validates rawType mapping against dataType without forcing LINT/ULINT/LWORD', () => {
+    for (const adsSymbolPath of ['', '   ', '\u0085\uFEFF']) {
+      const result = patchFromForm({ ...tagFormFromTag(adsTag), adsSymbolPath }, adsTag, adsDevice)
+      expect(result.errors).toContainEqual(expect.objectContaining({ field: 'adsSymbolPath' }))
+    }
+
+    const mismatch = patchFromForm({ ...tagFormFromTag(adsTag), adsRawType: 'REAL' }, adsTag, adsDevice)
+    expect(mismatch.errors).toContainEqual(expect.objectContaining({
+      field: 'adsRawType',
+      message: expect.stringMatching(/REAL.*\bfloat\b.*\bdouble\b/),
+    }))
+    expect(mismatch.patch.address?.ads).toBeUndefined()
+
+    const fixedType = patchFromForm(
+      { ...tagFormFromTag(adsTag), dataType: 'float32', adsRawType: 'REAL' },
+      adsTag,
+      adsDevice,
+    )
+    expect(fixedType.errors).toEqual([])
+    expect(fixedType.patch).toEqual({
+      dataType: 'float32',
+      address: { ads: { symbolPath: 'GVL.Temperature', rawType: 'REAL' } },
+    })
+
+    for (const rawType of ['LINT', 'ULINT', 'LWORD']) {
+      const result = patchFromForm(
+        { ...tagFormFromTag(adsTag), adsRawType: rawType, adsSymbolPath: 'GVL.Big' },
+        adsTag,
+        adsDevice,
+      )
+      expect(result.errors).toContainEqual(expect.objectContaining({
+        field: 'adsRawType',
+        message: expect.stringMatching(/53 位|安全整数|精度/),
+      }))
+      expect(result.patch.address?.ads).toBeUndefined()
+    }
+  })
+
+  it('checks STRING lengths and removes address.ads only when explicitly emptied', () => {
+    const stringTag: EditableTag = {
+      ...adsTag,
+      dataType: 'string',
+      initialValue: null,
+      address: { ads: { symbolPath: 'GVL.Name', rawType: 'STRING', stringLength: 64 } },
+    }
+    expect(patchFromForm(tagFormFromTag(stringTag), stringTag, adsDevice)).toMatchObject({ patch: {}, errors: [] })
+
+    const explicit = patchFromForm(
+      { ...tagFormFromTag(stringTag), adsRawType: 'STRING(32)', adsStringLength: '32' },
+      stringTag,
+      adsDevice,
+    )
+    expect(explicit.errors).toEqual([])
+    expect(explicit.patch.address?.ads).toEqual({ symbolPath: 'GVL.Name', rawType: 'STRING(32)', stringLength: 32 })
+
+    const conflict = patchFromForm(
+      { ...tagFormFromTag(stringTag), adsRawType: 'STRING(64)', adsStringLength: '32' },
+      stringTag,
+      adsDevice,
+    )
+    expect(conflict.errors).toContainEqual(expect.objectContaining({
+      field: 'adsStringLength',
+      message: expect.stringMatching(/32.*64|64.*32/),
+    }))
+
+    const numeric = patchFromForm(
+      { ...tagFormFromTag(adsTag), adsStringLength: '8' },
+      adsTag,
+      adsDevice,
+    )
+    expect(numeric.errors).toContainEqual(expect.objectContaining({
+      field: 'adsStringLength',
+      message: expect.stringContaining('仅可用于 STRING'),
+    }))
+
+    for (const [field, value] of [
+      ['adsStringLength', '0'],
+      ['adsSourceIndexGroup', '-1'],
+      ['adsSourceIndexGroup', '4294967296'],
+      ['adsSourceIndexOffset', '1.5'],
+    ] as const) {
+      const result = patchFromForm({ ...tagFormFromTag(adsTag), [field]: value }, adsTag, adsDevice)
+      expect(result.errors).toContainEqual(expect.objectContaining({ field }))
+    }
+
+    const removable: EditableTag = { ...doubleTag, address: { ads: { symbolPath: 'GVL.Speed', rawType: 'LREAL' } } }
+    const removed = patchFromForm(
+      { ...tagFormFromTag(removable), adsSymbolPath: '', adsRawType: '', adsStringLength: '', adsSourceIndexGroup: '', adsSourceIndexOffset: '' },
+      removable,
+      { protocol: 'simulator' },
+    )
+    expect(removed.errors).toEqual([])
+    expect(removed.patch).toEqual({ address: { ads: null } })
+  })
+
+  it('forbids an ADS device tag from retaining address.modbus', () => {
+    const withModbus = patchFromForm(
+      { ...tagFormFromTag(adsTag), modbusArea: 'inputRegister', modbusOffset: '0', modbusByteOrder: 'ABCD' },
+      adsTag,
+      adsDevice,
+    )
+    expect(withModbus.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusArea',
+      message: expect.stringMatching(/ADS.*Modbus|Modbus.*ADS/),
+    }))
+    expect(withModbus.patch.address?.modbus).toBeUndefined()
+
+    const conflictingTag: EditableTag = {
+      ...adsTag,
+      address: {
+        ads: { symbolPath: 'GVL.Temperature', rawType: 'LREAL' },
+        modbus: { area: 'inputRegister', offset: 0, byteOrder: 'ABCD' },
+      },
+    }
+    const blocked = patchFromForm({ ...tagFormFromTag(conflictingTag), name: '改名' }, conflictingTag, adsDevice)
+    expect(blocked.errors).toContainEqual(expect.objectContaining({ field: 'modbusArea' }))
+
+    const cleared = patchFromForm(
+      { ...tagFormFromTag(conflictingTag), modbusArea: '', modbusOffset: '', modbusByteOrder: '' },
+      conflictingTag,
+      adsDevice,
+    )
+    expect(cleared.errors).toEqual([])
+    expect(cleared.patch.address?.modbus).toBeNull()
+    expect(applyTagPatch(conflictingTag, cleared.patch).address).toEqual({
+      ads: { symbolPath: 'GVL.Temperature', rawType: 'LREAL' },
     })
   })
 })

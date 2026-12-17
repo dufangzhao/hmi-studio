@@ -1,4 +1,4 @@
-import type { TagAccess, TagDataType } from '../contracts'
+import type { TagAccess } from '../contracts'
 import { describeAddress } from './tagAddress'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { accessLabel } from './tagDraft'
@@ -8,10 +8,9 @@ export interface TagFilterState {
   query: string
   deviceId: string
   group: string
-  dataType: '' | TagDataType
   access: '' | TagAccess
-  history: '' | 'on' | 'off'
-  alarm: '' | 'on' | 'off'
+  history: boolean
+  alarm: boolean
   changedOnly: boolean
 }
 
@@ -19,17 +18,29 @@ export const EMPTY_TAG_FILTERS: TagFilterState = {
   query: '',
   deviceId: '',
   group: '',
-  dataType: '',
   access: '',
-  history: '',
-  alarm: '',
+  history: false,
+  alarm: false,
   changedOnly: false,
 }
 
 export function hasActiveFilters(filters: TagFilterState): boolean {
-  return Boolean(filters.query.trim()) || Boolean(filters.deviceId) || Boolean(filters.group) ||
-    Boolean(filters.dataType) || Boolean(filters.access) || Boolean(filters.history) ||
-    Boolean(filters.alarm) || filters.changedOnly
+  return Boolean(filters.query.trim() || filters.deviceId || filters.group || filters.access) ||
+    filters.history || filters.alarm || filters.changedOnly
+}
+
+export function tagFilterCounts(tags: readonly EditableTag[]) {
+  const devices = new Map<string, number>()
+  const access: Record<TagAccess, number> = { ro: 0, rw: 0, wo: 0 }
+  let history = 0
+  let alarm = 0
+  for (const tag of tags) {
+    devices.set(tag.deviceId, (devices.get(tag.deviceId) ?? 0) + 1)
+    access[tag.access]++
+    if (tag.history?.enabled === true) history++
+    if (tag.alarm?.enabled === true) alarm++
+  }
+  return { devices, access, history, alarm }
 }
 
 export function filterTags(
@@ -41,19 +52,15 @@ export function filterTags(
   return tags.filter((tag) => {
     if (filters.deviceId && tag.deviceId !== filters.deviceId) return false
     if (filters.group && (tag.group ?? '') !== filters.group) return false
-    if (filters.dataType && tag.dataType !== filters.dataType) return false
     if (filters.access && tag.access !== filters.access) return false
-    const historyOn = tag.history?.enabled === true
-    if (filters.history === 'on' && !historyOn) return false
-    if (filters.history === 'off' && historyOn) return false
-    const alarmOn = tag.alarm?.enabled === true
-    if (filters.alarm === 'on' && !alarmOn) return false
-    if (filters.alarm === 'off' && alarmOn) return false
+    if (filters.history && tag.history?.enabled !== true) return false
+    if (filters.alarm && tag.alarm?.enabled !== true) return false
     if (filters.changedOnly && !changedIds.has(tag.id)) return false
     if (!query) return true
     const haystack = [
       tag.id, tag.name, tag.group ?? '', tag.deviceId, tag.unit ?? '', tag.format ?? '',
-      `${tagTypeLabel(tag.dataType)} ${tagTypeHint(tag.dataType)}`, accessLabel(tag.access), describeAddress(tag.address),
+      tag.dataType, `${tagTypeLabel(tag.dataType)} ${tagTypeHint(tag.dataType)}`,
+      accessLabel(tag.access), describeAddress(tag.address),
     ].join('\n').toLowerCase()
     return haystack.includes(query)
   })
@@ -145,8 +152,7 @@ export interface DeviceOption {
 }
 
 export function deviceOptions(devices: readonly EditableDevice[], tags: readonly EditableTag[]): DeviceOption[] {
-  const counts = new Map<string, number>()
-  for (const tag of tags) counts.set(tag.deviceId, (counts.get(tag.deviceId) ?? 0) + 1)
+  const counts = tagFilterCounts(tags).devices
   return [...devices]
     .map((device) => ({ id: device.id, count: counts.get(device.id) ?? 0 }))
     .sort((left, right) => collator.compare(left.id, right.id))

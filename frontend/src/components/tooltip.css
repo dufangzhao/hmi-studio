@@ -1,0 +1,25 @@
+.hmi-tooltip-scope {
+  display: contents;
+}
+
+.hmi-tooltip {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  z-index: 10000;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  padding: 6px 10px;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-sm);
+  box-shadow: var(--hmi-shadow-md);
+  background: var(--hmi-text-primary);
+  color: var(--hmi-surface);
+  font: 500 12px/1.5 var(--hmi-font-sans);
+}

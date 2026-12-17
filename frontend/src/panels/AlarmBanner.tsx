@@ -1,3 +1,4 @@
+import { Tooltip } from '../components/Tooltip'
 import { useMemo } from 'react'
 import type { AlarmEvent } from '../contracts'
 import { isAlarmHighPriority, isAlarmUnacknowledged } from '../contracts'
@@ -67,24 +68,27 @@ export function AlarmBanner(props: AlarmBannerProps) {
       </div>
 
       <div className="hmi-alarm-banner__actions">
-        <button
-          type="button" className="hmi-btn hmi-btn--tiny hmi-btn--primary"
-          disabled={ackDisabled}
-          title={props.canAck ? '确认该报警' : '需要操作员及以上账号才能确认报警'}
-          onClick={() => props.onAck(latest)}
-        >
-          {props.pending ? '确认中…' : '立即确认'}
-        </button>
+        <Tooltip content={props.canAck ? '确认该报警' : '需要操作员及以上账号才能确认报警'}>
+          <button
+            type="button" className="hmi-btn hmi-btn--tiny hmi-btn--primary"
+            aria-description={props.canAck ? undefined : '需要操作员及以上账号才能确认报警'}
+            disabled={ackDisabled}
+            onClick={() => props.onAck(latest)}
+          >
+            {props.pending ? '确认中…' : '立即确认'}
+          </button>
+        </Tooltip>
         <button type="button" className="hmi-btn hmi-btn--tiny" onClick={props.onOpenAll}>
           查看全部
         </button>
-        <button
-          type="button" className="hmi-icon-btn" aria-label={props.muted ? '取消静音' : '静音告警音'}
-          title={props.muted ? '取消静音' : '静音告警音'}
-          onClick={props.onToggleMute}
-        >
-          {props.muted ? <IconSound size={13} /> : <IconBell size={13} />}
-        </button>
+        <Tooltip content={props.muted ? '取消静音' : '静音告警音'}>
+          <button
+            type="button" className="hmi-icon-btn" aria-label={props.muted ? '取消静音' : '静音告警音'}
+            onClick={props.onToggleMute}
+          >
+            {props.muted ? <IconSound size={13} /> : <IconBell size={13} />}
+          </button>
+        </Tooltip>
         <button type="button" className="hmi-icon-btn" aria-label="收起报警浮条" onClick={props.onDismiss}>
           <IconClose size={13} />
         </button>

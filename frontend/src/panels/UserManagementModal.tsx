@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { HmiRole, UserSummary } from '../contracts'
 import { ROLE_RANK } from '../contracts'
 import { HmiApiError } from '../services/apiClient'
@@ -52,6 +53,7 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (isOpenSelectTarget(event.target)) return
         event.stopPropagation()
         onClose()
       }

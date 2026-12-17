@@ -1,7 +1,9 @@
 import type { DiagnosticItem, ScreenJson } from '../contracts'
 import { classifyS7Address } from './tagAddress'
-import { isBlankTagId, type CatalogDraft, type CatalogDiff, type EditableDevice, type EditableTag } from './tagDraft'
+import { isBlankTagId, trimBlankText, type CatalogDraft, type CatalogDiff, type EditableDevice, type EditableTag } from './tagDraft'
+import { adsTypeMismatchMessage, mapAdsRawTypeToHmi } from './tagType'
 import { describeModbusOverlap, findModbusOverlaps, modbusAddressProblems } from './modbusMapping'
+import { adsNetIdError } from './tagForm'
 
 export interface CatalogIssue {
   severity: 'error' | 'warn'
@@ -10,13 +12,14 @@ export interface CatalogIssue {
   tagId?: string
   deviceId?: string
   field?: string
+  technical?: string
 }
 
 const DATA_TYPES = new Set(['bool', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'float64', 'string'])
 const ACCESS = new Set(['ro', 'rw', 'wo'])
 const PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
 const HISTORY_MODES = new Set(['cov', 'interval'])
-const PROTOCOLS = new Set(['simulator', 's7', 'modbus-tcp', 'modbus-rtu'])
+const PROTOCOLS = new Set(['simulator', 's7', 'modbus-tcp', 'modbus-rtu', 'beckhoff-ads'])
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -27,11 +30,11 @@ function checkTag(
   devices: ReadonlyMap<string, EditableDevice>,
   issues: CatalogIssue[],
 ): void {
-  const where = tag.id ? `信号 ${tag.id}` : '信号'
-  if (!tag.id || !tag.id.trim()) {
+  const where = tag.id ? `变量 ${tag.id}` : '变量'
+  if (!tag.id || !trimBlankText(tag.id)) {
     issues.push({ severity: 'error', code: 'TAG_ID', message: `${where}：编号不能为空或只包含空白字符。`, tagId: tag.id, field: 'id' })
   }
-  if (!tag.name || !tag.name.trim()) {
+  if (!tag.name || !trimBlankText(tag.name)) {
     issues.push({ severity: 'error', code: 'TAG_NAME', message: `${where}：名称不能为空。`, tagId: tag.id, field: 'name' })
   }
   if (!DATA_TYPES.has(tag.dataType)) {
@@ -41,9 +44,9 @@ function checkTag(
     issues.push({ severity: 'error', code: 'TAG_ACCESS', message: `${where}：读写权限 ${String(tag.access)} 不受支持。`, tagId: tag.id, field: 'access' })
   }
   if (!tag.deviceId) {
-    issues.push({ severity: 'error', code: 'TAG_DEVICE', message: `${where}：必须选择设备。`, tagId: tag.id, field: 'deviceId' })
+    issues.push({ severity: 'error', code: 'TAG_DEVICE', message: `${where}：必须选择数据源。`, tagId: tag.id, field: 'deviceId' })
   } else if (!devices.has(tag.deviceId)) {
-    issues.push({ severity: 'error', code: 'TAG_DEVICE_MISSING', message: `${where}：设备 ${tag.deviceId} 不存在，请先在设备页建立。`, tagId: tag.id, field: 'deviceId' })
+    issues.push({ severity: 'error', code: 'TAG_DEVICE_MISSING', message: `${where}：数据源 ${tag.deviceId} 不存在，请先在数据源页建立。`, tagId: tag.id, field: 'deviceId' })
   }
 
   const value = tag.initialValue
@@ -51,10 +54,10 @@ function checkTag(
     if (tag.dataType === 'bool' && typeof value !== 'boolean') {
       issues.push({ severity: 'error', code: 'TAG_INITIAL_TYPE', message: `${where}：开关量初始值必须是 true / false。`, tagId: tag.id, field: 'initialValue' })
     } else if (tag.dataType === 'string' && typeof value !== 'string') {
-      issues.push({ severity: 'error', code: 'TAG_INITIAL_TYPE', message: `${where}：字符串信号初始值必须是文本。`, tagId: tag.id, field: 'initialValue' })
+      issues.push({ severity: 'error', code: 'TAG_INITIAL_TYPE', message: `${where}：字符串变量初始值必须是文本。`, tagId: tag.id, field: 'initialValue' })
     } else if (tag.dataType !== 'bool' && tag.dataType !== 'string') {
       if (!finite(value)) {
-        issues.push({ severity: 'error', code: 'TAG_INITIAL_TYPE', message: `${where}：数值信号初始值必须是有效数字。`, tagId: tag.id, field: 'initialValue' })
+        issues.push({ severity: 'error', code: 'TAG_INITIAL_TYPE', message: `${where}：数值变量初始值必须是有效数字。`, tagId: tag.id, field: 'initialValue' })
       } else if (tag.dataType.startsWith('int') || tag.dataType.startsWith('uint')) {
         if (!Number.isInteger(value)) {
           issues.push({ severity: 'error', code: 'TAG_INITIAL_INTEGER', message: `${where}：整数类型的初始值不能带小数。`, tagId: tag.id, field: 'initialValue' })
@@ -103,7 +106,106 @@ function checkTag(
       })
     }
     if (tag.access === 'ro' && modbus.writeFunc) {
-      issues.push({ severity: 'warn', code: 'TAG_MODBUS_READONLY_WRITE', message: `${where}：只读信号配置了写入功能码，保存后仍不会下发写入。`, tagId: tag.id, field: 'address.modbus.writeFunc' })
+      issues.push({ severity: 'warn', code: 'TAG_MODBUS_READONLY_WRITE', message: `${where}：只读变量配置了写入功能码，保存后仍不会下发写入。`, tagId: tag.id, field: 'address.modbus.writeFunc' })
+    }
+  }
+
+  const ads = tag.address?.ads
+  const device = devices.get(tag.deviceId)
+  if (device?.protocol === 'beckhoff-ads') {
+    if (!ads) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：属于倍福 ADS 数据源的变量必须配置 ADS 地址（变量路径与原始类型）。`,
+        tagId: tag.id,
+        field: 'address.ads',
+      })
+    }
+    if (tag.address?.modbus) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：属于倍福 ADS 数据源的变量禁止同时挂载 Modbus 地址，避免混淆主通道。`,
+        tagId: tag.id,
+        field: 'address.modbus',
+      })
+    }
+  }
+  if (ads) {
+    const symbolPath = typeof ads.symbolPath === 'string' ? ads.symbolPath : ''
+    if (!symbolPath || isBlankTagId(symbolPath)) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：ADS 变量路径 不能为空或只包含空白字符。`,
+        tagId: tag.id,
+        field: 'address.ads.symbolPath',
+      })
+    }
+
+    const rawMapping = mapAdsRawTypeToHmi(typeof ads.rawType === 'string' ? ads.rawType : '')
+    if (!rawMapping.ok) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：${rawMapping.reason}`,
+        tagId: tag.id,
+        field: 'address.ads.rawType',
+      })
+    } else if (rawMapping.dataType !== tag.dataType) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：${adsTypeMismatchMessage(rawMapping, tag.dataType)}`,
+        tagId: tag.id,
+        field: 'address.ads.rawType',
+      })
+    }
+
+    for (const field of ['sourceIndexGroup', 'sourceIndexOffset'] as const) {
+      const item = ads[field]
+      if (item !== undefined && !(typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 4294967295)) {
+        issues.push({
+          severity: 'error',
+          code: 'HMI011',
+          message: `${where}：ADS ${field === 'sourceIndexGroup' ? '源索引组' : '源索引偏移'}须为 0–4294967295 之间的整数。`,
+          tagId: tag.id,
+          field: `address.ads.${field}`,
+        })
+      }
+    }
+
+    if (ads.stringLength !== undefined) {
+      const normalizedRawType = typeof ads.rawType === 'string' ? trimBlankText(ads.rawType).toUpperCase() : ''
+      if (!Number.isInteger(ads.stringLength) || ads.stringLength < 1 || ads.stringLength > 65535) {
+        issues.push({
+          severity: 'error',
+          code: 'HMI011',
+          message: `${where}：ADS 字符串长度 需为 1–65535 之间的整数。`,
+          tagId: tag.id,
+          field: 'address.ads.stringLength',
+        })
+      } else if ((!rawMapping.ok || rawMapping.dataType !== 'string') && !normalizedRawType.startsWith('STRING(')) {
+        issues.push({
+          severity: 'error',
+          code: 'HMI011',
+          message: `${where}：ADS 字符串长度 仅可用于 STRING 类型。`,
+          tagId: tag.id,
+          field: 'address.ads.stringLength',
+        })
+      } else if (rawMapping.ok && rawMapping.dataType === 'string') {
+        const explicit = /^STRING\((\d+)\)$/.exec(rawMapping.normalizedRawType)
+        if (explicit && Number(explicit[1]) !== ads.stringLength) {
+          issues.push({
+            severity: 'error',
+            code: 'HMI011',
+            message: `${where}：ADS 字符串长度 ${ads.stringLength} 与原始类型 ${rawMapping.normalizedRawType} 的长度 ${explicit[1]} 冲突。`,
+            tagId: tag.id,
+            field: 'address.ads.stringLength',
+          })
+        }
+      }
     }
   }
 
@@ -131,7 +233,7 @@ function checkTag(
       issues.push({ severity: 'error', code: 'TAG_ALARM_ON_STATE', message: `${where}：开关量报警动作值必须是 true / false。`, tagId: tag.id, field: 'alarm.onState' })
     }
     if (alarm.enabled && tag.dataType === 'string') {
-      issues.push({ severity: 'warn', code: 'TAG_ALARM_STRING', message: `${where}：字符串信号不支持数值阈值报警。`, tagId: tag.id, field: 'alarm' })
+      issues.push({ severity: 'warn', code: 'TAG_ALARM_STRING', message: `${where}：字符串变量不支持数值阈值报警。`, tagId: tag.id, field: 'alarm' })
     }
     if (alarm.enabled && tag.dataType === 'bool' && alarm.onState === undefined) {
       issues.push({ severity: 'warn', code: 'TAG_ALARM_BOOL_STATE', message: `${where}：开关量报警未指定动作值（0 或 1），可能不会触发。`, tagId: tag.id, field: 'alarm.onState' })
@@ -172,7 +274,7 @@ function checkDevice(
   tags: ReadonlyMap<string, EditableTag>,
   issues: CatalogIssue[],
 ): void {
-  const where = device.id ? `设备 ${device.id}` : '设备'
+  const where = device.id ? `数据源 ${device.id}` : '数据源'
   if (!device.id || device.id !== device.id.trim()) {
     issues.push({ severity: 'error', code: 'DEVICE_ID', message: `${where}：编号不能为空，也不能包含首尾空格。`, deviceId: device.id, field: 'id' })
   }
@@ -180,7 +282,16 @@ function checkDevice(
     issues.push({ severity: 'error', code: 'DEVICE_PROTOCOL', message: `${where}：协议 ${String(device.protocol)} 不受支持。`, deviceId: device.id, field: 'protocol' })
   }
   if (device.pollIntervalMs !== undefined && (!Number.isInteger(device.pollIntervalMs) || device.pollIntervalMs < 50)) {
-    issues.push({ severity: 'warn', code: 'DEVICE_POLL', message: `${where}：轮询周期低于 50 ms 可能给设备带来压力。`, deviceId: device.id, field: 'pollIntervalMs' })
+    issues.push({ severity: 'warn', code: 'DEVICE_POLL', message: `${where}：读取间隔低于 50 ms 可能给数据源带来压力。`, deviceId: device.id, field: 'pollIntervalMs' })
+  }
+  if (device.protocol !== 'beckhoff-ads' && device.ads !== undefined) {
+    issues.push({
+      severity: 'error',
+      code: 'HMI011',
+      message: `${where}：协议 ${String(device.protocol)} 不能配置 ADS 参数。`,
+      deviceId: device.id,
+      field: 'ads',
+    })
   }
   if (device.protocol === 's7') {
     if (!device.s7?.cpu.trim()) issues.push({ severity: 'error', code: 'DEVICE_S7_CPU', message: `${where}：缺少 PLC 型号/CPU。`, deviceId: device.id, field: 's7.cpu' })
@@ -207,6 +318,83 @@ function checkDevice(
       issues.push({ severity: 'error', code: 'DEVICE_RTU_UNIT', message: `${where}：站号需在 0–255 之间。`, deviceId: device.id, field: 'modbus.unitId' })
     }
   }
+  if (device.protocol === 'beckhoff-ads') {
+    if (device.modbus !== undefined) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：倍福 ADS 数据源禁止同时配置 Modbus 参数。`,
+        deviceId: device.id,
+        field: 'modbus',
+      })
+    }
+    if (device.s7 !== undefined) {
+      issues.push({
+        severity: 'error',
+        code: 'HMI011',
+        message: `${where}：倍福 ADS 数据源禁止同时配置 S7 参数。`,
+        deviceId: device.id,
+        field: 's7',
+      })
+    }
+    const ads = device.ads
+    const amsNetId = ads?.amsNetId
+    const netIdError = adsNetIdError(typeof amsNetId === 'string' ? amsNetId : '')
+    if (netIdError) {
+      issues.push({
+        severity: 'error',
+        code: 'DEVICE_ADS_AMS_NET_ID',
+        message: `${where}：${netIdError}`,
+        deviceId: device.id,
+        field: 'ads.amsNetId',
+      })
+    }
+    if (ads?.adsPort === undefined || !Number.isInteger(ads.adsPort) || ads.adsPort < 1 || ads.adsPort > 65535) {
+      issues.push({
+        severity: 'error',
+        code: 'DEVICE_ADS_PORT',
+        message: `${where}：ADS 端口需在 1–65535 之间。`,
+        deviceId: device.id,
+        field: 'ads.adsPort',
+      })
+    }
+    if (ads?.targetHost !== undefined && (typeof ads.targetHost !== 'string' || isBlankTagId(ads.targetHost))) {
+      issues.push({
+        severity: 'error',
+        code: 'DEVICE_ADS_TARGET_HOST',
+        message: `${where}：ADS 目标主机备注不能为空或只包含空白字符。`,
+        deviceId: device.id,
+        field: 'ads.targetHost',
+      })
+    }
+    if (ads?.timeoutMs !== undefined && (!Number.isInteger(ads.timeoutMs) || ads.timeoutMs < 200 || ads.timeoutMs > 30000)) {
+      issues.push({
+        severity: 'error',
+        code: 'DEVICE_ADS_TIMEOUT',
+        message: `${where}：ADS 超时时间需为 200–30000 之间的整数（毫秒）。`,
+        deviceId: device.id,
+        field: 'ads.timeoutMs',
+      })
+    }
+    if (ads?.readBatchSize !== undefined && (!Number.isInteger(ads.readBatchSize) || ads.readBatchSize < 1 || ads.readBatchSize > 1000)) {
+      issues.push({
+        severity: 'error',
+        code: 'DEVICE_ADS_BATCH_SIZE',
+        message: `${where}：ADS 每批变量数需为 1–1000 之间的整数。`,
+        deviceId: device.id,
+        field: 'ads.readBatchSize',
+      })
+    }
+    if (ads?.excludeSystemVars !== undefined && typeof ads.excludeSystemVars !== 'boolean') {
+      issues.push({
+        severity: 'error',
+        code: 'DEVICE_ADS_EXCLUDE_SYSTEM_VARS',
+        message: `${where}：请重新选择是否隐藏系统变量。`,
+        deviceId: device.id,
+        field: 'ads.excludeSystemVars',
+      })
+    }
+  }
   const heartbeat = device.modbus?.heartbeat
   if (heartbeat) {
     const tagId = typeof heartbeat.tagId === 'string' ? heartbeat.tagId : ''
@@ -214,7 +402,7 @@ function checkDevice(
       issues.push({
         severity: 'error',
         code: 'HMI006',
-        message: `设备「${device.id}」的心跳信号编号不能为空。`,
+        message: `数据源「${device.id}」的心跳变量编号不能为空。`,
         deviceId: device.id,
         field: 'modbus.heartbeat.tagId',
       })
@@ -224,7 +412,7 @@ function checkDevice(
         issues.push({
           severity: 'error',
           code: 'HMI006',
-          message: `设备「${device.id}」引用的心跳信号「${tagId}」不存在。`,
+          message: `数据源「${device.id}」引用的心跳变量「${tagId}」不存在。`,
           deviceId: device.id,
           field: 'modbus.heartbeat.tagId',
         })
@@ -232,7 +420,7 @@ function checkDevice(
         issues.push({
           severity: 'error',
           code: 'HMI011',
-          message: `心跳信号「${tag.id}」必须属于设备「${device.id}」。`,
+          message: `心跳变量「${tag.id}」必须属于数据源「${device.id}」。`,
           deviceId: device.id,
           field: 'modbus.heartbeat.tagId',
         })
@@ -240,7 +428,7 @@ function checkDevice(
         issues.push({
           severity: 'error',
           code: 'HMI008',
-          message: `设备「${device.id}」需要读取心跳信号「${tag.id}」，请保留读权限。`,
+          message: `数据源「${device.id}」需要读取心跳变量「${tag.id}」，请保留读权限。`,
           deviceId: device.id,
           field: 'modbus.heartbeat.tagId',
         })
@@ -251,7 +439,7 @@ function checkDevice(
       issues.push({
         severity: 'error',
         code: 'HMI001',
-        message: `设备「${device.id}」的心跳超时时间需为 500–300000 之间的整数（毫秒）。`,
+        message: `数据源「${device.id}」的心跳超时时间需为 500–300000 之间的整数（毫秒）。`,
         deviceId: device.id,
         field: 'modbus.heartbeat.timeoutMs',
       })
@@ -272,7 +460,7 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
   }
   for (const device of catalog.devices) {
     if (devices.has(device.id)) {
-      issues.push({ severity: 'error', code: 'DEVICE_DUPLICATE', message: `设备编号 ${device.id} 重复。`, deviceId: device.id, field: 'id' })
+      issues.push({ severity: 'error', code: 'DEVICE_DUPLICATE', message: `数据源编号 ${device.id} 重复。`, deviceId: device.id, field: 'id' })
     }
     devices.set(device.id, device)
     checkDevice(device, tagsById, issues)
@@ -280,10 +468,34 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
   const tagIds = new Set<string>()
   for (const tag of catalog.tags) {
     if (tagIds.has(tag.id)) {
-      issues.push({ severity: 'error', code: 'TAG_DUPLICATE', message: `信号编号 ${tag.id} 重复；编号区分大小写，但同一编号只能出现一次。`, tagId: tag.id, field: 'id' })
+      issues.push({ severity: 'error', code: 'TAG_DUPLICATE', message: `变量编号 ${tag.id} 重复；编号区分大小写，但同一编号只能出现一次。`, tagId: tag.id, field: 'id' })
     }
     tagIds.add(tag.id)
     checkTag(tag, devices, issues)
+  }
+  const adsSymbols = new Map<string, EditableTag>()
+  for (const tag of catalog.tags) {
+    const ads = tag.address?.ads
+    if (!ads) continue
+    const symbolPath = typeof ads.symbolPath === 'string' ? ads.symbolPath : ''
+    if (!symbolPath || isBlankTagId(symbolPath)) continue
+    const normalized = trimBlankText(symbolPath).toLowerCase()
+    const key = `${tag.deviceId}\u0000${normalized}`
+    const first = adsSymbols.get(key)
+    if (first && first.id !== tag.id) {
+      const firstPath = typeof first.address?.ads?.symbolPath === 'string'
+        ? trimBlankText(first.address.ads.symbolPath)
+        : trimBlankText(symbolPath)
+      issues.push({
+        severity: 'warn',
+        code: 'HMI013',
+        message: `重复变量路径：数据源「${tag.deviceId}」下变量「${first.id}」与「${tag.id}」重复绑定 ADS 符号路径「${firstPath}」（忽略首尾空格与大小写比较）。`,
+        tagId: tag.id,
+        field: 'address.ads.symbolPath',
+      })
+    } else {
+      adsSymbols.set(key, tag)
+    }
   }
   for (const overlap of findModbusOverlaps(catalog.tags, catalog.devices)) {
     issues.push({
@@ -308,7 +520,7 @@ export function validateDraftScreen(catalog: CatalogDraft, screen: ScreenJson | 
       issues.push({
         severity: 'error',
         code: 'SCREEN_TAG_MISSING',
-        message: `当前画面「${screen.title}」的控件 ${node.id}（${node.widgetId}）仍绑定不存在的信号 ${tagId}（${slotKey}）。`,
+        message: `当前画面「${screen.title}」的控件 ${node.id}（${node.widgetId}）仍绑定不存在的变量 ${tagId}（${slotKey}）。`,
         tagId,
         field: 'screen',
       })
@@ -321,7 +533,8 @@ export function issuesFromDiagnostics(diagnostics: readonly DiagnosticItem[]): C
   return diagnostics.map((item) => ({
     severity: item.severity,
     code: item.code,
-    message: item.message + (item.path ? `（${item.file} · ${item.path}）` : item.file ? `（${item.file}）` : ''),
+    message: item.message.replaceAll('设备', '数据源'),
+    technical: [item.code, item.file, item.path].filter(Boolean).join(' · '),
     field: item.path,
   }))
 }
@@ -344,9 +557,9 @@ export function issueKey(issue: CatalogIssue, index: number): string {
 export function saveSummary(catalog: CatalogDraft, diff: CatalogDiff): string {
   const tagChanges = diff.addedTags.length + diff.modifiedTags.length + diff.removedTags.length
   const deviceChanges = diff.addedDevices.length + diff.modifiedDevices.length + diff.removedDevices.length
-  return `将保存 ${catalog.tags.length} 条信号、${catalog.devices.length} 个设备；` +
-    `信号新增 ${diff.addedTags.length} / 修改 ${diff.modifiedTags.length} / 删除 ${diff.removedTags.length}，` +
-    `设备变更 ${deviceChanges} 个（共 ${tagChanges} 条信号变更）。`
+  return `将保存 ${catalog.tags.length} 个变量、${catalog.devices.length} 个数据源；` +
+    `变量新增 ${diff.addedTags.length} / 修改 ${diff.modifiedTags.length} / 删除 ${diff.removedTags.length}，` +
+    `数据源变更 ${deviceChanges} 个（共 ${tagChanges} 个变量变更）。`
 }
 
 export function catalogIssueText(issue: CatalogIssue): string {

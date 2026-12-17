@@ -1,3 +1,5 @@
+import { inflateRawSync } from 'node:zlib'
+import { buildTagCatalogXlsx } from './xlsx'
 import { describe, expect, it } from 'vitest'
 import type { TagDefinition, TagsJson } from '../../contracts'
 import { buildAutoMapping } from './columns'
@@ -131,7 +133,7 @@ describe('中文 CSV 模板', () => {
     expect(dataLines).toHaveLength(3)
     for (const line of dataLines) expect(line).toHaveLength(header.length)
     expect(header.slice(0, 8)).toEqual([
-      '信号编号', '信号名称', '分组', '设备编号', '数据类型', '读写权限', '单位', '显示格式',
+      '信号编号', '信号名称', '分组', '数据源编号', '数据类型', '读写权限', '单位', '显示格式',
     ])
     expect(csv).toContain('信号编号,信号名称')
     expect(csv).toContain(",float,")
@@ -259,6 +261,26 @@ describe('当前点表全量导出', () => {
     expect(restoreTagCsvText(raw).rows[3].cells[0]).toBe('HMI文本:001')
   })
 
+  it.each([
+    ['信号编号', '信号名称'],
+    ['信号编号', '变量名称'],
+    ['变量编号', '信号名称'],
+    ['变量编号', '变量名称'],
+  ])('%s、%s 与各自保护列配对，重导保留用户文字与原有配置', (idHeader, nameHeader) => {
+    const catalog = clone(demoCatalog)
+    catalog.tags[0] = { ...catalog.tags[0], id: '001', name: '=信号A' }
+    const raw = asSheet(
+      `${idHeader},${nameHeader},HMI CSV v1 文本保护 · ${idHeader},HMI CSV v1 文本保护 · ${nameHeader}\r\n`
+      + 'HMI文本:001,HMI文本:=信号A,HMI文本:001,HMI文本:=信号A',
+    )
+    const { rows } = restoreTagCsvText(raw)
+    expect(rows[1].cells).toEqual(['001', '=信号A'])
+    const preview = buildTagImportPreview({ catalog, rows, headerRowIndex: 0, mapping: buildAutoMapping(rows, 0) })
+    expect(preview.errors).toEqual([])
+    expect(preview.counts.unchanged).toBe(1)
+    expect(preview.catalog).toEqual(catalog)
+  })
+
   it('普通 CSV 中同样的保护字样仍是原文，受保护 CSV 用还原后的真编号查重', () => {
     const ordinary = asSheet('信号编号,信号名称,备注\r\nHMI文本:001,点,HMI文本:001')
     expect(restoreTagCsvText(ordinary)).toBe(ordinary)
@@ -352,4 +374,57 @@ describe('当前点表全量导出', () => {
     expect(content).toContain('T02 上层油温')
     expect(autoMapping(asSheet(content).rows, '点表')).toBeDefined()
   })
+})
+
+// 从实际下载字节中读取测试工作表，不使用导出端的行构造函数。
+async function readExcelRows(blob: Blob): Promise<ParsedTagRow[]> {
+  const bytes = Buffer.from(await blob.arrayBuffer())
+  let p = 0
+  while (bytes.readUInt32LE(p) === 0x04034b50) {
+    const size = bytes.readUInt32LE(p + 18)
+    const start = p + 30 + bytes.readUInt16LE(p + 26)
+    const name = bytes.toString('utf8', p + 30, start)
+    p = start + size
+    if (name !== 'xl/worksheets/sheet1.xml') continue
+    const xml = inflateRawSync(bytes.subarray(start, p)).toString()
+    return [...xml.matchAll(/<row r="(\d+)">([\s\S]*?)<\/row>/g)].map(([, n, content]) => {
+      const cells: string[] = []
+      for (const [, column, text] of content.matchAll(/<c r="([A-Z]+)\d+" t="inlineStr"><is><t xml:space="preserve">([^<]*)<\/t>/g)) {
+        const index = [...column].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0)
+        cells[index - 1] = text
+      }
+      return { rowNumber: Number(n), cells }
+    })
+  }
+  throw new Error('找不到工作表')
+}
+
+it.each(['CSV', 'Excel'])('%s 两台 PLC 同表导出后回读，保留归属、通信地址、名称、单位、报警和历史', async kind => {
+  const catalog: TagsJson = {
+    schemaVersion: '1.0',
+    devices: [
+      { id: '001', enabled: true, protocol: 'beckhoff-ads', ads: { amsNetId: 'local', adsPort: 851 } },
+      { id: 'cooling', enabled: false, protocol: 'modbus-tcp', modbus: { host: '127.0.0.1', port: 502, unitId: 1 } },
+    ],
+    tags: [
+      { ...demoCatalog.tags[0], id: 'trial.Temp', deviceId: '001', address: {
+        ads: { symbolPath: 'HmiTrial.Temp', rawType: 'REAL', sourceIndexGroup: 0, sourceIndexOffset: 42 },
+      } },
+      { ...demoCatalog.tags[0], id: 'cooling.Temp', name: '冷却温度', deviceId: 'cooling',
+        address: { modbus: { area: 'inputRegister', offset: 8, rawType: 'float32', byteOrder: 'ABCD' } } },
+    ],
+  }
+  const rows = kind === 'CSV' ? restoreTagCsvText(asSheet(buildTagCatalogCsv(catalog))).rows
+    : await readExcelRows(await buildTagCatalogXlsx(catalog))
+  const mapping = buildAutoMapping(rows, 0)
+  const column = rows[0].cells.indexOf('数据源编号')
+  expect(mapping[column]).toBe('deviceId')
+  expect(rows.slice(1).map(row => row.cells[column])).toEqual(['001', 'cooling'])
+  const preview = buildTagImportPreview({ catalog, rows, headerRowIndex: 0, mapping })
+  expect(preview.errors).toEqual([])
+  expect(preview.counts.unchanged).toBe(2)
+  expect(preview.catalog).toEqual(catalog)
+  const fresh = buildTagImportPreview({ catalog: { ...catalog, tags: [] }, rows, headerRowIndex: 0, mapping })
+  expect(fresh.errors).toEqual([])
+  expect(fresh.catalog.tags.map(tag => [tag.deviceId, tag.address])).toEqual(catalog.tags.map(tag => [tag.deviceId, tag.address]))
 })

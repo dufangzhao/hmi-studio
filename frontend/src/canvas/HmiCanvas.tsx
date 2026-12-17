@@ -60,7 +60,7 @@ export interface HmiCanvasHandle {
   markAiChangesSaved(txId: number): void
   addNode(widgetId: string, pos?: Point): string | undefined
   deleteSelected(): void
-  /** 清空编辑器选择（含节点与连线）；退出或移除拾取目标时使用，不写入撤销栈。 */
+  /** 清空编辑器选择（含节点与连线）；退出会话时使用，不写入撤销栈。 */
   clearSelection(): void
   clearLabelSelection(): void
   /** Confirm pending inline text before taking a save snapshot. */
@@ -81,11 +81,10 @@ export interface HmiCanvasHandle {
 export interface HmiCanvasProps {
   screen: ScreenJson
   mode: CanvasMode
-  /**
-   * 拾取模式：左键单击只选一个节点，替换现有选择；禁止拖动/连线/变换控件，
-   * 保留中键平移与滚轮缩放，选择本身不进入撤销栈。
-   */
+  /** 仅在编辑态拾取 AI 引用，不使用 X6 的编辑选区。 */
   picking?: boolean
+  aiPickedNodeIds?: readonly string[]
+  onToggleAiPickNode?: (nodeId: string) => void
   embed?: boolean
   tagsMap?: ReadonlyMap<string, TagDefinition>
   store?: RealtimeStore
@@ -101,6 +100,8 @@ interface CanvasRuntime {
   mode: CanvasMode
   store: RealtimeStore
   faceplate: ReturnType<typeof createFaceplateActivation>
+  pickOrder: Map<string, number>
+  pickListeners: Set<() => void>
 }
 
 const runtimeByGraph = new WeakMap<Graph, CanvasRuntime>()
@@ -153,9 +154,16 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
       graph.on('selection:changed', listener)
       return () => { graph.off('selection:changed', listener) }
     },
+    subscribePick: (listener: () => void) => {
+      if (runtime.mode !== 'edit') return () => {}
+      runtime.pickListeners.add(listener)
+      return () => { runtime.pickListeners.delete(listener) }
+    },
     snapshot: () => runtime.mode === 'edit' && graph.isSelected(node),
-  }), [graph, node, runtime.mode])
+    pickIndex: () => runtime.pickOrder.get(node.id),
+  }), [graph, node, runtime])
   const selected = useSyncExternalStore(selector.subscribe, selector.snapshot, selector.snapshot)
+  const pickIndex = useSyncExternalStore(selector.subscribePick, selector.pickIndex, selector.pickIndex)
   const faceplate = manifest && (data.faceplateOverride ?? manifest.faceplate)
   // 运行态下绑定了 `value` 点位的 numeric-box 复用同一条 faceplate 激活通道打开趋势图：
   // 不改 `manifest.json`（保持 gen-widget-ref 零漂移），也不影响编辑态点击只选中节点。
@@ -187,8 +195,13 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
     }
   }
 
+  const pickName = [data.props.label, data.props.text].find(
+    (value): value is string => typeof value === 'string' && !!value.trim(),
+  )
   return <div
     className="hmi-widget-host"
+    data-ai-picked={pickIndex}
+    data-pick-name={runtime.mode === 'edit' ? pickName || manifest?.name || node.id : undefined}
     data-locked={data.locked ? '' : undefined}
     data-faceplate={faceplateId || undefined}
     data-style-tone={support && support.tone.length > 0 && style.tone !== 'auto' ? style.tone : undefined}
@@ -301,11 +314,48 @@ interface ActiveCanvas {
   labels?: ReturnType<typeof bindLabelEditing>
   publish: () => void
   setPicking: (active: boolean) => void
+  runtime: CanvasRuntime
   deleteSelected: () => void
   screen: ScreenJson
   editing: boolean
   gridVisible: boolean
   drawGrid: () => void
+}
+
+function pickOrder(ids?: readonly string[]) {
+  return new Map(ids?.map((id, index) => [id, index + 1]))
+}
+
+/** 在 X6 和控件收到事件前拦截操作。标签和端口均指向所属节点。 */
+export function bindAiPicking(host: HTMLElement, toggle: (id: string) => void) {
+  const controller = new AbortController()
+  const capture = { capture: true, signal: controller.signal }
+  let start: Point | undefined
+  let dragged = false
+  const block = (event: Event) => {
+    event.stopPropagation()
+    event.preventDefault()
+  }
+  host.addEventListener('pointerdown', (event) => {
+    start = { x: event.clientX, y: event.clientY }
+    dragged = false
+    block(event)
+  }, capture)
+  host.addEventListener('pointermove', (event) => {
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) dragged = true
+  }, capture)
+  host.addEventListener('click', (event) => {
+    block(event)
+    start = undefined
+    if (dragged || event.button !== 0 || !(event.target instanceof Element)) return
+    const id = event.target.closest('.x6-node[data-cell-id]')?.getAttribute('data-cell-id')
+    if (id) toggle(id)
+  }, capture)
+  for (const type of ['mousedown', 'mouseup', 'dblclick', 'dragstart', 'wheel', 'contextmenu']) {
+    host.addEventListener(type, block, { ...capture, passive: false })
+  }
+  host.addEventListener('touchstart', (event) => event.stopPropagation(), capture)
+  return () => controller.abort()
 }
 
 export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function HmiCanvas(props, ref) {
@@ -322,7 +372,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     container.style.background = `var(${screen.canvas.backgroundToken}, var(--hmi-bg-canvas))`
     hostElement.appendChild(container)
     const editing = mode === 'edit'
-    // 拾取开关只改变已有 Graph 的交互与选择，不重建画布/撤销栈。
+    // 拾取开关只改变已有 Graph 的交互，不重建画布/撤销栈。
     const pick = { active: false }
     const canEditLabels = () => latest.current.mode === 'edit' && latest.current.screen === screen &&
       !latest.current.picking && hostElement.isConnected
@@ -363,6 +413,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     })
     const runtime: CanvasRuntime = {
       screenId: screen.id, mode, store,
+      pickOrder: pickOrder(props.aiPickedNodeIds), pickListeners: new Set(),
       faceplate: createFaceplateActivation((id, nodeId) => latest.current.onOpenFaceplate?.(id, nodeId)),
     }
     runtimeByGraph.set(graph, runtime)
@@ -434,7 +485,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       })
     }
     const session: ActiveCanvas = {
-      graph, screen, editing, gridVisible: editing, drawGrid, publish, setPicking: () => {},
+      graph, runtime, screen, editing, gridVisible: editing, drawGrid, publish, setPicking: () => {},
       deleteSelected() {
         if (editing && !pick.active && !session.labels?.selected && !session.labels?.editing) deleteSelection(graph)
       },
@@ -465,45 +516,24 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         return false
       })
 
-      /** 拾取态只影响选择与交互；退出后恢复普通编辑选择，保留最后选中的节点。 */
-      const applyPicking = (active: boolean) => {
+      let unbindPicking: (() => void) | undefined
+      inputListeners.signal.addEventListener('abort', () => unbindPicking?.(), { once: true })
+      session.setPicking = (active) => {
+        if (pick.active === active) return
         pick.active = active
         if (active) {
-          session.labels?.clear(true)
-          const selected = graph.getSelectedCells().find((cell) => cell.isNode()) as Node | undefined
+          selection.disable()
           transform.disable()
-          selection.disableMultipleSelection()
-          selection.disableRubberband()
-          // 拾取只认节点：点击连线或空白不改变 AI 目标。
-          selection.setSelectionFilter((cell) => cell.isNode())
-          graph.resetSelection(selected ? [selected] : [])
+          unbindPicking = bindAiPicking(hostElement, (id) => {
+            if (graph.getCellById(id)?.isNode()) latest.current.onToggleAiPickNode?.(id)
+          })
         } else {
+          unbindPicking?.()
+          unbindPicking = undefined
+          selection.enable()
           transform.enable()
-          selection.enableMultipleSelection()
-          selection.enableRubberband()
-          selection.setSelectionFilter(null)
         }
       }
-      session.setPicking = applyPicking
-
-      graph.on('node:click', ({ node }) => {
-        if (!pick.active) return
-        graph.resetSelection(node)
-      })
-      // X6 在点击空白或连线时会先清空选择。只恢复本次按下时仍选中的节点。
-      let selectionBeforePress: Node | undefined
-      const rememberSelection = () => {
-        selectionBeforePress = pick.active ? graph.getSelectedCells().find((cell): cell is Node => cell.isNode()) : undefined
-      }
-      const restoreSelection = () => {
-        const node = selectionBeforePress
-        selectionBeforePress = undefined
-        if (pick.active && node && graph.getCellById(node.id) === node) graph.resetSelection(node)
-      }
-      graph.on('blank:mousedown', rememberSelection)
-      graph.on('edge:mousedown', rememberSelection)
-      graph.on('blank:click', restoreSelection)
-      graph.on('edge:click', restoreSelection)
 
       graph.on('selection:changed', ({ added, removed }) => {
         if (added.length && session.labels?.selected) session.labels.clear()
@@ -528,7 +558,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       graph.on('cell:change:*', ({ key }) => {
         if (typeof key === 'string' && DRAFT_CELL_FIELDS.has(key)) markMutation()
       })
-      applyPicking(props.picking === true)
+      session.setPicking(props.picking === true)
       drawGrid()
       themeObserver = new MutationObserver(() => { if (session.gridVisible) drawGrid() })
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hmi-theme', 'style'] })
@@ -557,10 +587,18 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     }
   }, [screen, mode, embed, store])
 
-  // 拾取是叠加态：只切换已有 Graph 的交互/选择，不进入创建依赖，避免重建画布与撤销栈。
+  // 拾取只切换已有 Graph 的交互，不重建画布与撤销栈。
   useLayoutEffect(() => {
     active.current?.setPicking(mode === 'edit' && props.picking === true)
   }, [mode, props.picking])
+
+  // React Shape 的独立根只更新显示序号，不往图元数据、选区或撤销记录写入引用。
+  useLayoutEffect(() => {
+    const runtime = active.current?.runtime
+    if (!runtime || runtime.mode !== 'edit') return
+    runtime.pickOrder = pickOrder(props.aiPickedNodeIds)
+    runtime.pickListeners.forEach((listener) => listener())
+  }, [props.aiPickedNodeIds])
 
   useImperativeHandle(ref, () => ({
     exportScreen() {
@@ -587,7 +625,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     addNode(widgetId, pos) {
       const session = active.current
       const manifest = getWidgetManifest(widgetId)
-      if (!session?.editing || !manifest) return
+      if (!session?.editing || latest.current.picking || !manifest) return
       const { graph, screen } = session
       const size = manifest.defaultSize
       const point = pos ?? { x: (screen.canvas.width - size.width) / 2, y: (screen.canvas.height - size.height) / 2 }
@@ -650,7 +688,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     swapNodeWidget(nodeId, widgetId) {
       const session = active.current
       const manifest = getWidgetManifest(widgetId)
-      if (!session?.editing || !manifest) return
+      if (!session?.editing || latest.current.picking || !manifest) return
       const { graph, screen } = session
       const cell = graph.getCellById(nodeId)
       if (!cell?.isNode() || locked(cell)) return
@@ -671,19 +709,19 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     },
     undo() {
       const session = active.current
-      if (!session?.editing) return
+      if (!session?.editing || latest.current.picking) return
       session.labels?.cancelInteraction()
       session.graph.undo()
     },
     redo() {
       const session = active.current
-      if (!session?.editing) return
+      if (!session?.editing || latest.current.picking) return
       session.labels?.cancelInteraction()
       session.graph.redo()
     },
-    zoomToFit() { if (active.current) fit(active.current.graph) },
-    zoomIn() { active.current?.graph.zoom(0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
-    zoomOut() { active.current?.graph.zoom(-0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
+    zoomToFit() { if (!latest.current.picking && active.current) fit(active.current.graph) },
+    zoomIn() { if (!latest.current.picking) active.current?.graph.zoom(0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
+    zoomOut() { if (!latest.current.picking) active.current?.graph.zoom(-0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
     toggleGrid() {
       const session = active.current
       if (!session?.editing) return false
@@ -716,7 +754,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       {picking
         ? (
           <div className="hmi-canvas__pick-hint" role="status" aria-live="polite">
-            点击要询问的控件，按 Esc 结束选择
+            点击元素添加或取消引用，按 Esc 结束选择
           </div>
         )
         : null}

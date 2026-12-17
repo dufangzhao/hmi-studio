@@ -16,7 +16,7 @@ export function PropsForm({ schema, props, onChange, resettableEnum }: PropsForm
       {entries.map(([name, prop]) => (
         <div key={name} className="hmi-form__row" data-kind={prop.type}>
           <label className="hmi-form__label" htmlFor={`prop-${name}`} title={name}>
-            {prop.title}
+            <span>{prop.title}{prop.type === 'array' ? '（JSON 数组）' : prop.type === 'object' ? '（JSON 对象）' : ''}</span>
             <span className="hmi-form__key tabular-nums">{name}</span>
           </label>
           <div className="hmi-form__control">
@@ -184,9 +184,7 @@ function JsonField({ id, prop, value, onChange }: {
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
       />
-      {error
-        ? <span className="hmi-form__error">{error}</span>
-        : <span className="hmi-form__hint">失焦后按 {expected === 'array' ? '数组' : '对象'} 校验并应用</span>}
+      {error && <span className="hmi-form__error" role="alert">{error}</span>}
     </div>
   )
 }

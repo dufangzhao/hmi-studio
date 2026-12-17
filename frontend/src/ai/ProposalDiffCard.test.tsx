@@ -44,13 +44,13 @@ function tagsProposal(over: Partial<TagsProposal> = {}): TagsProposal {
 }
 
 /** 匹配「指定文案的主按钮」并判定其 `disabled` 状态（无 DOM 环境，直接断言静态标记）。 */
-function buttonState(markup: string, label: string): { disabled: boolean; title: string | null } {
+function buttonState(markup: string, label: string): { disabled: boolean } {
   const pattern = new RegExp(`<button[^>]*>${label}</button>`)
   const match = markup.match(pattern)
   if (!match) throw new Error(`未找到按钮「${label}」：${markup.slice(0, 400)}`)
   const tag = match[0]
-  const title = tag.match(/title="([^"]*)"/)
-  return { disabled: /disabled=""/.test(tag), title: title ? title[1] : null }
+  expect(tag).not.toContain(' title=')
+  return { disabled: /disabled=""/.test(tag) }
 }
 
 describe('ProposalDiffCard', () => {
@@ -125,7 +125,7 @@ describe('ProposalDiffCard', () => {
       />,
     )
 
-    expect(markup).toContain('2AH 电流 · float64 · A')
+    expect(markup).toContain('2AH 电流 · double · A')
     // 修改/删除点位未出现在合并后的点表时，不补造任何细节。
     expect(markup).toContain('2AH.U')
     expect(markup).toContain('2AH.old')
@@ -230,6 +230,10 @@ describe('TagsProposalDiffCard', () => {
 
     expect(markup).toContain('点表提案')
     expect(markup).toContain('补充 2AH 电流点位')
+    expect(markup).toContain('aria-label="变量差异统计"')
+    expect(markup).toContain('新增变量')
+    expect(markup).toContain('修改变量')
+    expect(markup).toContain('删除变量')
     expect(markup).toContain('+1 新增')
     expect(markup).toContain('~1 修改')
     expect(markup).toContain('-1 删除')

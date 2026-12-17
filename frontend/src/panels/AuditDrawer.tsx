@@ -1,3 +1,5 @@
+import { Tooltip } from '../components/Tooltip'
+import { isOpenSelectTarget } from '../components/selectInteraction'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AuditEntry, AuditQuery } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
@@ -77,6 +79,7 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (isOpenSelectTarget(event.target)) return
         event.stopPropagation()
         onClose()
       }
@@ -150,7 +153,7 @@ export function AuditDrawer({ open, canQuery, onClose }: AuditDrawerProps) {
                 <label className="hmi-search">
                   <IconSearch size={13} />
                   <input
-                    type="search" value={filters.tagId} placeholder="点位编号"
+                    type="search" value={filters.tagId} placeholder="变量编号" aria-label="变量编号"
                     onChange={(event) => setFilters((current) => ({ ...current, tagId: event.target.value }))}
                     onKeyDown={(event) => { if (event.key === 'Enter') applyFilters() }}
                   />
@@ -246,13 +249,17 @@ export function AuditRow({ entry, open, onToggle }: AuditRowProps) {
         <span className="hmi-audit-row__time tabular-nums">{formatDateTime(entry.tsMs)}</span>
         <span className="hmi-audit-row__actor">{auditActorText(entry.actor, entry.role)}</span>
         <span className="hmi-badge hmi-badge--micro">{auditRoleLabel(entry.role)}</span>
-        <span className="hmi-audit-row__action" title={entry.action}>{auditActionLabel(entry.action)}</span>
-        <span className="hmi-audit-row__tag tabular-nums" title={entry.tagId}>
-          {entry.tagId || '—'}
-        </span>
-        <span className="hmi-audit-row__result" data-tone={tone} title={entry.result}>
-          {auditResultLabel(entry.result)}
-        </span>
+        <Tooltip content={entry.action}><span className="hmi-audit-row__action">{auditActionLabel(entry.action)}</span></Tooltip>
+        <Tooltip content={entry.tagId}>
+          <span className="hmi-audit-row__tag tabular-nums">
+            {entry.tagId || '—'}
+          </span>
+        </Tooltip>
+        <Tooltip content={entry.result}>
+          <span className="hmi-audit-row__result" data-tone={tone}>
+            {auditResultLabel(entry.result)}
+          </span>
+        </Tooltip>
       </button>
       {open ? <AuditDetail entry={entry} /> : null}
     </article>
@@ -283,7 +290,7 @@ export function AuditDetail({ entry }: { entry: AuditEntry }) {
         {entry.interlockTag
           ? (
             <>
-              <dt>联锁点位</dt>
+              <dt>联锁变量</dt>
               <dd className="hmi-audit-row__mono tabular-nums">{entry.interlockTag}</dd>
               <dt>联锁值</dt>
               <dd className="hmi-audit-row__mono tabular-nums">
@@ -299,14 +306,16 @@ export function AuditDetail({ entry }: { entry: AuditEntry }) {
           ? (
             <>
               <dt>原因</dt>
-              <dd className="hmi-audit-row__mono" title={entry.reason}>
-                {auditReasonText(entry.reason, entry.code)}
-              </dd>
+              <Tooltip content={entry.reason}>
+                <dd className="hmi-audit-row__mono">
+                  {auditReasonText(entry.reason, entry.code)}
+                </dd>
+              </Tooltip>
             </>
           )
           : null}
         {entry.code
-          ? (<><dt>错误码</dt><dd className="hmi-audit-row__mono" title={entry.code}>{auditCodeLabel(entry.code)}</dd></>)
+          ? (<><dt>错误码</dt><Tooltip content={entry.code}><dd className="hmi-audit-row__mono">{auditCodeLabel(entry.code)}</dd></Tooltip></>)
           : null}
       </dl>
     </div>

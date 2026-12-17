@@ -404,40 +404,73 @@
   );
 }
 
-/* ---------- 拾取元素（Phase 4 WP-4A） ----------
- * 只改变指针与活动提示：拖拽、连线、变换手柄在交互层关闭，
- * 中键平移和滚轮缩放仍由 viewport 处理。 */
-
-.hmi-canvas[data-picking='true'] .hmi-x6-surface,
-.hmi-canvas[data-picking='true'] .hmi-widget-host,
-.hmi-canvas[data-picking='true'] .x6-graph,
-.hmi-canvas[data-picking='true'] .hmi-x6-surface * {
-  cursor: crosshair;
-}
-
-/* 拾取中的左键操作不产生拖动反馈；中键平移仍由画布层覆盖为 grabbing。 */
-.hmi-canvas[data-picking='true'] .hmi-x6-surface *:not(.hmi-port) {
+/* 选择元素期间隐藏编辑手柄，保留 X6 的原有选区。 */
+.hmi-canvas[data-picking] .hmi-x6-surface,
+.hmi-canvas[data-picking] .hmi-x6-surface * {
+  cursor: crosshair !important;
   user-select: none;
+  touch-action: none;
 }
 
-.hmi-canvas[data-picking='true'] .hmi-widget-host [data-label-key] {
-  pointer-events: auto;
-}
-
-.hmi-canvas[data-picking='true'] .hmi-x6-surface .hmi-port[magnet='true']:hover {
-  r: 4px;
-  fill: var(--hmi-surface);
-  filter: none;
-}
-
-.hmi-canvas[data-picking='true'] .x6-widget-transform {
+.hmi-canvas[data-picking] :is(.x6-widget-transform, .x6-widget-selection, .x6-cell-tools) {
   display: none;
 }
 
-.hmi-canvas[data-picking='true'] .x6-widget-selection-box,
-.hmi-canvas[data-picking='true'] .x6-widget-selection-inner {
-  border-color: color-mix(in srgb, var(--hmi-accent) 82%, var(--hmi-border));
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hmi-accent) 16%, transparent);
+.hmi-canvas[data-picking] .hmi-widget-host [data-label-key] {
+  pointer-events: auto;
+}
+
+.hmi-canvas[data-picking] .hmi-widget-host,
+.hmi-widget-host[data-ai-picked] {
+  position: relative;
+}
+
+.hmi-canvas[data-picking] .x6-node:hover .hmi-widget-host:not([data-ai-picked]) {
+  outline: 2px dashed var(--hmi-accent);
+  outline-offset: 3px;
+}
+
+.hmi-widget-host[data-ai-picked] {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--hmi-accent-soft);
+}
+
+.hmi-widget-host[data-ai-picked]::before,
+.hmi-canvas[data-picking] .x6-node:hover .hmi-widget-host::after {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  font: 600 11px/18px var(--hmi-font-sans);
+  box-shadow: var(--hmi-shadow-sm);
+}
+
+.hmi-widget-host[data-ai-picked]::before {
+  content: attr(data-ai-picked);
+  right: -9px;
+  top: -9px;
+  min-width: 18px;
+  padding: 0 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-accent);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-canvas[data-picking] .x6-node:hover .hmi-widget-host::after {
+  content: attr(data-pick-name);
+  left: -3px;
+  bottom: calc(100% + 10px);
+  width: max-content;
+  max-width: 230px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 1px 6px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-text-primary);
+  color: var(--hmi-surface);
 }
 
 .hmi-canvas__pick-hint {

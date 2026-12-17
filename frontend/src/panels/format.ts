@@ -129,9 +129,9 @@ export const AUDIT_CODE_LABEL: Readonly<Record<string, string>> = {
   FORBIDDEN: '角色权限不足',
   INVALID_COMMAND: '指令报文不合法',
   STALE_NODE_BINDING: '控件绑定已变更',
-  UNKNOWN_TAG: '点位不存在',
-  AMBIGUOUS_TAG: '点位重复定义',
-  READ_ONLY: '点位只读',
+  UNKNOWN_TAG: '变量不存在',
+  AMBIGUOUS_TAG: '变量重复定义',
+  READ_ONLY: '变量只读',
   CONFIRMATION_REQUIRED: '缺少二次确认',
   INVALID_VALUE: '数值类型不匹配',
   BLOCKED_INTERLOCK: '联锁条件未满足',
@@ -192,9 +192,9 @@ export function auditActorText(
  */
 const AUDIT_REASON_TEXT: Readonly<Record<string, string>> = {
   'The control binding has changed. Reload the screen and try again.': '控件绑定已变更，请重新加载画面后重试。',
-  'The target tag does not exist.': '目标点位不存在。',
-  'The target tag is defined more than once.': '目标点位重复定义。',
-  'The target tag is read-only.': '目标点位为只读，不允许写入。',
+  'The target tag does not exist.': '目标变量不存在。',
+  'The target tag is defined more than once.': '目标变量重复定义。',
+  'The target tag is read-only.': '目标变量为只读，不允许写入。',
   'Explicit confirmation is required.': '缺少二次确认，已拒绝下发。',
   'No live driver is configured.': '未配置在线驱动，无法下发。',
   'Sign in to issue commands.': '未登录，不能下发控制指令。',
@@ -238,7 +238,7 @@ export function auditReasonText(
     return `数值类型应为 ${type}，且不能为空。`
   }
   const interlock = /^Interlock '(.+)' is active or unavailable\.$/.exec(text)
-  if (interlock) return `联锁点位「${interlock[1]}」已动作或不可用。`
+  if (interlock) return `联锁变量「${interlock[1]}」已动作或不可用。`
   if (JSON_PARSE_REASON.test(text)) return `指令报文解析失败：${text}`
   if (code && Object.hasOwn(REASON_CODE_PREFIX, code)) {
     return `${REASON_CODE_PREFIX[code]}：${text}`
