@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 7
-- **Last Active**: 2026-12-15
+- **Total Sessions**: 8
+- **Last Active**: 2026-12-17
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~284 | Active |
+| `journal-1.md` | ~323 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 8 | 2026-12-17 | 第八阶段 ADS 只读与点表、画面编辑体验改进 | `a61d3c02d9`, `bac32b47d8`, `ea6b309e37`, `fd9fff6ab5`, `da6e832024` | `main` |
 | 7 | 2026-12-15 | Phase 7 闭环交付：TwinCAT TF6250 7 信号实测与 PLC 心跳看门狗（G-P7-2 APPROVE） | `ac26012`, `c752498`, `28e0be2`, `fbfe113`, `c8f9342`, `e79ca6d` | `main` |
 | 6 | 2026-12-14 | Phase 6 · TwinCAT 点表互通与 Modbus TCP 只读采集 | `9fb260f`, `b2d948f`, `c28947e`, `72b4e6d` | `main` |
 | 5 | 2026-12-13 | Phase 5 · 点表管理与 Excel、CSV 批量导入 | `e661433`, `d840c13`, `ef676b8` | `main` |
