@@ -173,6 +173,8 @@ public sealed class AiTests
         var renamed = await ReadScreenContextAsync(fixture, config, draft, "qf");
         Assert.Equal("qf", renamed.GetProperty("selectedNodeId").GetString());
         var renamedNode = renamed.GetProperty("selectedNode");
+        Assert.Equal("qf", Assert.Single(renamed.GetProperty("selectedNodeIds").EnumerateArray()).GetString());
+        Assert.True(JsonElement.DeepEquals(renamedNode, Assert.Single(renamed.GetProperty("selectedNodes").EnumerateArray())));
         Assert.Equal(new[] { "screenId", "nodeId", "widgetId", "label", "tagBindings" },
             renamedNode.EnumerateObject().Select(property => property.Name));
         Assert.Equal("main", renamedNode.GetProperty("screenId").GetString());
@@ -278,8 +280,86 @@ public sealed class AiTests
         }
     }
 
+    [Fact]
+    public async Task ChatRouteSendsAllPickedDraftNodesInRequestOrderWithoutASingularTarget()
+    {
+        using var fixture = new SampleProject();
+        JsonElement context = default;
+        await using var provider = await StartProviderAsync(body =>
+        {
+            context = ParseScreenContext(body.GetProperty("messages")[0].GetProperty("content").GetString()!);
+            return new { role = "assistant", content = "Ready." };
+        });
+        await using var app = await StartConfiguredChat(fixture, provider);
+        using var client = Client(app);
+        await Login(client, "engineer", "eng123");
+        var draft = Screen with
+        {
+            Nodes =
+            [
+                Node("T01", "breaker", new Dictionary<string, string> { ["cmdClose"] = Close },
+                    new Dictionary<string, JsonElement> { ["label"] = ToJson("1号主变") }),
+                Node("qf", "breaker", new Dictionary<string, string> { ["interlock"] = Interlock },
+                    new Dictionary<string, JsonElement> { ["label"] = ToJson("草稿1QF") })
+            ]
+        };
+
+        using var response = await client.PostAsJsonAsync("/api/ai/chat", new
+        {
+            messages = new[] { new { role = "user", content = "Update both elements" } },
+            screenId = "main",
+            currentDraftScreen = Serialize(draft),
+            selectedNodeIds = new[] { "qf", "T01" }
+        }, Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(context.TryGetProperty("selectedNodeId", out _));
+        Assert.False(context.TryGetProperty("selectedNode", out _));
+        Assert.Equal(new[] { "qf", "T01" }, context.GetProperty("selectedNodeIds").EnumerateArray().Select(id => id.GetString()));
+        var nodes = context.GetProperty("selectedNodes");
+        Assert.Equal(2, nodes.GetArrayLength());
+        for (var index = 0; index < 2; index++)
+        {
+            var expected = draft.Nodes[1 - index];
+            Assert.Equal(expected.Id, nodes[index].GetProperty("nodeId").GetString());
+            Assert.Equal(expected.Props["label"].GetString(), nodes[index].GetProperty("label").GetString());
+            Assert.True(JsonElement.DeepEquals(Serialize(expected.TagBindings), nodes[index].GetProperty("tagBindings")));
+        }
+    }
+
+    [Fact]
+    public async Task SelectedNodeIdsIgnoreRepeatedMissingBlankAndAmbiguousIds()
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var draft = Screen with
+        {
+            Nodes = [Node("qf", "breaker"), Node("dup", "breaker"), Node("dup", "busbar"), Node("T01", "breaker")]
+        };
+        var context = await ReadScreenContextAsync(fixture, await store.ResolveAsync(null, Token), draft, "T01",
+            selectedNodeIds: [null!, " ", "missing", "image", "dup", "t01", "qf", "qf"]);
+
+        Assert.Equal("qf", context.GetProperty("selectedNodeId").GetString());
+        Assert.Equal("qf", Assert.Single(context.GetProperty("selectedNodeIds").EnumerateArray()).GetString());
+        var selected = Assert.Single(context.GetProperty("selectedNodes").EnumerateArray());
+        Assert.Equal("qf", selected.GetProperty("nodeId").GetString());
+        Assert.True(JsonElement.DeepEquals(context.GetProperty("selectedNode"), selected));
+    }
+
+    [Fact]
+    public async Task EmptySelectedNodeIdsOverrideLegacySelection()
+    {
+        using var fixture = new SampleProject();
+        using var store = new AiConfigStore(fixture.Root, fixture.PathFor("ai.json"));
+        await store.SaveAsync(new("http://ai.test", Model: "fixture-model"), Token);
+        var context = await ReadScreenContextAsync(fixture, await store.ResolveAsync(null, Token), null, "qf",
+            selectedNodeIds: []);
+        Assert.DoesNotContain("selectedNode", context.GetRawText(), StringComparison.Ordinal);
+    }
+
     private static async Task<JsonElement> ReadScreenContextAsync(SampleProject fixture, AiConfig config,
-        ScreenDefinition? draft, string? selectedNodeId)
+        ScreenDefinition? draft, string? selectedNodeId, string[]? selectedNodeIds = null)
     {
         JsonElement context = default;
         using var handler = new ScriptedProvider(request =>
@@ -293,7 +373,7 @@ public sealed class AiTests
         var agent = new HmiAgentService(new OpenAiChatClient(http));
         var response = await agent.ChatAsync(config, fixture.Snapshot(),
             new([new("user", "Update the selected element")], "main", selectedNodeId,
-                draft is null ? null : Serialize(draft)), Token);
+                draft is null ? null : Serialize(draft), SelectedNodeIds: selectedNodeIds), Token);
         Assert.Equal("Ready.", response.Reply);
         Assert.Equal(1, handler.RequestCount);
         Assert.Equal(JsonValueKind.Object, context.ValueKind);
