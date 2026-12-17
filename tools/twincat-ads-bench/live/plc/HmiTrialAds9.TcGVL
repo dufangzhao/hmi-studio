@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="HmiTrial" Id="{4af0a52b-3b97-4aa6-a638-c46a16ed9f6d}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL
+    Run : BOOL := FALSE; //运行状态
+    SignedValue : INT := -1234; //有符号值
+    Speed : UINT := 1500; //转速 [rpm]
+    NetCount : DINT := -1234567; //净计数
+    Count : UDINT := 305419896; //累计计数
+    Temp : REAL := 25.0; //温度 [℃]
+    Heartbeat : UINT := 0; //PLC 扫描心跳计数器
+    PreciseEnergy : LREAL := 123456.789012; //高精度能量 [kWh]
+    StatusText : STRING(64) := 'STAGE_1_IDLE'; //运行阶段文本
+END_VAR]]></Declaration>
+  </GVL>
+</TcPlcObject>

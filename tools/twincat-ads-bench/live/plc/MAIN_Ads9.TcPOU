@@ -1,0 +1,53 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="MAIN" Id="{7c27182a-864e-49de-bde6-e188387f6d01}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    cycleTimer : TON;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// 10 ms 扫描周期，80 s 四阶段循环（每段 20 s），纯原生 ADS 只读验证（无需 MEMCPY 寄存器映射）
+HmiTrial.Heartbeat := HmiTrial.Heartbeat + 1;
+cycleTimer(IN := NOT cycleTimer.Q, PT := T#80S);
+
+IF cycleTimer.ET < T#20S THEN
+    HmiTrial.Run := FALSE;
+    HmiTrial.SignedValue := -1234;
+    HmiTrial.Speed := 1500;
+    HmiTrial.NetCount := -1234567;
+    HmiTrial.Count := 305419896;
+    HmiTrial.Temp := 25.0;
+    HmiTrial.PreciseEnergy := 123456.789012;
+    HmiTrial.StatusText := 'STAGE_1_IDLE';
+ELSIF cycleTimer.ET < T#40S THEN
+    HmiTrial.Run := TRUE;
+    HmiTrial.SignedValue := 2345;
+    HmiTrial.Speed := 40001;
+    HmiTrial.NetCount := 7654321;
+    HmiTrial.Count := 2309737967;
+    HmiTrial.Temp := 37.5;
+    HmiTrial.PreciseEnergy := 234567.890123;
+    HmiTrial.StatusText := 'STAGE_2_WARMUP';
+ELSIF cycleTimer.ET < T#60S THEN
+    HmiTrial.Run := TRUE;
+    HmiTrial.SignedValue := 2345;
+    HmiTrial.Speed := 40001;
+    HmiTrial.NetCount := 7654321;
+    HmiTrial.Count := 2309737967;
+    HmiTrial.Temp := 90.0;
+    HmiTrial.PreciseEnergy := 345678.901234;
+    HmiTrial.StatusText := 'STAGE_3_ALARM';
+ELSE
+    HmiTrial.Run := TRUE;
+    HmiTrial.SignedValue := 2345;
+    HmiTrial.Speed := 40001;
+    HmiTrial.NetCount := 7654321;
+    HmiTrial.Count := 2309737967;
+    HmiTrial.Temp := 78.0;
+    HmiTrial.PreciseEnergy := 456789.012345;
+    HmiTrial.StatusText := 'STAGE_4_COOL';
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

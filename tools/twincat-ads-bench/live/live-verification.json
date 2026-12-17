@@ -1,0 +1,1081 @@
+{
+  "schemaVersion": "1.0",
+  "task": "WP-8-07B",
+  "title": "Local Real TwinCAT 3.1 Build 4026.27 UmRT ADS Read-Only Live Verification (9-Variable TrialPLC + Multi-Protocol Isolation + Browser UI)",
+  "generatedAtUtc": "2026-12-16T12:07:33.912Z",
+  "measurementLayer": {
+    "id": "local-real-twincat-4026.27-umrt-ads-9-points",
+    "labelZh": "本机真实 TwinCAT 4026.27 UmRT ADS 9 点实测",
+    "distinctionFromWP807A": "本报告记录本机真实 TwinCAT 3.1.4026.27 UmRT (local:851) 上的 9 变量端到端真机 ADS 只读联调、浏览器走查与多协议断线隔离；100/500/1,000/5,000 点规模压测与 Untitled3_TC3 2,938 叶子树基准位于 WP-8-07A (tools/twincat-ads-bench/results/bench-metrics.json)，两者严格分层、不混报。",
+    "scopeBoundaries": {
+      "realLocalTwinCatUmRtAds": true,
+      "realHeadlessChromiumUi": true,
+      "localLoopbackModbusTcpStub": true,
+      "fieldPhysicalHardware": false,
+      "plcWriteControl": false
+    }
+  },
+  "environment": {
+    "twincatBuild": "3.1.4026.27",
+    "runtimeKind": "Usermode Runtime (UmRT_Default)",
+    "targetPlatform": "TwinCAT OS (x64)",
+    "buildConfiguration": "Release",
+    "adsTarget": "local:851",
+    "modbusStubBinding": "127.0.0.1:<ephemeral-port>",
+    "tf6250Status": "paused (tf6250-modbus-tcp.xml.HMI-P7B3-paused untouched; TCP 502 closed throughout)",
+    "hmiServerBinding": "127.0.0.1:<ephemeral-port>",
+    "runtimeFramework": ".NET 10.0",
+    "osFamily": "Windows",
+    "architecture": "x64",
+    "browser": "headless Chromium (1440x900)"
+  },
+  "plcTrialArtifact": {
+    "project": "TrialPLC",
+    "taskCycleMs": 10,
+    "cycleDurationSec": 80,
+    "stageDurationSec": 20,
+    "variableCount": 9,
+    "zeroMemcpyMapping": true,
+    "buildState": "vsBuildStateDone",
+    "lastBuildInfo": 0,
+    "variables": [
+      {
+        "symbolPath": "HmiTrial.Run",
+        "rawType": "BOOL",
+        "hmiType": "bool",
+        "stageValues": [
+          false,
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.SignedValue",
+        "rawType": "INT",
+        "hmiType": "int16",
+        "stageValues": [
+          -1234,
+          2345,
+          2345,
+          2345
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.Speed",
+        "rawType": "UINT",
+        "hmiType": "uint16",
+        "stageValues": [
+          1500,
+          40001,
+          40001,
+          40001
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.NetCount",
+        "rawType": "DINT",
+        "hmiType": "int32",
+        "stageValues": [
+          -1234567,
+          7654321,
+          7654321,
+          7654321
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.Count",
+        "rawType": "UDINT",
+        "hmiType": "uint32",
+        "stageValues": [
+          305419896,
+          2309737967,
+          2309737967,
+          2309737967
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.Temp",
+        "rawType": "REAL",
+        "hmiType": "float32",
+        "stageValues": [
+          25,
+          37.5,
+          90,
+          78
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.Heartbeat",
+        "rawType": "UINT",
+        "hmiType": "uint16",
+        "stageValues": [
+          "+1 per 10ms scan"
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.PreciseEnergy",
+        "rawType": "LREAL",
+        "hmiType": "float64",
+        "stageValues": [
+          123456.789012,
+          234567.890123,
+          345678.901234,
+          456789.012345
+        ]
+      },
+      {
+        "symbolPath": "HmiTrial.StatusText",
+        "rawType": "STRING(64)",
+        "hmiType": "string",
+        "stageValues": [
+          "STAGE_1_IDLE",
+          "STAGE_2_WARMUP",
+          "STAGE_3_ALARM",
+          "STAGE_4_COOL"
+        ]
+      }
+    ],
+    "sourceFilesSha256": {
+      "plc/HmiTrialAds9.TcGVL": "20873b4a0c8b9630c1ea424137cd68cc88565a8c1f56f82b02b7dd25cc383b50",
+      "plc/MAIN_Ads9.TcPOU": "4dce83549d61afc08a221a134145c8f1fa4046a197c6310cdd888a3ee750572e"
+    },
+    "compiledBootArtifactsSha256": {
+      "TrialPLC.tpzip": "1f3339cd54f91e268dfc08a90d8c8d41bab9e6eef26c122544afd7f98b83a2a2",
+      "Port_851.app": "6745659d7d1c4ca36c7444baf1ee6ac4e7a0ff70ced565c4ea5a3ca4c822dc33"
+    }
+  },
+  "realHardwareAdsLatency": {
+    "layer": "local-real-twincat-4026.27-umrt-ads-9-points",
+    "labelZh": "本机真实 TwinCAT 4026.27 UmRT ADS 9 点实测",
+    "capturedAtUtc": "2026-12-16T11:50:31.1879648+00:00",
+    "target": "local:851",
+    "adsState": "Run",
+    "symbolVersion": 1,
+    "pointCount": 9,
+    "warmupRounds": 3,
+    "measuredRounds": 30,
+    "connectMs": 72.1164,
+    "readStateMs": 35.0761,
+    "symbolScanAndBuildMs": 192.8742,
+    "rootVisibleCount": 4,
+    "rootSystemHiddenCount": 2,
+    "hmiTrialChildCount": 9,
+    "handleCreateMs": 21.052,
+    "handleReleaseMs": 8.4428,
+    "sumHandleReadMs": {
+      "mean": 3.354,
+      "min": 0.6484,
+      "p50": 1.0529,
+      "p95": 7.9029,
+      "max": 31.6857,
+      "samples": [
+        31.6857,
+        7.9029,
+        6.3635,
+        1.1478,
+        0.9427,
+        7.4178,
+        1.1711,
+        2.1238,
+        1.6436,
+        1.4828,
+        1.0087,
+        1.0006,
+        7.063,
+        7.0746,
+        1.1233,
+        0.8758,
+        1.0317,
+        0.9512,
+        1.0026,
+        1.0529,
+        1.0229,
+        6.4203,
+        0.6484,
+        0.9437,
+        0.997,
+        0.9765,
+        1.661,
+        0.8882,
+        1.0072,
+        1.988
+      ]
+    }
+  },
+  "browserUiWalkthrough": {
+    "startedAtUtc": "2026-12-16T11:59:12.318Z",
+    "finishedAtUtc": "2026-12-16T12:00:20.153Z",
+    "passed": true,
+    "browserEngine": "chromium-headless",
+    "viewport": "1440x900",
+    "cliCheckFullMultiProtocolProject": "0 error(s), 0 warning(s)",
+    "login": {
+      "username": "engineer",
+      "role": "engineer",
+      "liveReadOnlyBadgeVisible": true
+    },
+    "deviceFormAndAdsTest": {
+      "unauthorizedTarget": {
+        "endpoint": "192.0.2.99.1.1:851",
+        "httpStatus": 403,
+        "code": "ADS_TARGET_NOT_ALLOWED",
+        "inlineErrorVisible": true,
+        "dialogRemainedOpen": true,
+        "inlineTextExcerpt": "ADS 连接测试未通过 ADS_TARGET_NOT_ALLOWED：ADS 目标「192.0.2.99.1.1:851」未列入允许读取的白名单（HMI_ADS_TARGETS）。 请确认目标 AMS NetID 与 ADS 端口已列入启动环境变量 HMI_ADS_TARGETS 白名单。"
+      },
+      "authorizedTarget": {
+        "endpoint": "local:851",
+        "httpStatus": 200,
+        "reachable": true,
+        "adsState": "Run",
+        "rawAdsState": 5,
+        "symbolVersion": 1,
+        "symbolCountEstimate": 6,
+        "latencyMs": 3,
+        "uiShowsRun": true
+      }
+    },
+    "onlineSymbolTreeImport": {
+      "defaultHideSystemVars": true,
+      "systemHiddenCount": 2,
+      "plcMetaText": "ADS 状态：Run 符号版本：1",
+      "treeStatsText": "总计 6 可见 4 可绑定 0 已隐藏系统变量 2",
+      "selectedCount": 9,
+      "treeDualTypes": {
+        "HmiTrial.Run": "bool · BOOL",
+        "HmiTrial.SignedValue": "int16 · INT",
+        "HmiTrial.Speed": "uint16 · UINT",
+        "HmiTrial.NetCount": "int32 · DINT",
+        "HmiTrial.Count": "uint32 · UDINT",
+        "HmiTrial.Temp": "float32 · REAL",
+        "HmiTrial.Heartbeat": "uint16 · UINT",
+        "HmiTrial.PreciseEnergy": "float64 · LREAL",
+        "HmiTrial.StatusText": "string · STRING(64)"
+      },
+      "previewSummary": {
+        "createCount": 9,
+        "preservedCount": 0,
+        "conflictCount": 0,
+        "unsupportedCount": 0
+      },
+      "previewItems": [
+        {
+          "symbolPath": "HmiTrial.Run",
+          "status": "create",
+          "dualType": "bool · BOOL"
+        },
+        {
+          "symbolPath": "HmiTrial.SignedValue",
+          "status": "create",
+          "dualType": "int16 · INT"
+        },
+        {
+          "symbolPath": "HmiTrial.Speed",
+          "status": "create",
+          "dualType": "uint16 · UINT"
+        },
+        {
+          "symbolPath": "HmiTrial.NetCount",
+          "status": "create",
+          "dualType": "int32 · DINT"
+        },
+        {
+          "symbolPath": "HmiTrial.Count",
+          "status": "create",
+          "dualType": "uint32 · UDINT"
+        },
+        {
+          "symbolPath": "HmiTrial.Temp",
+          "status": "create",
+          "dualType": "float32 · REAL"
+        },
+        {
+          "symbolPath": "HmiTrial.Heartbeat",
+          "status": "create",
+          "dualType": "uint16 · UINT"
+        },
+        {
+          "symbolPath": "HmiTrial.PreciseEnergy",
+          "status": "create",
+          "dualType": "float64 · LREAL"
+        },
+        {
+          "symbolPath": "HmiTrial.StatusText",
+          "status": "create",
+          "dualType": "string · STRING(64)"
+        }
+      ],
+      "savedToProject": true
+    },
+    "manualEditTemp": {
+      "id": "HmiTrial.Temp",
+      "name": "试验温度（ADS实测）",
+      "unit": "℃",
+      "alarm": {
+        "enabled": true,
+        "h": 80,
+        "deadband": 1,
+        "delaySec": 3,
+        "priority": "high"
+      },
+      "history": {
+        "enabled": true,
+        "mode": "interval",
+        "intervalSec": 5
+      }
+    },
+    "nonDestructiveReimport": {
+      "boundBadgeCount": 9,
+      "previewSummary": {
+        "createCount": 0,
+        "preservedCount": 9,
+        "conflictCount": 0,
+        "unsupportedCount": 0
+      },
+      "tempAfterReimport": {
+        "name": "试验温度（ADS实测）",
+        "unit": "℃",
+        "alarm": {
+          "enabled": true,
+          "h": 80,
+          "deadband": 1,
+          "delaySec": 3,
+          "priority": "high"
+        },
+        "history": {
+          "enabled": true,
+          "mode": "interval",
+          "intervalSec": 5
+        }
+      },
+      "manualFieldsPreservedIntact": true
+    },
+    "multiProtocolScreenAndStages": {
+      "stagesCapturedCount": 4,
+      "stages": {
+        "STAGE_4_COOL": {
+          "capturedAtUtc": "2026-12-16T11:59:23.909Z",
+          "directAds851": {
+            "HmiTrial.Run": true,
+            "HmiTrial.SignedValue": 2345,
+            "HmiTrial.Speed": 40001,
+            "HmiTrial.NetCount": 7654321,
+            "HmiTrial.Count": 2309737967,
+            "HmiTrial.Temp": 78,
+            "HmiTrial.Heartbeat": 47288,
+            "HmiTrial.PreciseEnergy": 456789.012345,
+            "HmiTrial.StatusText": "STAGE_4_COOL"
+          },
+          "hmiApiAds9": {
+            "HmiTrial.Run": {
+              "value": true,
+              "quality": "good"
+            },
+            "HmiTrial.SignedValue": {
+              "value": 2345,
+              "quality": "good"
+            },
+            "HmiTrial.Speed": {
+              "value": 40001,
+              "quality": "good"
+            },
+            "HmiTrial.NetCount": {
+              "value": 7654321,
+              "quality": "good"
+            },
+            "HmiTrial.Count": {
+              "value": 2309737967,
+              "quality": "good"
+            },
+            "HmiTrial.Temp": {
+              "value": 78,
+              "quality": "good"
+            },
+            "HmiTrial.Heartbeat": {
+              "value": 47295,
+              "quality": "good"
+            },
+            "HmiTrial.PreciseEnergy": {
+              "value": 456789.012345,
+              "quality": "good"
+            },
+            "HmiTrial.StatusText": {
+              "value": "STAGE_4_COOL",
+              "quality": "good"
+            }
+          },
+          "hmiApiModbusStub": {
+            "MbStub.Online": {
+              "value": true,
+              "quality": "good"
+            },
+            "MbStub.Voltage": {
+              "value": 35.8,
+              "quality": "good"
+            },
+            "MbStub.Tick": {
+              "value": 648,
+              "quality": "good"
+            }
+          },
+          "hmiApiSimulatorAux": {
+            "SimAux.Ready": {
+              "value": true,
+              "quality": "good"
+            },
+            "SimAux.Power": {
+              "value": 12.5,
+              "quality": "good"
+            }
+          },
+          "allNineMatchDirectAds": true,
+          "uiVerification": {
+            "energy6DecimalsShown": true,
+            "tempShown": true,
+            "modbusOnlineShown": true,
+            "simulatorReadyShown": true
+          }
+        },
+        "STAGE_1_IDLE": {
+          "capturedAtUtc": "2026-12-16T11:59:33.244Z",
+          "directAds851": {
+            "HmiTrial.Run": false,
+            "HmiTrial.SignedValue": -1234,
+            "HmiTrial.Speed": 1500,
+            "HmiTrial.NetCount": -1234567,
+            "HmiTrial.Count": 305419896,
+            "HmiTrial.Temp": 25,
+            "HmiTrial.Heartbeat": 48127,
+            "HmiTrial.PreciseEnergy": 123456.789012,
+            "HmiTrial.StatusText": "STAGE_1_IDLE"
+          },
+          "hmiApiAds9": {
+            "HmiTrial.Run": {
+              "value": false,
+              "quality": "good"
+            },
+            "HmiTrial.SignedValue": {
+              "value": -1234,
+              "quality": "good"
+            },
+            "HmiTrial.Speed": {
+              "value": 1500,
+              "quality": "good"
+            },
+            "HmiTrial.NetCount": {
+              "value": -1234567,
+              "quality": "good"
+            },
+            "HmiTrial.Count": {
+              "value": 305419896,
+              "quality": "good"
+            },
+            "HmiTrial.Temp": {
+              "value": 25,
+              "quality": "good"
+            },
+            "HmiTrial.Heartbeat": {
+              "value": 48122,
+              "quality": "good"
+            },
+            "HmiTrial.PreciseEnergy": {
+              "value": 123456.789012,
+              "quality": "good"
+            },
+            "HmiTrial.StatusText": {
+              "value": "STAGE_1_IDLE",
+              "quality": "good"
+            }
+          },
+          "hmiApiModbusStub": {
+            "MbStub.Online": {
+              "value": true,
+              "quality": "good"
+            },
+            "MbStub.Voltage": {
+              "value": 35.6,
+              "quality": "good"
+            },
+            "MbStub.Tick": {
+              "value": 666,
+              "quality": "good"
+            }
+          },
+          "hmiApiSimulatorAux": {
+            "SimAux.Ready": {
+              "value": true,
+              "quality": "good"
+            },
+            "SimAux.Power": {
+              "value": 12.5,
+              "quality": "good"
+            }
+          },
+          "allNineMatchDirectAds": true,
+          "uiVerification": {
+            "energy6DecimalsShown": true,
+            "tempShown": true,
+            "modbusOnlineShown": true,
+            "simulatorReadyShown": true
+          }
+        },
+        "STAGE_2_WARMUP": {
+          "capturedAtUtc": "2026-12-16T11:59:54.692Z",
+          "directAds851": {
+            "HmiTrial.Run": true,
+            "HmiTrial.SignedValue": 2345,
+            "HmiTrial.Speed": 40001,
+            "HmiTrial.NetCount": 7654321,
+            "HmiTrial.Count": 2309737967,
+            "HmiTrial.Temp": 37.5,
+            "HmiTrial.Heartbeat": 50063,
+            "HmiTrial.PreciseEnergy": 234567.890123,
+            "HmiTrial.StatusText": "STAGE_2_WARMUP"
+          },
+          "hmiApiAds9": {
+            "HmiTrial.Run": {
+              "value": true,
+              "quality": "good"
+            },
+            "HmiTrial.SignedValue": {
+              "value": 2345,
+              "quality": "good"
+            },
+            "HmiTrial.Speed": {
+              "value": 40001,
+              "quality": "good"
+            },
+            "HmiTrial.NetCount": {
+              "value": 7654321,
+              "quality": "good"
+            },
+            "HmiTrial.Count": {
+              "value": 2309737967,
+              "quality": "good"
+            },
+            "HmiTrial.Temp": {
+              "value": 37.5,
+              "quality": "good"
+            },
+            "HmiTrial.Heartbeat": {
+              "value": 50057,
+              "quality": "good"
+            },
+            "HmiTrial.PreciseEnergy": {
+              "value": 234567.890123,
+              "quality": "good"
+            },
+            "HmiTrial.StatusText": {
+              "value": "STAGE_2_WARMUP",
+              "quality": "good"
+            }
+          },
+          "hmiApiModbusStub": {
+            "MbStub.Online": {
+              "value": true,
+              "quality": "good"
+            },
+            "MbStub.Voltage": {
+              "value": 35.8,
+              "quality": "good"
+            },
+            "MbStub.Tick": {
+              "value": 708,
+              "quality": "good"
+            }
+          },
+          "hmiApiSimulatorAux": {
+            "SimAux.Ready": {
+              "value": true,
+              "quality": "good"
+            },
+            "SimAux.Power": {
+              "value": 12.5,
+              "quality": "good"
+            }
+          },
+          "allNineMatchDirectAds": true,
+          "uiVerification": {
+            "energy6DecimalsShown": true,
+            "tempShown": true,
+            "modbusOnlineShown": true,
+            "simulatorReadyShown": true
+          }
+        },
+        "STAGE_3_ALARM": {
+          "capturedAtUtc": "2026-12-16T12:00:18.573Z",
+          "directAds851": {
+            "HmiTrial.Run": true,
+            "HmiTrial.SignedValue": 2345,
+            "HmiTrial.Speed": 40001,
+            "HmiTrial.NetCount": 7654321,
+            "HmiTrial.Count": 2309737967,
+            "HmiTrial.Temp": 90,
+            "HmiTrial.Heartbeat": 52197,
+            "HmiTrial.PreciseEnergy": 345678.901234,
+            "HmiTrial.StatusText": "STAGE_3_ALARM"
+          },
+          "hmiApiAds9": {
+            "HmiTrial.Run": {
+              "value": true,
+              "quality": "good"
+            },
+            "HmiTrial.SignedValue": {
+              "value": 2345,
+              "quality": "good"
+            },
+            "HmiTrial.Speed": {
+              "value": 40001,
+              "quality": "good"
+            },
+            "HmiTrial.NetCount": {
+              "value": 7654321,
+              "quality": "good"
+            },
+            "HmiTrial.Count": {
+              "value": 2309737967,
+              "quality": "good"
+            },
+            "HmiTrial.Temp": {
+              "value": 90,
+              "quality": "good"
+            },
+            "HmiTrial.Heartbeat": {
+              "value": 52208,
+              "quality": "good"
+            },
+            "HmiTrial.PreciseEnergy": {
+              "value": 345678.901234,
+              "quality": "good"
+            },
+            "HmiTrial.StatusText": {
+              "value": "STAGE_3_ALARM",
+              "quality": "good"
+            }
+          },
+          "hmiApiModbusStub": {
+            "MbStub.Online": {
+              "value": true,
+              "quality": "good"
+            },
+            "MbStub.Voltage": {
+              "value": 35.5,
+              "quality": "good"
+            },
+            "MbStub.Tick": {
+              "value": 755,
+              "quality": "good"
+            }
+          },
+          "hmiApiSimulatorAux": {
+            "SimAux.Ready": {
+              "value": true,
+              "quality": "good"
+            },
+            "SimAux.Power": {
+              "value": 12.5,
+              "quality": "good"
+            }
+          },
+          "allNineMatchDirectAds": true,
+          "uiVerification": {
+            "energy6DecimalsShown": true,
+            "tempShown": true,
+            "modbusOnlineShown": true,
+            "simulatorReadyShown": true
+          }
+        }
+      },
+      "deviceStatusSnapshot": {
+        "mode": "live",
+        "tagsEtag": "5b3e1546021af17f95720d34fa68c7720187075a642189482539cdcc4437ae5e",
+        "devices": [
+          {
+            "deviceId": "mb-stub",
+            "state": "connected",
+            "message": "设备读取正常。",
+            "issues": [],
+            "lastSuccessMs": 1797422420129,
+            "lastAttemptMs": 1797422420126,
+            "failureCount": 0
+          },
+          {
+            "deviceId": "sim-aux",
+            "state": "simulated",
+            "message": "该模拟器设备提供仿真数据。",
+            "issues": [],
+            "failureCount": 0
+          },
+          {
+            "deviceId": "tc-ads",
+            "state": "connected",
+            "message": "ADS 设备读取正常。",
+            "issues": [],
+            "lastSuccessMs": 1797422420132,
+            "lastAttemptMs": 1797422420126,
+            "failureCount": 0,
+            "adsState": "Run",
+            "symbolVersion": 1,
+            "activeHandleCount": 9,
+            "batchCount": 1,
+            "lastCycleMs": 5
+          }
+        ]
+      }
+    },
+    "liveReadOnlyLock": {
+      "liveReadOnlyBadgeVisible": true,
+      "simulatorPanelHiddenInLiveMode": true,
+      "writeControlWidgetsOnScreen": 0
+    },
+    "pageErrors": []
+  },
+  "runtimeScenarios": {
+    "scenarioA_plcStop851": {
+      "stopIssuedUtc": "2026-12-16T12:03:12.742Z",
+      "firstStoppedUtc": "2026-12-16T12:03:13.725Z",
+      "stopDetectLatencyMs": 983,
+      "resumeIssuedUtc": "2026-12-16T12:03:24.924Z",
+      "stopDurationMs": 12182,
+      "firstRecoveredUtc": "2026-12-16T12:03:25.751Z",
+      "recoveryLatencyMs": 827,
+      "twincatStateDuringStop": {
+        "systemPort10000": "Run",
+        "systemRaw": 5,
+        "plcPort851": "Stop",
+        "plcRaw": 6
+      },
+      "deviceStateDuringStop": "plc_stopped",
+      "deviceAdsStateDuringStop": "Stop",
+      "allNineAdsNullBad": true,
+      "staleGoodHistoryDuringStop": 0,
+      "badGapHistoryRowsDuringStop": 1,
+      "postRecoveryGoodHistoryRows": 1,
+      "alarmPreservedActiveUnackDuringStop": true,
+      "alarmId": 4,
+      "modbusStubStayedGoodAndAdvanced": {
+        "tickBeforeStop": 198,
+        "tickDuringStop": 217,
+        "allModbusGood": true
+      },
+      "simulatorAuxStayedGood": true,
+      "uiVerifiedStopMaskingAndIsolation": true,
+      "csvExportVerification": {
+        "totalLines": 58,
+        "dataRows": 57,
+        "containsGoodRows": true,
+        "containsBadGapRows": true,
+        "sampleGapWindow": [
+          "1797422560187,2026-12-16T12:02:40.187Z,HmiTrial.Temp,试验温度（ADS实测）,25,℃,good",
+          "1797422565207,2026-12-16T12:02:45.207Z,HmiTrial.Temp,试验温度（ADS实测）,25,℃,good",
+          "1797422570505,2026-12-16T12:02:50.505Z,HmiTrial.Temp,试验温度（ADS实测）,37.5,℃,good",
+          "1797422575591,2026-12-16T12:02:55.591Z,HmiTrial.Temp,试验温度（ADS实测）,37.5,℃,good",
+          "1797422580688,2026-12-16T12:03:00.688Z,HmiTrial.Temp,试验温度（ADS实测）,37.5,℃,good",
+          "1797422585797,2026-12-16T12:03:05.797Z,HmiTrial.Temp,试验温度（ADS实测）,37.5,℃,good",
+          "1797422590892,2026-12-16T12:03:10.892Z,HmiTrial.Temp,试验温度（ADS实测）,90,℃,good",
+          "1797422593450,2026-12-16T12:03:13.450Z,HmiTrial.Temp,试验温度（ADS实测）,,℃,bad",
+          "1797422605648,2026-12-16T12:03:25.648Z,HmiTrial.Temp,试验温度（ADS实测）,90,℃,good",
+          "1797422610741,2026-12-16T12:03:30.741Z,HmiTrial.Temp,试验温度（ADS实测）,90,℃,good"
+        ]
+      },
+      "recoveredDeviceState": "connected",
+      "recoveredActiveHandles": 9
+    },
+    "scenarioB_configMode15": {
+      "configIssuedUtc": "2026-12-16T12:03:32.873Z",
+      "systemConfigObserved": {
+        "systemPort10000": "Config",
+        "systemRaw": 15,
+        "plcPort851Reachable": false,
+        "plcPort851Error": "TargetPortNotFound"
+      },
+      "adsBadDetectMs": 1782,
+      "deviceStateInConfigMode": "disconnected",
+      "deviceMessageInConfigMode": "读取 PLC ADS 状态失败：TargetPortNotFound (0x6)。",
+      "allNineAdsNullBad": true,
+      "modbusStubStayedGoodAndAdvanced": {
+        "tickBeforeConfig": 233,
+        "tickDuringConfig": 242,
+        "allModbusGood": true
+      },
+      "simulatorAuxStayedGood": true,
+      "runRestoreIssuedUtc": "2026-12-16T12:03:37.735Z",
+      "autoRecoveryMs": 2790,
+      "recoveredDeviceState": "connected",
+      "recoveredActiveHandles": 9
+    },
+    "scenarioC_modbusStubDisconnect": {
+      "stubStoppedUtc": "2026-12-16T12:03:40.535Z",
+      "modbusBadDetectMs": 1280,
+      "mbStubStateWhenDown": "disconnected",
+      "allModbusTagsNullBad": true,
+      "realAdsStayedGoodAndTicked": {
+        "allNineAdsGood": true,
+        "heartbeatBeforeMbDrop": 130,
+        "heartbeatDuringMbDrop": 463
+      },
+      "simulatorAuxStayedGood": true,
+      "stubRestartedUtc": "2026-12-16T12:03:44.370Z",
+      "autoRecoveryMs": 1747,
+      "recoveredState": "connected"
+    },
+    "modbusStubReadOnlyCheck": {
+      "writeRequestsTotal": 0,
+      "postRestartWindowStats": {
+        "totalRequests": 2,
+        "readRequests": 2,
+        "writeRequests": 0,
+        "byFunction": {
+          "2": 1,
+          "4": 1
+        },
+        "exceptions": 0
+      }
+    },
+    "scenarioD_fourRoleWriteDenyAndZeroWrite": {
+      "capturedAtUtc": "2026-12-16T12:05:00.406Z",
+      "cliCheckOutput": "0 error(s), 0 warning(s)",
+      "cases": [
+        {
+          "actor": "anonymous",
+          "role": "anonymous",
+          "targetTag": "HmiTrial.Run",
+          "httpStatus": 401,
+          "ok": false,
+          "result": "rejected_auth",
+          "code": "AUTH_REQUIRED",
+          "requestId": "71aff8349f4e4b3fa3bca13cc8de13d5"
+        },
+        {
+          "actor": "viewer",
+          "role": "viewer",
+          "targetTag": "HmiTrial.Run",
+          "httpStatus": 403,
+          "ok": false,
+          "result": "rejected_auth",
+          "code": "FORBIDDEN",
+          "requestId": "5ac0d7bbb9074bb48abb90a928409c9e"
+        },
+        {
+          "actor": "operator",
+          "role": "operator",
+          "targetTag": "HmiTrial.Run",
+          "httpStatus": 400,
+          "ok": false,
+          "result": "rejected_validation",
+          "code": "READ_ONLY",
+          "requestId": "fd1c0310f0bf4af0beed6e7490b2cb9a"
+        },
+        {
+          "actor": "operator",
+          "role": "operator",
+          "targetTag": "TestCmd.Start",
+          "httpStatus": 400,
+          "ok": false,
+          "result": "rejected_validation",
+          "code": "CONFIRMATION_REQUIRED",
+          "requestId": "6f0918b0793d4145926069b764b39351"
+        },
+        {
+          "actor": "engineer",
+          "role": "engineer",
+          "targetTag": "TestCmd.Start",
+          "httpStatus": 503,
+          "ok": false,
+          "result": "driver_error",
+          "code": "DRIVER_UNAVAILABLE",
+          "requestId": "9588aa4be01b41db8e1175aca4308434"
+        },
+        {
+          "actor": "admin",
+          "role": "admin",
+          "targetTag": "TestCmd.Start",
+          "httpStatus": 503,
+          "ok": false,
+          "result": "driver_error",
+          "code": "DRIVER_UNAVAILABLE",
+          "requestId": "006e969983294f70a1b3ecddc7adb63c"
+        }
+      ],
+      "sqliteAuditRowCount": 6,
+      "sqliteAuditMatchedAllRequests": true,
+      "apiAuditRowCount": 6,
+      "adsClientReadOnlyReflection": {
+        "interfaceName": "Hmi.Runtime.Ads.IAdsReadOnlyClient",
+        "implementationName": "Hmi.Runtime.Ads.TwinCatAdsReadOnlyClient",
+        "interfaceMethods": [
+          "ConnectAsync",
+          "CreateVariableHandlesAsync",
+          "LoadSymbolsAsync",
+          "ReadStateAsync",
+          "ReleaseVariableHandlesAsync",
+          "SumHandleReadAsync"
+        ],
+        "implementationPublicMethods": [
+          "ConnectAsync",
+          "CreateVariableHandlesAsync",
+          "DisposeAsync",
+          "LoadSymbolsAsync",
+          "ReadStateAsync",
+          "ReleaseVariableHandlesAsync",
+          "SumHandleReadAsync"
+        ],
+        "writeOrControlMethodsFound": [],
+        "strictlyReadOnly": true
+      },
+      "passed": true
+    }
+  },
+  "environmentRestorationAndIntegrity": {
+    "umrtDefault": {
+      "before": {
+        "systemPort10000State": "Config",
+        "systemPort10000Raw": 15,
+        "plcPort851Reachable": false,
+        "plcPort851Error": "TargetPortNotFound",
+        "port502Listening": false,
+        "currentConfigXmlSha256": "870bdc623de194ff4d30db759de3bc380174908a3a0d42e2e809b613604f61ad",
+        "tcRegistryXmlSha256": "c12e38cfd423a932a67e3b90d8272172c4c22264f073c1a0fa33ebde11488ad4",
+        "pausedTf6250XmlSha256": "e95cd41e925e74be5039aa1c09a02ade1ae3391faf3124003bc5d856b2d6b4a5",
+        "fileCount": 13
+      },
+      "after": {
+        "systemPort10000State": "Config",
+        "systemPort10000Raw": 15,
+        "plcPort851Reachable": false,
+        "plcPort851Error": "TargetPortNotFound",
+        "port502Listening": false,
+        "ephemeralTestPortsListening": false,
+        "currentConfigXmlSha256": "870bdc623de194ff4d30db759de3bc380174908a3a0d42e2e809b613604f61ad",
+        "tcRegistryXmlSha256": "c12e38cfd423a932a67e3b90d8272172c4c22264f073c1a0fa33ebde11488ad4",
+        "pausedTf6250XmlSha256": "e95cd41e925e74be5039aa1c09a02ade1ae3391faf3124003bc5d856b2d6b4a5",
+        "bootPlcDirectoryRemoved": true,
+        "bootCurrentConfigDirectoryRemoved": true,
+        "bootExtraMetadataRemoved": true,
+        "fileCount": 13
+      },
+      "restoredIdentically": true
+    },
+    "ideIsolationNote": {
+      "preTestObservedProtectedIde": {
+        "processName": "TcXaeShell",
+        "pid": 37992,
+        "windowTitle": "Untitled3_TC3 - TcXaeShell",
+        "aliveAtInitialBaseline": true
+      },
+      "hostRebootDuringSessionNote": "A host OS restart occurred at 2026-12-16 06:30:38 local time prior to PLC deployment, which ended prior user desktop sessions including PID 37992. The verification automation never touched any user IDE process; it launched only its own temporary TcXaeShell automation process for the isolated %TEMP% project and terminated only that newly spawned PID.",
+      "lingeringSpawnedTcXaeShellCount": 0
+    },
+    "readOnlySamplesIntegrity": {
+      "hashAlgorithm": "SHA-256",
+      "preRebootBaselineSnapshot": {
+        "note": "Captured while user TcXaeShell PID 37992 held the external project open (1 locked .vsidx metadata-only, 1 volatile *.~u excluded); matches WP-8-07A treeSha256 byte-for-byte.",
+        "externalUntitled3Tc3": {
+          "label": "external-project-untitled3-tc3",
+          "fileCount": 140,
+          "totalBytes": 3170175,
+          "treeSha256": "30b60b9847c74bb4f76e6e49cdebc5cb2086ce363252d33883976d684a797a28",
+          "contentHashedFileCount": 139,
+          "metadataOnlyFileCount": 1,
+          "excludedVolatileFileCount": 1,
+          "keyFileHashes": {
+            "Application.tmc": "1b4c7e90296578ba33d1b0e7b29d1b6f8123daac8e8724ea8fbdb129bbaeb6f2"
+          }
+        }
+      },
+      "beforeDeployment": {
+        "capturedAtUtc": "2026-12-16T11:41:19.7299679+00:00",
+        "externalUntitled3Tc3": {
+          "label": "external-project-untitled3-tc3",
+          "fileCount": 140,
+          "totalBytes": 3192744,
+          "treeSha256": "0ac3f9570616f85a92da2ed478cf9492765927ee922b28e6950323d6b0d33bd4",
+          "contentHashedFileCount": 140,
+          "metadataOnlyFileCount": 0,
+          "excludedVolatileFileCount": 0,
+          "keyFileHashes": {
+            "Application.tmc": "1b4c7e90296578ba33d1b0e7b29d1b6f8123daac8e8724ea8fbdb129bbaeb6f2"
+          }
+        },
+        "historicalFameView200423": {
+          "label": "historical-fameview-reference",
+          "fileCount": 299,
+          "totalBytes": 48324454,
+          "treeSha256": "6a87a5ed0fcba89e4392d20bd7abdd16c368364c95b9a1978e1840d0a4082fc3",
+          "contentHashedFileCount": 299,
+          "metadataOnlyFileCount": 0,
+          "excludedVolatileFileCount": 0,
+          "keyFileHashes": {}
+        },
+        "historicalScreenshots": {
+          "label": "historical-screenshots",
+          "fileCount": 8,
+          "totalBytes": 6809149,
+          "treeSha256": "31e27dc04e8507085b8bf7c6b5e5d892e379ce70915f306600f99b9f8172d38b",
+          "contentHashedFileCount": 8,
+          "metadataOnlyFileCount": 0,
+          "excludedVolatileFileCount": 0,
+          "keyFileHashes": {}
+        },
+        "mainPowerJson": {
+          "path": "projects/dec-12mw-demo/screens/main-power.json",
+          "bytes": 34105,
+          "sha256": "d433eb22efe5fb1b3899ca7ce7a9654b85fdea4ab5864abab8af9bc7cb19110c"
+        },
+        "benchMetricsJson": {
+          "path": "tools/twincat-ads-bench/results/bench-metrics.json",
+          "bytes": 31697,
+          "sha256": "8252ede63941ad84538af7eec8651d4cfe1bebbbf02a3c10a6ca7c73c6c8c753"
+        }
+      },
+      "afterRestore": {
+        "capturedAtUtc": "2026-12-16T12:05:57.6902620+00:00",
+        "externalUntitled3Tc3": {
+          "label": "external-project-untitled3-tc3",
+          "fileCount": 140,
+          "totalBytes": 3192744,
+          "treeSha256": "0ac3f9570616f85a92da2ed478cf9492765927ee922b28e6950323d6b0d33bd4",
+          "contentHashedFileCount": 140,
+          "metadataOnlyFileCount": 0,
+          "excludedVolatileFileCount": 0,
+          "keyFileHashes": {
+            "Application.tmc": "1b4c7e90296578ba33d1b0e7b29d1b6f8123daac8e8724ea8fbdb129bbaeb6f2"
+          }
+        },
+        "historicalFameView200423": {
+          "label": "historical-fameview-reference",
+          "fileCount": 299,
+          "totalBytes": 48324454,
+          "treeSha256": "6a87a5ed0fcba89e4392d20bd7abdd16c368364c95b9a1978e1840d0a4082fc3",
+          "contentHashedFileCount": 299,
+          "metadataOnlyFileCount": 0,
+          "excludedVolatileFileCount": 0,
+          "keyFileHashes": {}
+        },
+        "historicalScreenshots": {
+          "label": "historical-screenshots",
+          "fileCount": 8,
+          "totalBytes": 6809149,
+          "treeSha256": "31e27dc04e8507085b8bf7c6b5e5d892e379ce70915f306600f99b9f8172d38b",
+          "contentHashedFileCount": 8,
+          "metadataOnlyFileCount": 0,
+          "excludedVolatileFileCount": 0,
+          "keyFileHashes": {}
+        },
+        "mainPowerJson": {
+          "path": "projects/dec-12mw-demo/screens/main-power.json",
+          "bytes": 34105,
+          "sha256": "d433eb22efe5fb1b3899ca7ce7a9654b85fdea4ab5864abab8af9bc7cb19110c"
+        },
+        "benchMetricsJson": {
+          "path": "tools/twincat-ads-bench/results/bench-metrics.json",
+          "bytes": 31697,
+          "sha256": "8252ede63941ad84538af7eec8651d4cfe1bebbbf02a3c10a6ca7c73c6c8c753"
+        }
+      },
+      "allSamplesIdenticalBeforeAndAfter": true
+    },
+    "temporaryWorkspaceCleaned": true
+  }
+}

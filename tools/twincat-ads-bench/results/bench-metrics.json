@@ -1,0 +1,978 @@
+{
+  "schemaVersion": "1.0",
+  "task": "WP-8-07A",
+  "title": "Offline reproducible TwinCAT ADS read-only benchmark suite (100/500/1000/5000 points)",
+  "generatedAtUtc": "2026-12-16T11:05:45.5711379+00:00",
+  "measurementLayers": {
+    "tmcSymbolTree": "offline isolated %TEMP% copy of read-only Application.tmc; real AdsSymbolTreeBuilder",
+    "backendAdsPipeline": "offline high-fidelity in-memory IAdsReadOnlyClient -> real AdsSymbolTreeBuilder, AdsPollingPlan, AdsPoller, AdsValueDecoder and InMemoryTagStore; no network, no ADS router, no physical PLC",
+    "frontendVirtualTree": "offline Node microbench of real frontend/src/tags/import/adsTree.ts (flattenAdsTree/computeVirtualWindow)",
+    "liveTwinCatValidation": "not executed in WP-8-07A; deferred to WP-8-07B"
+  },
+  "environment": {
+    "runtime": "net10.0",
+    "framework": ".NET 10.0.14",
+    "osFamily": "Windows",
+    "processorCount": 12,
+    "is64BitProcess": true,
+    "processArchitecture": "X64"
+  },
+  "readOnlyIntegrity": {
+    "hashAlgorithm": "SHA-256",
+    "treeHashScheme": "SHA-256 over concat(sorted '<fileSha256>  <forward-slash-relative-path>\\n' lines); an exclusively locked file contributes 'LOCKED:<byteLength>:<lastWriteTimeUtcTicks>' instead of content; TwinCAT session lock files (*.~u, refreshed by an external IDE process) are excluded from the hash and counted separately",
+    "lockedFilePolicy": "A file exclusively locked by another process is never modified or forced open; its byte length and lastWriteTimeUtc ticks bind into the deterministic tree hash (metadataOnlyFileCount in each before/after summary). TwinCAT session lock files (*.~u, actively refreshed by an external IDE process) are never opened and are counted in excludedVolatileFileCount.",
+    "before": {
+      "externalUntitled3Tc3": {
+        "label": "external-project-untitled3-tc3",
+        "fileCount": 140,
+        "totalBytes": 3170175,
+        "treeSha256": "30b60b9847c74bb4f76e6e49cdebc5cb2086ce363252d33883976d684a797a28",
+        "contentHashedFileCount": 139,
+        "metadataOnlyFileCount": 1,
+        "excludedVolatileFileCount": 1,
+        "keyFileHashes": {
+          "Application.tmc": "1b4c7e90296578ba33d1b0e7b29d1b6f8123daac8e8724ea8fbdb129bbaeb6f2"
+        }
+      },
+      "historicalFameView200423": {
+        "label": "historical-fameview-reference",
+        "fileCount": 299,
+        "totalBytes": 48324454,
+        "treeSha256": "6a87a5ed0fcba89e4392d20bd7abdd16c368364c95b9a1978e1840d0a4082fc3",
+        "contentHashedFileCount": 299,
+        "metadataOnlyFileCount": 0,
+        "excludedVolatileFileCount": 0,
+        "keyFileHashes": {}
+      },
+      "historicalScreenshots": {
+        "label": "historical-screenshots",
+        "fileCount": 8,
+        "totalBytes": 6809149,
+        "treeSha256": "31e27dc04e8507085b8bf7c6b5e5d892e379ce70915f306600f99b9f8172d38b",
+        "contentHashedFileCount": 8,
+        "metadataOnlyFileCount": 0,
+        "excludedVolatileFileCount": 0,
+        "keyFileHashes": {}
+      }
+    },
+    "after": {
+      "externalUntitled3Tc3": {
+        "label": "external-project-untitled3-tc3",
+        "fileCount": 140,
+        "totalBytes": 3170175,
+        "treeSha256": "30b60b9847c74bb4f76e6e49cdebc5cb2086ce363252d33883976d684a797a28",
+        "contentHashedFileCount": 139,
+        "metadataOnlyFileCount": 1,
+        "excludedVolatileFileCount": 1,
+        "keyFileHashes": {
+          "Application.tmc": "1b4c7e90296578ba33d1b0e7b29d1b6f8123daac8e8724ea8fbdb129bbaeb6f2"
+        }
+      },
+      "historicalFameView200423": {
+        "label": "historical-fameview-reference",
+        "fileCount": 299,
+        "totalBytes": 48324454,
+        "treeSha256": "6a87a5ed0fcba89e4392d20bd7abdd16c368364c95b9a1978e1840d0a4082fc3",
+        "contentHashedFileCount": 299,
+        "metadataOnlyFileCount": 0,
+        "excludedVolatileFileCount": 0,
+        "keyFileHashes": {}
+      },
+      "historicalScreenshots": {
+        "label": "historical-screenshots",
+        "fileCount": 8,
+        "totalBytes": 6809149,
+        "treeSha256": "31e27dc04e8507085b8bf7c6b5e5d892e379ce70915f306600f99b9f8172d38b",
+        "contentHashedFileCount": 8,
+        "metadataOnlyFileCount": 0,
+        "excludedVolatileFileCount": 0,
+        "keyFileHashes": {}
+      }
+    },
+    "identical": true,
+    "temporaryWorkspace": {
+      "location": "system-temp",
+      "tempCopyDeleted": true,
+      "tempDirectoryRemoved": true
+    }
+  },
+  "untitled3Tc3SymbolTree": {
+    "layer": "offline-tmc-isolated-copy",
+    "dataTypeCount": 46,
+    "dataAreaSymbolCount": 117,
+    "topLevelRootCount": 6,
+    "rawLeafCount": 3019,
+    "rawSystemLeafCount": 81,
+    "userRawLeafCount": 2938,
+    "rawLeafTypeDistribution": {
+      "BIT": 2,
+      "BOOL": 306,
+      "BYTE": 3,
+      "DINT": 3,
+      "DT": 1,
+      "DWORD": 14,
+      "INT": 128,
+      "ITComObjectServer": 1,
+      "LINT": 1,
+      "LREAL": 2218,
+      "OTCID": 4,
+      "REAL": 138,
+      "STRING(23)": 3,
+      "STRING(63)": 3,
+      "STRING(64)": 1,
+      "STRING(80)": 2,
+      "UDINT": 9,
+      "UINT": 164,
+      "USINT": 1,
+      "WORD": 17
+    },
+    "topLevelLoad": {
+      "systemFilterEnabled": {
+        "excludeSystemVars": true,
+        "totalCount": 6,
+        "visibleCount": 4,
+        "systemHiddenCount": 2,
+        "bindableCount": 0,
+        "truncated": false,
+        "elapsedMs": 4.8947
+      },
+      "systemFilterDisabled": {
+        "excludeSystemVars": false,
+        "totalCount": 6,
+        "visibleCount": 6,
+        "systemHiddenCount": 0,
+        "bindableCount": 0,
+        "truncated": false,
+        "elapsedMs": 0.0762
+      }
+    },
+    "fullExpansion": {
+      "systemFilterEnabled": {
+        "excludeSystemVars": true,
+        "bindableLeafCount": 2938,
+        "maxNestingDepth": 6,
+        "typeDistribution": {
+          "BIT": 2,
+          "BOOL": 288,
+          "INT": 126,
+          "LREAL": 2218,
+          "REAL": 138,
+          "STRING(64)": 1,
+          "UDINT": 4,
+          "UINT": 149,
+          "WORD": 12
+        },
+        "elapsedMs": 51.923
+      },
+      "systemFilterDisabled": {
+        "excludeSystemVars": false,
+        "bindableLeafCount": 3012,
+        "maxNestingDepth": 6,
+        "typeDistribution": {
+          "BIT": 2,
+          "BOOL": 306,
+          "BYTE": 3,
+          "DINT": 3,
+          "DWORD": 14,
+          "INT": 128,
+          "LREAL": 2218,
+          "REAL": 138,
+          "STRING(23)": 3,
+          "STRING(63)": 3,
+          "STRING(64)": 1,
+          "STRING(80)": 2,
+          "UDINT": 9,
+          "UINT": 164,
+          "USINT": 1,
+          "WORD": 17
+        },
+        "elapsedMs": 4.8416
+      },
+      "systemHiddenBindableLeafCount": 74,
+      "rawLeafCountIncludingUnsupported": 3019,
+      "rawSystemLeafCount": 81,
+      "rawLeafTypeDistribution": {
+        "BIT": 2,
+        "BOOL": 306,
+        "BYTE": 3,
+        "DINT": 3,
+        "DT": 1,
+        "DWORD": 14,
+        "INT": 128,
+        "ITComObjectServer": 1,
+        "LINT": 1,
+        "LREAL": 2218,
+        "OTCID": 4,
+        "REAL": 138,
+        "STRING(23)": 3,
+        "STRING(63)": 3,
+        "STRING(64)": 1,
+        "STRING(80)": 2,
+        "UDINT": 9,
+        "UINT": 164,
+        "USINT": 1,
+        "WORD": 17
+      }
+    },
+    "qualifiedOnlyGvl": {
+      "root": "global_variable",
+      "leafCount": 179,
+      "samplePaths": [
+        "global_variable.A_fix[1]",
+        "global_variable.A_fix[2]",
+        "global_variable.A_fix[3]"
+      ]
+    },
+    "oneBasedArrays": {
+      "oneDimensionalThree": {
+        "path": "global_variable.A_fix",
+        "arrayBounds": "[1..3]",
+        "dimensions": [
+          {
+            "lowerBound": 1,
+            "upperBound": 3,
+            "elementCount": 3
+          }
+        ],
+        "elementCount": 3,
+        "samplePaths": [
+          "global_variable.A_fix[1]",
+          "global_variable.A_fix[3]"
+        ]
+      },
+      "oneDimensionalSix": {
+        "path": "PLC_PRG.AL",
+        "arrayBounds": "[1..6]",
+        "dimensions": [
+          {
+            "lowerBound": 1,
+            "upperBound": 6,
+            "elementCount": 6
+          }
+        ],
+        "elementCount": 6,
+        "samplePaths": [
+          "PLC_PRG.AL[1]",
+          "PLC_PRG.AL[6]"
+        ]
+      },
+      "twoDimensional": {
+        "path": "PLC_PRG.ob1.relative",
+        "arrayBounds": "[1..3,1..6]",
+        "dimensions": [
+          {
+            "lowerBound": 1,
+            "upperBound": 3,
+            "elementCount": 3
+          },
+          {
+            "lowerBound": 1,
+            "upperBound": 6,
+            "elementCount": 6
+          }
+        ],
+        "elementCount": 18,
+        "samplePaths": [
+          "PLC_PRG.ob1.relative[1,1]",
+          "PLC_PRG.ob1.relative[1,6]",
+          "PLC_PRG.ob1.relative[3,6]"
+        ]
+      }
+    },
+    "search": {
+      "term": "PoseObserver",
+      "resultCount": 3,
+      "totalMatched": 3,
+      "truncated": false,
+      "elapsedMsMedian": 3.5593,
+      "elapsedMsMin": 3.3788,
+      "measuredRuns": 5,
+      "samplePaths": [
+        "PLC_PRG.ob1",
+        "PLC_PRG.ob2",
+        "PLC_PRG.ob3"
+      ]
+    },
+    "pollingPipeline": {
+      "layer": "offline-high-fidelity-inmemory-ads-transport",
+      "tagCount": 2938,
+      "readBatchSize": 250,
+      "batchCount": 12,
+      "initialGoodCycles": 3,
+      "allGoodOnRun": true,
+      "numericLeafCount": 2647,
+      "typeDistribution": {
+        "BIT": 2,
+        "BOOL": 288,
+        "INT": 126,
+        "LREAL": 2218,
+        "REAL": 138,
+        "STRING(64)": 1,
+        "UDINT": 4,
+        "UINT": 149,
+        "WORD": 12
+      },
+      "stop": {
+        "adsState": "Stop",
+        "rawAdsState": 6,
+        "planDeviceState": "plc_stopped",
+        "adsBadCount": 2938,
+        "adsNullCount": 2938,
+        "numericContinuityClearedCount": 2647,
+        "sumReadCallsDuringStopCycle": 0
+      },
+      "recovery": {
+        "adsState": "Run",
+        "rawAdsState": 5,
+        "adsGoodCount": 2938,
+        "adsBadCount": 0,
+        "numericContinuityIncreasedCount": 2647,
+        "numericContinuityExpectedCount": 2647,
+        "allNumericContinuityIdsIncreased": true
+      },
+      "planActiveHandleCount": 2938,
+      "planDeviceState": "connected",
+      "handlesReleasedOnCleanup": true,
+      "clientDisposeCount": 1,
+      "noTwinCatNetworkUsed": true
+    },
+    "nonDestructiveImport": {
+      "layer": "offline-real-HMI-model-and-type-mapper",
+      "preservedFieldsContract": [
+        "name",
+        "unit",
+        "alarm",
+        "history"
+      ],
+      "cleanReimport": {
+        "selectedSymbols": 2938,
+        "existingPreserved": 2938,
+        "created": 0,
+        "typeConflicts": 0,
+        "unsupported": 0,
+        "curatedTags": 120,
+        "curatedFieldChecks": 480,
+        "curatedFieldsPreserved": 480,
+        "conflictsUnchanged": 0,
+        "validationErrorCount": 0,
+        "elapsedMs": 9.5928
+      },
+      "mixedReimport": {
+        "selectedSymbols": 2938,
+        "existingPreserved": 2886,
+        "created": 40,
+        "typeConflicts": 12,
+        "unsupported": 0,
+        "curatedTags": 120,
+        "curatedFieldChecks": 480,
+        "curatedFieldsPreserved": 480,
+        "conflictsUnchanged": 12,
+        "validationErrorCount": 12,
+        "elapsedMs": 4.544
+      }
+    }
+  },
+  "backendScaleBenchmarks": {
+    "layer": "offline-high-fidelity-inmemory-ads-transport",
+    "transportNote": "real AdsPollingPlan + AdsPoller + AdsValueDecoder + InMemoryTagStore over a controllable in-memory IAdsReadOnlyClient (no network, no ADS router, no physical PLC); historian/alarm/SignalR push are not included",
+    "warmupCycles": 5,
+    "measuredCycles": 100,
+    "readBatchSize": 250,
+    "typeMixPercent": {
+      "LREAL": 65,
+      "BOOL": 12,
+      "UINT": 8,
+      "INT": 6,
+      "REAL": 5,
+      "WORD": 2,
+      "UDINT": 1,
+      "STRING(64)": 1
+    },
+    "scales": [
+      {
+        "pointCount": 100,
+        "batchCount": 1,
+        "typeDistribution": {
+          "BOOL": 12,
+          "INT": 6,
+          "LREAL": 65,
+          "REAL": 5,
+          "STRING(64)": 1,
+          "UDINT": 1,
+          "UINT": 8,
+          "WORD": 2
+        },
+        "symbolTreeBuildMs": 0.2132,
+        "symbolTreeAndHandleRegistrationMs": 0.2308,
+        "tagCatalogAndPlanBuildMs": 0.1731,
+        "handleRegistration": {
+          "initialCreateMs": 0.0176,
+          "initialCreateBatches": 1,
+          "initialHandleCount": 100,
+          "initialCycleMs": 0.5428
+        },
+        "zeroLatencyEngine": {
+          "transport": "in-memory zero transport delay (pure HMI backend engine cost)",
+          "cycleMs": {
+            "mean": 0.3975,
+            "min": 0.2191,
+            "p50": 0.3641,
+            "p95": 0.5148,
+            "p99": 1.1769,
+            "max": 2.3769,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 2515.7233
+        },
+        "simulatedLanRtt": {
+          "transport": "in-memory with 0.5 ms busy-wait injected per SumHandleRead batch (separate run)",
+          "rttMsPerBatch": 0.5,
+          "batchesPerCycle": 1,
+          "theoreticalExtraRttMsPerCycle": 0.5,
+          "cycleMs": {
+            "mean": 0.6791,
+            "min": 0.5915,
+            "p50": 0.6667,
+            "p95": 0.7995,
+            "p99": 0.8598,
+            "max": 0.9911,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 1472.5372
+        },
+        "handleRebuild": {
+          "symbolVersionChange": {
+            "trigger": "SymbolVersion changes across 5 probe rounds (online change simulation)",
+            "releasedHandleCount": 100,
+            "createdHandleCount": 100,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.0344,
+            "attemptToSymbolsReloadedMs": 0.2306,
+            "recoveryCycleMs": 0.3274,
+            "attemptToSymbolsReloadedSamplesMs": [
+              0.5991,
+              0.1793,
+              0.1923,
+              0.2306,
+              0.2516
+            ]
+          },
+          "allHandlesInvalidated": {
+            "trigger": "SumHandleRead overall DeviceSymbolVersionInvalid across 5 probe rounds (all handles invalidated)",
+            "releasedHandleCount": 100,
+            "createdHandleCount": 100,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.0324,
+            "attemptToSymbolsReloadedMs": 0.4994,
+            "recoveryCycleMs": 0.5819,
+            "attemptToSymbolsReloadedSamplesMs": [
+              1.4842,
+              1.4745,
+              0.4994,
+              0.2601,
+              0.1993
+            ]
+          }
+        },
+        "memory": {
+          "gcHeapBeforeMB": 2.3852,
+          "gcHeapAfterMB": 2.3853,
+          "gcHeapDeltaMB": 0.0001,
+          "workingSetBeforeMB": 68.1328,
+          "workingSetAfterMB": 68.7266,
+          "workingSetDeltaMB": 0.5938,
+          "gen0CollectionsDelta": 2,
+          "gen2CollectionsDelta": 2
+        },
+        "verification": {
+          "storeEntryCount": 100,
+          "goodCount": 100,
+          "badCount": 0,
+          "planDeviceState": "connected",
+          "adsState": "Run",
+          "symbolVersion": 1,
+          "activeHandleCount": 100,
+          "batchCount": 1,
+          "handlesReleasedOnCleanup": true,
+          "clientDisposeCount": 1
+        }
+      },
+      {
+        "pointCount": 500,
+        "batchCount": 2,
+        "typeDistribution": {
+          "BOOL": 60,
+          "INT": 30,
+          "LREAL": 325,
+          "REAL": 25,
+          "STRING(64)": 5,
+          "UDINT": 5,
+          "UINT": 40,
+          "WORD": 10
+        },
+        "symbolTreeBuildMs": 0.7472,
+        "symbolTreeAndHandleRegistrationMs": 0.8174,
+        "tagCatalogAndPlanBuildMs": 0.5237,
+        "handleRegistration": {
+          "initialCreateMs": 0.0702,
+          "initialCreateBatches": 2,
+          "initialHandleCount": 500,
+          "initialCycleMs": 0.5384
+        },
+        "zeroLatencyEngine": {
+          "transport": "in-memory zero transport delay (pure HMI backend engine cost)",
+          "cycleMs": {
+            "mean": 0.388,
+            "min": 0.2409,
+            "p50": 0.3568,
+            "p95": 0.5742,
+            "p99": 0.9793,
+            "max": 1.3731,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 2577.3196
+        },
+        "simulatedLanRtt": {
+          "transport": "in-memory with 0.5 ms busy-wait injected per SumHandleRead batch (separate run)",
+          "rttMsPerBatch": 0.5,
+          "batchesPerCycle": 2,
+          "theoreticalExtraRttMsPerCycle": 1,
+          "cycleMs": {
+            "mean": 1.4192,
+            "min": 1.1958,
+            "p50": 1.392,
+            "p95": 1.6129,
+            "p99": 2.2493,
+            "max": 2.3092,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 704.6223
+        },
+        "handleRebuild": {
+          "symbolVersionChange": {
+            "trigger": "SymbolVersion changes across 5 probe rounds (online change simulation)",
+            "releasedHandleCount": 500,
+            "createdHandleCount": 500,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.068,
+            "attemptToSymbolsReloadedMs": 0.3108,
+            "recoveryCycleMs": 0.5996,
+            "attemptToSymbolsReloadedSamplesMs": [
+              14.6132,
+              0.2982,
+              0.3108,
+              0.2814,
+              0.3577
+            ]
+          },
+          "allHandlesInvalidated": {
+            "trigger": "SumHandleRead overall DeviceSymbolVersionInvalid across 5 probe rounds (all handles invalidated)",
+            "releasedHandleCount": 500,
+            "createdHandleCount": 500,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.0827,
+            "attemptToSymbolsReloadedMs": 0.397,
+            "recoveryCycleMs": 0.6605,
+            "attemptToSymbolsReloadedSamplesMs": [
+              0.5913,
+              0.316,
+              0.397,
+              0.4175,
+              0.3529
+            ]
+          }
+        },
+        "memory": {
+          "gcHeapBeforeMB": 3.1543,
+          "gcHeapAfterMB": 3.1547,
+          "gcHeapDeltaMB": 0.0004,
+          "workingSetBeforeMB": 68.5469,
+          "workingSetAfterMB": 70.0859,
+          "workingSetDeltaMB": 1.5391,
+          "gen0CollectionsDelta": 5,
+          "gen2CollectionsDelta": 2
+        },
+        "verification": {
+          "storeEntryCount": 500,
+          "goodCount": 500,
+          "badCount": 0,
+          "planDeviceState": "connected",
+          "adsState": "Run",
+          "symbolVersion": 1,
+          "activeHandleCount": 500,
+          "batchCount": 2,
+          "handlesReleasedOnCleanup": true,
+          "clientDisposeCount": 1
+        }
+      },
+      {
+        "pointCount": 1000,
+        "batchCount": 4,
+        "typeDistribution": {
+          "BOOL": 120,
+          "INT": 60,
+          "LREAL": 650,
+          "REAL": 50,
+          "STRING(64)": 10,
+          "UDINT": 10,
+          "UINT": 80,
+          "WORD": 20
+        },
+        "symbolTreeBuildMs": 2.202,
+        "symbolTreeAndHandleRegistrationMs": 2.3512,
+        "tagCatalogAndPlanBuildMs": 0.719,
+        "handleRegistration": {
+          "initialCreateMs": 0.1492,
+          "initialCreateBatches": 4,
+          "initialHandleCount": 1000,
+          "initialCycleMs": 1.1142
+        },
+        "zeroLatencyEngine": {
+          "transport": "in-memory zero transport delay (pure HMI backend engine cost)",
+          "cycleMs": {
+            "mean": 0.708,
+            "min": 0.3726,
+            "p50": 0.6739,
+            "p95": 1.1742,
+            "p99": 1.7769,
+            "max": 2.0066,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 1412.4294
+        },
+        "simulatedLanRtt": {
+          "transport": "in-memory with 0.5 ms busy-wait injected per SumHandleRead batch (separate run)",
+          "rttMsPerBatch": 0.5,
+          "batchesPerCycle": 4,
+          "theoreticalExtraRttMsPerCycle": 2,
+          "cycleMs": {
+            "mean": 2.7961,
+            "min": 2.4957,
+            "p50": 2.7331,
+            "p95": 3.5554,
+            "p99": 3.6752,
+            "max": 3.7003,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 357.641
+        },
+        "handleRebuild": {
+          "symbolVersionChange": {
+            "trigger": "SymbolVersion changes across 5 probe rounds (online change simulation)",
+            "releasedHandleCount": 1000,
+            "createdHandleCount": 1000,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.149,
+            "attemptToSymbolsReloadedMs": 0.5613,
+            "recoveryCycleMs": 1.1767,
+            "attemptToSymbolsReloadedSamplesMs": [
+              0.8337,
+              0.56,
+              0.5876,
+              0.5357,
+              0.5613
+            ]
+          },
+          "allHandlesInvalidated": {
+            "trigger": "SumHandleRead overall DeviceSymbolVersionInvalid across 5 probe rounds (all handles invalidated)",
+            "releasedHandleCount": 1000,
+            "createdHandleCount": 1000,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.0668,
+            "attemptToSymbolsReloadedMs": 0.4473,
+            "recoveryCycleMs": 0.9767,
+            "attemptToSymbolsReloadedSamplesMs": [
+              0.5824,
+              0.4038,
+              0.4473,
+              32.8508,
+              0.381
+            ]
+          }
+        },
+        "memory": {
+          "gcHeapBeforeMB": 4.1397,
+          "gcHeapAfterMB": 4.141,
+          "gcHeapDeltaMB": 0.0014,
+          "workingSetBeforeMB": 69.5234,
+          "workingSetAfterMB": 67.4688,
+          "workingSetDeltaMB": -2.0547,
+          "gen0CollectionsDelta": 9,
+          "gen2CollectionsDelta": 2
+        },
+        "verification": {
+          "storeEntryCount": 1000,
+          "goodCount": 1000,
+          "badCount": 0,
+          "planDeviceState": "connected",
+          "adsState": "Run",
+          "symbolVersion": 1,
+          "activeHandleCount": 1000,
+          "batchCount": 4,
+          "handlesReleasedOnCleanup": true,
+          "clientDisposeCount": 1
+        }
+      },
+      {
+        "pointCount": 5000,
+        "batchCount": 20,
+        "typeDistribution": {
+          "BOOL": 600,
+          "INT": 300,
+          "LREAL": 3250,
+          "REAL": 250,
+          "STRING(64)": 50,
+          "UDINT": 50,
+          "UINT": 400,
+          "WORD": 100
+        },
+        "symbolTreeBuildMs": 1.7267,
+        "symbolTreeAndHandleRegistrationMs": 2.2127,
+        "tagCatalogAndPlanBuildMs": 38.2336,
+        "handleRegistration": {
+          "initialCreateMs": 0.486,
+          "initialCreateBatches": 20,
+          "initialHandleCount": 5000,
+          "initialCycleMs": 17.4602
+        },
+        "zeroLatencyEngine": {
+          "transport": "in-memory zero transport delay (pure HMI backend engine cost)",
+          "cycleMs": {
+            "mean": 3.6468,
+            "min": 1.9097,
+            "p50": 3.1204,
+            "p95": 5.3966,
+            "p99": 5.8786,
+            "max": 18.7761,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 274.213
+        },
+        "simulatedLanRtt": {
+          "transport": "in-memory with 0.5 ms busy-wait injected per SumHandleRead batch (separate run)",
+          "rttMsPerBatch": 0.5,
+          "batchesPerCycle": 20,
+          "theoreticalExtraRttMsPerCycle": 10,
+          "cycleMs": {
+            "mean": 13.9706,
+            "min": 12.0715,
+            "p50": 13.4766,
+            "p95": 16.4077,
+            "p99": 18.7861,
+            "max": 21.7014,
+            "sampleCount": 100,
+            "under50MsRate": 1,
+            "under50MsCount": 100
+          },
+          "estimatedThroughputCyclesPerSec": 71.5789
+        },
+        "handleRebuild": {
+          "symbolVersionChange": {
+            "trigger": "SymbolVersion changes across 5 probe rounds (online change simulation)",
+            "releasedHandleCount": 5000,
+            "createdHandleCount": 5000,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.2949,
+            "attemptToSymbolsReloadedMs": 1.1712,
+            "recoveryCycleMs": 5.6215,
+            "attemptToSymbolsReloadedSamplesMs": [
+              1.1511,
+              1.3162,
+              1.1712,
+              1.0383,
+              1.2796
+            ]
+          },
+          "allHandlesInvalidated": {
+            "trigger": "SumHandleRead overall DeviceSymbolVersionInvalid across 5 probe rounds (all handles invalidated)",
+            "releasedHandleCount": 5000,
+            "createdHandleCount": 5000,
+            "probeRounds": 5,
+            "clientHandleLifecycleMs": 0.3145,
+            "attemptToSymbolsReloadedMs": 1.4067,
+            "recoveryCycleMs": 3.913,
+            "attemptToSymbolsReloadedSamplesMs": [
+              1.0703,
+              1.2262,
+              1.4067,
+              1.4506,
+              1.4145
+            ]
+          }
+        },
+        "memory": {
+          "gcHeapBeforeMB": 10.5454,
+          "gcHeapAfterMB": 10.5606,
+          "gcHeapDeltaMB": 0.0152,
+          "workingSetBeforeMB": 79.832,
+          "workingSetAfterMB": 78.9844,
+          "workingSetDeltaMB": -0.8477,
+          "gen0CollectionsDelta": 41,
+          "gen2CollectionsDelta": 3
+        },
+        "verification": {
+          "storeEntryCount": 5000,
+          "goodCount": 5000,
+          "badCount": 0,
+          "planDeviceState": "connected",
+          "adsState": "Run",
+          "symbolVersion": 1,
+          "activeHandleCount": 5000,
+          "batchCount": 20,
+          "handlesReleasedOnCleanup": true,
+          "clientDisposeCount": 1
+        }
+      }
+    ],
+    "multiProtocolIsolation": {
+      "layer": "offline-high-fidelity-inmemory-shared-store",
+      "adsPointCount": 1000,
+      "adsNumericPointCount": 870,
+      "adsBatchCount": 4,
+      "otherOwners": [
+        {
+          "ownerKind": "simulator",
+          "pointCount": 150,
+          "expectedQuality": "good"
+        },
+        {
+          "ownerKind": "modbusSimulated",
+          "pointCount": 150,
+          "expectedQuality": "good"
+        }
+      ],
+      "stop": {
+        "adsState": "Stop",
+        "rawAdsState": 6,
+        "adsBadCount": 1000,
+        "adsNullValueCount": 1000,
+        "adsNumericContinuityClearedCount": 870,
+        "otherOwnerTotal": 300,
+        "otherOwnerGoodCount": 300,
+        "otherOwnerMutatedCount": 0
+      },
+      "recovery": {
+        "adsState": "Run",
+        "rawAdsState": 5,
+        "adsGoodCount": 1000,
+        "adsBadCount": 0,
+        "numericContinuityIncreasedCount": 870,
+        "numericContinuityExpectedCount": 870,
+        "allNumericContinuityIdsIncreased": true,
+        "otherOwnerGoodCount": 300,
+        "otherOwnerMutatedCount": 0
+      },
+      "continuitySemantics": "Stop (AdsState=6) immediately publishes (null,'bad') to every ADS point and clears numeric ContinuityId to null (trend break); Run recovery allocates strictly greater ContinuityId values for every numeric ADS point while other protocol owners remain untouched and good.",
+      "handlesReleasedOnCleanup": true,
+      "clientDisposeCount": 1
+    }
+  },
+  "liveTwinCatValidation": {
+    "status": "not-run",
+    "deferredTo": "WP-8-07B",
+    "note": "All metrics in this file are offline high-fidelity controllable benchmark results. No TwinCAT service, ADS port, TcXaeShell process or physical PLC was touched."
+  },
+  "frontendVirtualTreeMicrobench": {
+    "layer": "frontend-virtual-tree-microbench",
+    "runner": "Node + TypeScript transpileModule of frontend/src/tags/import/adsTree.ts and its real runtime imports",
+    "sourceModule": "frontend/src/tags/import/adsTree.ts",
+    "sourceModified": false,
+    "constants": {
+      "rowHeight": 32,
+      "viewportHeight": 360,
+      "overscan": 8,
+      "scrollSamples": 500,
+      "flattenWarmups": 3,
+      "flattenRuns": 21,
+      "prngSeed": 20261215,
+      "scrollPositioning": "row-aligned random (rowIndex * rowHeight)"
+    },
+    "trees": [
+      {
+        "nodeCount": 5000,
+        "rootCount": 50,
+        "expandedPathCount": 200,
+        "flattenMs": 1.8268,
+        "flattenStats": {
+          "runs": 21,
+          "warmups": 3,
+          "meanMs": 2.1292,
+          "medianMs": 1.8268,
+          "minMs": 1.1983,
+          "p95Ms": 3.0825,
+          "maxMs": 5.2519,
+          "rowCount": 5000
+        },
+        "scrollWindow": {
+          "samples": 500,
+          "positioning": "row-aligned random (rowIndex * rowHeight)",
+          "totalHeightPx": 160000,
+          "meanMs": 0.00098,
+          "p50Ms": 0.0004,
+          "p95Ms": 0.0013,
+          "maxMs": 0.1091,
+          "maxMountedRows": 28,
+          "minMountedRows": 20,
+          "avgMountedRows": 27.95,
+          "mountedRowsTop": 20,
+          "mountedRowsMiddle": 28,
+          "mountedRowsBottom": 20
+        }
+      },
+      {
+        "nodeCount": 10000,
+        "rootCount": 100,
+        "expandedPathCount": 400,
+        "flattenMs": 3.2615,
+        "flattenStats": {
+          "runs": 21,
+          "warmups": 3,
+          "meanMs": 3.5048,
+          "medianMs": 3.2615,
+          "minMs": 2.411,
+          "p95Ms": 5.4942,
+          "maxMs": 6.3502,
+          "rowCount": 10000
+        },
+        "scrollWindow": {
+          "samples": 500,
+          "positioning": "row-aligned random (rowIndex * rowHeight)",
+          "totalHeightPx": 320000,
+          "meanMs": 0.000798,
+          "p50Ms": 0.0007,
+          "p95Ms": 0.0008,
+          "maxMs": 0.0471,
+          "maxMountedRows": 28,
+          "minMountedRows": 28,
+          "avgMountedRows": 28,
+          "mountedRowsTop": 20,
+          "mountedRowsMiddle": 28,
+          "mountedRowsBottom": 20
+        }
+      }
+    ],
+    "verification": {
+      "flattenRowCountsMatch": true,
+      "maxMountedRowsSameAcrossSizes": true,
+      "maxMountedRows": 28,
+      "constantWindowBounded": true,
+      "rowsScaleWithNodes": false
+    },
+    "generatedAtUtc": "2026-12-16T11:05:46.405Z"
+  },
+  "integrityReverifiedAtUtc": "2026-12-16T11:05:46.7667425+00:00"
+}
