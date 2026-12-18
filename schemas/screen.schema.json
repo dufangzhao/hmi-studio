@@ -50,6 +50,12 @@
           "type": ["string", "null"],
           "minLength": 1,
           "description": "实例使用的 Faceplate ID，省略或为 null 时继承控件配置。"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "编辑态分组 ID，省略表示未分组。"
         }
       }
     },

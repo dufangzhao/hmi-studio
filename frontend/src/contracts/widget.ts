@@ -84,6 +84,7 @@ export interface WidgetRenderProps extends Size {
   mode: 'run' | 'edit'
   props: Record<string, unknown>
   values: Record<string, TagRuntimeValue | undefined>
+  tagBindings?: Readonly<Record<string, string>>
   topology: NodeTopologyState
   /** 编辑时是已启用的点，运行时是实际接有连线的点。 */
   visiblePorts?: readonly WidgetPort[]
@@ -104,6 +105,10 @@ export interface FaceplateProps {
   readonly: boolean
   /** 当前画面正在拉取热重载后的新版本：禁止提交旧档位与旧联锁快照。 */
   reloading?: boolean
+  /** Phase 11 防过期版本凭据：点表原样 ETag（已去除 HTTP 首尾引号）。 */
+  expectedTagsEtag?: string | null
+  /** Phase 11 防过期版本凭据：当前画面修订号。 */
+  expectedScreenRevision?: number | null
   onClose: () => void
   writeCommand: (request: CommandWriteRequest) => Promise<CommandWriteResponse>
 }

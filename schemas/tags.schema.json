@@ -124,12 +124,30 @@
         "group": { "type": "string" },
         "dataType": { "enum": ["bool", "int16", "uint16", "int32", "uint32", "float32", "float64", "string"] },
         "access": { "enum": ["ro", "rw", "wo"] },
+        "allowWrite": { "type": "boolean", "default": false, "description": "显式授权现场写入。仍须具备写权限、数值上下限及适用的 Modbus 写功能码。" },
         "deviceId": { "type": "string", "minLength": 1, "description": "引用 devices 中的 id。" },
         "unit": { "type": "string", "description": "工程量单位。" },
         "format": { "type": "string", "description": "工程量显示格式。" },
         "initialValue": { "type": ["boolean", "number", "string", "null"], "description": "初始工程量值，非空值须与 dataType 一致。" },
         "initialQuality": { "enum": ["good", "bad", "uncertain", "simulated"] },
         "address": { "$ref": "#/$defs/address" },
+        "sourceMeta": { "$ref": "#/$defs/sourceMeta" },
+        "writeLimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "允许写入的工程量范围。步长从 min 起算，省略 min 时从 0 起算。",
+          "properties": {
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "step": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "interlocks": {
+          "type": "array", "uniqueItems": true,
+          "items": { "type": "string", "pattern": "[^\\s\\u0085\\uFEFF]" },
+          "description": "写入前还须逐个检查的布尔信号编号。仅在读数有效且全部为 false 时允许写入。"
+        },
         "alarm": { "$ref": "#/$defs/alarm" },
         "history": { "$ref": "#/$defs/history" }
       },
@@ -151,6 +169,23 @@
           "then": { "properties": { "initialValue": { "type": ["number", "null"] } } }
         }
       ]
+    },
+    "sourceMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "最近一次确认的 TwinCAT 来源信息。核对状态不改变采集地址或实时质量。",
+      "required": ["origin", "symbolPath", "rawType"],
+      "properties": {
+        "origin": { "enum": ["tmc", "tpy", "xml", "source", "ads-online"] },
+        "symbolPath": { "type": "string", "pattern": "\\S" },
+        "rawType": { "type": "string", "pattern": "\\S" },
+        "plcProject": { "type": "string" },
+        "rawComment": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" },
+        "symbolVersion": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "status": { "enum": ["active", "missing"] },
+        "arrayBounds": { "type": "string" }
+      }
     },
     "address": {
       "type": "object",

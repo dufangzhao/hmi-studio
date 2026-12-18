@@ -29,6 +29,19 @@ export interface AdsAddress {
   sourceIndexOffset?: number
 }
 
+/** 最近一次确认的来源。核对状态不改变采集地址或实时质量。 */
+export interface TagSourceMeta {
+  origin: 'tmc' | 'tpy' | 'xml' | 'source' | 'ads-online'
+  symbolPath: string
+  rawType: string
+  plcProject?: string
+  rawComment?: string
+  syncedAt?: string
+  symbolVersion?: number
+  status?: 'active' | 'missing'
+  arrayBounds?: string
+}
+
 export type DeviceDefinition = DeviceBase & (
   | { protocol: 'simulator'; s7?: never; modbus?: never; ads?: never }
   | {
@@ -117,8 +130,12 @@ interface TagDefinitionBase {
   format?: string
   initialQuality?: TagQuality
   address?: TagAddress
+  sourceMeta?: TagSourceMeta
   alarm?: TagAlarm
   history?: TagHistory
+  allowWrite?: boolean
+  writeLimits?: { min?: number; max?: number; step?: number }
+  interlocks?: string[]
 }
 
 export type TagDefinition = TagDefinitionBase & (
@@ -217,11 +234,11 @@ export interface AdsSymbolNode {
   symbolPath: string
   name: string
   rawType: string
-  hmiType: TagDataType | null
+  hmiType?: TagDataType | null
   canBind: boolean
-  rejectReason: string | null
+  rejectReason?: string | null
   hasChildren: boolean
-  arrayBounds: string | null
+  arrayBounds?: string | null
   isSystem: boolean
   isBitString?: boolean
   stringLength?: number | null
@@ -230,6 +247,16 @@ export interface AdsSymbolNode {
   sourceIndexOffset?: number | null
   childCount?: number | null
   truncated?: boolean
+}
+
+/** 文件解析与主动在线核对共用，父节点先于子节点。 */
+export interface TwinCatSnapshot {
+  origin: TagSourceMeta['origin']
+  plcProject?: string | null
+  symbolVersion?: number | null
+  complete: boolean
+  warnings: string[]
+  nodes: { parentPath?: string | null; node: AdsSymbolNode }[]
 }
 
 export interface AdsSymbolsRequest {

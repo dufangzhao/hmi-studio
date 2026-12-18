@@ -945,6 +945,30 @@
           ],
           "direction": "read",
           "required": true
+        },
+        "cmdClose": {
+          "label": "合闸指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": false
+        },
+        "cmdOpen": {
+          "label": "分闸指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": false
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
         }
       },
       "ports": [
@@ -975,6 +999,7 @@
           ]
         }
       },
+      "faceplate": "switch-control",
       "style": {
         "tone": [
           "auto",
@@ -1015,6 +1040,7 @@
         "--hmi-good",
         "--hmi-alarm-warn",
         "--hmi-alarm-high",
+        "--hmi-interlock-bg",
         "--hmi-radius-sm",
         "--hmi-radius-md",
         "--hmi-radius-lg",
@@ -3649,7 +3675,23 @@
           "default": "plain"
         }
       },
-      "tagSlots": {},
+      "tagSlots": {
+        "value": {
+          "label": "显示值/文本",
+          "dataTypes": [
+            "string",
+            "bool",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
       "ports": [],
       "topology": {
         "role": "none"

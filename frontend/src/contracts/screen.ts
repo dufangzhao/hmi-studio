@@ -17,6 +17,7 @@ export interface ScreenNode extends Point, Size {
   props: Record<string, unknown>
   tagBindings: Record<string, string>
   faceplateOverride?: string | null
+  groupId?: string
 }
 
 export type EdgeKind = 'bus' | 'cable' | 'dashed' | 'signal'

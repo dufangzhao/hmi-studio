@@ -9,7 +9,11 @@ public sealed record ProjectFile<T>(string File, T Data, JsonElement Json, byte[
 
 public sealed record ProjectSnapshot(string Directory, ProjectFile<ProjectDefinition> Project,
     ProjectFile<TagCatalog> Tags, ProjectFile<WidgetBundle> Widgets,
-    IReadOnlyDictionary<string, ProjectFile<ScreenDefinition>> Screens);
+    IReadOnlyDictionary<string, ProjectFile<ScreenDefinition>> Screens)
+{
+    // Supplied by the host, never by the project file.
+    public string? LocalAmsNetId { get; init; }
+}
 
 public sealed record ProjectLoad(ProjectSnapshot? Snapshot, DiagnosticsReport Report);
 
@@ -28,7 +32,8 @@ public static class ProjectLoader
         [typeof(WidgetManifest)] = Schema("widget-manifest")
     };
 
-    public static ProjectLoad Load(string directory, string? manifestsPath = null, ProjectFile<TagCatalog>? lockedTags = null)
+    public static ProjectLoad Load(string directory, string? manifestsPath = null, ProjectFile<TagCatalog>? lockedTags = null,
+        string? localAmsNetId = null)
     {
         directory = Path.GetFullPath(directory);
         manifestsPath = Path.GetFullPath(manifestsPath ?? ProjectPaths.DefaultManifestsPath(directory));
@@ -54,7 +59,7 @@ public static class ProjectLoader
         if (diagnostics.Count > 0 || project is null || tags is null || widgets is null)
             return new(null, new(diagnostics));
 
-        var snapshot = new ProjectSnapshot(directory, project, tags, widgets, screens);
+        var snapshot = new ProjectSnapshot(directory, project, tags, widgets, screens) { LocalAmsNetId = localAmsNetId };
         return new(snapshot, ProjectValidator.Validate(snapshot));
 
         ProjectFile<T>? Read<T>(string file)
@@ -307,6 +312,16 @@ public static class ProjectLoader
         {
             if (tags[index] is not JsonObject tag) continue;
             var prefix = $"/tags/{index}";
+            if (tag["writeLimits"] is JsonObject limits)
+            {
+                // Compare against the original token before schema evaluation or decimal rounding.
+                foreach (var key in new[] { "min", "max", "step" })
+                    if (TryGetJsonNumber(limits, key, out var token) &&
+                        (!token.TryGetDecimal(out var number) ||
+                         !JsonElement.DeepEquals(token, JsonSerializer.SerializeToElement(number))))
+                        errors.Add(Diagnostic.Error("HMI011", file, $"{prefix}/writeLimits/{key}",
+                            "写入限值超出可精确表示的十进制范围。"));
+            }
             if (TryGetJsonNumber(tag, "initialValue", out var initial))
             {
                 var dataType = tag["dataType"] is JsonValue typeValue && typeValue.TryGetValue<string>(out var text)

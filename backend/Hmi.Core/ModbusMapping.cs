@@ -145,10 +145,41 @@ public sealed class ModbusMapping
         }
     }
 
-    private static int RegisterWidth(string? type) => type switch
+    internal static int RegisterWidth(string? type) => type switch
     {
         "int16" or "uint16" => 1,
         "int32" or "uint32" or "float32" => 2,
         _ => 0
     };
+}
+
+// The endpoint owns the write lock. The station and area identify distinct address
+// spaces behind a Modbus gateway. A double word occupies two independent cells.
+public readonly record struct PhysicalTarget(string Endpoint, string Area, int Offset, int Width)
+{
+    public static PhysicalTarget? Resolve(DeviceDefinition? device, TagDefinition tag, string? localAmsNetId)
+    {
+        if (device is { Protocol: "beckhoff-ads", Ads: { } ads } && tag.Address?.Ads is { } symbol)
+        {
+            var netId = ads.AmsNetId == "127.0.0.1.1.1" || ads.AmsNetId == localAmsNetId ? "local" : ads.AmsNetId;
+            return new($"ads/{netId}:{ads.AdsPort}", ProjectValidator.TrimBlankText(symbol.SymbolPath).ToUpperInvariant(), 0, 1);
+        }
+        if (device is { Protocol: "modbus-tcp", Modbus: { Host: { } host, Port: { } port } mb } &&
+            tag.Address?.Modbus is { } address && System.Net.IPAddress.TryParse(host, out var ip))
+        {
+            var width = address.Area is "coil" or "discreteInput" ? 1 :
+                Math.Max(1, ModbusMapping.RegisterWidth(address.RawType ?? tag.DataType));
+            return new($"modbus/{ip}:{port}", $"{mb.UnitId}/{address.Area}", address.Offset, width);
+        }
+        return null;
+    }
+
+    public bool Overlaps(PhysicalTarget other) => Endpoint == other.Endpoint && Area == other.Area &&
+        Offset < other.Offset + other.Width && other.Offset < Offset + Width;
+
+    public IEnumerable<PhysicalTarget> Cells()
+    {
+        yield return this with { Width = 1 };
+        if (Width == 2) yield return this with { Offset = Offset + 1, Width = 1 };
+    }
 }

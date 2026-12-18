@@ -104,7 +104,29 @@ public sealed record AdsDevice(string AmsNetId, int AdsPort = 851, string? Targe
 public sealed record TagDefinition(string Id, string Name, string DataType, string Access, string DeviceId,
     string? Group = null, string? Unit = null, string? Format = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement InitialValue = default,
-    string? InitialQuality = null, TagAddress? Address = null, AlarmConfig? Alarm = null, HistoryConfig? History = null);
+    string? InitialQuality = null, TagAddress? Address = null, AlarmConfig? Alarm = null, HistoryConfig? History = null,
+    TagSourceMeta? SourceMeta = null, WriteLimits? WriteLimits = null, IReadOnlyList<string>? Interlocks = null,
+    bool? AllowWrite = null);
+
+public sealed record WriteLimits(decimal? Min = null, decimal? Max = null, decimal? Step = null)
+{
+    [JsonIgnore]
+    public bool IsValid => (Min.HasValue || Max.HasValue || Step.HasValue) && !(Min > Max) && !(Step <= 0);
+
+    public bool Allows(JsonElement value)
+    {
+        if (!IsValid || value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out var number) ||
+            !JsonElement.DeepEquals(value, JsonSerializer.SerializeToElement(number)) || number < Min || number > Max)
+            return false;
+        if (Step is not { } step) return true;
+        try { return (number - (Min ?? 0m)) % step == 0; }
+        catch (OverflowException) { return false; }
+    }
+}
+// Evidence from the last accepted import. Polling uses the configured address and live quality only.
+public sealed record TagSourceMeta(string Origin, string SymbolPath, string RawType, string? PlcProject = null,
+    string? RawComment = null, string? SyncedAt = null, uint? SymbolVersion = null, string? Status = null,
+    string? ArrayBounds = null);
 public sealed record TagAddress(S7Address? S7 = null, ModbusAddress? Modbus = null, AdsAddress? Ads = null);
 public sealed record S7Address(string Spec);
 public sealed record ModbusAddress(string Area, int Offset, string ByteOrder = "ABCD", double Scale = 1,
@@ -126,7 +148,7 @@ public sealed record ScreenDefinition(string SchemaVersion, string Id, string Ti
 public sealed record CanvasDefinition(double Width, double Height, double GridSize, string BackgroundToken);
 public sealed record ScreenNode(string Id, string WidgetId, double X, double Y, double Width, double Height,
     IReadOnlyDictionary<string, JsonElement> Props, IReadOnlyDictionary<string, string> TagBindings,
-    double Rotation = 0, int ZIndex = 0, bool Locked = false, string? FaceplateOverride = null);
+    double Rotation = 0, int ZIndex = 0, bool Locked = false, string? FaceplateOverride = null, string? GroupId = null);
 public sealed record ScreenEdge(string Id, Endpoint Source, Endpoint Target, string Kind,
     string? VoltageLevel = null, IReadOnlyList<Vertex>? Vertices = null, string? Label = null);
 public readonly record struct Endpoint(string NodeId, string PortId);

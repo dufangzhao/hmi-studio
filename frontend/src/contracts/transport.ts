@@ -85,7 +85,7 @@ export interface HistoryQuery {
 /* ---------- Phase 2A · 审计 ---------- */
 
 export type AuditResult = 'ok' | 'blocked_interlock' | 'rejected_auth' | 'rejected_stale_binding' |
-  'rejected_validation' | 'driver_error' | 'audit_error'
+  'rejected_validation' | 'driver_error' | 'audit_error' | 'state_unknown'
 
 export type AuditAction =
   | 'command.write' | 'alarm.ack' | 'auth.login' | 'auth.logout'
@@ -368,6 +368,7 @@ export interface ProjectResponse {
   mode: 'dev' | 'production'
   themes: string[]
   projectDirName: string
+  liveControlEnabled?: boolean
 }
 
 export interface WidgetBundle {
@@ -377,6 +378,7 @@ export interface WidgetBundle {
 
 export interface TagsResponse extends Pick<TagsJson, 'devices' | 'tags'> {
   values: Record<string, TagRuntimeValue>
+  tagsEtag?: string
 }
 
 export interface TagReference {
@@ -447,6 +449,9 @@ export interface CommandWriteRequest {
   interlockTag?: string
   reason?: string
   actor?: string
+  clientCommandId?: string
+  expectedTagsEtag?: string
+  expectedScreenRevision?: number
 }
 
 export type CommandWriteResponse = (
@@ -454,7 +459,7 @@ export type CommandWriteResponse = (
   | {
       ok: false
       result: 'blocked_interlock' | 'rejected_validation' | 'rejected_stale_binding' | 'rejected_auth' |
-        'driver_error' | 'audit_error'
+        'driver_error' | 'audit_error' | 'state_unknown'
       requestId?: string
     }
 ) & {

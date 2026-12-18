@@ -58,7 +58,7 @@ public static partial class ProjectValidator
     public static IReadOnlyList<Diagnostic> ValidateTags(ProjectSnapshot project, ProjectFile<TagCatalog> candidate)
     {
         var tags = TagsById(candidate);
-        var results = ValidateTagCatalog(candidate, tags);
+        var results = ValidateTagCatalog(candidate, tags, project.LocalAmsNetId);
         foreach (var id in project.Tags.Data.Tags.Select(tag => tag.Id).Distinct(StringComparer.Ordinal))
         {
             if (tags.ContainsKey(id)) continue;
@@ -73,7 +73,7 @@ public static partial class ProjectValidator
         file.Data.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
 
     private static List<Diagnostic> ValidateTagCatalog(ProjectFile<TagCatalog> candidate,
-        IReadOnlyDictionary<string, TagDefinition> tags)
+        IReadOnlyDictionary<string, TagDefinition> tags, string? localAmsNetId = null)
     {
         var results = new List<Diagnostic>();
         var catalog = candidate.Data;
@@ -111,6 +111,7 @@ public static partial class ProjectValidator
             .ToDictionary(device => device.Id, StringComparer.Ordinal);
         var s7Addresses = new Dictionary<(string Device, string Address), string>();
         var adsAddresses = new Dictionary<(string Device, string SymbolPath), string>();
+        var occupied = new Dictionary<PhysicalTarget, TagDefinition>();
         for (var index = 0; index < catalog.Tags.Count; index++)
         {
             var tag = catalog.Tags[index];
@@ -120,6 +121,40 @@ public static partial class ProjectValidator
             if (tag.InitialValue.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
                 !HmiJson.IsCompatible(tag.DataType, tag.InitialValue))
                 Add("HMI001", path + "/initialValue", $"Initial value is outside the range of {tag.DataType}.");
+            if (tag.WriteLimits is { } writeLimits && (tag.DataType is "string" or "bool" || !writeLimits.IsValid))
+                Add("HMI001", path + "/writeLimits", "仅数值信号可以设置写入范围。最小值不得大于最大值，步长必须为正数。");
+            if (tag.AllowWrite == true && device is not null && !HasLiveWritePolicy(device, tag))
+                Add("HMI_WRITE_POLICY", path + "/allowWrite",
+                    $"信号「{tag.Id}」授权写入须具备写权限。数值须设置有效上下限，Modbus 须指定与地址和宽度相符的写功能码。");
+            var physical = PhysicalTarget.Resolve(device, tag, localAmsNetId);
+            if (physical is { } target)
+            {
+                foreach (var cell in target.Cells())
+                {
+                    if (occupied.TryAdd(cell, tag)) continue;
+                    var other = occupied[cell];
+                    // Old read plans with no explicit write grants retain their existing diagnostics.
+                    if (other.AllowWrite != true && tag.AllowWrite != true) continue;
+                    Add("HMI_WRITE_ALIAS", path + "/address",
+                        $"信号「{other.Id}」与「{tag.Id}」共用物理写地址 {cell.Endpoint} {cell.Area} [{cell.Offset}]，禁止写入。");
+                    break;
+                }
+            }
+            if (tag.Interlocks is { } interlocks)
+            {
+                for (var i = 0; i < interlocks.Count; i++)
+                {
+                    var id = interlocks[i];
+                    if (IsBlankTagId(id) || !tags.TryGetValue(id, out var gate))
+                        Add("HMI006", $"{path}/interlocks/{i}", $"找不到联锁信号「{id}」。");
+                    else if (tag.Id == id || physical is { } source &&
+                        PhysicalTarget.Resolve(devices.GetValueOrDefault(gate.DeviceId), gate, localAmsNetId) is { } trip &&
+                        source.Overlaps(trip))
+                        Add("HMI_INTERLOCK_TARGET", $"{path}/interlocks/{i}", $"信号「{tag.Id}」不能用自身或同一物理地址作为联锁。");
+                    else if (gate.DataType != "bool" || gate.Access == "wo")
+                        Add("HMI008", $"{path}/interlocks/{i}", $"联锁信号「{id}」必须是可读取的布尔信号。");
+                }
+            }
             if (tag.Alarm is { } alarm)
             {
                 var limits = new[] { alarm.Ll, alarm.L, alarm.H, alarm.Hh }.OfType<double>().ToArray();
@@ -194,6 +229,21 @@ public static partial class ProjectValidator
         static bool InvalidNonnegative(double? value) => value is { } number && (!double.IsFinite(number) || number < 0);
     }
 
+    public static bool HasLiveWritePolicy(DeviceDefinition device, TagDefinition tag)
+    {
+        if (tag.AllowWrite != true || tag.Access is not ("rw" or "wo")) return false;
+        if (tag.DataType is not ("bool" or "string") &&
+            tag.WriteLimits is not { IsValid: true, Min: not null, Max: not null }) return false;
+        if (device.Protocol != "modbus-tcp") return true;
+        return tag.Address?.Modbus switch
+        {
+            { Area: "coil", WriteFunc: "fc05" } => true,
+            { Area: "holdingRegister", WriteFunc: "fc06" } a => ModbusMapping.RegisterWidth(a.RawType ?? tag.DataType) == 1,
+            { Area: "holdingRegister", WriteFunc: "fc16" } a => ModbusMapping.RegisterWidth(a.RawType ?? tag.DataType) > 0,
+            _ => false
+        };
+    }
+
     /// <summary>与前端保持一致的空白编号判断：仅由空白字符组成（含 `\u0085` 与 `\uFEFF`）时返回 `true`。</summary>
     public static bool IsBlankTagId(string value) => value.All(IsBlankChar);
 
@@ -225,6 +275,9 @@ public static partial class ProjectValidator
         var nodes = new Dictionary<string, Dictionary<string, bool>?>(StringComparer.Ordinal);
         var edges = new HashSet<string>(StringComparer.Ordinal);
         var tags = project.Tags.Data.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
+        var devices = project.Tags.Data.Devices.DistinctBy(d => d.Id).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        PhysicalTarget? Target(TagDefinition tag) =>
+            PhysicalTarget.Resolve(devices.GetValueOrDefault(tag.DeviceId), tag, project.LocalAmsNetId);
         var widgets = project.Widgets.Data.Widgets.DistinctBy(widget => widget.Id)
             .ToDictionary(widget => widget.Id, widget => new WidgetRules(widget), StringComparer.Ordinal);
         // Validate all endpoints, including the visual ports used by signal edges.
@@ -268,6 +321,8 @@ public static partial class ProjectValidator
             foreach (var (slotKey, tagId) in node.TagBindings)
             {
                 var bindingPath = $"{path}/tagBindings/{Pointer(slotKey)}";
+                if (slotKey == "interlock" && IsBlankTagId(tagId))
+                    Add("HMI_INTERLOCK_TARGET", bindingPath, "联锁信号编号不能为空白。");
                 if (!tags.TryGetValue(tagId, out var tag))
                     Add("HMI006", bindingPath, $"Unknown tag '{tagId}'.");
                 if (rules is null) continue;
@@ -283,6 +338,10 @@ public static partial class ProjectValidator
                     Add("HMI001", bindingPath, $"Slot '{slotKey}' is undeclared or matches multiple dynamic slots.");
                 else if (tag is not null)
                 {
+                    if (slot.Direction == "write" && node.TagBindings.TryGetValue("interlock", out var gateId) &&
+                        tags.TryGetValue(gateId, out var gate) &&
+                        (gateId == tagId || Target(tag) is { } target && Target(gate) is { } trip && target.Overlaps(trip)))
+                        Add("HMI_INTERLOCK_TARGET", bindingPath, $"信号「{tagId}」不能用自身或同一物理地址作为画面联锁。");
                     if (!BindingTypeMatches(slot, tag))
                         Add("HMI007", bindingPath, $"Slot '{slotKey}' does not accept {tag.DataType}.");
                     if (!BindingAccessMatches(slot, tag))
