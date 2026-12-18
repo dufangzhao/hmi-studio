@@ -5,6 +5,7 @@ using System.Text.Json;
 using Hmi.Core;
 using Hmi.Runtime;
 using Hmi.Runtime.Ads;
+using Hmi.Runtime.Ads.Control;
 using Hmi.Runtime.Modbus;
 using Hmi.Server;
 using Hmi.Storage;
@@ -31,16 +32,16 @@ namespace Hmi.Server
             if (mode is not ("dev" or "production"))
                 throw new ArgumentException("HMI_MODE must be dev or production.");
             if (string.IsNullOrEmpty(config["urls"])) builder.WebHost.UseUrls("http://127.0.0.1:5179");
-            var load = ProjectLoader.Load(directory, manifests);
-            if (load.Snapshot is null || mode == "production" && !load.Report.Valid)
-                throw new ProjectFileException(load.Report.Diagnostics);
             var requireReadAuth = mode == "production" &&
                 bool.TryParse(config["HMI_REQUIRE_AUTH_FOR_READ"], out var requireAuth) && requireAuth;
             // The project and appsettings files cannot grant permission to open a device connection.
             const string modbusSetting = "HMI_MODBUS_TCP_TARGETS";
             const string adsSetting = "HMI_ADS_TARGETS";
+            const string controlSetting = "HMI_ALLOW_LIVE_CONTROL";
             using var startup = new ConfigurationManager();
             startup.AddCommandLine(args);
+            var liveControlEnabled = bool.TryParse(startup[controlSetting] ??
+                Environment.GetEnvironmentVariable(controlSetting), out var enabled) && enabled;
             var modbusTargets = new ModbusTcpTargets(startup[modbusSetting] ?? Environment.GetEnvironmentVariable(modbusSetting));
             var adsTargets = new AdsTargets(startup[adsSetting] ?? Environment.GetEnvironmentVariable(adsSetting),
                 AdsTargets.TryResolveLocalAmsNetId());
@@ -62,11 +63,20 @@ namespace Hmi.Server
             configureServices?.Invoke(builder.Services);
             builder.Services.TryAddSingleton(adsTargets);
             builder.Services.TryAddSingleton<IAdsReadOnlyClientFactory, TwinCatAdsReadOnlyClientFactory>();
-            builder.Services.AddSingleton(services => new ProjectSession(directory, manifests, mode, load,
-                services.GetRequiredService<IAuditSink>(), services.GetRequiredService<IHistorianStore>(),
-                services.GetRequiredService<IAlarmStore>(),
-                services.GetRequiredService<ILogger<ProjectSession>>(), modbusTargets,
-                services.GetRequiredService<AdsTargets>()));
+            if (liveControlEnabled)
+                builder.Services.TryAddSingleton<IAdsWriteClientFactory, TwinCatAdsWriteClientFactory>();
+            builder.Services.AddSingleton(services =>
+            {
+                var targets = services.GetRequiredService<AdsTargets>();
+                var load = ProjectLoader.Load(directory, manifests, localAmsNetId: targets.LocalAmsNetId);
+                if (load.Snapshot is null || mode == "production" && !load.Report.Valid)
+                    throw new ProjectFileException(load.Report.Diagnostics);
+                return new ProjectSession(directory, manifests, mode, load,
+                    services.GetRequiredService<IAuditSink>(), services.GetRequiredService<IHistorianStore>(),
+                    services.GetRequiredService<IAlarmStore>(), services.GetRequiredService<ILogger<ProjectSession>>(),
+                    modbusTargets, targets, services.GetRequiredService<SqliteDatabase>(),
+                    liveControlEnabled ? services.GetRequiredService<IAdsWriteClientFactory>() : null);
+            });
             builder.Services.AddHostedService<AlarmHostedService>();
             builder.Services.AddHostedService<HistorianHostedService>();
             builder.Services.AddHostedService<ModbusHostedService>();
@@ -126,7 +136,7 @@ namespace Hmi.Server
             reads.MapGet("/project", async () =>
             {
                 var current = await session.CaptureAsync();
-                return Results.Ok(new { project = current.Project.Project.Json, mode, themes = Themes,
+                return Results.Ok(new { project = current.Project.Project.Json, mode, liveControlEnabled, themes = Themes,
                     projectDirName = Path.GetFileName(directory) });
             });
             reads.MapGet("/widgets", async () => Results.Ok((await session.CaptureAsync()).Project.Widgets.Json));
@@ -141,8 +151,9 @@ namespace Hmi.Server
                 var ids = tags.Select(tag => tag.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
                 var values = current.Values!.Where(pair => ids.Contains(pair.Key))
                     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-                context.Response.Headers.ETag = $"\"{current.Project.Tags.Etag}\"";
-                return Results.Ok(new { schemaVersion = catalog.GetProperty("schemaVersion"), devices, tags, values });
+                var tagsEtag = $"\"{current.Project.Tags.Etag}\"";
+                context.Response.Headers.ETag = tagsEtag;
+                return Results.Ok(new { schemaVersion = catalog.GetProperty("schemaVersion"), devices, tags, values, tagsEtag });
             });
             api.MapPut("/tags", async (HttpRequest request) =>
             {
@@ -202,21 +213,27 @@ namespace Hmi.Server
                 }
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
             reads.MapGet("/diagnostics", async () => Results.Ok((await session.CaptureAsync()).Diagnostics));
-            api.MapPost("/commands/write", async (HttpContext context) =>
+            api.MapPost("/commands/write", async (HttpContext context, AuthService auth) =>
             {
                 WriteCommand request = new();
                 string? invalid = null;
                 try { request = await ReadAsync<WriteCommand>(context.Request); }
                 catch (JsonException error) { invalid = error.Message; }
+                catch (Exception error) when (error is IOException or OperationCanceledException)
+                {
+                    invalid = "未收到完整的指令。";
+                }
                 try
                 {
-                    var result = await session.WriteAsync(request, HmiAccess.ClientIp(context), invalid, context.Principal());
+                    var result = await session.WriteAsync(request, HmiAccess.ClientIp(context), invalid, context.Principal(),
+                        context.RequestAborted, () => auth.ResolveAsync(context, context.RequestAborted));
                     var status = result.Result switch
                     {
                         "ok" => 200,
-                        "blocked_interlock" or "rejected_stale_binding" => 409,
+                        "blocked_interlock" or "rejected_stale_binding" or "rejected_duplicate" or "blocked_unknown" => 409,
                         "rejected_validation" => 400,
                         "rejected_auth" => context.Principal() is null ? 401 : 403,
+                        "state_unknown" => 504,
                         _ => 503
                     };
                     return Results.Json(result, statusCode: status);
@@ -255,6 +272,16 @@ namespace Hmi.Server
         private static IResult AuditFailure(ILogger logger, AuditWriteException error)
         {
             logger.LogError(error, "Unable to append audit for {RequestId}.", error.RequestId);
+            if (error.DeviceResult is { } device)
+            {
+                var unknown = device.Result == "state_unknown";
+                return Results.Json(device with
+                {
+                    Ok = false, Result = unknown ? device.Result : "audit_error",
+                    Code = unknown ? device.Code : "AUDIT_WRITE_FAILED",
+                    Message = $"{device.Message} 指令已下发，最终审计记录保存失败。请现场复核，禁止自动重试。"
+                }, statusCode: unknown ? 504 : 500);
+            }
             return Results.Json(new { ok = false, code = "AUDIT_WRITE_FAILED", result = "audit_error",
                 error.RequestId, message = error.Message }, statusCode: 500);
         }

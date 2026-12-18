@@ -34,6 +34,8 @@ public sealed class AdsTargets
 
     public bool HasAllowedTargets => _exactTargets.Count > 0 || _localPorts.Count > 0;
 
+    internal string? LocalAmsNetId => _localAmsNetId;
+
     public bool Allows(AdsEndpoint target)
     {
         if (_exactTargets.Contains(target)) return true;

@@ -10,12 +10,15 @@ internal sealed class ModbusTcpConnection : IDisposable
 
     private ModbusTcpConnection() { }
 
-    public static async Task<ModbusTcpConnection> OpenAsync(ModbusPollingDevice device, CancellationToken ct)
+    public static Task<ModbusTcpConnection> OpenAsync(ModbusPollingDevice device, CancellationToken ct) =>
+        OpenAsync(device.Target, ct);
+
+    internal static async Task<ModbusTcpConnection> OpenAsync(System.Net.IPEndPoint target, CancellationToken ct)
     {
         var connection = new ModbusTcpConnection();
         try
         {
-            await connection._client.ConnectAsync(device.Target.Address, device.Target.Port, ct);
+            await connection._client.ConnectAsync(target.Address, target.Port, ct);
             ct.ThrowIfCancellationRequested();
             return connection;
         }
@@ -28,32 +31,61 @@ internal sealed class ModbusTcpConnection : IDisposable
 
     public async Task<ModbusTcpReply> ReadAsync(ModbusReadBlock block, byte unit, CancellationToken ct)
     {
-        if (block.FunctionCode is not (1 or 2 or 3 or 4)) throw new InvalidOperationException("Only reads are supported.");
-        var transaction = unchecked(++_transaction);
-        var request = new byte[12];
-        BinaryPrimitives.WriteUInt16BigEndian(request, transaction);
-        request[5] = 6; // Length after the first six header bytes, including the unit ID.
-        request[6] = unit;
-        request[7] = block.FunctionCode;
-        BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(8), block.Start);
+        if (block.FunctionCode is not (1 or 2 or 3 or 4)) throw new InvalidOperationException("Invalid read function.");
+        var request = Request(unit, block.FunctionCode, block.Start);
         BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(10), block.Quantity);
-
-        var stream = _client.GetStream();
-        await stream.WriteAsync(request, ct);
-        var header = new byte[7];
-        await stream.ReadExactlyAsync(header, ct);
-        var length = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4));
-        if (BinaryPrimitives.ReadUInt16BigEndian(header) != transaction || header[2] != 0 || header[3] != 0 ||
-            header[6] != unit || length != 3 && length != block.DataByteCount + 3) throw new InvalidModbusReplyException();
-
-        var pdu = new byte[length - 1];
-        await stream.ReadExactlyAsync(pdu, ct);
-        ct.ThrowIfCancellationRequested();
+        var pdu = await ExchangeAsync(request, block.DataByteCount + 3, ct);
         if (pdu[0] == (block.FunctionCode | 0x80) && pdu.Length == 2 && DescribeException(pdu[1]) is { } message)
             return new(default, message);
         if (pdu[0] != block.FunctionCode || pdu.Length != block.DataByteCount + 2 || pdu[1] != block.DataByteCount)
             throw new InvalidModbusReplyException();
         return new(pdu.AsMemory(2));
+    }
+
+    internal async Task WriteAsync(ModbusWriteRequest write, byte unit, CancellationToken ct)
+    {
+        var multiple = write.Function == 16;
+        var request = Request(unit, write.Function, write.Readback.Start, multiple ? 1 + write.Data.Length : 0);
+        if (multiple)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(10), write.Readback.Quantity);
+            request[12] = (byte)write.Data.Length;
+        }
+        write.Data.CopyTo(request, multiple ? 13 : 10);
+
+        var pdu = await ExchangeAsync(request, 6, ct);
+        if (pdu.Length == 2 && pdu[0] == (write.Function | 0x80) && pdu[1] is 1 or 2 or 3 or 6)
+            throw new DeviceWriteRejectedException($"Modbus 设备拒绝写入（{pdu[1]:X2}）。");
+        // FC05/06 echo the address and value. FC16 echoes the start and quantity.
+        // A malformed reply or a gateway timeout cannot disprove delivery.
+        if (!pdu.AsSpan().SequenceEqual(request.AsSpan(7, 5))) throw new InvalidModbusReplyException();
+    }
+
+    private byte[] Request(byte unit, byte function, ushort start, int extra = 0)
+    {
+        var request = new byte[12 + extra];
+        BinaryPrimitives.WriteUInt16BigEndian(request, unchecked(++_transaction));
+        request[5] = (byte)(6 + extra);
+        request[6] = unit;
+        request[7] = function;
+        BinaryPrimitives.WriteUInt16BigEndian(request.AsSpan(8), start);
+        return request;
+    }
+
+    private async Task<byte[]> ExchangeAsync(byte[] request, int expectedLength, CancellationToken ct)
+    {
+        var stream = _client.GetStream();
+        await stream.WriteAsync(request, ct);
+        var header = new byte[7];
+        await stream.ReadExactlyAsync(header, ct);
+        var length = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4));
+        if (!header.AsSpan(0, 4).SequenceEqual(request.AsSpan(0, 4)) ||
+            header[6] != request[6] || length != 3 && length != expectedLength) throw new InvalidModbusReplyException();
+
+        var pdu = new byte[length - 1];
+        await stream.ReadExactlyAsync(pdu, ct);
+        ct.ThrowIfCancellationRequested();
+        return pdu;
     }
 
     public void Dispose() => _client.Dispose();

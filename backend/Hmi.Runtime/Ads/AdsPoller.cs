@@ -5,7 +5,12 @@ namespace Hmi.Runtime.Ads;
 
 public abstract record AdsPollEvent(long AtMs)
 {
+    public long CycleStartedMs { get; init; } = AtMs;
+    public long ConnectionGeneration { get; init; } = 1;
+    public uint? CycleSymbolVersion { get; init; }
     public sealed record Attempt(long AtMs, bool Retry) : AdsPollEvent(AtMs);
+
+    public sealed record SymbolsChanging(long AtMs, IReadOnlyList<TagRuntimeValue> InvalidatedValues) : AdsPollEvent(AtMs);
 
     public sealed record Batch(
         long AtMs,
@@ -61,6 +66,13 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
 {
     public AdsPoller(TimeProvider clock) : this(new TwinCatAdsReadOnlyClientFactory(), clock) { }
 
+    private enum RebuildOutcome
+    {
+        Converged,
+        Stopped,
+        Unstable
+    }
+
     public async Task RunAsync(
         AdsPollingDevice device,
         Func<AdsPollEvent, CancellationToken, ValueTask> onEvent,
@@ -75,14 +87,27 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
 
         var handlesInitialized = false;
         uint? lastSymbolVersion = null;
+        uint? lastPublishedConnectionVersion = null;
         var retrySeconds = 0;
+        long generation = 0;
+        long cycleStartedMs = 0;
+        uint? cycleVersion = null;
+        ValueTask Publish(AdsPollEvent update, CancellationToken token) => onEvent(update with
+        {
+            CycleStartedMs = cycleStartedMs,
+            ConnectionGeneration = generation,
+            CycleSymbolVersion = cycleVersion
+        }, token);
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 var cycleStart = clock.GetTimestamp();
-                await onEvent(new AdsPollEvent.Attempt(Now(), retrySeconds > 0), ct).ConfigureAwait(false);
+                if (client is null) generation++;
+                cycleStartedMs = Now();
+                cycleVersion = lastSymbolVersion;
+                await Publish(new AdsPollEvent.Attempt(cycleStartedMs, retrySeconds > 0), ct).ConfigureAwait(false);
 
                 try
                 {
@@ -96,90 +121,118 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
                     // State-first red line: ALWAYS check PLC AdsState before reading any handles.
                     var stateInfo = await WithDeadline(token => client.ReadStateAsync(token), device.Timeout, ct)
                         .ConfigureAwait(false);
+                    cycleVersion = stateInfo.SymbolVersion;
 
                     if (!stateInfo.IsRunning)
                     {
-                        await ReleaseHandlesBestEffortAsync(client, handleByPath, device.ReadBatchSize, device.Timeout, ct)
-                            .ConfigureAwait(false);
-                        ClearHandleState();
-
-                        var stoppedAt = Now();
-                        await onEvent(new AdsPollEvent.PlcStopped(
-                            stoppedAt,
-                            stateInfo.State,
-                            stateInfo.RawAdsState,
-                            stateInfo.DeviceState,
-                            FormatStoppedMessage(stateInfo),
-                            InvalidateAll(device, stoppedAt)), ct).ConfigureAwait(false);
-
-                        retrySeconds = 0;
-                        await Task.Delay(device.Interval, clock, ct).ConfigureAwait(false);
+                        await HandlePlcStoppedAsync(stateInfo).ConfigureAwait(false);
                         continue;
                     }
 
-                    var symbolVersionChanged = handlesInitialized &&
-                                               lastSymbolVersion.HasValue &&
-                                               stateInfo.SymbolVersion.HasValue &&
-                                               stateInfo.SymbolVersion.Value != lastSymbolVersion.Value;
+                    var symbolVersionChanged = handlesInitialized && lastSymbolVersion != stateInfo.SymbolVersion;
                     IReadOnlyList<TagRuntimeValue>? initialMissingBad = null;
                     var rebuiltThisCycle = false;
 
                     if (symbolVersionChanged)
                     {
+                        // Invalidate before the first slow release/create, not after the last batch.
+                        var changedAt = Now();
+                        await Publish(new AdsPollEvent.SymbolsChanging(changedAt, InvalidateAll(device, changedAt)), ct)
+                            .ConfigureAwait(false);
+                        lastPublishedConnectionVersion = stateInfo.SymbolVersion;
                         var prevVersion = lastSymbolVersion;
                         rebuiltOnceTagIds.Clear();
-                        await RebuildHandlesAsync(client, device, handleByPath, readablePoints, missingPoints, missingIssues, ct)
-                            .ConfigureAwait(false);
-                        handlesInitialized = true;
-                        lastSymbolVersion = stateInfo.SymbolVersion;
+                        var (verifiedState, outcome, _) = await RebuildAndBracketAsync(stateInfo).ConfigureAwait(false);
+                        if (outcome != RebuildOutcome.Converged)
+                            continue;
+                        stateInfo = verifiedState;
                         rebuiltThisCycle = true;
 
                         var reloadAt = Now();
                         var missingBad = InvalidatePoints(missingPoints, reloadAt);
-                        await onEvent(new AdsPollEvent.SymbolsReloaded(
+                        await Publish(new AdsPollEvent.SymbolsReloaded(
                             reloadAt,
                             prevVersion,
                             stateInfo.SymbolVersion,
                             handleByPath.Count,
                             missingIssues.ToArray(),
                             missingBad), ct).ConfigureAwait(false);
+                        lastPublishedConnectionVersion = stateInfo.SymbolVersion;
                     }
                     else if (!handlesInitialized)
                     {
-                        await RebuildHandlesAsync(client, device, handleByPath, readablePoints, missingPoints, missingIssues, ct)
-                            .ConfigureAwait(false);
-                        handlesInitialized = true;
-                        lastSymbolVersion = stateInfo.SymbolVersion;
+                        var (verifiedState, outcome, _) = await RebuildAndBracketAsync(stateInfo).ConfigureAwait(false);
+                        if (outcome != RebuildOutcome.Converged)
+                            continue;
+                        stateInfo = verifiedState;
+                        if (lastPublishedConnectionVersion.HasValue && lastPublishedConnectionVersion != stateInfo.SymbolVersion)
+                        {
+                            // A previous unstable cycle may have announced a different version; publish this
+                            // connection's verified version so the store accepts the upcoming readings.
+                            var changedAt = Now();
+                            await Publish(new AdsPollEvent.SymbolsChanging(changedAt, InvalidateAll(device, changedAt)), ct)
+                                .ConfigureAwait(false);
+                            lastPublishedConnectionVersion = stateInfo.SymbolVersion;
+                        }
                         if (missingPoints.Count > 0)
                             initialMissingBad = InvalidatePoints(missingPoints, Now());
                     }
-                    else if (stateInfo.SymbolVersion.HasValue && !lastSymbolVersion.HasValue)
-                    {
-                        lastSymbolVersion = stateInfo.SymbolVersion;
-                    }
 
                     var (hasGood, batchCount, needRebuild, overallAborted, invalidatedPoints) =
-                        await ReadAllBatchesAsync(client, device, handleByPath, readablePoints, rebuiltOnceTagIds, rebuiltThisCycle, onEvent, ct)
+                        await ReadAllBatchesAsync(client, device, handleByPath, readablePoints, rebuiltOnceTagIds, rebuiltThisCycle, Publish, ct)
                             .ConfigureAwait(false);
 
                     if (needRebuild)
                     {
                         var prevVersion = lastSymbolVersion;
+                        var cycleStartReadVersion = stateInfo.SymbolVersion;
                         initialMissingBad = null;
-                        await RebuildHandlesAsync(client, device, handleByPath, readablePoints, missingPoints, missingIssues, ct)
+                        var preRebuildState = await WithDeadline(token => client.ReadStateAsync(token), device.Timeout, ct)
                             .ConfigureAwait(false);
-                        var recoveredAnyInvalidated = false;
-                        foreach (var (tagId, symbolPath) in invalidatedPoints)
+                        if (!preRebuildState.IsRunning)
                         {
-                            rebuiltOnceTagIds.Add(tagId);
-                            if (handleByPath.ContainsKey(symbolPath))
-                                recoveredAnyInvalidated = true;
+                            await HandlePlcStoppedAsync(preRebuildState).ConfigureAwait(false);
+                            continue;
                         }
 
-                        var shouldRetryRead = readablePoints.Count > 0 && (overallAborted || recoveredAnyInvalidated);
+                        cycleVersion = preRebuildState.SymbolVersion;
+                        var preChanged = preRebuildState.SymbolVersion != prevVersion || preRebuildState.SymbolVersion != cycleStartReadVersion;
+                        if (preChanged)
+                        {
+                            // The symbol table changed during the failed read: invalidate the readings already
+                            // published in this cycle before rebuilding handles for the new version.
+                            var changedAt = Now();
+                            await Publish(new AdsPollEvent.SymbolsChanging(changedAt, InvalidateAll(device, changedAt)), ct)
+                                .ConfigureAwait(false);
+                            lastPublishedConnectionVersion = preRebuildState.SymbolVersion;
+                            rebuiltOnceTagIds.Clear();
+                        }
+
+                        var (verifiedState, outcome, jumped) = await RebuildAndBracketAsync(preRebuildState).ConfigureAwait(false);
+                        if (outcome != RebuildOutcome.Converged)
+                            continue;
+                        stateInfo = verifiedState;
+                        var versionChanged = preChanged || jumped || stateInfo.SymbolVersion != prevVersion || stateInfo.SymbolVersion != cycleStartReadVersion;
+                        var recoveredAnyInvalidated = false;
+                        if (versionChanged)
+                        {
+                            // Old-version invalidations must not poison the new version's one-shot rebuild guard.
+                            rebuiltOnceTagIds.Clear();
+                        }
+                        else
+                        {
+                            foreach (var (tagId, symbolPath) in invalidatedPoints)
+                            {
+                                rebuiltOnceTagIds.Add(tagId);
+                                if (handleByPath.ContainsKey(symbolPath))
+                                    recoveredAnyInvalidated = true;
+                            }
+                        }
+
+                        var shouldRetryRead = readablePoints.Count > 0 && (overallAborted || recoveredAnyInvalidated || versionChanged);
                         var reloadAt = Now();
                         var missingBad = InvalidatePoints(missingPoints, reloadAt);
-                        await onEvent(new AdsPollEvent.SymbolsReloaded(
+                        await Publish(new AdsPollEvent.SymbolsReloaded(
                             reloadAt,
                             prevVersion,
                             stateInfo.SymbolVersion,
@@ -187,11 +240,12 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
                             missingIssues.ToArray(),
                             missingBad,
                             ClearBatchIssues: shouldRetryRead || readablePoints.Count == 0), ct).ConfigureAwait(false);
+                        lastPublishedConnectionVersion = stateInfo.SymbolVersion;
 
                         if (shouldRetryRead)
                         {
                             var retryRead = await ReadAllBatchesAsync(
-                                client, device, handleByPath, readablePoints, rebuiltOnceTagIds, rebuiltThisCycle: true, onEvent, ct)
+                                client, device, handleByPath, readablePoints, rebuiltOnceTagIds, rebuiltThisCycle: true, Publish, ct)
                                 .ConfigureAwait(false);
                             hasGood = retryRead.HasGood;
                             batchCount = retryRead.BatchCount;
@@ -205,7 +259,7 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
 
                     var completedAt = Now();
                     var cycleMs = Math.Max(0L, (long)clock.GetElapsedTime(cycleStart).TotalMilliseconds);
-                    await onEvent(new AdsPollEvent.Completed(
+                    await Publish(new AdsPollEvent.Completed(
                         completedAt,
                         hasGood,
                         stateInfo.State,
@@ -215,6 +269,7 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
                         cycleMs,
                         missingIssues.ToArray(),
                         initialMissingBad), ct).ConfigureAwait(false);
+                    lastPublishedConnectionVersion = stateInfo.SymbolVersion;
 
                     retrySeconds = 0;
                     await Task.Delay(device.Interval, clock, ct).ConfigureAwait(false);
@@ -249,16 +304,87 @@ public sealed class AdsPoller(IAdsReadOnlyClientFactory clientFactory, TimeProvi
             lastSymbolVersion = null;
         }
 
+        async Task HandlePlcStoppedAsync(AdsDeviceStateInfo stoppedState)
+        {
+            cycleVersion = null;
+            lastPublishedConnectionVersion = null;
+            var stoppedAt = Now();
+            await Publish(new AdsPollEvent.PlcStopped(
+                stoppedAt,
+                stoppedState.State,
+                stoppedState.RawAdsState,
+                stoppedState.DeviceState,
+                FormatStoppedMessage(stoppedState),
+                InvalidateAll(device, stoppedAt)), ct).ConfigureAwait(false);
+            await ReleaseHandlesBestEffortAsync(client!, handleByPath, device.ReadBatchSize, device.Timeout, ct)
+                .ConfigureAwait(false);
+            ClearHandleState();
+
+            retrySeconds = 0;
+            await Task.Delay(device.Interval, clock, ct).ConfigureAwait(false);
+        }
+
+        async Task<(AdsDeviceStateInfo State, RebuildOutcome Outcome, bool Jumped)> RebuildAndBracketAsync(AdsDeviceStateInfo preState)
+        {
+            const int maxRebuildAttempts = 2;
+            var expected = preState;
+            var jumped = false;
+            for (var attempt = 0; ; attempt++)
+            {
+                await RebuildHandlesAsync(client!, device, handleByPath, readablePoints, missingPoints, missingIssues, ct)
+                    .ConfigureAwait(false);
+                var post = await WithDeadline(token => client!.ReadStateAsync(token), device.Timeout, ct)
+                    .ConfigureAwait(false);
+                if (!post.IsRunning)
+                {
+                    await HandlePlcStoppedAsync(post).ConfigureAwait(false);
+                    return (post, RebuildOutcome.Stopped, jumped);
+                }
+
+                cycleVersion = post.SymbolVersion;
+                if (post.SymbolVersion == expected.SymbolVersion)
+                {
+                    handlesInitialized = true;
+                    lastSymbolVersion = post.SymbolVersion;
+                    return (post, RebuildOutcome.Converged, jumped);
+                }
+
+                // The symbol table changed again during or after handle creation: invalidate everything
+                // under the previous version, record the newly announced version, and retry once.
+                jumped = true;
+                var changedAt = Now();
+                await Publish(new AdsPollEvent.SymbolsChanging(changedAt, InvalidateAll(device, changedAt)), ct)
+                    .ConfigureAwait(false);
+                lastPublishedConnectionVersion = post.SymbolVersion;
+                rebuiltOnceTagIds.Clear();
+
+                if (attempt + 1 < maxRebuildAttempts)
+                {
+                    expected = post;
+                    continue;
+                }
+
+                // Two consecutive cross-version attempts failed to converge: abandon this cycle without
+                // publishing SymbolsReloaded, readings, or Completed, and retry on the next interval.
+                await ReleaseHandlesBestEffortAsync(client!, handleByPath, device.ReadBatchSize, device.Timeout, ct)
+                    .ConfigureAwait(false);
+                ClearHandleState();
+                retrySeconds = 0;
+                await Task.Delay(device.Interval, clock, ct).ConfigureAwait(false);
+                return (post, RebuildOutcome.Unstable, jumped);
+            }
+        }
+
         async Task HandleDisconnectAsync(string code, string message)
         {
             ct.ThrowIfCancellationRequested();
+            lastPublishedConnectionVersion = null;
+            var at = Now();
+            await Publish(new AdsPollEvent.Disconnected(at, code, message, InvalidateAll(device, at)), ct)
+                .ConfigureAwait(false);
             await CleanupSessionAsync(client, handleByPath, device.ReadBatchSize).ConfigureAwait(false);
             client = null;
             ClearHandleState();
-
-            var at = Now();
-            await onEvent(new AdsPollEvent.Disconnected(at, code, message, InvalidateAll(device, at)), ct)
-                .ConfigureAwait(false);
 
             retrySeconds = Math.Min(30, Math.Max(1, retrySeconds * 2));
             await Task.Delay(TimeSpan.FromSeconds(retrySeconds), clock, ct).ConfigureAwait(false);

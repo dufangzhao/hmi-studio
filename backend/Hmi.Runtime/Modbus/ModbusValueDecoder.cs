@@ -37,10 +37,7 @@ public static class ModbusValueDecoder
         var address = mapping.Address;
         var wire = data.Slice(offset * 2, mapping.Width * 2);
         Span<byte> ordered = stackalloc byte[4];
-        var swapBytes = address.ByteOrder is "BADC" or "DCBA" ? 1 : 0;
-        var swapWords = mapping.Width == 2 && address.ByteOrder is ("CDAB" or "DCBA") ? 2 : 0;
-        for (var index = 0; index < wire.Length; index++)
-            ordered[index] = wire[index ^ swapBytes ^ swapWords];
+        Reorder(wire, ordered, address.ByteOrder);
 
         double raw = mapping.RawType switch
         {
@@ -64,6 +61,15 @@ public static class ModbusValueDecoder
         return HmiJson.IsCompatible(target, value)
             ? new(mapping.Tag.Id, value, null)
             : Invalid(mapping, file, $"换算结果超出 {target} 的范围或包含小数。");
+    }
+
+    // These four permutations are their own inverses. Use the same mapping for writes.
+    internal static void Reorder(ReadOnlySpan<byte> source, Span<byte> destination, string byteOrder)
+    {
+        var swapBytes = byteOrder is "BADC" or "DCBA" ? 1 : 0;
+        var swapWords = source.Length == 4 && byteOrder is ("CDAB" or "DCBA") ? 2 : 0;
+        for (var index = 0; index < source.Length; index++)
+            destination[index] = source[index ^ swapBytes ^ swapWords];
     }
 
     private static ModbusDecodedValue Invalid(ModbusMapping mapping, string file, string message) =>

@@ -12,6 +12,8 @@ internal sealed record ModbusHeartbeatState(bool LatchedStale, JsonElement Basel
 
 internal abstract record ModbusPollEvent(long AtMs)
 {
+    public long CycleStartedMs { get; init; } = AtMs;
+    public long ConnectionGeneration { get; init; } = 1;
     internal sealed record Attempt(long AtMs, bool Retry) : ModbusPollEvent(AtMs);
     internal sealed record Block(long AtMs, ModbusReadBlock Source, IReadOnlyList<TagRuntimeValue> Values,
         IReadOnlyList<ModbusStatusIssue> Issues, bool HasGood, ModbusHeartbeatState? Heartbeat = null) : ModbusPollEvent(AtMs);
@@ -31,10 +33,20 @@ internal sealed class ModbusPoller(TimeProvider clock)
         var retrySeconds = 0;
         var pending = device.Heartbeat is null ? null : new List<ModbusPollEvent.Block>(device.Blocks.Count);
         var state = device.InitialHeartbeat;
+        long generation = 0;
+        long cycleStartedMs = 0;
+        Task<bool> Publish(ModbusPollEvent update) => publish(update with
+        {
+            CycleStartedMs = cycleStartedMs,
+            ConnectionGeneration = generation
+        }, ct);
         try
         {
-            while (await publish(new ModbusPollEvent.Attempt(Now(), retrySeconds > 0), ct))
+            while (!ct.IsCancellationRequested)
             {
+                if (connection is null) generation++;
+                cycleStartedMs = Now();
+                if (!await Publish(new ModbusPollEvent.Attempt(cycleStartedMs, retrySeconds > 0))) return;
                 var hasGood = false;
                 pending?.Clear();
                 ModbusPollEvent outcome;
@@ -47,7 +59,7 @@ internal sealed class ModbusPoller(TimeProvider clock)
                         var result = Interpret(block, reply);
                         hasGood |= result.HasGood;
                         if (pending is not null) pending.Add(result);
-                        else if (!await publish(result, ct)) return;
+                        else if (!await Publish(result)) return;
                     }
 
                     // A heartbeat in the last block governs even the first block of this cycle.
@@ -64,7 +76,7 @@ internal sealed class ModbusPoller(TimeProvider clock)
                             // A reload can acquire the session lock between the first released block and Completed.
                             pending[0] = pending[0] with { Heartbeat = state };
                             foreach (var result in pending)
-                                if (!await publish(result, ct)) return;
+                                if (!await Publish(result)) return;
                         }
                         outcome = new ModbusPollEvent.Completed(cycleAtMs, hasGood, state);
                     }
@@ -83,7 +95,7 @@ internal sealed class ModbusPoller(TimeProvider clock)
                 }
 
                 retrySeconds = hasGood ? 0 : Math.Min(30, Math.Max(1, retrySeconds * 2));
-                if (!await publish(outcome, ct)) return;
+                if (!await Publish(outcome)) return;
                 await Task.Delay(retrySeconds == 0 ? device.Interval : TimeSpan.FromSeconds(retrySeconds), clock, ct);
 
                 ModbusPollEvent.Disconnected Lost(string code, string message)

@@ -25,7 +25,11 @@ public sealed record AdsRawSymbol(
     uint? IndexOffset = null,
     bool IsContainer = false,
     bool IsRecursive = false,
-    bool IsPointerOrReference = false);
+    bool IsPointerOrReference = false)
+{
+    // Missing SDK type information is different from a known scalar that we cannot bind.
+    internal bool HasUnresolvedType { get; init; }
+}
 
 public sealed record AdsSymbolQuery(
     string? ParentPath = null,
@@ -66,7 +70,7 @@ public sealed record AdsSymbolTreeResult(
 /// Builds lazily-expandable, cycle-safe, system-filtered, and type-adjudicated ADS symbol views
 /// supporting deep struct/FB nesting, <c>qualified_only</c> namespaces, and 1-based / multi-dimensional arrays.
 /// </summary>
-public static class AdsSymbolTreeBuilder
+public static partial class AdsSymbolTreeBuilder
 {
     public const int DefaultMaxNodes = 500;
     public const int HardMaxNodes = 10_000;
@@ -674,42 +678,40 @@ public static class AdsSymbolTreeBuilder
             return list;
         }
 
-        if (raw.ArrayDimensions is { Count: > 0 } dims && raw.ArrayElementTemplate is { } template)
+        if (raw.ArrayDimensions is { Count: > 0 } && raw.ArrayElementTemplate is not null)
         {
             var total = ComputeArrayElementCount(raw);
-            if (total <= 0) return [];
-
             var take = (int)Math.Min(total, limit);
             truncated = total > limit;
-            var list = new List<ResolvedNode>(take);
-            var indices = new int[dims.Count];
-            for (var d = 0; d < dims.Count; d++)
-                indices[d] = dims[d].LowerBound;
-
-            for (var item = 0; item < take; item++)
-            {
-                var idxText = FormatIndices(indices);
-                var elementPath = $"{parent.SymbolPath}[{idxText}]";
-                var elementName = $"{parent.Name}[{idxText}]";
-                list.Add(new ResolvedNode(
-                    template,
-                    elementPath,
-                    elementName,
-                    IsFromTemplate: true,
-                    parent.IsSystem || IsSystemSymbol(elementPath, elementName)));
-
-                // Increment multi-dimensional odometer in row-major order.
-                for (var d = dims.Count - 1; d >= 0; d--)
-                {
-                    indices[d]++;
-                    if (indices[d] <= dims[d].UpperBound) break;
-                    indices[d] = dims[d].LowerBound;
-                }
-            }
-            return list;
+            return EnumerateArrayElements(parent, take).ToList();
         }
 
         return [];
+    }
+
+    private static IEnumerable<ResolvedNode> EnumerateArrayElements(ResolvedNode parent, int take)
+    {
+        var dims = parent.Raw.ArrayDimensions!;
+        var indices = dims.Select(d => d.LowerBound).ToArray();
+        for (var item = 0; item < take; item++)
+        {
+            var idxText = FormatIndices(indices);
+            var elementPath = $"{parent.SymbolPath}[{idxText}]";
+            var elementName = $"{parent.Name}[{idxText}]";
+            yield return new ResolvedNode(parent.Raw.ArrayElementTemplate!, elementPath, elementName,
+                IsFromTemplate: true, parent.IsSystem || IsSystemSymbol(elementPath, elementName));
+
+            // Advance the last dimension first. Test before incrementing to allow Int32.MaxValue.
+            for (var d = dims.Count - 1; d >= 0; d--)
+            {
+                if (indices[d] < dims[d].UpperBound)
+                {
+                    indices[d]++;
+                    break;
+                }
+                indices[d] = dims[d].LowerBound;
+            }
+        }
     }
 
     private static string FormatIndices(int[] indices)

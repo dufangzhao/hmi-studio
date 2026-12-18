@@ -252,6 +252,8 @@ public sealed class AdsPollerTests
             });
 
             // Red line: SumHandleReadAsync must NOT be called when PLC is not Run, and active handles must be released
+            // Stop is published before cleanup, so synchronize on completion of that cleanup.
+            var resumeTimer = await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
             Assert.Equal(sumReadsBeforeStop, fake.SumReadCalls);
             Assert.Equal(releasesBeforeStop + 2, fake.ReleasedHandles.Count);
 
@@ -270,7 +272,7 @@ public sealed class AdsPollerTests
             fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, (short)AdsStateKind.Run, 0, SymbolVersion: 2);
             fake.SetSymbol("GVL.Temp", FloatBytes(55.0f));
 
-            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            resumeTimer.Fire();
             await Next<AdsPollEvent.Attempt>(events, ct);
             await Next<AdsPollEvent.Batch>(events, ct);
             var c3 = await Next<AdsPollEvent.Completed>(events, ct);
@@ -347,7 +349,12 @@ public sealed class AdsPollerTests
 
             (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
             await Next<AdsPollEvent.Attempt>(events, ct);
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+            Assert.All(changing.InvalidatedValues, value => Assert.Equal("bad", value.Quality));
             var reloaded = await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
+            Assert.Equal(changing.ConnectionGeneration, reloaded.ConnectionGeneration);
+            Assert.Equal(changing.CycleStartedMs, reloaded.CycleStartedMs);
             Assert.Equal(1u, reloaded.PreviousSymbolVersion);
             Assert.Equal(2u, reloaded.CurrentSymbolVersion);
             Assert.Equal(1, reloaded.ActiveHandleCount);
@@ -455,6 +462,7 @@ public sealed class AdsPollerTests
 
             (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
             await Next<AdsPollEvent.Attempt>(events, ct);
+            await Next<AdsPollEvent.SymbolsChanging>(events, ct);
             await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
             await Next<AdsPollEvent.Batch>(events, ct);
             await Next<AdsPollEvent.Completed>(events, ct);
@@ -784,12 +792,15 @@ public sealed class AdsPollerTests
             {
                 var attempt = await Next<AdsPollEvent.Attempt>(events, ct);
                 Assert.Equal(i > 0, attempt.Retry);
+                Assert.Equal(i + 1, attempt.ConnectionGeneration);
 
                 var connectDeadline = await NextTimer(clock, TimeSpan.FromSeconds(1), ct);
                 if (i == 0)
                     connectDeadline.Fire(); // Trigger 1s connect timeout
 
                 var disconnected = await Next<AdsPollEvent.Disconnected>(events, ct);
+                Assert.Equal(attempt.ConnectionGeneration, disconnected.ConnectionGeneration);
+                Assert.Equal(attempt.CycleStartedMs, disconnected.CycleStartedMs);
                 Assert.Equal(i == 0 ? "HMI_ADS_TIMEOUT" : "HMI_ADS_CONNECT_FAILED", disconnected.Code);
                 Assert.Equal("bad", Assert.Single(disconnected.InvalidatedValues).Quality);
                 Assert.Equal("disconnected", Assert.Single(plan.Snapshot().Devices).State);
@@ -803,6 +814,7 @@ public sealed class AdsPollerTests
             await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // Connect deadline
             await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // ReadState deadline
             await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // CreateHandles deadline
+            await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // ReadState deadline after initial handle creation
             await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // SumRead deadline
 
             await Next<AdsPollEvent.Batch>(events, ct);
@@ -814,6 +826,7 @@ public sealed class AdsPollerTests
             // Next cycle uses normal PollIntervalMs (300ms) with Retry == false
             (await NextTimer(clock, TimeSpan.FromMilliseconds(300), ct)).Fire();
             var normalAttempt = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.Equal(recoveryAttempt.ConnectionGeneration, normalAttempt.ConnectionGeneration);
             Assert.False(normalAttempt.Retry);
             await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // ReadState deadline
             await NextTimer(clock, TimeSpan.FromSeconds(1), ct); // SumRead deadline
@@ -901,6 +914,920 @@ public sealed class AdsPollerTests
             await stop.CancelAsync();
             await AssertCanceledAsync(run, ct);
         }
+    }
+
+    [Fact]
+    public async Task InitialHandleCreationVersionJumpPublishesCurrentVersionAndDoesNotRebuildNextCycle()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+        var switched = false;
+        fake.DuringCreateHandles = () =>
+        {
+            if (switched) return;
+            switched = true;
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+        };
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            // Cycle 1: the version jumps 1 -> 2 while initial handles are being created. The bracket
+            // releases the mixed handles, recreates them at v2, and only then reads and completes.
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+            Assert.All(changing.InvalidatedValues, value => Assert.Equal("bad", value.Quality));
+            var batch = await Next<AdsPollEvent.Batch>(events, ct);
+            var completed = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(2u, batch.CycleSymbolVersion);
+            Assert.Equal(2u, completed.SymbolVersion);
+            Assert.Equal(2u, completed.CycleSymbolVersion);
+            Assert.Equal(2u, Assert.Single(plan.Snapshot().Devices).SymbolVersion);
+            Assert.Equal(3, fake.ReadStateCalls);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+            Assert.Single(fake.ReleasedHandles);
+            Assert.Single(fake.OpenHandles);
+            Assert.DoesNotContain(fake.OpenHandles.Single(), fake.ReleasedHandles);
+            Assert.Equal("good", store.Get("t_val")!.Quality);
+            Assert.Equal(111, store.Get("t_val")!.Value.GetInt32());
+
+            fake.SetSymbol("GVL.Val", Int32Bytes(222));
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            var attempt2 = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.Equal(2u, attempt2.CycleSymbolVersion);
+            var batch2 = await Next<AdsPollEvent.Batch>(events, ct);
+            var completed2 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(2u, batch2.CycleSymbolVersion);
+            Assert.Equal(2u, completed2.SymbolVersion);
+            Assert.Equal(4, fake.ReadStateCalls);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(222, store.Get("t_val")!.Value.GetInt32());
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Fact]
+    public async Task InCycleVersionJumpDuringHandleRebuildInvalidatesAndCarriesNewVersionToRetryBatchAndCompleted()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        TagRuntimeValue? storeAtSymbolsChanging = null;
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            if (ev is AdsPollEvent.SymbolsChanging)
+                storeAtSymbolsChanging = store.Get("t_val");
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            await Next<AdsPollEvent.Batch>(events, ct);
+            var completed1 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(1u, completed1.SymbolVersion);
+            Assert.Equal(111, store.Get("t_val")!.Value.GetInt32());
+
+            fake.SetSymbol("GVL.Val", Int32Bytes(222));
+            fake.NextOverallSumReadError = AdsErrorCodes.DeviceSymbolVersionInvalid;
+            fake.OnOverallSumReadError = () =>
+                fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            var attempt2 = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.Equal(1u, attempt2.CycleSymbolVersion);
+
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+            Assert.All(changing.InvalidatedValues, value => Assert.Equal("bad", value.Quality));
+            Assert.NotNull(storeAtSymbolsChanging);
+            Assert.Equal("bad", storeAtSymbolsChanging.Quality);
+            Assert.Equal(JsonValueKind.Null, storeAtSymbolsChanging.Value.ValueKind);
+
+            var reloaded = await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
+            Assert.Equal(1u, reloaded.PreviousSymbolVersion);
+            Assert.Equal(2u, reloaded.CurrentSymbolVersion);
+            Assert.Equal(2u, reloaded.CycleSymbolVersion);
+
+            var retryBatch = await Next<AdsPollEvent.Batch>(events, ct);
+            Assert.Equal(2u, retryBatch.CycleSymbolVersion);
+            Assert.Equal("good", store.Get("t_val")!.Quality);
+            Assert.Equal(222, store.Get("t_val")!.Value.GetInt32());
+
+            var completed2 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(2u, completed2.SymbolVersion);
+            Assert.Equal(2u, completed2.CycleSymbolVersion);
+            Assert.True(completed2.HasGood);
+            Assert.Equal(2u, Assert.Single(plan.Snapshot().Devices).SymbolVersion);
+            Assert.Equal(5, fake.ReadStateCalls);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+
+            // The next cycle keeps the verified version and must not replay SymbolsChanging.
+            fake.SetSymbol("GVL.Val", Int32Bytes(333));
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            var attempt3 = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.Equal(2u, attempt3.CycleSymbolVersion);
+            var batch3 = await Next<AdsPollEvent.Batch>(events, ct);
+            var completed3 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(2u, batch3.CycleSymbolVersion);
+            Assert.Equal(2u, completed3.SymbolVersion);
+            Assert.Equal(6, fake.ReadStateCalls);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(333, store.Get("t_val")!.Value.GetInt32());
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Fact]
+    public async Task PlcStopDuringHandleCreationPublishesPlcStoppedAndReleasesFreshHandlesWithoutReloadOrRead()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+        fake.DuringCreateHandles = () =>
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Stop, 6, 0);
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var stopped = await Next<AdsPollEvent.PlcStopped>(events, ct);
+            Assert.Equal(AdsStateKind.Stop, stopped.AdsState);
+            Assert.Equal("bad", Assert.Single(stopped.InvalidatedValues).Quality);
+            Assert.Equal("plc_stopped", Assert.Single(plan.Snapshot().Devices).State);
+            Assert.Equal(1, fake.CreateHandlesCalls);
+
+            // The post-rebuild state check observed the stop before any batch read or reload event.
+            Assert.Equal(0, fake.SumReadCalls);
+            Assert.Equal(2, fake.ReadStateCalls);
+            var interval = await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+            Assert.Empty(fake.OpenHandles);
+            Assert.Single(fake.ReleasedHandles);
+            Assert.Equal("bad", store.Get("t_val")!.Quality);
+
+            interval.Fire();
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var secondStop = await Next<AdsPollEvent.PlcStopped>(events, ct);
+            Assert.Equal(AdsStateKind.Stop, secondStop.AdsState);
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Fact]
+    public async Task NeedRebuildSinglePointSymbolNotFoundDuringDownloadInvalidatesClearsBatchIssuesAndRetriesWithNewVersion()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [
+                MakeAdsTag("t_ok", "ads1", "GVL.Ok", "DINT", "int32"),
+                MakeAdsTag("t_del", "ads1", "GVL.Del", "DINT", "int32"),
+            ]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Ok", Int32Bytes(10));
+        fake.SetSymbol("GVL.Del", Int32Bytes(20));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+        var sumReads = 0;
+        fake.DuringSumRead = () =>
+        {
+            sumReads++;
+            if (sumReads == 1)
+            {
+                // Online download while the v1 batch is being read: symbol version 1 -> 2, GVL.Del deleted.
+                fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+                fake.RemoveSymbol("GVL.Del");
+            }
+            else if (sumReads == 2)
+            {
+                fake.SetSymbol("GVL.Ok", Int32Bytes(99));
+            }
+        };
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            // Cycle 1 (v1): t_ok reads good, t_del hits a single-point DeviceSymbolNotFound and triggers needRebuild
+            // while the download bumps the symbol version to 2 and deletes GVL.Del.
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var firstBatch = await Next<AdsPollEvent.Batch>(events, ct);
+            Assert.Equal(1u, firstBatch.CycleSymbolVersion);
+            Assert.Contains(firstBatch.Values, v => v.Id == "t_ok" && v.Quality == "good" && v.Value.GetInt32() == 10);
+            Assert.Contains(firstBatch.Values, v => v.Id == "t_del" && v.Quality == "bad");
+            Assert.Contains(firstBatch.Issues, i => i.TagId == "t_del" && i.Code == "HMI_ADS_READ_ERROR");
+
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+            Assert.All(changing.InvalidatedValues, value => Assert.Equal("bad", value.Quality));
+
+            var reloaded = await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
+            Assert.Equal(1u, reloaded.PreviousSymbolVersion);
+            Assert.Equal(2u, reloaded.CurrentSymbolVersion);
+            Assert.Equal(2u, reloaded.CycleSymbolVersion);
+            Assert.True(reloaded.ClearBatchIssues);
+            Assert.Equal(1, reloaded.ActiveHandleCount);
+            Assert.Single(reloaded.MissingSymbolIssues, i => i.TagId == "t_del" && i.Code == "HMI_ADS_SYMBOL_UNAVAILABLE");
+
+            var retryBatch = await Next<AdsPollEvent.Batch>(events, ct);
+            Assert.Equal(2u, retryBatch.CycleSymbolVersion);
+            Assert.Contains(retryBatch.Values, v => v.Id == "t_ok" && v.Quality == "good" && v.Value.GetInt32() == 99);
+
+            var completed = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.True(completed.HasGood);
+            Assert.Equal(2u, completed.SymbolVersion);
+            Assert.Equal(2u, completed.CycleSymbolVersion);
+            Assert.Equal(1, completed.ActiveHandleCount);
+            Assert.Equal(1, completed.BatchCount);
+            Assert.Equal(4, fake.ReadStateCalls);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(2, fake.SumReadCalls);
+
+            // Stale v1 batch issues were cleared by SymbolsReloaded(ClearBatchIssues: true); only the missing
+            // symbol handle issue for t_del remains.
+            var status = Assert.Single(plan.Snapshot().Devices);
+            Assert.Equal("partial", status.State);
+            Assert.Equal(2u, status.SymbolVersion);
+            var issue = Assert.Single(status.Issues);
+            Assert.Equal("t_del", issue.TagId);
+            Assert.Equal("HMI_ADS_SYMBOL_UNAVAILABLE", issue.Code);
+            Assert.Equal("good", store.Get("t_ok")!.Quality);
+            Assert.Equal(99, store.Get("t_ok")!.Value.GetInt32());
+            Assert.Equal("bad", store.Get("t_del")!.Quality);
+
+            // Cycle 2 (v2): the one-shot rebuild guard was reset for the new version, so a fresh single-point
+            // invalidation on t_ok triggers another rebuild instead of being suppressed.
+            fake.SetReadError("GVL.Ok", AdsErrorCodes.DeviceInvalidSize);
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            await Next<AdsPollEvent.Batch>(events, ct);
+            await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
+            await Next<AdsPollEvent.Batch>(events, ct);
+            await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(3, fake.CreateHandlesCalls);
+            Assert.Equal("bad", store.Get("t_ok")!.Quality);
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Fact]
+    public async Task NeedRebuildAllSymbolsDeletedDuringDownloadCompletesWithoutReadingsAndClearsBatchIssues()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [
+                MakeAdsTag("t_ok", "ads1", "GVL.Ok", "DINT", "int32"),
+                MakeAdsTag("t_del", "ads1", "GVL.Del", "DINT", "int32"),
+            ]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Ok", Int32Bytes(10));
+        fake.SetSymbol("GVL.Del", Int32Bytes(20));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+        var sumReads = 0;
+        fake.DuringSumRead = () =>
+        {
+            if (++sumReads == 1)
+            {
+                fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+                fake.RemoveSymbol("GVL.Ok");
+                fake.RemoveSymbol("GVL.Del");
+            }
+        };
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var firstBatch = await Next<AdsPollEvent.Batch>(events, ct);
+            Assert.Equal(2, firstBatch.Values.Count);
+            Assert.All(firstBatch.Values, value => Assert.Equal("bad", value.Quality));
+            Assert.False(firstBatch.HasGood);
+            Assert.Equal(2, firstBatch.Issues.Count);
+
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+
+            var reloaded = await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
+            Assert.Equal(1u, reloaded.PreviousSymbolVersion);
+            Assert.Equal(2u, reloaded.CurrentSymbolVersion);
+            Assert.True(reloaded.ClearBatchIssues);
+            Assert.Equal(0, reloaded.ActiveHandleCount);
+            Assert.Equal(2, reloaded.MissingSymbolIssues.Count);
+
+            var completed = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.False(completed.HasGood);
+            Assert.Equal(0, completed.BatchCount);
+            Assert.Equal(0, completed.ActiveHandleCount);
+            Assert.Equal(2u, completed.SymbolVersion);
+            Assert.Equal(2, completed.HandleIssues.Count);
+            Assert.Equal(4, fake.ReadStateCalls);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+            Assert.Empty(fake.OpenHandles);
+
+            var status = Assert.Single(plan.Snapshot().Devices);
+            Assert.Equal("partial", status.State);
+            Assert.Equal(2u, status.SymbolVersion);
+            Assert.Equal(0, status.BatchCount);
+            Assert.Equal(2, status.Issues.Count);
+            Assert.All(status.Issues, issue => Assert.Equal("HMI_ADS_SYMBOL_UNAVAILABLE", issue.Code));
+            Assert.All(device.TagIds, id => Assert.Equal("bad", store.Get(id)!.Quality));
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+    }
+
+    [Fact]
+    public async Task MultiBatchHandleCreationVersionJumpReleasesMixedHandlesAndConvergesBeforeReading()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851, ReadBatchSize: 2))],
+            [
+                MakeAdsTag("t_a", "ads1", "GVL.A", "INT", "int16"),
+                MakeAdsTag("t_b", "ads1", "GVL.B", "INT", "int16"),
+                MakeAdsTag("t_c", "ads1", "GVL.C", "INT", "int16"),
+                MakeAdsTag("t_d", "ads1", "GVL.D", "INT", "int16"),
+            ]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.A", Int16Bytes(1));
+        fake.SetSymbol("GVL.B", Int16Bytes(2));
+        fake.SetSymbol("GVL.C", Int16Bytes(3));
+        fake.SetSymbol("GVL.D", Int16Bytes(4));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+        var jumped = false;
+        fake.DuringCreateHandles = () =>
+        {
+            if (jumped) return;
+            jumped = true;
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+            fake.SetSymbol("GVL.A", Int16Bytes(11));
+            fake.SetSymbol("GVL.B", Int16Bytes(12));
+            fake.SetSymbol("GVL.C", Int16Bytes(13));
+            fake.SetSymbol("GVL.D", Int16Bytes(14));
+        };
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+            var batch0 = await Next<AdsPollEvent.Batch>(events, ct);
+            var batch1 = await Next<AdsPollEvent.Batch>(events, ct);
+            var completed = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(2u, batch0.CycleSymbolVersion);
+            Assert.Equal(2u, batch1.CycleSymbolVersion);
+            Assert.Equal(2u, completed.SymbolVersion);
+            Assert.Equal(4, completed.ActiveHandleCount);
+            Assert.Equal(2, completed.BatchCount);
+
+            // Two create calls per attempt (4 tags / batch size 2): attempt 0 was mixed 1 -> 2, attempt 1
+            // released all four handles and recreated them at v2 before any SumHandleRead.
+            Assert.Equal(4, fake.CreateHandlesCalls);
+            Assert.Equal(3, fake.ReadStateCalls);
+            Assert.Equal(2, fake.SumReadCalls);
+            var releasedBeforeRead = fake.ReleasedHandles.ToArray();
+            Assert.Equal(4, releasedBeforeRead.Length);
+            Assert.Equal(4, fake.ReadHandles.Count);
+            Assert.All(fake.ReadHandles, handle => Assert.DoesNotContain(handle, releasedBeforeRead));
+            Assert.All(fake.ReadHandles, handle => Assert.Contains(handle, fake.OpenHandles));
+            Assert.Equal(4, fake.OpenHandles.Count);
+            Assert.Empty(fake.OpenHandles.Intersect(releasedBeforeRead));
+
+            Assert.All(device.TagIds, id => Assert.Equal("good", store.Get(id)!.Quality));
+            Assert.Equal(11, store.Get("t_a")!.Value.GetInt32());
+            Assert.Equal(12, store.Get("t_b")!.Value.GetInt32());
+            Assert.Equal(13, store.Get("t_c")!.Value.GetInt32());
+            Assert.Equal(14, store.Get("t_d")!.Value.GetInt32());
+            Assert.Equal(2u, Assert.Single(plan.Snapshot().Devices).SymbolVersion);
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Fact]
+    public async Task SymbolVersionChangedDoubleJumpReleasesCrossVersionHandlesAndConvergesAtLatestVersion()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            // Cycle 1: steady v1.
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            await Next<AdsPollEvent.Batch>(events, ct);
+            var completed1 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(1u, completed1.SymbolVersion);
+            Assert.Equal(1, fake.CreateHandlesCalls);
+            Assert.Equal(2, fake.ReadStateCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+
+            // Cycle 2: start read sees v2, then the symbol table jumps to v3 while v2 handles are being created.
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+            fake.SetSymbol("GVL.Val", Int32Bytes(222));
+            var jumped = false;
+            fake.DuringCreateHandles = () =>
+            {
+                if (jumped) return;
+                jumped = true;
+                fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 3);
+                fake.SetSymbol("GVL.Val", Int32Bytes(333));
+            };
+
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            var attempt2 = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.Equal(1u, attempt2.CycleSymbolVersion);
+            var changing2 = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing2.CycleSymbolVersion);
+            var changing3 = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(3u, changing3.CycleSymbolVersion);
+            var reloaded = await Next<AdsPollEvent.SymbolsReloaded>(events, ct);
+            Assert.Equal(1u, reloaded.PreviousSymbolVersion);
+            Assert.Equal(3u, reloaded.CurrentSymbolVersion);
+            Assert.Equal(3u, reloaded.CycleSymbolVersion);
+            Assert.Equal(1, reloaded.ActiveHandleCount);
+            var batch2 = await Next<AdsPollEvent.Batch>(events, ct);
+            var completed2 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(3u, batch2.CycleSymbolVersion);
+            Assert.Equal(3u, completed2.SymbolVersion);
+            Assert.Equal(3u, completed2.CycleSymbolVersion);
+            Assert.True(completed2.HasGood);
+
+            // The initial v1 handle and the v2 attempt handle were both released; the only read used the v3 handle.
+            Assert.Equal(3, fake.CreateHandlesCalls);
+            Assert.Equal(5, fake.ReadStateCalls);
+            Assert.Equal(2, fake.SumReadCalls);
+            Assert.Equal(2, fake.ReleasedHandles.Count);
+            Assert.Equal(2, fake.ReadHandles.Count);
+            var readHandle = fake.ReadHandles[^1];
+            Assert.DoesNotContain(readHandle, fake.ReleasedHandles);
+            Assert.Contains(readHandle, fake.OpenHandles);
+            Assert.Equal("good", store.Get("t_val")!.Quality);
+            Assert.Equal(333, store.Get("t_val")!.Value.GetInt32());
+            Assert.Equal(3u, Assert.Single(plan.Snapshot().Devices).SymbolVersion);
+
+            // Cycle 3: steady at v3, no further rebuilds.
+            fake.SetSymbol("GVL.Val", Int32Bytes(444));
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            var attempt3 = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.Equal(3u, attempt3.CycleSymbolVersion);
+            var batch3 = await Next<AdsPollEvent.Batch>(events, ct);
+            var completed3 = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(3u, batch3.CycleSymbolVersion);
+            Assert.Equal(3u, completed3.SymbolVersion);
+            Assert.Equal(6, fake.ReadStateCalls);
+            Assert.Equal(3, fake.CreateHandlesCalls);
+            Assert.Equal(3, fake.SumReadCalls);
+            Assert.Equal(444, store.Get("t_val")!.Value.GetInt32());
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Fact]
+    public async Task ConsecutiveVersionJumpsBecomeUnstableAndNextCycleConvergesAtV4WithInMemoryStore()
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+        var createCalls = 0;
+        fake.DuringCreateHandles = () =>
+        {
+            createCalls++;
+            if (createCalls == 1)
+            {
+                fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+                fake.SetSymbol("GVL.Val", Int32Bytes(222));
+            }
+            else if (createCalls == 2)
+            {
+                fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 3);
+                fake.SetSymbol("GVL.Val", Int32Bytes(333));
+            }
+        };
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            // Cycle 1: 1 -> 2 -> 3 exhausts the two bracketed attempts. No reload/read/completed may be published.
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var changing2 = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing2.CycleSymbolVersion);
+            var changing3 = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(3u, changing3.CycleSymbolVersion);
+            var interval = await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+            Assert.False(events.Reader.TryRead(out _));
+
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(3, fake.ReadStateCalls);
+            Assert.Equal(0, fake.SumReadCalls);
+            Assert.Equal(2, fake.ReleasedHandles.Count);
+            Assert.Empty(fake.OpenHandles);
+            Assert.Equal("bad", store.Get("t_val")!.Quality);
+            Assert.NotEqual("connected", Assert.Single(plan.Snapshot().Devices).State);
+
+            // Next cycle: PLC settles at v4; the poller converges, announces v4 before reading, and the
+            // store accepts the fresh sample instead of rejecting it against the stale v3 connection version.
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 4);
+            fake.SetSymbol("GVL.Val", Int32Bytes(444));
+            interval.Fire();
+            var attempt2 = await Next<AdsPollEvent.Attempt>(events, ct);
+            Assert.False(attempt2.Retry);
+            Assert.Null(attempt2.CycleSymbolVersion);
+            var changing4 = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(4u, changing4.CycleSymbolVersion);
+            var batch = await Next<AdsPollEvent.Batch>(events, ct);
+            Assert.Equal(4u, batch.CycleSymbolVersion);
+            var completed = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(4u, completed.SymbolVersion);
+            Assert.Equal(4u, completed.CycleSymbolVersion);
+            Assert.True(completed.HasGood);
+            Assert.Equal(5, fake.ReadStateCalls);
+            Assert.Equal(3, fake.CreateHandlesCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+            Assert.Equal("good", store.Get("t_val")!.Quality);
+            Assert.Equal(444, store.Get("t_val")!.Value.GetInt32());
+            Assert.Equal("connected", Assert.Single(plan.Snapshot().Devices).State);
+            Assert.Equal(4u, Assert.Single(plan.Snapshot().Devices).SymbolVersion);
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Theory]
+    [InlineData(AdsStateKind.Stop)]
+    [InlineData(AdsStateKind.Config)]
+    [InlineData(AdsStateKind.Error)]
+    public async Task NeedRebuildPreStateStoppedSkipsHandleCreationAndResumesWithNewVersion(AdsStateKind stoppedState)
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            // Cycle 1: initial connect at v1.
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            await Next<AdsPollEvent.Batch>(events, ct);
+            await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(1, fake.CreateHandlesCalls);
+            Assert.Equal(2, fake.ReadStateCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+            Assert.Equal(111, store.Get("t_val")!.Value.GetInt32());
+
+            // Cycle 2: the sum read triggers needRebuild, but the pre-rebuild state read already sees the PLC
+            // stopped (and returns a cached SymbolVersion from the stopped PLC).
+            fake.NextOverallSumReadError = AdsErrorCodes.DeviceSymbolVersionInvalid;
+            fake.OnOverallSumReadError = () =>
+                fake.State = new AdsDeviceStateInfo(stoppedState, (short)stoppedState, 0, SymbolVersion: 1);
+
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var stopped = await Next<AdsPollEvent.PlcStopped>(events, ct);
+            Assert.Equal(stoppedState, stopped.AdsState);
+            Assert.Null(stopped.CycleSymbolVersion);
+            Assert.Equal("bad", Assert.Single(stopped.InvalidatedValues).Quality);
+            var interval = await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+            Assert.False(events.Reader.TryRead(out _));
+
+            // No new handles were created; existing handles were released and the cached version was dropped.
+            Assert.Equal(1, fake.CreateHandlesCalls);
+            Assert.Equal(4, fake.ReadStateCalls);
+            Assert.Equal(2, fake.SumReadCalls);
+            Assert.Empty(fake.OpenHandles);
+            Assert.Single(fake.ReleasedHandles);
+            var stoppedStatus = Assert.Single(plan.Snapshot().Devices);
+            Assert.Equal("plc_stopped", stoppedStatus.State);
+            Assert.Null(stoppedStatus.SymbolVersion);
+            Assert.Equal("bad", store.Get("t_val")!.Quality);
+
+            // Cycle 3: PLC resumes at v2; the cached version from the stopped state must not block v2 admission.
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+            fake.SetSymbol("GVL.Val", Int32Bytes(222));
+            interval.Fire();
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var batch = await Next<AdsPollEvent.Batch>(events, ct);
+            Assert.Equal(2u, batch.CycleSymbolVersion);
+            var completed = await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(2u, completed.SymbolVersion);
+            Assert.True(completed.HasGood);
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(6, fake.ReadStateCalls);
+            Assert.Equal("good", store.Get("t_val")!.Quality);
+            Assert.Equal(222, store.Get("t_val")!.Value.GetInt32());
+
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
+    }
+
+    [Theory]
+    [InlineData(AdsStateKind.Stop)]
+    [InlineData(AdsStateKind.Config)]
+    [InlineData(AdsStateKind.Error)]
+    public async Task SymbolVersionChangedStopDuringHandleCreationPublishesPlcStoppedWithoutReloadReadOrHandleLeak(
+        AdsStateKind stoppedState)
+    {
+        using var deadline = TestDeadline();
+        var ct = deadline.Token;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var snapshot = MakeSnapshot("live",
+            [new DeviceDefinition("ads1", "beckhoff-ads", true, PollIntervalMs: 200, Ads: new AdsDevice("local", 851))],
+            [MakeAdsTag("t_val", "ads1", "GVL.Val", "DINT", "int32")]);
+        var plan = new AdsPollingPlan(snapshot, new AdsTargets("local:851"));
+        var device = Assert.Single(plan.Devices);
+        var store = new InMemoryTagStore();
+
+        var fake = new FakeAdsReadOnlyClient();
+        fake.SetSymbol("GVL.Val", Int32Bytes(111));
+        fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 1);
+
+        var clock = new ControlledTime();
+        var events = Channel.CreateUnbounded<AdsPollEvent>();
+        var run = new AdsPoller(new FakeAdsClientFactory(() => fake), clock).RunAsync(device, (ev, _) =>
+        {
+            var changes = plan.Apply(device, ev);
+            if (changes.Count > 0) store.Apply(changes);
+            events.Writer.TryWrite(ev);
+            return ValueTask.CompletedTask;
+        }, stop.Token);
+
+        try
+        {
+            // Cycle 1: steady v1.
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            await Next<AdsPollEvent.Batch>(events, ct);
+            await Next<AdsPollEvent.Completed>(events, ct);
+            Assert.Equal(1, fake.CreateHandlesCalls);
+            Assert.Equal(2, fake.ReadStateCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+
+            // Cycle 2: the symbol version changed to v2, but the PLC stops while fresh handles are being created.
+            fake.State = new AdsDeviceStateInfo(AdsStateKind.Run, 5, 0, SymbolVersion: 2);
+            fake.SetSymbol("GVL.Val", Int32Bytes(222));
+            fake.DuringCreateHandles = () =>
+                fake.State = new AdsDeviceStateInfo(stoppedState, (short)stoppedState, 0, SymbolVersion: 1);
+
+            (await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct)).Fire();
+            await Next<AdsPollEvent.Attempt>(events, ct);
+            var changing = await Next<AdsPollEvent.SymbolsChanging>(events, ct);
+            Assert.Equal(2u, changing.CycleSymbolVersion);
+            var stopped = await Next<AdsPollEvent.PlcStopped>(events, ct);
+            Assert.Equal(stoppedState, stopped.AdsState);
+            Assert.Null(stopped.CycleSymbolVersion);
+            await NextIntervalTimer(clock, TimeSpan.FromMilliseconds(200), ct);
+            Assert.False(events.Reader.TryRead(out _));
+
+            Assert.Equal(2, fake.CreateHandlesCalls);
+            Assert.Equal(4, fake.ReadStateCalls);
+            Assert.Equal(1, fake.SumReadCalls);
+            Assert.Empty(fake.OpenHandles);
+            Assert.Equal(2, fake.ReleasedHandles.Count);
+            Assert.Equal("plc_stopped", Assert.Single(plan.Snapshot().Devices).State);
+            Assert.Equal("bad", store.Get("t_val")!.Quality);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await AssertCanceledAsync(run, ct);
+        }
+
+        Assert.Empty(fake.OpenHandles);
     }
 
     private static TagDefinition MakeAdsTag(
@@ -1015,7 +1942,11 @@ public sealed class AdsPollerTests
         public bool HangConnect { get; set; }
         public Exception? ConnectException { get; set; }
         public int? NextOverallSumReadError { get; set; }
+        public Action? DuringCreateHandles { get; set; }
+        public Action? DuringSumRead { get; set; }
+        public Action? OnOverallSumReadError { get; set; }
 
+        public int ReadStateCalls { get; private set; }
         public int CreateHandlesCalls { get; private set; }
         public int SumReadCalls { get; private set; }
         public int DisposeCount { get; private set; }
@@ -1023,6 +1954,7 @@ public sealed class AdsPollerTests
         public List<int> SumReadBatchSizes { get; } = [];
         public List<int> ReleaseBatchSizes { get; } = [];
         public List<uint> ReleasedHandles { get; } = [];
+        public List<uint> ReadHandles { get; } = [];
         public IReadOnlyCollection<uint> OpenHandles => _handleToPath.Keys;
 
         public void SetSymbol(string path, byte[] bytes) => _symbols[path] = bytes;
@@ -1044,6 +1976,7 @@ public sealed class AdsPollerTests
         public Task<AdsDeviceStateInfo> ReadStateAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            ReadStateCalls++;
             return Task.FromResult(State);
         }
 
@@ -1059,6 +1992,7 @@ public sealed class AdsPollerTests
             ct.ThrowIfCancellationRequested();
             CreateHandlesCalls++;
             CreateBatchSizes.Add(symbolPaths.Count);
+            DuringCreateHandles?.Invoke();
 
             var results = new AdsHandleCreateResult[symbolPaths.Count];
             for (var i = 0; i < symbolPaths.Count; i++)
@@ -1096,10 +2030,12 @@ public sealed class AdsPollerTests
             ct.ThrowIfCancellationRequested();
             SumReadCalls++;
             SumReadBatchSizes.Add(requests.Count);
+            DuringSumRead?.Invoke();
 
             if (NextOverallSumReadError is { } overallErr)
             {
                 NextOverallSumReadError = null;
+                OnOverallSumReadError?.Invoke();
                 return Task.FromResult(new AdsSumReadResult(overallErr, [], AdsErrorCodes.Format(overallErr)));
             }
 
@@ -1107,6 +2043,7 @@ public sealed class AdsPollerTests
             for (var i = 0; i < requests.Count; i++)
             {
                 var req = requests[i];
+                ReadHandles.Add(req.Handle);
                 if (!_handleToPath.TryGetValue(req.Handle, out var path))
                 {
                     items[i] = new AdsHandleReadItem(req.Handle, AdsErrorCodes.DeviceSymbolNotFound, ReadOnlyMemory<byte>.Empty, "DeviceSymbolNotFound");

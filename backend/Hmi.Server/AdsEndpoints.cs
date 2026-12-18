@@ -27,6 +27,8 @@ internal static class AdsEndpoints
     {
         api.MapPost("/ads/test", TestAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/ads/symbols", SymbolsAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
+        api.MapPost("/ads/snapshot", SnapshotAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
+        api.MapPost("/tags/import/twincat-symbols", TwinCatUpload.ReadAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/tags/import/ads-preview", (HttpRequest request) => PreviewAsync(request, session))
             .RequireRole(HmiRoles.Engineer, devOnly: true);
     }
@@ -114,16 +116,33 @@ internal static class AdsEndpoints
         var parsed = await ReadJsonAsync<AdsSymbolsRequest>(request, AdsRequestCode, ct);
         if (parsed.Error is not null) return parsed.Error;
         var body = parsed.Value!;
+        return await ReadSymbolsAsync(adsTargets, factory, new(body.AmsNetId, body.AdsPort, body.TimeoutMs), body, ct);
+    }
 
-        if (AdsTargets.ParseEndpoint(body.AmsNetId, body.AdsPort) is not { } endpoint)
+    private static async Task<IResult> SnapshotAsync(HttpRequest request, AdsTargets adsTargets,
+        IAdsReadOnlyClientFactory factory)
+    {
+        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        if (!request.HasJsonContentType())
+            return Error(400, AdsRequestCode, "请提交 JSON 格式的 ADS 目标。");
+        var ct = request.HttpContext.RequestAborted;
+        var parsed = await ReadJsonAsync<AdsTestRequest>(request, AdsRequestCode, ct);
+        if (parsed.Error is not null) return parsed.Error;
+        return await ReadSymbolsAsync(adsTargets, factory, parsed.Value!, null, ct);
+    }
+
+    private static async Task<IResult> ReadSymbolsAsync(AdsTargets adsTargets, IAdsReadOnlyClientFactory factory,
+        AdsTestRequest target, AdsSymbolsRequest? query, CancellationToken ct)
+    {
+        if (AdsTargets.ParseEndpoint(target.AmsNetId, target.AdsPort) is not { } endpoint)
             return Error(400, "INVALID_ADS_TARGET", "请提供有效的 ADS AMS NetID（local 或 6 段格式）与端口（1–65535）。");
 
-        var timeoutMs = body.TimeoutMs ?? DefaultTimeoutMs;
+        var timeoutMs = target.TimeoutMs ?? DefaultTimeoutMs;
         if (timeoutMs is < MinTimeoutMs or > MaxTimeoutMs)
             return Error(400, "INVALID_ADS_QUERY", "ADS 请求超时时间须在 200 到 30000 毫秒之间。");
 
-        if (!TryResolvePositiveInt(body.MaxNodes, AdsSymbolTreeBuilder.DefaultMaxNodes, out var maxNodes) ||
-            !TryResolvePositiveInt(body.MaxArrayExpand, AdsSymbolTreeBuilder.DefaultMaxArrayExpand, out var maxArrayExpand))
+        if (!TryResolvePositiveInt(query?.MaxNodes ?? default, AdsSymbolTreeBuilder.DefaultMaxNodes, out var maxNodes) ||
+            !TryResolvePositiveInt(query?.MaxArrayExpand ?? default, AdsSymbolTreeBuilder.DefaultMaxArrayExpand, out var maxArrayExpand))
             return Error(400, "INVALID_ADS_QUERY", "maxNodes 与 maxArrayExpand 必须为正整数。");
 
         if (!adsTargets.Allows(endpoint))
@@ -138,12 +157,23 @@ internal static class AdsEndpoints
             await client.ConnectAsync(endpoint, TimeSpan.FromMilliseconds(timeoutMs), requestToken);
             var state = await client.ReadStateAsync(requestToken);
             var symbols = await client.LoadSymbolsAsync(requestToken);
+            if (query is null)
+            {
+                // Load the tree only once. A download during loading invalidates its version.
+                var after = await client.ReadStateAsync(requestToken);
+                if (state.SymbolVersion != after.SymbolVersion || state.State != after.State)
+                    return Error(502, "HMI_ADS_SYMBOLS_CHANGED", "读取期间 PLC 状态或符号版本发生变化，请重新核对。");
+                var verified = state.IsRunning && state.SymbolVersion.HasValue;
+                return Results.Ok(AdsSymbolTreeBuilder.BuildSnapshot(symbols, "ads-online", requestToken,
+                    null, state.SymbolVersion, verified,
+                    verified ? [] : ["未能核实运行中的 PLC 符号版本，无法确认已有变量是否缺失。"]));
+            }
             var tree = AdsSymbolTreeBuilder.Build(symbols, new AdsSymbolQuery(
-                ParentPath: body.ParentPath,
-                Search: body.Search,
-                ExcludeSystemVars: body.ExcludeSystemVars ?? true,
+                ParentPath: query.ParentPath,
+                Search: query.Search,
+                ExcludeSystemVars: query.ExcludeSystemVars ?? true,
                 MaxNodes: maxNodes,
-                ExpandArrays: body.ExpandArrays ?? false,
+                ExpandArrays: query.ExpandArrays ?? false,
                 MaxArrayExpand: maxArrayExpand));
 
             return Results.Ok(new AdsSymbolsResponse(
@@ -158,6 +188,11 @@ internal static class AdsEndpoints
                 BindableCount: tree.BindableCount,
                 Truncated: tree.Truncated,
                 ParentPath: tree.ParentPath));
+        }
+        catch (InvalidDataException error)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Error(502, "HMI_ADS_SYMBOLS_FAILED", error.Message);
         }
         catch (Exception error) when (IsTransportFailure(error, ct))
         {

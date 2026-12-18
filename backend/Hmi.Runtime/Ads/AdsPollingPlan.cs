@@ -327,6 +327,11 @@ public sealed class AdsPollingPlan
                     if (batch.HasGood) _status = _status with { LastSuccessMs = batch.AtMs };
                     return batch.Values;
 
+                case AdsPollEvent.SymbolsChanging changing:
+                    _status = _status with { SymbolVersion = changing.CycleSymbolVersion, ActiveHandleCount = 0, LastSuccessMs = null };
+                    SetState("connecting", "PLC 符号表已变化，正在重新读取。");
+                    return changing.InvalidatedValues;
+
                 case AdsPollEvent.SymbolsReloaded reloaded:
                     _connectionIssue = null;
                     if (reloaded.ClearBatchIssues)

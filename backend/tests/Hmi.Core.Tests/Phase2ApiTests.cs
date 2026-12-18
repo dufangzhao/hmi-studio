@@ -594,6 +594,8 @@ public sealed class Phase2ApiTests
         Assert.Equal($"\"{before.Etag}\"", original.Headers.ETag!.Tag);
         var body = JsonNode.Parse(await original.Content.ReadAsStringAsync(Token))!.AsObject();
         Assert.True(body.Remove("values"));
+        Assert.Equal(original.Headers.ETag.Tag, body["tagsEtag"]!.GetValue<string>());
+        Assert.True(body.Remove("tagsEtag"));
 
         var deletion = (JsonObject)body.DeepClone();
         deletion["tags"]!.AsArray().RemoveAt(0);

@@ -29,7 +29,8 @@ internal sealed class AdsHostedService(ProjectSession session, IAdsReadOnlyClien
                         .Select(id => new TagRuntimeValue(id, HmiJson.Null, "bad", at))
                         .ToArray();
                     await session.ApplyAdsAsync(device, new AdsPollEvent.Disconnected(
-                        at, "HMI_ADS_POLL_FAILED", "设备读取已停止。", invalid), ct);
+                        at, "HMI_ADS_POLL_FAILED", "设备读取已停止。", invalid)
+                        { ConnectionGeneration = long.MaxValue }, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             }

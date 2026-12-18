@@ -23,7 +23,8 @@ internal sealed class ModbusHostedService(ProjectSession session, ILogger<Modbus
                 try
                 {
                     await session.ApplyModbusAsync(device, new ModbusPollEvent.Disconnected(
-                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "HMI_MODBUS_POLL_FAILED", "设备读取已停止。"), ct);
+                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "HMI_MODBUS_POLL_FAILED", "设备读取已停止。")
+                        { ConnectionGeneration = long.MaxValue }, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             }

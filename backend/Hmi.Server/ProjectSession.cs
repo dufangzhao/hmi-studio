@@ -5,12 +5,15 @@ using System.Threading.Channels;
 using Hmi.Core;
 using Hmi.Runtime;
 using Hmi.Runtime.Ads;
+using Hmi.Runtime.Ads.Control;
 using Hmi.Runtime.Modbus;
 using Hmi.Storage;
+using Hmi.Storage.Sqlite;
+using Microsoft.Data.Sqlite;
 
 namespace Hmi.Server;
 
-internal sealed class ProjectSession
+internal sealed class ProjectSession : ILiveWriteSession
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly InMemoryTagStore _values = new();
@@ -22,6 +25,10 @@ internal sealed class ProjectSession
     private readonly ILogger<ProjectSession> _logger;
     private readonly ModbusTcpTargets _modbusTargets;
     private readonly AdsTargets _adsTargets;
+    private readonly string _commandDatabase;
+    private readonly Dictionary<string, PhysicalTarget> _physical = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unversionedScreens = new(StringComparer.Ordinal);
+    internal int DeviceGateCount => _gateway.DeviceGateCount;
     private readonly Dictionary<string, (string Hash, long Expires)> _selfWrites = new(ProjectPaths.Comparer);
     private ProjectSnapshot _project;
     private DiagnosticsReport _diagnostics;
@@ -31,7 +38,8 @@ internal sealed class ProjectSession
 
     public ProjectSession(string directory, string manifestsPath, string mode, ProjectLoad load,
         IAuditSink audit, IHistorianStore historian, IAlarmStore alarms,
-        ILogger<ProjectSession> logger, ModbusTcpTargets modbusTargets, AdsTargets adsTargets)
+        ILogger<ProjectSession> logger, ModbusTcpTargets modbusTargets, AdsTargets adsTargets, SqliteDatabase database,
+        IAdsWriteClientFactory? writeClients = null)
     {
         Directory = directory;
         ManifestsPath = manifestsPath;
@@ -45,13 +53,19 @@ internal sealed class ProjectSession
         _simulator = new(_values);
         _modbusTargets = modbusTargets;
         _adsTargets = adsTargets;
+        _commandDatabase = new SqliteConnectionStringBuilder
+        {
+            DataSource = database.Path, Mode = SqliteOpenMode.ReadWrite, DefaultTimeout = 5, Pooling = false
+        }.ToString();
         InitializeSourceValues();
-        _gateway = new(_values, _simulator, audit);
+        _gateway = new(_values, _simulator, audit, writeClients is null ? null :
+            new LiveControl(adsTargets, modbusTargets, writeClients, this));
         _audit = audit;
         _historian = new(historian);
         _alarms = new(alarms);
         _modbus = new(_project, _modbusTargets);
         _ads = new(_project, _adsTargets);
+        IndexPhysicalTargets();
         ModbusPolling.Publish(_modbus);
         AdsPolling.Publish(_ads);
         _alarms.Changed += (change, alarm) => Notice?.Invoke(new("alarm_event", new { @event = change, alarm }));
@@ -136,29 +150,85 @@ internal sealed class ProjectSession
         CancellationToken ct) => Locked(() =>
     {
         ct.ThrowIfCancellationRequested();
-        return _modbus.Owns(device)
-            ? ApplyLiveValuesAsync(_modbus.Apply(device, update), _modbus.Tags, ct)
-            : Task.FromResult(false);
+        if (!_modbus.Owns(device)) return Task.FromResult(false);
+        var invalid = update is ModbusPollEvent.Stale or ModbusPollEvent.Disconnected;
+        var source = _values.Live.Observe(device.Id, device, update.ConnectionGeneration,
+            update.CycleStartedMs, null, invalid, update is ModbusPollEvent.Disconnected);
+        if (source is null) return Task.FromResult(true);
+        var values = _modbus.Apply(device, update);
+        if (update is ModbusPollEvent.Completed done) source.Ready = done.HasGood;
+        if (invalid) values = InvalidateCommandFeedback(values, device.Id, update.AtMs);
+        return ApplyPollAsync(source, values, invalid, ct);
     }, ct);
 
     public Task<bool> ApplyAdsAsync(AdsPollingDevice device, AdsPollEvent update,
         CancellationToken ct) => Locked(() =>
     {
         ct.ThrowIfCancellationRequested();
-        return _ads.Owns(device)
-            ? ApplyLiveValuesAsync(_ads.Apply(device, update), _ads.Tags, ct)
-            : Task.FromResult(false);
+        if (!_ads.Owns(device)) return Task.FromResult(false);
+        var invalid = update is AdsPollEvent.PlcStopped or AdsPollEvent.Disconnected or AdsPollEvent.SymbolsChanging;
+        var version = update switch
+        {
+            AdsPollEvent.Completed completed => completed.SymbolVersion,
+            AdsPollEvent.SymbolsReloaded reload => reload.CurrentSymbolVersion,
+            _ => update.CycleSymbolVersion
+        };
+        var source = _values.Live.Observe(device.Id, device, update.ConnectionGeneration,
+            update.CycleStartedMs, version, invalid, update is AdsPollEvent.Disconnected,
+            update is AdsPollEvent.SymbolsReloaded);
+        if (source is null) return Task.FromResult(true);
+        var values = _ads.Apply(device, update);
+        if (update is AdsPollEvent.Completed done)
+            source.Ready = done.HasGood && done.AdsState == AdsStateKind.Run;
+        if (invalid || update is AdsPollEvent.SymbolsReloaded)
+            values = InvalidateCommandFeedback(values, device.Id, update.AtMs);
+        return ApplyPollAsync(source, values, invalid || update is AdsPollEvent.SymbolsReloaded, ct);
     }, ct);
+
+    private void IndexPhysicalTargets()
+    {
+        _physical.Clear();
+        var devices = _project.Tags.Data.Devices.DistinctBy(d => d.Id).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        foreach (var tag in _project.Tags.Data.Tags)
+            if (PhysicalTarget.Resolve(devices.GetValueOrDefault(tag.DeviceId), tag, _adsTargets.LocalAmsNetId) is { } target)
+                _physical[tag.Id] = target;
+        _values.Live.RetainPlans(plan => plan switch
+        {
+            ModbusPollingDevice mb => _modbus.Owns(mb),
+            AdsPollingDevice ads => _ads.Owns(ads),
+            _ => false
+        }, _physical.Values.SelectMany(target => target.Cells()).ToHashSet());
+    }
+
+    private Task<bool> ApplyPollAsync(LiveConnection source, IReadOnlyList<TagRuntimeValue> readings,
+        bool invalidation, CancellationToken ct)
+    {
+        if (readings.Count == 0) return Task.FromResult(true);
+        var admitted = readings.Where(value => _physical.TryGetValue(value.Id, out var target) &&
+            _modbus.Tags.TryGetValue(value.Id, out var tag) && _values.Live.Connection(tag.DeviceId) == source &&
+            (invalidation || tag.Access != "wo" && (value.Quality != "good" || HmiJson.IsCompatible(tag.DataType, value.Value))) &&
+            _values.Live.Admit(source, target, value, invalidation) &&
+            (value.Quality == "good" || _values.Get(value.Id)?.Quality != "bad")).ToArray();
+        return ApplyLiveValuesAsync(admitted, _modbus.Tags, ct);
+    }
+
+    private IReadOnlyList<TagRuntimeValue> InvalidateCommandFeedback(IReadOnlyList<TagRuntimeValue> readings,
+        string deviceId, long atMs)
+    {
+        // Write-only points have immediate readbacks but are absent from the regular poll plan.
+        if (!_gateway.LiveControlEnabled) return readings;
+        var feedback = _project.Tags.Data.Tags.Where(tag => tag.DeviceId == deviceId && tag.Access == "wo" &&
+                _values.Get(tag.Id)?.Quality == "good")
+            .Select(tag => new TagRuntimeValue(tag.Id, HmiJson.Null, "bad", atMs));
+        return [.. readings, .. feedback];
+    }
 
     private async Task<bool> ApplyLiveValuesAsync(IReadOnlyList<TagRuntimeValue> readings,
         IReadOnlyDictionary<string, TagDefinition> currentTags, CancellationToken ct)
     {
         if (readings.Count == 0) return true;
-        var changes = readings.Where(value => value.Quality == "good" || _values.Get(value.Id)?.Quality != "bad").ToArray();
-        if (changes.Length == 0) return true;
-
         // History uses reference identity to avoid recording the same sample again on the next timer tick.
-        var values = _values.Apply(changes).ToDictionary(value => value.Id, StringComparer.Ordinal);
+        var values = _values.Apply(readings).ToDictionary(value => value.Id, StringComparer.Ordinal);
         var tags = values.Keys.Select(id => currentTags[id]).ToArray();
         await RecordLiveHistoryAsync(tags, values, fullCatalog: false, ct);
         try { await _alarms.EvaluateChangesAsync(tags, values, ct); }
@@ -169,13 +239,131 @@ internal sealed class ProjectSession
         return true;
     }
 
-    public Task<WriteResult> WriteAsync(WriteCommand request, string? ip, string? invalidBody, AuthPrincipal? principal) =>
-        Locked(async () =>
+    public async Task<WriteResult> WriteAsync(WriteCommand request, string? ip, string? invalidBody,
+        AuthPrincipal? principal, CancellationToken requestAborted = default,
+        Func<ValueTask<AuthPrincipal?>>? currentPrincipal = null)
+    {
+        ProjectSnapshot snapshot;
+        await _gate.WaitAsync();
+        try
         {
-            var result = await _gateway.WriteAsync(_project, request, ip, invalidBody, principal);
-            if (result.Ok) await EvaluateAfterChangeAsync();
-            return result;
-        });
+            snapshot = _project;
+            if (UsesSimulator)
+            {
+                // Preserve atomic simulator feedback and rollback on local audit failure.
+                var result = await _gateway.WriteAsync(snapshot, request, ip, invalidBody, principal);
+                if (result.Ok) await EvaluateAfterChangeAsync();
+                return result;
+            }
+        }
+        finally { _gate.Release(); }
+
+        return await _gateway.WriteSessionAsync(snapshot, request, ip, invalidBody, principal, requestAborted, currentPrincipal);
+    }
+
+    bool ILiveWriteSession.TryClaimCommand(string id, string requestId)
+    {
+        // A unique insert works across concurrent requests and server restarts. Keep it
+        // independent of the final audit append: losing that append must never permit a replay.
+        using var db = new SqliteConnection(_commandDatabase);
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS live_command_ids (
+                id_hash TEXT PRIMARY KEY, request_id TEXT NOT NULL
+            ) WITHOUT ROWID;
+            INSERT INTO live_command_ids(id_hash, request_id) VALUES ($hash, $request)
+            ON CONFLICT(id_hash) DO NOTHING;
+            """;
+        command.Parameters.AddWithValue("$hash", ProjectLoader.Hash(System.Text.Encoding.UTF8.GetBytes(id)));
+        command.Parameters.AddWithValue("$request", requestId);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    Task<WriteResult?> ILiveWriteSession.GuardAsync(ProjectSnapshot expected, LiveWrite write, bool dispatch,
+        Func<Func<TagDefinition, bool>, WriteResult?> whenReady) => Locked<WriteResult?>(() =>
+    {
+        var tag = write.Tag;
+        var requestId = write.RequestId;
+        if (!ReferenceEquals(expected, _project) || _reloadFailed ||
+            write.ScreenId is { } screenId && _unversionedScreens.Contains(screenId))
+            return Task.FromResult<WriteResult?>(new(false, "rejected_stale_binding", requestId,
+                "STALE_NODE_BINDING", "工程已更新或重新加载失败，请核对当前绑定。"));
+        var source = _values.Live.Connection(tag.DeviceId);
+        if (source is null || !Online(tag.DeviceId, source) ||
+            dispatch && !ReferenceEquals(write.Connection, source))
+            return Task.FromResult<WriteResult?>(new(false, "driver_error", requestId,
+                "DRIVER_ERROR", "设备尚未正常采集、连接已变化或 PLC 未运行，未下发指令。"));
+        if (_values.Live.BlockedByUnknown(write, source))
+            return Task.FromResult<WriteResult?>(new(false, "blocked_unknown", requestId, "PREVIOUS_WRITE_UNKNOWN",
+                tag.Access == "wo" ? "上次写入结果未知，须现场复核或等待设备重新连接并采集。"
+                                   : "上次写入结果未知，请等待新的有效采集结果。"));
+        if (tag.Access == "rw" && !Fresh(tag))
+            return Task.FromResult<WriteResult?>(new(false, "driver_error", requestId,
+                "DRIVER_ERROR", "本次连接尚未取得目标的有效读数，未下发指令。"));
+        var denied = whenReady(Fresh);
+        if (denied is null)
+        {
+            write.Connection = source;
+            if (dispatch) _values.Live.Begin(write);
+        }
+        return Task.FromResult(denied);
+    });
+
+    private bool Fresh(TagDefinition tag) =>
+        _values.Live.Connection(tag.DeviceId) is { } source && Online(tag.DeviceId, source) &&
+        source.Sampled.Contains(tag.Id) && _values.Get(tag.Id) is { Quality: "good" } value &&
+        value.TsMs >= source.StartedMs && _physical.TryGetValue(tag.Id, out var target) &&
+        !_values.Live.IsPending(target);
+
+    private bool Online(string deviceId, LiveConnection source)
+    {
+        if (!source.Ready || source.Closed || source.Sampled.Count == 0) return false;
+        var ads = _ads.Snapshot().Devices.FirstOrDefault(item => item.DeviceId == deviceId);
+        if (ads is not null)
+            return ads is { State: "connected" or "partial", FailureCount: 0, AdsState: "Run" } &&
+                ads.LastSuccessMs >= source.StartedMs && ads.SymbolVersion.HasValue && ads.SymbolVersion == source.SymbolVersion;
+        var modbus = _modbus.Snapshot().Devices.FirstOrDefault(item => item.DeviceId == deviceId);
+        if (modbus is not { State: "connected" or "partial", FailureCount: 0, LastSuccessMs: { } success } ||
+            success < source.StartedMs) return false;
+        var heartbeat = _modbus.Devices.First(device => device.Id == deviceId).Heartbeat;
+        return heartbeat is null || source.Sampled.Contains(heartbeat.TagId) && _values.Get(heartbeat.TagId)?.Quality == "good";
+    }
+
+    Task<bool> ILiveWriteSession.CompleteAsync(LiveWrite write, WriteResult outcome) => Locked(async () =>
+    {
+        var finished = write.FinishedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var tag = write.Tag;
+        var current = _values.Live.Connection(tag.DeviceId);
+        var sameTarget = !UsesSimulator && _physical.TryGetValue(tag.Id, out var address) &&
+            address == write.Target && _modbus.Tags[tag.Id].DeviceId == tag.DeviceId;
+        var accepted = sameTarget && !_reloadFailed && current is not null &&
+            ReferenceEquals(current, write.Connection) && Online(tag.DeviceId, current);
+        var replacement = sameTarget && write.Replacement is { } pending && ReferenceEquals(pending.Source, current)
+            ? pending.Sample : null;
+        var unknown = outcome.Result == "state_unknown" ||
+            outcome.Quality == "good" && !accepted && replacement?.Quality != "good";
+        _values.Live.Finish(write, unknown, !unknown && outcome.Quality == "good", finished);
+        if (UsesSimulator) return false;
+        if (unknown)
+        {
+            // Uncertainty belongs to the physical address, including across logical renames.
+            var invalid = _physical.Where(pair => write.Target.Overlaps(pair.Value))
+                .Select(pair => new TagRuntimeValue(pair.Key, HmiJson.Null, "bad", finished)).ToArray();
+            await ApplyLiveValuesAsync(invalid, _modbus.Tags, CancellationToken.None);
+            return outcome.Result == "state_unknown" && invalid.Length != 0;
+        }
+        if (replacement is not null)
+        {
+            if (replacement.Quality == "good") current!.Sampled.Add(tag.Id);
+            else current!.Sampled.Remove(tag.Id);
+            await ApplyLiveValuesAsync([replacement], _modbus.Tags, CancellationToken.None);
+            return false;
+        }
+        if (outcome.Quality is null) return true; // Explicit device rejection or cancellation before send.
+        var reading = new TagRuntimeValue(tag.Id, outcome.NewValue ?? HmiJson.Null, outcome.Quality, finished);
+        return await ApplyLiveValuesAsync([reading], _modbus.Tags, CancellationToken.None);
+    });
 
     public Task<IResult> SetAsync(SimulatorRequest request) => Locked<IResult>(async () =>
     {
@@ -289,6 +477,7 @@ internal sealed class ProjectSession
         var previousAds = _ads;
         _modbus = new(_project, _modbusTargets, previousModbus, retainPolling: true);
         _ads = new(_project, _adsTargets, previousAds);
+        IndexPhysicalTargets();
         ModbusPolling.Publish(_modbus);
         AdsPolling.Publish(_ads);
         var modeChanged = previousModbus.Mode != _modbus.Mode;
@@ -392,6 +581,7 @@ internal sealed class ProjectSession
             [id] = updated
         };
         _project = _project with { Screens = screens };
+        _unversionedScreens.Remove(id);
         _diagnostics = ProjectValidator.Validate(_project);
         PublishScreen(id, updated);
         return new ScreenResponse(updated);
@@ -461,10 +651,17 @@ internal sealed class ProjectSession
         ProjectFile<ScreenDefinition>? draft = null, bool includeAddressAdvice = false, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var fresh = ProjectLoader.Load(Directory, ManifestsPath, lockedTags);
-        return fresh.Snapshot is { } disk
-            ? ProjectValidator.ValidateTagCandidate(disk, candidate, draft, includeAddressAdvice, ct)
-            : fresh.Report;
+        var fresh = ProjectLoader.Load(Directory, ManifestsPath, lockedTags, _adsTargets.LocalAmsNetId);
+        if (fresh.Snapshot is not { } disk) return fresh.Report;
+        var report = ProjectValidator.ValidateTagCandidate(disk, candidate, draft, includeAddressAdvice, ct);
+        // Include aliases resolved only on this host and changes to existing screen interlocks.
+        if (!candidate.Data.Tags.Any(tag => tag.AllowWrite == true || tag.Interlocks is { Count: > 0 })) return report;
+        var proposed = disk with { Tags = candidate };
+        var physical = ProjectValidator.Validate(proposed).Diagnostics
+            .Where(d => d.Code is "HMI_WRITE_ALIAS" or "HMI_INTERLOCK_TARGET");
+        if (draft is not null)
+            physical = physical.Concat(ProjectValidator.ValidateScreen(proposed, draft).Where(d => d.Code == "HMI_INTERLOCK_TARGET"));
+        return new(report.Diagnostics.Concat(physical).Distinct().ToArray());
     }
 
     private async ValueTask AuditSaveAsync(SaveActor actor, string action, string before, string after, string? screenId = null)
@@ -556,7 +753,7 @@ internal sealed class ProjectSession
 
     public Task ReloadAsync() => ReloadLocked(async () =>
     {
-        var loaded = ProjectLoader.Load(Directory, ManifestsPath);
+        var loaded = ProjectLoader.Load(Directory, ManifestsPath, localAmsNetId: _adsTargets.LocalAmsNetId);
         _diagnostics = loaded.Report;
         var next = loaded.Snapshot;
         var blocking = loaded.Report.Diagnostics.Where(diagnostic => diagnostic.Severity == "error" &&
@@ -575,6 +772,19 @@ internal sealed class ProjectSession
         var tagsChanged = old.Tags.Etag != next.Tags.Etag;
         var definitionChanged = old.Project.Etag != next.Project.Etag;
         var projectChanged = definitionChanged || old.Widgets.Etag != next.Widgets.Etag;
+        // External edits can change the meaning of a confirmation without advancing
+        // the screen revision. A title, coordinate or style edit has no such effect.
+        if (_gateway.LiveControlEnabled)
+        {
+            _unversionedScreens.RemoveWhere(id => !next.Screens.ContainsKey(id));
+            foreach (var (id, screen) in next.Screens)
+            {
+                if (!old.Screens.TryGetValue(id, out var prior) || prior.Data.Revision != screen.Data.Revision)
+                    _unversionedScreens.Remove(id);
+                else if (prior.Etag != screen.Etag && !Bindings(prior.Data).SequenceEqual(Bindings(screen.Data)))
+                    _unversionedScreens.Add(id);
+            }
+        }
         _project = next;
         var modeChanged = old.Project.Data.DataSourceMode != next.Project.Data.DataSourceMode;
         if (tagsChanged || modeChanged || definitionChanged && !UsesSimulator)
@@ -597,6 +807,11 @@ internal sealed class ProjectSession
                 PublishScreen(id, file);
         }
     });
+
+    private static IEnumerable<(string Node, string Widget, string Slot, string Tag)> Bindings(ScreenDefinition screen) =>
+        screen.Nodes.OrderBy(node => node.Id, StringComparer.Ordinal).SelectMany(node =>
+            node.TagBindings.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => (node.Id, node.WidgetId, pair.Key, pair.Value)));
 
     private void PublishScreen(string id, ProjectFile<ScreenDefinition> file) =>
         Notice?.Invoke(new("project_reloaded", new { scope = "screen", screenId = id, file.Data.Revision, etag = file.Etag }));

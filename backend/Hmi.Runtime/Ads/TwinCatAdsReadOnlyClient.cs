@@ -143,13 +143,11 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
 
             if (result.Symbols is null || result.Symbols.Count == 0) return [];
 
-            var adapted = new List<AdsRawSymbol>(result.Symbols.Count);
+            var limit = new SymbolLoadLimit(ct);
+            var adapted = limit.NewList(result.Symbols.Count);
             var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var symbol in result.Symbols)
-            {
-                ct.ThrowIfCancellationRequested();
-                adapted.Add(AdaptSymbol(symbol, 0, activePaths, ct));
-            }
+                adapted.Add(AdaptSymbol(symbol, 0, activePaths, limit));
             return adapted;
         }
         catch (AdsClientException)
@@ -429,9 +427,31 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
         catch { }
     }
 
-    private static AdsRawSymbol AdaptSymbol(ISymbol symbol, int depth, HashSet<string> activePaths, CancellationToken ct)
+    // The SDK can expose shared type graphs. Bound their materialization before the separate
+    // tree/array limits apply, retaining room for ordinary paged browsing of larger projects.
+    private sealed class SymbolLoadLimit(CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
+        private int _remaining = 100_000;
+
+        public List<AdsRawSymbol> NewList(int count)
+        {
+            if (count > _remaining) throw TooMany();
+            return new(count);
+        }
+
+        public void Consume()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (--_remaining < 0) throw TooMany();
+        }
+
+        private static AdsClientException TooMany() =>
+            new("HMI_ADS_SYMBOLS_FAILED", "PLC 符号和类型声明超过 100000 项，无法完整读取。");
+    }
+
+    private static AdsRawSymbol AdaptSymbol(ISymbol symbol, int depth, HashSet<string> activePaths, SymbolLoadLimit limit)
+    {
+        limit.Consume();
 
         var path = symbol.InstancePath ?? symbol.InstanceName ?? "";
         var name = symbol.InstanceName ?? path;
@@ -489,13 +509,13 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
                 if (elementType is not null)
                 {
                     var activeTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    elementTemplate = AdaptDataTypeTemplate(elementType, depth + 1, activeTypes, ct);
+                    elementTemplate = AdaptDataTypeTemplate(elementType, depth + 1, activeTypes, limit);
                 }
                 else if (symbol.SubSymbols is { Count: > 0 and <= MaxFallbackArrayElements })
                 {
-                    var list = new List<AdsRawSymbol>(symbol.SubSymbols.Count);
+                    var list = limit.NewList(symbol.SubSymbols.Count);
                     foreach (var sub in symbol.SubSymbols)
-                        list.Add(AdaptSymbol(sub, depth + 1, activePaths, ct));
+                        list.Add(AdaptSymbol(sub, depth + 1, activePaths, limit));
                     children = list;
                 }
 
@@ -513,9 +533,9 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
 
             if (isContainer && symbol.SubSymbols is { Count: > 0 })
             {
-                var children = new List<AdsRawSymbol>(symbol.SubSymbols.Count);
+                var children = limit.NewList(symbol.SubSymbols.Count);
                 foreach (var sub in symbol.SubSymbols)
-                    children.Add(AdaptSymbol(sub, depth + 1, activePaths, ct));
+                    children.Add(AdaptSymbol(sub, depth + 1, activePaths, limit));
 
                 return new AdsRawSymbol(
                     path, name, rawType,
@@ -533,7 +553,10 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
                 ByteSize: symbol.ByteSize,
                 IndexGroup: indexGroup,
                 IndexOffset: indexOffset,
-                IsContainer: isContainer);
+                IsContainer: isContainer)
+            {
+                HasUnresolvedType = symbol.DataType is null && !AdsTypeMapper.Map(rawType).Supported
+            };
         }
         finally
         {
@@ -542,9 +565,9 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
     }
 
     private static AdsRawSymbol AdaptDataTypeTemplate(
-        IDataType dataType, int depth, HashSet<string> activeTypes, CancellationToken ct)
+        IDataType dataType, int depth, HashSet<string> activeTypes, SymbolLoadLimit limit)
     {
-        ct.ThrowIfCancellationRequested();
+        limit.Consume();
 
         var resolved = UnwrapAlias(dataType);
         var rawType = ResolveRawTypeName(resolved.Name, resolved);
@@ -573,7 +596,7 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
                     ? nestedArray.Dimensions.Select(d => new AdsArrayDimension(d.LowerBound, d.ElementCount)).ToArray()
                     : null;
                 var elementTemplate = nestedArray.ElementType is not null
-                    ? AdaptDataTypeTemplate(nestedArray.ElementType, depth + 1, activeTypes, ct)
+                    ? AdaptDataTypeTemplate(nestedArray.ElementType, depth + 1, activeTypes, limit)
                     : null;
 
                 return new AdsRawSymbol("", "", rawType,
@@ -586,15 +609,14 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
 
             if (resolved is IInterfaceType structLike && structLike.AllMembers is { Count: > 0 })
             {
-                var children = new List<AdsRawSymbol>(structLike.AllMembers.Count);
+                var children = limit.NewList(structLike.AllMembers.Count);
                 foreach (var member in structLike.AllMembers)
                 {
-                    ct.ThrowIfCancellationRequested();
                     var memberName = member.InstanceName ?? "";
                     var memberComment = string.IsNullOrWhiteSpace(member.Comment) ? null : member.Comment;
                     if (member.DataType is not null)
                     {
-                        var childTemplate = AdaptDataTypeTemplate(member.DataType, depth + 1, activeTypes, ct);
+                        var childTemplate = AdaptDataTypeTemplate(member.DataType, depth + 1, activeTypes, limit);
                         children.Add(childTemplate with
                         {
                             Name = memberName,
@@ -605,12 +627,16 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
                     }
                     else
                     {
+                        limit.Consume();
                         children.Add(new AdsRawSymbol(
                             memberName,
                             memberName,
                             member.TypeName ?? "",
                             Comment: memberComment,
-                            ByteSize: member.ByteSize));
+                            ByteSize: member.ByteSize)
+                        {
+                            HasUnresolvedType = !AdsTypeMapper.Map(member.TypeName).Supported
+                        });
                     }
                 }
 
@@ -623,15 +649,14 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
 
             if (resolved is IUnionType unionType && unionType.Fields is { Count: > 0 })
             {
-                var children = new List<AdsRawSymbol>(unionType.Fields.Count);
+                var children = limit.NewList(unionType.Fields.Count);
                 foreach (var field in unionType.Fields)
                 {
-                    ct.ThrowIfCancellationRequested();
                     var fieldName = field.InstanceName ?? "";
                     var fieldComment = string.IsNullOrWhiteSpace(field.Comment) ? null : field.Comment;
                     if (field.DataType is not null)
                     {
-                        var childTemplate = AdaptDataTypeTemplate(field.DataType, depth + 1, activeTypes, ct);
+                        var childTemplate = AdaptDataTypeTemplate(field.DataType, depth + 1, activeTypes, limit);
                         children.Add(childTemplate with
                         {
                             Name = fieldName,
@@ -642,12 +667,16 @@ public sealed class TwinCatAdsReadOnlyClient : IAdsReadOnlyClient
                     }
                     else
                     {
+                        limit.Consume();
                         children.Add(new AdsRawSymbol(
                             fieldName,
                             fieldName,
                             field.TypeName ?? "",
                             Comment: fieldComment,
-                            ByteSize: field.ByteSize));
+                            ByteSize: field.ByteSize)
+                        {
+                            HasUnresolvedType = !AdsTypeMapper.Map(field.TypeName).Supported
+                        });
                     }
                 }
 
