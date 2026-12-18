@@ -360,3 +360,36 @@ Delivered 9 canvas/widget/run-mode UX improvements and Phase 11 controlled live 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 10: Archive Phase 9 & Canvas Basic Editing and Sync Roadmap
+
+**Date**: 2026-12-18
+**Task**: Archive Phase 9 & Canvas Basic Editing and Sync Roadmap
+**Branch**: `main`
+
+### Summary
+
+Restored demo main-power.json baseline, updated AGENTS.md and TwinCAT ADS roadmap/Phase 11 status, and archived completed tasks 12-15-phase9-twincat-offline-sync and 12-17-canvas-basic-editing.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c30435e` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
