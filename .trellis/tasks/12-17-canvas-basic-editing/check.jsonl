@@ -1,0 +1,8 @@
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"独占文件与独立验收"}
+{"file":".trellis/spec/frontend/index.md","reason":"X6 编辑器、主题、快捷键与草稿规则"}
+{"file":".trellis/spec/shared/index.md","reason":"画面、控件和 AI 选择边界"}
+{"file":".trellis/spec/guides/index.md","reason":"复用现有机制和验证要求"}
+{"file":".trellis/tasks/12-17-canvas-basic-editing/research/layout.md","reason":"批量排版、组合、图层和变量拖入契约"}
+{"file":".trellis/spec/shared/tag-catalog.md","reason":"只读变量类型、绑定与权限保护"}
+{"file":".trellis/spec/backend/index.md","reason":"兼容可选分组字段"}
+{"file":".trellis/tasks/12-17-canvas-basic-editing/research/drop.md","reason":"已有控件绑定、选择、拒绝及撤销验证"}

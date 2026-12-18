@@ -1,0 +1,5 @@
+<TcPlcObject><DUT Name="ST_Pump"><Declaration><![CDATA[TYPE ST_Pump : STRUCT
+ Enabled : BOOL;
+ Temp : REAL; (* 泵温 *)
+ END_STRUCT
+ END_TYPE]]></Declaration></DUT></TcPlcObject>

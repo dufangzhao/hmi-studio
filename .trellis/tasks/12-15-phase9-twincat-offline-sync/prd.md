@@ -10,7 +10,7 @@
 ## Requirements
 
 - **R1 · 离线工程文件优先解析栈**
-  - **第一优先 `.tmc`（TwinCAT Module Class）**：直接解析完整 `DataTypes`（含结构体、功能块、枚举、一维/二维、`1-based` 数组边界、嵌套成员）与 `Modules/DataAreas/Symbols`，完整展开像缩比台 `Untitled3_TC3/Application.tmc`（`2,938` 叶子、深度 `6`）级别的工程变量树。
+  - **第一优先 `.tmc`（TwinCAT Module Class）**：直接解析完整 `DataTypes`（含结构体、功能块、枚举、一维/二维、`1-based` 数组边界、嵌套成员）与 `Modules/DataAreas/Symbols`，完整展开像缩比台 `Untitled3_TC3/Application.tmc`（旧基准 2,938 项，按[现行分类](research/sample-counts.md)为 2,926 个业务变量、93 个系统项，深度 6）级别的工程变量树。
   - **第二优先 `.tpy` / PLCopen XML / 多源码协同（`.plcproj` + `.TcGVL` + `.TcPOU` + `.TcDUT`）**：在用户仅提交未编译源码目录时，通过 `.plcproj` 索引跨文件展开 `STRUCT`/`FB` 与 GVL `{attribute 'qualified_only'}` 命名空间。
 - **R2 · 统一变量树与过滤能力**
   - 复用 Phase 8 变量树筛选模型（系统变量隐藏、类型筛选、按节点路径批量导入、自动标明不可直绑叶子类型原因）。
@@ -27,7 +27,7 @@
 
 ## Acceptance Criteria
 
-- [ ] **A1 · 缩比台 `.tmc` 只读全量解析实测**：针对只读隔离复制的 `Untitled3_TC3/Application.tmc`，离线解析出的顶层/叶子变量数、深度与数据类型与实际工程一致，导入流程不修改源工程目录任何文件。
-- [ ] **A2 · 无编译源码回退解析**：仅导入 `.TcGVL` + `.TcDUT` + `.TcPOU`（无 `.tmc`）时可展开跨文件结构体与限定 GVL 变量。
-- [ ] **A3 · 非破坏性 Sync 验证**：修改复制 PLC 样本中的变量（新增 2 个、改名 1 个、删 1 个、改 1 个类型），通过同步向导更新点表后，既有测点的中文名称、单位、报警阈值、历史启用与画布绑定 100% 完好保留。
-- [ ] **A4 · 安全与全套测试门禁**：后端 XXE/路径安全单测、前端 Diff 向导交互单测及独立只读 Codex Gate `APPROVE`。
+- [x] **A1 · 缩比台 `.tmc` 只读全量解析实测**：针对只读隔离复制的 `Untitled3_TC3/Application.tmc`，离线解析出的顶层/叶子变量数、深度与数据类型与实际工程一致，导入流程不修改源工程目录任何文件。
+- [x] **A2 · 无编译源码回退解析**：仅导入 `.TcGVL` + `.TcDUT` + `.TcPOU`（无 `.tmc`）时可展开跨文件结构体与限定 GVL 变量。
+- [x] **A3 · 非破坏性 Sync 验证**：修改复制 PLC 样本中的变量（新增 2 个、改名 1 个、删 1 个、改 1 个类型），通过同步向导更新点表后，既有测点的中文名称、单位、报警阈值、历史启用与画布绑定 100% 完好保留。
+- [x] **A4 · 安全与全套测试门禁**：后端 XXE/路径安全单测、前端 Diff 向导交互单测及独立只读 Codex Gate `APPROVE`。

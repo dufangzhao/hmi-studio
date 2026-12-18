@@ -1,0 +1,1 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><ItemGroup><Compile Include="Workshop.TcGVL"/><Compile Include="MAIN.TcPOU"/><Compile Include="ST_Pump.TcDUT"/></ItemGroup></Project>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PlcProjectInfo><ProjectInfo><Name>Lab</Name></ProjectInfo><DataTypes/><Symbols>
+<Symbol><Name>MAIN.Speed</Name><Type>UINT</Type><IGroup>16448</IGroup><IOffset>1</IOffset><BitSize>16</BitSize></Symbol>
+<Symbol><Name>MAIN.Temp</Name><Type>REAL</Type><IGroup>16448</IGroup><IOffset>3</IOffset><BitSize>32</BitSize></Symbol>
+</Symbols></PlcProjectInfo>

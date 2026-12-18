@@ -7,43 +7,48 @@
 
 ---
 
-## 一、角色与真实模型映射
+## 一、角色与模型分工
 
-| 角色 | Provider / Model | 强度参数（`target.options`） | 核心职责 | 明确禁区 |
-|---|---|---|---|---|
-| **1. 主入口总指挥**<br>（唯一用户接口） | `antigravity*`（多账号实例池）<br>`gemini-4-neon` | `thought_level`: `medium` / `high` / `xhigh`<br>（接口封顶 `xhigh`；按需任选可用 Antigravity 实例） | 需求对齐、Trellis 规划（`prd.md` / `design.md` / `implement.md`）、拆包定级、波次派单、验收把关与汇总 | 原则上不直接写大段业务代码、样式或构建脚本；仅允许不拆包直办 1–3 处单点文案、断链、明显小修或极小审查微调（不涉跨层与架构改动） |
-| **2. 核心编码与独立验收官** | `codex`<br>`gpt-6.3-astra` | `reasoningEffort`: `medium` / `high` / `xhigh` / `max`<br>（非用户明确要求，**绝不自动使用 `ultra` 或 `persistent`**） | 复杂核心编码（底层控件契约与 Schema 引擎、图拓扑/带电着色内核、实时数据总线与协议采集网关、后台历史时序/只增审计/常驻报警引擎、控制下发联锁与权限安全边界、数据库迁移）、跨层契约、疑难 Bug 根因修复；分级触发的**独立只读代码审查与验收门禁（Gate）** | 不改需求、不对接用户；只读审查（`role: "review"`）时**严禁改码或顺带重构** |
-| **3. 执行主力与常规前端/UI** | `dsh`<br>`["magpie","group/deepseek-v4.1-flash"]`<br>（备选模型仅以 `orchestrator_capabilities` 实时目录为准，且须用户确认后切换） | `reasoning_effort`: `high` / `xhigh` / `max`<br>（默认 `xhigh`） | 清晰拆解后的执行型任务、既有设计系统与控件契约下的常规前端页面/标准控件/表单/Faceplate 弹窗/样式落地、点表与脚本/单测补齐、批量清理、文档同步、按模块本地提交与 Trellis 归档 | 不承担 L4 攻坚；不做 0→1 视觉方向与复杂交互/架构定稿；不擅自换模型或降档 |
-| **4. 复杂设计子智能体** | `antigravity*`（多账号实例池）<br>`gemini-4-neon` | `thought_level`: `high` / `xhigh`<br>（遇额度报错自动切换其他可用实例） | 0→1 视觉方向、工业 HMI 主题 Token 与换肤体系、画布编辑/预览交互范式、多方案对比、大型架构与技术选型调研；定稿设计文档或核心原型后交由 Codex / DSH 落地收尾 | 不替代总指挥对接用户；不直接揽下整套常规落地收尾 |
+> 2026-12-17 用户最新指定。Neon 默认 Extra High，DeepSeek 默认 Max，Astra 默认 XHigh 或 Max。保留按专长分工与节省 GPT 额度的原则。历史记录如实保留，后续新任务遵循本节。用户对单项任务的明确要求优先。
+
+| 角色 | 优先选择 | 主要职责 | 交接条件 |
+|---|---|---|---|
+| 主会话 | 当前主会话。新规划优先 Gemini | 唯一用户接口。明确需求、撰写计划、拆分任务、协调接口、核实验收和记录进度。可直接做 1–3 处小修、文案和规范同步。 | 较大实现按文件分开。统筹角色不要求重开会话或重复派单。 |
+| 文案、知识调研与前端 | `antigravity* / gemini-4-neon` | 中文指引、交互流程、布局、主题、常规前端组件和视觉检查。调研时给出厂商原文或可靠资料链接，说明适用版本与未验证部分。 | 使用已约定的接口。复杂合并、异步竞争、存储和权限判断交给 GPT。 |
+| 确定性执行 | `dsh / ["magpie","group/deepseek-v4.1-flash"]` | 按现成方案改字段、表单或样式，补已定义的测试、夹具和指南，执行校验脚本和清单核对。经明确授权可执行限定文件的提交与归档。 | 要给输入、期望输出、允许修改的文件和测试命令。发现需求冲突或需要更改契约时先回报。 |
+| 核心编码与关键验收 | `codex / gpt-6.3-astra` | 协议、数据解析、跨层契约、拓扑、复杂画布操作与撤销、并发、存储、联锁与读写权限。负责必要的独立代码审查。 | 聚焦高难度部分。只读审查禁止改码，执行者不能审查自己的实现。 |
 
 ### 模型可用性红线
 
 1. **线程首派必验**：每个新线程首次派单前必须调用一次 `orchestrator_capabilities`，核验目标 Provider 实例的 `canRunChildTask` / `canRunCrossProviderChildTask`、模型 ID 及 `options` 枚举是否真实可用（仅在报错或用户指定更换 Provider 时复查）。
 2. **Antigravity 多账号实例池按需使用与切号容错**：本机 T3 Code 中存在多个 `driverKind: "antigravity"` 的提供商实例，分别对应不同账号（以 `orchestrator_capabilities` 实时返回为准，当前包含 `antigravity`、`antigravity_2`、`antigravity_3`、`antigravity_4` 及支持 `gemini-4-neon` 的 `antigravity-gemini-web`）。需要时均可使用（含并发分摊）；若某实例返回**额度不足、配额耗尽、限流或账号暂时不可用**等报错，**应直接切换到另一个可用的 Antigravity 实例，沿用同一模型与强度档位重试**（同模型切号，不视为违规换模型；优先在标准 `antigravity` / `antigravity_2` / `antigravity_3` / `antigravity_4` 间轮换，按需也可使用支持目标模型的其他 Antigravity 实例）。仅当所有可用 Antigravity 实例均不可用或全部配额耗尽时，才立即停工告知用户等待确认。
 3. **禁止静默替换模型或跨 Provider 顶替**：除上述 Antigravity 同模型多账号实例轮换外，若指定 Provider、模型（如 `codex / gpt-6.3-astra`）或强度枚举不可用，**立即告知用户等待确认**，绝不静默降级、替换模型、跨 Provider 顶替或退回原生工具/CLI 凑数。
-4. **参数键名严格对应**：
-   - `antigravity*`（`antigravity` / `antigravity_2` / `antigravity_3` / `antigravity_4` / `antigravity-gemini-web` 等）→ `{"thought_level": "high"}`
-   - `codex` → `{"reasoningEffort": "high"}`
-   - `dsh` → `{"reasoning_effort": "xhigh"}`
+4. **显式传入项目档位**。每次派单填写 `target.options`。先确认当前实例确实支持下表的参数，不能省略后交由工具选择。Neon 的 Extra High 在 T3 中写作 `xhigh`。
+
+| 模型与提供商 | 默认派单参数 | 工作范围 |
+|---|---|---|
+| Neon · `antigravity*` | `{"thought_level":"xhigh"}` | 规划、调研、文案、界面和视觉复核 |
+| DeepSeek · `dsh` | `{"reasoning_effort":"max"}` | 可按清单验证的工作 |
+| Astra · `codex` | `{"reasoningEffort":"xhigh"}` 或 `{"reasoningEffort":"max"}` | 复杂逻辑、疑难故障与独立复核 |
 
 ---
 
-## 二、复杂度定级（L1–L4）与前端/UI 边界速判
+## 二、按任务内容和风险选择负责人
 
-同一任务按**最高风险点**定级，不逐层叠加（强度最低 `medium`，常规封顶 `max`）：
+| 级别 | 典型任务 | 建议分工 |
+|---|---|---|
+| L1 轻量 | 短文案、断链、固定样本 | 主会话直接做小修。需要独立派发时用 Neon xhigh 或 DeepSeek max |
+| L2 标准 | 布局、表单、现有模块的明确改动和用例 | Neon xhigh 负责用户体验，DeepSeek max 负责确定性执行 |
+| L3 复杂 | 源码解析、跨层数据约定、批量编辑与撤销 | Astra xhigh 负责核心代码，Neon xhigh 负责界面，DeepSeek max 负责已定义的实现与验证 |
+| L4 高风险 | 写控制、权限联锁、复杂并发、数据完整性 | 核心攻坚使用 Astra max。独立复核按风险用 Astra xhigh 或 max。其他模型仅承担已拆出的非核心部分 |
 
-| 级别 | 判定标准与本 HMI 项目典型场景 | Antigravity (`thought_level`) | Codex (`reasoningEffort`) | DSH (`reasoning_effort`) |
-|---|---|---|---|---|
-| **L1 轻量** | 单文件小改、文案/单位修正、点表夹具/文档同步、提交归档（Phase 4）、常规单测补齐 | `medium` | `medium` ~ `high` | `high` ~ `xhigh` |
-| **L2 标准** | 既有设计体系与控件契约下的常规画面/标准 SVG 控件/实物图叠加控件/配置表单/弹窗落地、清晰单模块实现、标准只读审查 | `high` ~ `xhigh` | `high` ~ `xhigh` | `xhigh` ~ `max` |
-| **L3 复杂** | 跨层契约与核心引擎（底层控件契约 Schema、画布 JSON 双向序列化、电气拓扑自动带电着色、历史时序/操作审计/安全报警库表与常驻引擎、协议采集网关与写控制联锁边界）、0→1 复杂 UI 与编辑器交互、大型重构、关键验收 Gate | `xhigh` | `xhigh` ~ `max` | `max`（仅承担清晰拆解后的执行子包） |
-| **L4 攻坚** | 疑难实时推送竞态/高点数渲染卡顿/工业协议断连重连/写控制安全与联锁审计、核心架构深审、发版全量深审 | `xhigh` | `max` | **不承担** |
+### 节约额度与验收
 
-### 前端 / UI 边界速判
-
-- **既有设计体系与控件契约内**新增页面、标准电气符号/设备控件、数据卡片、Faceplate 弹窗、筛选表单、样式微调 → **DSH**
-- **0→1 视觉方向**、工业风/主题换肤 Token 体系、画布编辑与预览交互范式、复杂仪表动效、大型选型调研 → **Antigravity 复杂设计子智能体**（定稿后再交 **Codex / DSH** 落地）
-- **涉及跨层契约 / 实时数据流 / 拓扑求解 / 写控制与权限边界变化**（如 Widget Contract 核心协议、画面 JSON 引擎、WebSocket/MQTT/OPC UA 实时订阅与背压、遥控/遥调二次确认与联锁校验） → **Codex**
+1. 分派前写明这项工作需要的判断、允许的文件和可核验结果。优先一人完成一个明确目标。能直接执行的命令由主会话或 DeepSeek 运行。不要让多个模型重复读取整个工程、重复跑全套测试或同时改同一文件。
+2. Astra 用 xhigh 处理常规核心编码与独立复核。复杂度特别高、关键数据一致性、现场写入保护或疑难攻坚时可直接选择 max。按实际风险分派，不要求先耗费一次低档重试。未经用户明确指定，不用 ultra 或 persistent。
+3. 减少 GPT 的非必要派单。相关关键范围可合并独立核验，已有结果注明来源，问题修正后只查相关功能。保持第三节要求的独立验收，不因档位变化取消验证。
+4. **典型拆分**。TwinCAT 导入由 Gemini 负责变量树和差异展示，GPT 实现解析、重绑与草稿保护，DeepSeek 按约定补样例、重复导入测试和使用说明。画布编辑由 Gemini 设计按钮及说明，GPT 负责多选、连线和撤销，DeepSeek 验证快捷键与已有控件。纯前端审美问题由 Gemini 主导。
+5. 失败先区分环境和实现问题。限流或工具故障按第一节处理。不得把提供商不可用作为增加 GPT 开销的理由。历史任务中曾指定的特殊分工或高强度不自动套用到新任务。
 
 ---
 
@@ -91,7 +96,7 @@
        "target": {
          "providerInstanceId": "codex",
          "model": "gpt-6.3-astra",
-         "options": { "reasoningEffort": "high" }
+         "options": { "reasoningEffort": "xhigh" }
        },
        "mode": "async",
        "isolation": "shared",
@@ -99,12 +104,12 @@
        "clientRequestId": "wp-1a-20261208-01"
      }
      ```
-     （只读审查任务将 `role` 设为 `"review"`；`dsh` 的 `model` 填字符串 `"[\"magpie\",\"group/deepseek-v4.1-flash\"]"`，`options` 填 `{"reasoning_effort": "xhigh"}`；`antigravity` 的 `providerInstanceId` 可选任一可用实例如 `"antigravity"` / `"antigravity_2"` / `"antigravity_3"` / `"antigravity_4"`，`options` 填 `{"thought_level": "high"}`，遇额度报错则换其他可用实例。）
+     （只读审查任务将 `role` 设为 `"review"`；`dsh` 的 `model` 填字符串 `"[\"magpie\",\"group/deepseek-v4.1-flash\"]"`，`options` 填 `{"reasoning_effort": "max"}`；`antigravity` 的 `providerInstanceId` 可选任一可用实例如 `"antigravity"` / `"antigravity_2"` / `"antigravity_3"` / `"antigravity_4"`，`options` 填 `{"thought_level": "xhigh"}`，遇额度报错则换其他可用实例。）
 
 ### Phase 3 · 分级独立验收（Gate）与修复闭环
 
 1. **强制触发独立审查**：
-   - 凡涉及**后台核心逻辑与数据库**（历史时序存储、只增不改操作审计、常驻安全报警引擎、Schema 迁移）、**工业协议采集与写控制网关**、**跨层契约**（底层控件契约 Schema、画布 JSON 协议、前后端 API/WebSocket 协议）、**电气拓扑着色与核心状态机**、**权限/安全与联锁边界**，或由 **DSH 完成的中大型功能改动**，**必须**新起一个全新上下文的**只读 Codex 审查任务**（`role: "review"`，严禁改码）。
+   - 凡涉及**后台核心逻辑与数据库**（历史时序存储、只增不改操作审计、常驻安全报警引擎、Schema 迁移）、**工业协议采集与写控制网关**、**跨层契约**（底层控件契约 Schema、画布 JSON 协议、前后端 API/WebSocket 协议）、**电气拓扑着色与核心状态机**、**权限/安全与联锁边界**，或由 **Gemini 或 DeepSeek 完成的中大型功能改动**，**必须**新起一个全新上下文的**只读 Codex 审查任务**（`role: "review"`，严禁改码）。
    - 即使实现者本身是 Codex，也必须另起新的只读审查任务，**线程内自审不算**。
    - 纯文档、1–3 处极小单点修改由总指挥自验。
 2. **只读审查输出契约**：

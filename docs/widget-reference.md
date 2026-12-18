@@ -418,9 +418,9 @@
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
 - 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
-- Faceplate —
+- Faceplate switch-control
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
-- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-interlock-bg, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
 - 动态端口 无
 
 ### 样式能力
@@ -452,6 +452,9 @@
 | 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
 | --- | --- | --- | --- | --- | --- |
 | 静态 | status | 合位反馈 | bool | read | true |
+| 静态 | cmdClose | 合闸指令 | bool | write | false |
+| 静态 | cmdOpen | 分闸指令 | bool | write | false |
+| 静态 | interlock | 联锁禁止 | bool | read | false |
 
 ### 静态端口
 
@@ -1538,7 +1541,9 @@
 
 ### 点位绑定
 
-无
+| 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
+| --- | --- | --- | --- | --- | --- |
+| 静态 | value | 显示值/文本 | string, bool, int16, uint16, int32, uint32, float32, float64 | read | false |
 
 ### 静态端口
 

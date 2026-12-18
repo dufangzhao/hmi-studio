@@ -59,6 +59,30 @@
 
 ---
 
+## Canvas selection, layout and clipboard
+
+- Route toolbar actions and [editor shortcuts](../../../frontend/src/canvas/editorShortcuts.ts) through [the same canvas commands](../../../frontend/src/canvas/selectionEditing.ts). Limit the clipboard to the active editing session. Clear it when the user, screen or editing session changes. Text inputs, inline label editing, dialogs, composition and AI picking keep their own keyboard behavior.
+- Copy current geometry and stored configuration, including tag bindings. Allocate unique cell IDs. Translate only internal edges and their bends and rebind both endpoints to the pasted nodes. Protect locked objects and avoid silently severing links across the selection. Group an edit into a single history entry. Test dragging a pasted pair, undo, redo, saving and reopening. Verify that the corresponding PLC variable IDs remain unchanged.
+- Treat each flat group as one layout unit. Test alignment with two units and equal gaps with three differently sized units. Keep the endpoints fixed. A failed operation must leave the draft and undo history unchanged. Verify order after reloading nodes that originally had the same layer number.
+- When several nodes have the same `zIndex`, keep their original order in the active editor, including nodes created since the last save. The order of clicks and the order of X6 restore events may differ from the order on screen. Start with three overlapping nodes A, B, C. Group A and B, clear selection, then click B. A copy must appear as A, B, C, A′, B′ from back to front. Cutting or deleting and then undoing must restore A, B, C. Check the displayed order and the saved node array, with and without an initial save.
+- Exercise group, ungroup, duplicate and undo from both the toolbar and keyboard. Compare group IDs, cell IDs, port references and bend positions in the saved screen. A move must translate internal bends exactly once. The [shared screen contract](../shared/index.md#画面组合与变量显示) defines how to handle legacy files.
+- For a variable dropped on an existing node follow [the binding rules](#dragging-a-variable-to-a-widget). For blank space and the add button use the [variable-to-widget mapping](../../../frontend/src/editor/variableWidget.ts). Use the canvas coordinate transform for drops. Verify a scaled drop and an add from the button.
+
+### Dragging a variable to a widget
+
+- Start only from the variable library in an editable session. [The drag handler](../../../frontend/src/editor/useVariableDrop.tsx) remembers the source while the browser hides the payload during dragover. At drop, check the exact `application/x-hmi-tag-id` payload. Ignore external text. A drag must leave no highlight after cancellation.
+- [Inspect the live canvas](../../../frontend/src/canvas/variableDrop.ts) under the pointer, including unsaved widgets. An object hit takes priority over blank-space creation. Use the topmost node. Never bind to a different selected node, pass through a locked item or spread the binding across the selected group.
+- [bindingOptions(node, tag, tags)](../../../frontend/src/editor/variableBinding.ts) filters fixed and configured dynamic keys through `resolveWidgetSlot` and `isTagCompatible`. Accept only readable tags and read slots. Exclude interlocks and write targets. Check the current session, screen, node, tags and choice again before applying `bindVariableToNode(node, tag, key, tags)`. Keep a single undo step and the current tag catalog.
+
+| Drop condition | Expected result |
+| --- | --- |
+| One free compatible input | Bind directly. Replace sample display text and units where applicable. Preserve the configured gauge range and colors |
+| Several compatible inputs or a different existing binding | Request the exact input or replacement. Show old and new variables. Cancel leaves the draft and history alone |
+| Same variable on the only candidate, missing tag, unsupported type, lock or stale choice | No change and no newly created widget |
+| Empty canvas | Create a read-only display at the mouse location |
+
+Test a temperature on a sparkline, a Boolean on a motor with run and fault inputs, and a replacement in a duplicate. Assert node counts, read slots, custom titles, units, unchanged control bindings and wires, undo, redo and save/reopen. A rejected drop that creates a box over the device is a regression.
+
 ## Variable pickers and project checks
 
 - Use “变量” for tag labels and “数据源” for the source of those variables. The ADS entry is “从PLC读取变量（ADS）”. The reload button is “重新读取变量”. Preserve existing identifiers, user names and original spreadsheet headers. Keep the display labels in [columns.ts](../../../frontend/src/tags/import/columns.ts) separate from the CSV v1 headers and matching protection columns in [csv.ts](../../../frontend/src/tags/import/csv.ts).

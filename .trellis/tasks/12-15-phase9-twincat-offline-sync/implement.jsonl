@@ -2,3 +2,7 @@
 {"file":".trellis/spec/backend/index.md","reason":"核对安全XML解析、路径隔离与后端测试要求"}
 {"file":".trellis/spec/frontend/index.md","reason":"核对导入向导、差分对比UI与状态约定"}
 {"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"依据缩比台Application.tmc 2938叶子与6层嵌套结构制定解析基准"}
+{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"责任范围和独立验证"}
+{"file":".trellis/tasks/12-15-phase9-twincat-offline-sync/research/interfaces.md","reason":"统一来源、解析和同步约定"}
+{"file":".trellis/tasks/12-15-phase9-twincat-offline-sync/research/sync-api.md","reason":"预览与合并策略"}
+{"file":".trellis/tasks/12-15-phase9-twincat-offline-sync/research/sample-counts.md","reason":"现行系统项过滤与业务变量数量"}

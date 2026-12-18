@@ -1,5 +1,7 @@
 # Phase 9 技术设计：`.tmc`/源码离线解析与非破坏性 Sync 架构
 
+> 12 月 17 日执行版以[接口约定](research/interfaces.md)为准。复用 Runtime 的 ADS 变量树。Core 只保留点表来源字段。源码文件统一记录为 source。缺失标记只描述上次核对结果。任何地址变更都需要人工选择、校验、再次保存。
+
 ## 1. 解析器分层 (`backend/Hmi.Core/TwinCatOffline/` & `Hmi.Server/`)
 
 1. **统一符号快照 DTO (`TwinCatSymbolSnapshot`)**：与 Phase 8 在线 ADS 返回的 `AdsSymbolNode` 对齐同一树形契约，使前端变量树浏览器同时支持「在线 ADS 扫描」与「离线工程上传/目录读取」。

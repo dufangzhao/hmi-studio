@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<TcModuleClass>
+  <DataTypes />
+  <Modules>
+    <Module>
+      <Name>TrialPLC</Name>
+      <DataAreas>
+        <DataArea>
+          <Name>MainTask Internal</Name>
+          <Symbol>
+            <Name>Meter.Currents</Name>
+            <Comment>三相电流</Comment>
+            <BitSize>96</BitSize>
+            <BaseType>REAL</BaseType>
+            <ArrayInfo>
+              <LBound>1</LBound>
+              <Elements>3</Elements>
+            </ArrayInfo>
+            <BitOffs>0</BitOffs>
+          </Symbol>
+          <Symbol>
+            <Name>Meter.Enable</Name>
+            <Comment>启用</Comment>
+            <BitSize>8</BitSize>
+            <BaseType>BOOL</BaseType>
+            <BitOffs>96</BitOffs>
+          </Symbol>
+          <Symbol>
+            <Name>Meter.Flags</Name>
+            <Comment>状态字</Comment>
+            <BitSize>16</BitSize>
+            <BaseType>WORD</BaseType>
+            <BitOffs>104</BitOffs>
+          </Symbol>
+        </DataArea>
+      </DataAreas>
+    </Module>
+  </Modules>
+</TcModuleClass>
