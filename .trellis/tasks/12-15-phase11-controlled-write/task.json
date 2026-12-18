@@ -3,7 +3,7 @@
   "name": "phase11-controlled-write",
   "title": "Phase 11 · ADS 与 Modbus 受控写入、联锁与回读审计",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -15,12 +15,12 @@
   "branch": null,
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "af26622",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": "12-15-twincat-ads-roadmap",
   "relatedFiles": [],
-  "notes": "",
+  "notes": "核心实现、独立门禁审查(Gate-2-R4 APPROVE)与隔离 Modbus TCP 环回+SQLite 审计 E2E 已随 12-18-canvas-ux-and-live-write 交付归档；剩余真实 TwinCAT 851 / 物理现场 PLC 窗口实写验收。",
   "meta": {}
 }
