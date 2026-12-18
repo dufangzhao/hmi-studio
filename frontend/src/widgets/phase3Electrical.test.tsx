@@ -228,6 +228,55 @@ describe('earth-switch', () => {
     expect(manifest?.tagSlots.status.required).toBe(true)
   })
 
+  it('声明 switch-control 面板与可选写控/联锁槽位，端口与拓扑保持不变', () => {
+    const manifest = getWidgetManifest('earth-switch')
+    expect(manifest?.faceplate).toBe('switch-control')
+    expect(manifest?.tagSlots.cmdClose).toMatchObject({
+      dataTypes: ['bool'], direction: 'write', required: false,
+    })
+    expect(manifest?.tagSlots.cmdOpen).toMatchObject({
+      dataTypes: ['bool'], direction: 'write', required: false,
+    })
+    expect(manifest?.tagSlots.interlock).toMatchObject({
+      dataTypes: ['bool'], direction: 'read', required: false,
+    })
+    expect(manifest?.tagSlots.status.required).toBe(true)
+    expect(manifest?.ports).toEqual([
+      { id: 'top', side: 'top', offset: 0.5, electrical: true },
+      { id: 'bottom', side: 'bottom', offset: 0.5, electrical: true },
+    ])
+  })
+
+  it('仅在绑定 interlock 且生效或不可信时展示保守联锁徽标', () => {
+    const active = renderToStaticMarkup(<EarthSwitch {...widget({
+      values: { status: tag('qe.status', false), interlock: tag('qe.lock', true) },
+    })} />)
+    expect(active).toContain('hmi-interlock-badge')
+    expect(active).toContain('禁止并网')
+
+    const released = renderToStaticMarkup(<EarthSwitch {...widget({
+      values: { status: tag('qe.status', false), interlock: tag('qe.lock', false) },
+    })} />)
+    expect(released).not.toContain('hmi-interlock-badge')
+
+    const unreliable = renderToStaticMarkup(<EarthSwitch {...widget({
+      values: { status: tag('qe.status', false), interlock: tag('qe.lock', false, 'bad') },
+    })} />)
+    expect(unreliable).toContain('hmi-interlock-badge')
+    expect(unreliable).toContain('联锁异常')
+
+    const missing = renderToStaticMarkup(<EarthSwitch {...widget({
+      values: { status: tag('qe.status', false), interlock: undefined },
+    })} />)
+    expect(missing).toContain('hmi-interlock-badge')
+    expect(missing).toContain('联锁异常')
+
+    const unbound = renderToStaticMarkup(<EarthSwitch {...widget({
+      values: { status: tag('qe.status', false) },
+    })} />)
+    expect(unbound).not.toContain('hmi-interlock-badge')
+  })
+
   it('合位显示竖直刀闸、合位徽标与三横线接地符号', () => {
     const markup = renderToStaticMarkup(<EarthSwitch {...widget({
       values: { status: tag('qe.status', true) },

@@ -1,4 +1,5 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
+import { isInterlockActive } from '../../core/quality'
 import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
@@ -39,6 +40,12 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
   const bound = Object.hasOwn(values, 'status')
   const feedback = statusFeedback(bound, values.status)
   const closed = feedback === 'true' ? true : feedback === 'false' ? false : undefined
+  // 联锁徽标与 SwitchWidget 同一条保守规则：只有绑定 interlock 且生效或不可信时显示。
+  const interlockBound = Object.hasOwn(values, 'interlock')
+  const interlock = isInterlockActive(values.interlock, interlockBound)
+  const interlockText = isUnreliable(values.interlock)
+    ? '联锁异常'
+    : text(props, 'interlockText', '禁止并网')
 
   const topState = topology.ports.top ?? topology.state
   const bottomState = topology.ports.bottom ?? topology.state
@@ -131,6 +138,13 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
         data-label-key="label"
         style={labelStyle(props, 'label')}
       >{label}</span>}
+      {interlock && <span className="hmi-interlock-badge" title={interlockText}>
+        <svg width={10} height={10} viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+          <circle cx={5} cy={5} r={4} fill="none" stroke="currentColor" strokeWidth={1.5} />
+          <line x1={2} y1={8} x2={8} y2={2} stroke="currentColor" strokeWidth={1.5} />
+        </svg>
+        {interlockText}
+      </span>}
     </div>
   )
 }

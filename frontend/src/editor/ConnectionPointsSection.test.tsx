@@ -151,7 +151,7 @@ it('reports invalid stored connection points instead of drawing ghost points', (
   expect(markup).not.toContain('hmi-cp__dot')
 })
 
-it('places the dedicated section before style and dynamic properties and hides raw arrays', () => {
+it('places the dedicated section before dynamic properties and hides raw arrays', () => {
   const markup = inspector(nodeFor({
     label: '1#主变',
     connectionPoints: [
@@ -161,7 +161,7 @@ it('places the dedicated section before style and dynamic properties and hides r
   }))
 
   expect(markup).toContain('hmi-cp__preview')
-  expect(markup.indexOf('hmi-cp__preview')).toBeLessThan(markup.indexOf('通用样式'))
+  expect(markup).not.toContain('通用样式')
   expect(markup.indexOf('hmi-cp__preview')).toBeLessThan(markup.indexOf('动态属性'))
   expect(markup).not.toContain('enabledPorts')
   expect(markup).not.toContain('connectionPoints')

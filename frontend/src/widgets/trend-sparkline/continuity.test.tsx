@@ -1,11 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { TagRuntimeValue } from '../../contracts'
 import { RealtimeStore, useTagValues } from '../../services/realtimeStore'
+import { apiClient } from '../../services/apiClient'
 import { createHookRenderer } from '../../test/renderHooks'
 import TrendSparkline from './index'
 
 vi.mock('react', async (original) => (await import('../../test/renderHooks')).mockReactHooks(await original()))
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 const temp = 'BCDEMO.Temp'
 const speed = 'REF.Speed'
@@ -89,4 +95,49 @@ it('keeps breaks across batched legacy frames, removal and reconnect', () => {
   check(0)
   delta(store, sample(10, 33))
   check(1)
+})
+
+it('refetches history from the recovery origin and discards pre-outage history points', async () => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('fetch', vi.fn())
+  const getHistory = vi.spyOn(apiClient, 'getHistory').mockImplementation(async (query) => ({
+    tagId: query.tagId, name: '温度', unit: '℃', fromMs: query.fromMs, toMs: query.toMs, alarm: null,
+    points: [
+      { tsMs: 500, value: 1, quality: 'good' },
+      { tsMs: 1000, value: 2, quality: 'good' },
+      { tsMs: 4000, value: 9, quality: 'good' },
+      { tsMs: 5000, value: 10, quality: 'good' },
+    ],
+  }))
+  const store = new RealtimeStore()
+  store.setConnectionStatus('connected')
+  const renderer = createHookRenderer()
+  const render = () => renderToStaticMarkup(renderer.render(() => TrendSparkline({
+    nodeId: 'trend', mode: 'run', width: 200, height: 72, props: { windowMinutes: 10 },
+    values: useTagValues({ value: temp }, store),
+    selected: false, topology: { state: 'unknown', ports: {} }, onOpenFaceplate() {},
+  })))
+
+  delta(store, sample(1000, 2))
+  render()
+  await Promise.resolve()
+  await Promise.resolve()
+  render()
+
+  delta(store, { ...sample(2000, 2), quality: 'bad', value: null })
+  render()
+  delta(store, sample(4000, 9))
+  render()
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  const markup = render()
+
+  const lastQuery = getHistory.mock.calls.at(-1)?.[0]
+  expect(lastQuery).toBeDefined()
+  expect(lastQuery?.fromMs).toBeGreaterThanOrEqual(4000)
+  // 回调包含断线前 500/1000 点，但只能保留恢复后的 4000/5000 点，不能连回旧折线。
+  expect(markup).toContain('data-points="2"')
+  expect(markup).not.toContain('data-points="4"')
+  expect(markup).toContain('data-sparkline="true"')
 })

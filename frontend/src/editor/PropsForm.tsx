@@ -1,32 +1,52 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { WidgetProp } from '../contracts'
+
+export type PropCustomFieldRenderer = (
+  name: string,
+  prop: WidgetProp,
+  value: unknown,
+  onChange: (value: unknown) => void,
+) => ReactNode
 
 export interface PropsFormProps {
   schema: Record<string, WidgetProp>
   props: Record<string, unknown>
   onChange: (name: string, value: unknown) => void
   resettableEnum?: string
+  /** 返回自定义控件时替代默认输入；返回空值则继续使用通用控件。 */
+  customField?: PropCustomFieldRenderer
 }
 
-export function PropsForm({ schema, props, onChange, resettableEnum }: PropsFormProps) {
+export function PropsForm({ schema, props, onChange, resettableEnum, customField }: PropsFormProps) {
   const entries = useMemo(() => Object.entries(schema), [schema])
   if (entries.length === 0) return <p className="hmi-muted">该控件没有可配置属性。</p>
   return (
     <div className="hmi-form">
-      {entries.map(([name, prop]) => (
-        <div key={name} className="hmi-form__row" data-kind={prop.type}>
-          <label className="hmi-form__label" htmlFor={`prop-${name}`} title={name}>
-            <span>{prop.title}{prop.type === 'array' ? '（JSON 数组）' : prop.type === 'object' ? '（JSON 对象）' : ''}</span>
-            <span className="hmi-form__key tabular-nums">{name}</span>
-          </label>
-          <div className="hmi-form__control">
-            <PropControl
-              id={`prop-${name}`} name={name} prop={prop} value={props[name]}
-              onChange={onChange} resettable={name === resettableEnum}
-            />
+      {entries.map(([name, prop]) => {
+        const custom = customField?.(name, prop, props[name], (next) => onChange(name, next))
+        const hasCustom = custom !== undefined && custom !== null && custom !== false
+        return (
+          <div key={name} className="hmi-form__row" data-kind={prop.type}>
+            <label
+              className="hmi-form__label"
+              htmlFor={hasCustom ? undefined : `prop-${name}`}
+              title={name}
+            >
+              <span>{prop.title}{!hasCustom && (prop.type === 'array' ? '（JSON 数组）' : prop.type === 'object' ? '（JSON 对象）' : '')}</span>
+              <span className="hmi-form__key tabular-nums">{name}</span>
+            </label>
+            <div className="hmi-form__control">
+              {hasCustom ? custom : (
+                <PropControl
+                  id={`prop-${name}`} name={name} prop={prop} value={props[name]}
+                  onChange={onChange} resettable={name === resettableEnum}
+                />
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -144,7 +164,7 @@ function ColorField({ id, value, onChange }: { id: string; value: string; onChan
   )
 }
 
-function JsonField({ id, prop, value, onChange }: {
+export function JsonField({ id, prop, value, onChange }: {
   id: string
   prop: WidgetProp
   value: unknown

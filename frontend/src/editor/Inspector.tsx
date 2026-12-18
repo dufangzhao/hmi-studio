@@ -11,10 +11,13 @@ import type { LabelPatch } from '../core/editableLabels'
 import type { ScreenMetaDraft } from '../app/screenMeta'
 import type { Notify } from '../app/toast'
 import { IconLock, IconLayers, IconSwap } from '../app/icons'
-import { styleDefaults, styleFormProps } from '../widgets/_shared/style'
+import { styleDefaults } from '../widgets/_shared/style'
+import { DEFAULT_GAUGE_MAX, DEFAULT_GAUGE_MIN, rescaleZonesForRange } from '../widgets/analog-gauge/zones'
 import { ConnectionPointsSection } from './ConnectionPointsSection'
+import { InspectorGaugeZones } from './InspectorGaugeZones'
 import { LabelInspector } from './LabelInspector'
 import { PropsForm } from './PropsForm'
+import type { PropCustomFieldRenderer } from './PropsForm'
 import { TagBindingPanel } from './TagBindingPanel'
 import { dynamicSlotPatterns } from './tagFilter'
 import { SwapWidgetDialog } from './SwapWidgetDialog'
@@ -52,11 +55,27 @@ export interface InspectorProps {
   selectedLabelKey?: string | null
   /** 返回控件属性或清除标签选择。 */
   onClearLabelSelection?: () => void
+  /** 组合内单成员聚焦编辑时由 EditorShell 传入（WP-W1-D2 透传）。 */
+  focusedGroupInfo?: { nodeId: string; groupId: string } | null
+  onReturnToGroup?: (groupId: string) => void
+  onUngroup?: () => void
 }
 
 export function Inspector(props: InspectorProps) {
   const { node, edge, manifest } = props
   const labelKey = props.selectedLabelKey ?? null
+  const focusedGroup = node && props.focusedGroupInfo && props.focusedGroupInfo.nodeId === node.id
+    ? props.focusedGroupInfo
+    : null
+  const focusBanner = focusedGroup
+    ? (
+      <GroupFocusBanner
+        groupId={focusedGroup.groupId}
+        onReturnToGroup={props.onReturnToGroup}
+        onUngroup={props.onUngroup}
+      />
+    )
+    : null
   const label = useMemo(() => {
     // 独立 text-label 继续走原节点属性；只有真实存在的标签才切到专用面板。
     if (!node || !labelKey || node.widgetId === 'text-label') return undefined
@@ -72,21 +91,54 @@ export function Inspector(props: InspectorProps) {
       props.onUpdateNode({ props: next })
     }
     return (
-      <LabelInspector
-        key={`${node.id}:${labelKey}`}
-        node={node}
-        manifest={manifest}
-        labelKey={labelKey}
-        label={label}
-        locked={node.locked === true}
-        onPatch={patchLabel}
-        onBack={() => props.onClearLabelSelection?.()}
-      />
+      <>
+        {focusBanner}
+        <LabelInspector
+          key={`${node.id}:${labelKey}`}
+          node={node}
+          manifest={manifest}
+          labelKey={labelKey}
+          label={label}
+          locked={node.locked === true}
+          onPatch={patchLabel}
+          onBack={() => props.onClearLabelSelection?.()}
+        />
+      </>
     )
   }
   if (node && manifest) return <NodeInspector key={node.id} {...props} node={node} manifest={manifest} />
   if (edge) return <EdgeInspector {...props} edge={edge} />
   return <ScreenInspector {...props} />
+}
+
+function GroupFocusBanner({ groupId, onReturnToGroup, onUngroup }: {
+  groupId: string
+  onReturnToGroup?: (groupId: string) => void
+  onUngroup?: () => void
+}) {
+  return (
+    <div className="hmi-inspector__group-focus-banner" role="status">
+      <p className="hmi-inspector__group-focus-text">
+        {`正在单独编辑组合内成员（${groupId}）—— 修改不会拆散原有组合`}
+      </p>
+      <div className="hmi-inspector__group-focus-actions">
+        <button
+          type="button"
+          className="hmi-btn hmi-btn--outline"
+          onClick={() => onReturnToGroup?.(groupId)}
+        >
+          返回整组
+        </button>
+        <button
+          type="button"
+          className="hmi-btn hmi-btn--ghost"
+          onClick={() => onUngroup?.()}
+        >
+          取消组合
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: WidgetManifest }) {
@@ -96,27 +148,63 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
     () => ({ ...styleDefaults(manifest), ...widgetDefaults(manifest), ...node.props }),
     [manifest, node.props],
   )
-  // 通用样式能力来自 Manifest 与既有 propsSchema 的同一份解析，只补未在动态属性中声明的键。
-  const styleSchema = useMemo(() => styleFormProps(manifest), [manifest])
+  const focusedGroup = props.focusedGroupInfo && props.focusedGroupInfo.nodeId === node.id
+    ? props.focusedGroupInfo
+    : null
   const connectionPointWidget = supportsConnectionPoints(manifest.id)
   // 设备图的连接点由专用分区编辑；原始数组不再出现在动态属性里，避免手改 JSON。
+  // 通用装饰样式（tone/density/radius 与 manifest.style.variant 覆盖的 variant）统一隐藏，
+  // 控件自有语义 variant（plain/badge/card、primary/danger/neutral 等）继续保留。
   const dynamicSchema = useMemo(() => {
-    if (!supportsConnectionPoints(manifest.id)) return manifest.propsSchema
     return Object.fromEntries(
-      Object.entries(manifest.propsSchema)
-        .filter(([name]) => name !== 'enabledPorts' && name !== 'connectionPoints'),
+      Object.entries(manifest.propsSchema).filter(([name]) => {
+        if (supportsConnectionPoints(manifest.id) && (name === 'enabledPorts' || name === 'connectionPoints')) {
+          return false
+        }
+        if (name === 'tone' || name === 'density' || name === 'radius') return false
+        if (name === 'variant' && Array.isArray(manifest.style?.variant)) return false
+        return true
+      }),
     )
   }, [manifest])
-  const hasJsonProps = Object.values(dynamicSchema).some(prop => prop.type === 'array' || prop.type === 'object')
+  const gaugeZonesField = (name: string) => manifest.id === 'analog-gauge' && name === 'zones'
+  const hasJsonProps = Object.entries(dynamicSchema).some(([name, prop]) =>
+    !gaugeZonesField(name) && (prop.type === 'array' || prop.type === 'object'))
   const bindingPatterns = dynamicSlotPatterns(manifest)
   const locked = node.locked === true
+  const gaugeMin = finiteNumber(merged.min, DEFAULT_GAUGE_MIN)
+  const gaugeMax = finiteNumber(merged.max, DEFAULT_GAUGE_MAX)
 
   function updateProp(name: string, value: unknown) {
     // 只落用户改动的键，不把默认值整体物化进 JSON，保持磁盘 diff 最小。
-    const next = { ...node.props }
+    const next: Record<string, unknown> = { ...node.props }
     if (value === undefined) delete next[name]
     else next[name] = value
+    if (manifest.id === 'analog-gauge' && (name === 'min' || name === 'max')
+      && typeof value === 'number' && Number.isFinite(value)) {
+      const oldMin = finiteNumber(merged.min, DEFAULT_GAUGE_MIN)
+      const oldMax = finiteNumber(merged.max, DEFAULT_GAUGE_MAX)
+      const newMin = name === 'min' ? value : oldMin
+      const newMax = name === 'max' ? value : oldMax
+      if (newMin !== oldMin || newMax !== oldMax) {
+        const rescaled = rescaleZonesForRange(node.props.zones ?? merged.zones, oldMin, oldMax, newMin, newMax)
+        if (rescaled) next.zones = rescaled
+      }
+    }
     onUpdateNode({ props: next })
+  }
+
+  const customField: PropCustomFieldRenderer = (name, _prop, value, change) => {
+    if (!gaugeZonesField(name)) return undefined
+    return (
+      <InspectorGaugeZones
+        value={value}
+        min={gaugeMin}
+        max={gaugeMax}
+        disabled={locked}
+        onChange={change}
+      />
+    )
   }
 
   function swap(widgetId: string) {
@@ -140,6 +228,13 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
 
   return (
     <div className="hmi-inspector">
+      {focusedGroup && (
+        <GroupFocusBanner
+          groupId={focusedGroup.groupId}
+          onReturnToGroup={props.onReturnToGroup}
+          onUngroup={props.onUngroup}
+        />
+      )}
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
           <span className="hmi-section-title">{manifest.name}</span>
@@ -166,18 +261,30 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
           <span className="hmi-muted">{locked ? '已锁定' : '可编辑'}</span>
         </header>
         <div className="hmi-grid2">
-          <NumberField label="X" value={node.x} step={1} onChange={(x) => onUpdateNode({ x })} />
-          <NumberField label="Y" value={node.y} step={1} onChange={(y) => onUpdateNode({ y })} />
-          <NumberField label="W" value={node.width} step={1} min={1} onChange={(width) => onUpdateNode({ width })} />
-          <NumberField label="H" value={node.height} step={1} min={1} onChange={(height) => onUpdateNode({ height })} />
+          <NumberField
+            label="X" value={node.x} step={1} disabled={locked}
+            onChange={(x) => { if (!locked) onUpdateNode({ x }) }}
+          />
+          <NumberField
+            label="Y" value={node.y} step={1} disabled={locked}
+            onChange={(y) => { if (!locked) onUpdateNode({ y }) }}
+          />
+          <NumberField
+            label="W" value={node.width} step={1} min={1} disabled={locked}
+            onChange={(width) => { if (!locked) onUpdateNode({ width }) }}
+          />
+          <NumberField
+            label="H" value={node.height} step={1} min={1} disabled={locked}
+            onChange={(height) => { if (!locked) onUpdateNode({ height }) }}
+          />
         </div>
         <div className="hmi-grid2">
           <NumberField
             label="旋转°"
             value={node.rotation ?? 0}
             step={15}
-            disabled={!manifest.rotatable}
-            onChange={(rotation) => onUpdateNode({ rotation })}
+            disabled={!manifest.rotatable || locked}
+            onChange={(rotation) => { if (!locked) onUpdateNode({ rotation }) }}
           />
           <NumberField
             label="Z 层"
@@ -210,23 +317,6 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
         />
       )}
 
-      {Object.keys(styleSchema).length > 0 && (
-        <section className="hmi-inspector__section">
-          <header className="hmi-inspector__head">
-            <span className="hmi-section-title">
-              通用样式<SectionHint label="通用样式" content="样式只改变装饰。带电、报警、未知和联锁状态的颜色始终优先。" />
-            </span>
-            <span className="hmi-muted">{Object.keys(styleSchema).length} 项</span>
-          </header>
-          <PropsForm
-            schema={styleSchema}
-            props={{ ...merged, radius: node.props.radius }}
-            onChange={updateProp}
-            resettableEnum="radius"
-          />
-        </section>
-      )}
-
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
           <span className="hmi-section-title">
@@ -238,6 +328,7 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
           schema={dynamicSchema}
           props={merged}
           onChange={updateProp}
+          customField={customField}
         />
       </section>
 
@@ -391,6 +482,10 @@ function ScreenInspector(props: InspectorProps) {
       </section>
     </div>
   )
+}
+
+function finiteNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function NumberField({ label, value, step, min, disabled, onChange }: {

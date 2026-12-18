@@ -3,15 +3,18 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TagQuality, TagRuntimeValue, TagValue, WidgetRenderProps } from '../contracts'
 import { getWidgetManifest, widgetManifests } from '../core/widgetRegistry'
-import { getAssetUrl } from '../services/apiClient'
+import { apiClient, getAssetUrl } from '../services/apiClient'
 import ClockDisplay from './clock-display'
 import GroupFrame from './group-frame'
 import Image from './image'
 import NumericInput from './numeric-input'
 import SwitchPair from './switch-pair'
 import Synchroscope from './synchroscope'
+import TextLabel from './text-label'
 import ToggleSwitch from './toggle-switch'
-import TrendSparkline, { pushSparklineSample, sparklinePath } from './trend-sparkline'
+import TrendSparkline, {
+  historySparklineSamples, mergeSparklineSamples, pushSparklineSample, sparklinePath,
+} from './trend-sparkline'
 import {
   STYLE_DENSITIES, STYLE_RADII, STYLE_TONES, STYLE_VARIANTS,
 } from './_shared/style'
@@ -53,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   resetHooks()
 })
 
@@ -146,6 +150,18 @@ describe('phase 3 control/display/annotation manifests', () => {
       expect(manifest?.tagSlots[slot].direction, slot).toBe('read')
       expect(manifest?.tagSlots[slot].required, slot).toBe(true)
     }
+  })
+
+  it('text-label 声明可选只读 value 槽位，支持字符串、布尔与数值', () => {
+    const manifest = getWidgetManifest('text-label')
+    expect(manifest?.tagSlots.value).toMatchObject({
+      label: '显示值/文本',
+      direction: 'read',
+      required: false,
+    })
+    expect(manifest?.tagSlots.value.dataTypes).toEqual([
+      'string', 'bool', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'float64',
+    ])
   })
 })
 
@@ -265,6 +281,53 @@ describe('trend-sparkline', () => {
     expect(ignored).toEqual(next)
   })
 
+  it('keeps newer samples when a late older sample arrives', () => {
+    const current = [
+      { tsMs: 3000, value: 3 },
+      { tsMs: 4000, value: 4 },
+    ]
+    expect(pushSparklineSample(current, { tsMs: 2000, value: 2 }, 5000))
+      .toEqual([
+        { tsMs: 2000, value: 2 },
+        { tsMs: 3000, value: 3 },
+        { tsMs: 4000, value: 4 },
+      ])
+    expect(pushSparklineSample(current, { tsMs: 1000, value: 1 }, 1000))
+      .toEqual(current)
+    expect(pushSparklineSample(current, { tsMs: 3000, value: 9 }, 5000))
+      .toEqual([
+        { tsMs: 3000, value: 9 },
+        { tsMs: 4000, value: 4 },
+      ])
+  })
+
+  it('a late old live sample never clears newer samples in the widget buffer', () => {
+    let current = widget({
+      props: { windowMinutes: 1 },
+      values: { value: sample(2, 100_000) },
+    })
+    const render = () => {
+      hookCursor = 0
+      hookEffects.length = 0
+      return renderToStaticMarkup(<TrendSparkline {...current} />)
+    }
+    const flush = () => {
+      for (const effect of [...hookEffects]) effect()
+    }
+    render()
+    flush()
+    let markup = render()
+    expect(markup).toContain('data-points="1"')
+
+    current = { ...current, values: { value: sample(1, 0) } }
+    render()
+    flush()
+    markup = render()
+    expect(markup).toContain('data-state="ready"')
+    expect(markup).toContain('data-points="1"')
+    expect(markup).toContain('data-sparkline-dot="true"')
+  })
+
   it('maps values into the chart box and centers a flat series', () => {
     const geometry = sparklinePath([
       { tsMs: 1000, value: 0 },
@@ -300,7 +363,70 @@ describe('trend-sparkline', () => {
 
     const edit = renderToStaticMarkup(<TrendSparkline {...widget({ mode: 'edit' })} />)
     expect(edit).toContain('趋势预览（运行态采样）')
+    expect(edit).toContain('data-preview="schematic"')
     expect(edit).not.toContain('data-sparkline="true"')
+    expect(edit).not.toContain('data-sparkline-dot="true"')
+  })
+
+  it('merges history with live samples, keeps live values on duplicate timestamps and keeps the last reliable segment', () => {
+    expect(historySparklineSamples([
+      { tsMs: 1000, value: 1, quality: 'good' },
+      { tsMs: 2000, value: 2, quality: 'good' },
+      { tsMs: 3000, value: 99, quality: 'bad' },
+      { tsMs: 4000, value: 4, quality: 'good' },
+      { tsMs: 5000, value: 5, quality: 'simulated' },
+    ])).toEqual([
+      { tsMs: 4000, value: 4 },
+      { tsMs: 5000, value: 5 },
+    ])
+    expect(historySparklineSamples([
+      { tsMs: 1000, value: 1, quality: 'good' },
+      { tsMs: 2000, value: Number.NaN, quality: 'good' },
+    ])).toEqual([])
+
+    const merged = mergeSparklineSamples(
+      [{ tsMs: 1000, value: 1 }, { tsMs: 3000, value: 3 }],
+      [{ tsMs: 3000, value: 33 }, { tsMs: 4000, value: 4 }],
+      2500,
+    )
+    expect(merged).toEqual([
+      { tsMs: 3000, value: 33 },
+      { tsMs: 4000, value: 4 },
+    ])
+  })
+
+  it('loads history in run mode when window and fetch exist without overwriting live samples', async () => {
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('fetch', vi.fn())
+    const getHistory = vi.spyOn(apiClient, 'getHistory').mockResolvedValue({
+      tagId: 'p.value', name: '有功功率', unit: 'MW', fromMs: 0, toMs: 5000, alarm: null,
+      points: [
+        { tsMs: 1000, value: 1, quality: 'good' },
+        { tsMs: 2000, value: 2, quality: 'good' },
+        { tsMs: 5000, value: 99, quality: 'good' },
+      ],
+    })
+    let current = widget({
+      props: { windowMinutes: 10 },
+      values: { value: sample(5, 5000) },
+      tagBindings: { value: 'p.value' },
+    })
+    const render = () => {
+      hookCursor = 0
+      hookEffects.length = 0
+      return renderToStaticMarkup(<TrendSparkline {...current} />)
+    }
+    render()
+    for (const effect of [...hookEffects]) effect()
+    await Promise.resolve()
+    await Promise.resolve()
+    const markup = render()
+    expect(getHistory).toHaveBeenCalledWith({
+      tagId: 'p.value', fromMs: expect.any(Number), toMs: expect.any(Number), maxPoints: 120,
+    })
+    expect(markup).toContain('data-points="3"')
+    expect(markup).toContain('data-sparkline="true"')
+    expect(markup).toContain('5.0 MW')
   })
 
   it('renders the latest reliable reading and waits for samples', () => {
@@ -334,6 +460,9 @@ describe('trend-sparkline', () => {
     markup = render()
     expect(markup).toContain('data-points="1"')
     expect(markup).not.toContain('data-sparkline="true"')
+    expect(markup).toContain('data-sparkline-baseline="true"')
+    expect(markup).toContain('data-sparkline-dot="true"')
+    expect(markup).toContain('已采 1 点 · 等待下周期')
 
     current = { ...current, values: { value: sample(2, 2000) } }
     markup = render()
@@ -365,6 +494,52 @@ describe('trend-sparkline', () => {
     markup = render()
     expect(markup).toContain('data-points="2"')
     expect(markup).toContain('data-sparkline="true"')
+  })
+})
+
+describe('text-label value binding', () => {
+  it('keeps props.text and inline edit key when value slot is unbound', () => {
+    const markup = renderToStaticMarkup(<TextLabel {...widget({
+      props: { text: '说明文字', fontSize: 20 },
+      values: {},
+    })} />)
+    expect(markup).toContain('data-label-key="text"')
+    expect(markup).toContain('说明文字')
+    expect(markup).not.toContain('data-state=')
+  })
+
+  it('shows reliable string, boolean and numeric values by type', () => {
+    const textMarkup = renderToStaticMarkup(<TextLabel {...widget({
+      props: { text: '占位文本' },
+      values: { value: tag('status.text', '运行中') },
+    })} />)
+    expect(textMarkup).toContain('data-state="ready"')
+    expect(textMarkup).toContain('运行中')
+    expect(textMarkup).not.toContain('占位文本')
+    expect(textMarkup).not.toContain('data-label-key')
+
+    const yes = renderToStaticMarkup(<TextLabel {...widget({ values: { value: tag('flag', true) } })} />)
+    expect(yes).toContain('>是</div>')
+    const no = renderToStaticMarkup(<TextLabel {...widget({ values: { value: tag('flag', false) } })} />)
+    expect(no).toContain('>否</div>')
+    const number = renderToStaticMarkup(<TextLabel {...widget({ values: { value: tag('num', 42.5) } })} />)
+    expect(number).toContain('42.5')
+  })
+
+  it.each([
+    ['bad', tag('status.text', '秘密文本', 'bad')],
+    ['uncertain', tag('status.text', '秘密文本', 'uncertain')],
+    ['null', tag('status.text', null, 'simulated')],
+    ['missing', undefined],
+  ] as const)('shows ---- and unknown for %s values without leaking fake text', (_label, runtime) => {
+    const markup = renderToStaticMarkup(<TextLabel {...widget({
+      props: { text: '占位文本' },
+      values: { value: runtime },
+    })} />)
+    expect(markup).toContain('----')
+    expect(markup).toContain('data-state="unknown"')
+    expect(markup).not.toContain('秘密文本')
+    expect(markup).not.toContain('占位文本')
   })
 })
 

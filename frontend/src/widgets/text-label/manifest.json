@@ -15,7 +15,14 @@
     "align": { "type": "enum", "title": "对齐", "options": ["left", "center", "right"], "default": "center" },
     "variant": { "type": "enum", "title": "样式", "options": ["plain", "badge", "card"], "default": "plain" }
   },
-  "tagSlots": {},
+  "tagSlots": {
+    "value": {
+      "label": "显示值/文本",
+      "dataTypes": ["string", "bool", "int16", "uint16", "int32", "uint32", "float32", "float64"],
+      "direction": "read",
+      "required": false
+    }
+  },
   "ports": [],
   "topology": { "role": "none" },
   "style": {

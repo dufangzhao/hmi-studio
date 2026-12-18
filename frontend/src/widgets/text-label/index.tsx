@@ -1,4 +1,5 @@
-import type { WidgetRenderProps } from '../../contracts'
+import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
+import { isQualityReliable } from '../../core/quality'
 import {
   densityScale, radiusValue, readStyle, resolveWidgetIcon, styleData, toneColor,
 } from '../_shared/style'
@@ -11,6 +12,31 @@ const variants = ['plain', 'badge', 'card'] as const
 
 const weightValue = { normal: 400, medium: 500, bold: 700 } as const
 
+interface BoundTextDisplay {
+  text: string
+  state: 'ready' | 'unknown'
+}
+
+/**
+ * 绑定 `value` 后的保守显示规则：
+ * 质量可靠且值非空时按类型显示（string 原样、boolean 是/否、有限数字字符串），
+ * 缺失、null、非有限数字或质量不可信一律显示 `----` 并标记未知，绝不显示虚假实时文本。
+ */
+function boundDisplay(runtime: TagRuntimeValue | undefined): BoundTextDisplay {
+  if (!runtime || !isQualityReliable(runtime.quality)) {
+    return { text: '----', state: 'unknown' }
+  }
+  const value = runtime.value
+  if (value === null || value === undefined) return { text: '----', state: 'unknown' }
+  if (typeof value === 'string') return { text: value, state: 'ready' }
+  if (typeof value === 'boolean') return { text: value ? '是' : '否', state: 'ready' }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return { text: '----', state: 'unknown' }
+    return { text: String(value), state: 'ready' }
+  }
+  return { text: '----', state: 'unknown' }
+}
+
 /**
  * 自由文字标注：支持多行、字号/字重/对齐与 plain/badge/card 三种外观。
  *
@@ -18,9 +44,15 @@ const weightValue = { normal: 400, medium: 500, bold: 700 } as const
  * badge/card 圆角；`variant` 已被旧外观语义占用，不参与通用 variant。`icon` 只接受内置
  * 图形名或工程 `assets/` 相对路径，非法资源不渲染图片、也不写入 SVG。
  * 老画面未设置这些属性时保持原有 plain/badge/card 外观与字号。
+ *
+ * 未绑定 `value` 时完全沿用 `props.text` 与行内编辑标记；绑定后改为只读实时显示，
+ * 不再暴露可编辑的 `data-label-key="text"`，避免把采样值当手工字符串改写。
  */
-export default function TextLabel({ props, mode }: WidgetRenderProps) {
-  const content = text(props, 'text', '文字标注')
+export default function TextLabel({ props, values, mode }: WidgetRenderProps) {
+  const bound = Object.hasOwn(values, 'value')
+  const runtime = values.value
+  const display = bound ? boundDisplay(runtime) : undefined
+  const content = display ? display.text : text(props, 'text', '文字标注')
   const legacyVariant = oneOf(props, 'variant', variants, 'plain')
   const baseSize = Math.min(48, Math.max(8, numberValue(props, 'fontSize', 14)))
   const style = readStyle(props)
@@ -35,7 +67,9 @@ export default function TextLabel({ props, mode }: WidgetRenderProps) {
       className="hmi-text-label"
       data-variant={legacyVariant}
       data-edit={mode === 'edit'}
-      data-label-key="text"
+      data-label-key={bound ? undefined : 'text'}
+      data-state={display?.state}
+      data-quality={bound ? runtime?.quality ?? 'bad' : undefined}
       data-icon-state={icon.kind === 'invalid' ? 'invalid' : icon.kind === 'empty' ? undefined : icon.kind}
       {...styleData(style, ['variant'])}
       style={{

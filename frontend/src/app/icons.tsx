@@ -100,6 +100,52 @@ export function IconRedo(props: IconProps) {
   )
 }
 
+export function IconSelectAll(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 4V2h2m3 0h2m3 0h2v2m0 3v2m0 3v2h-2m-3 0H7m-3 0H2v-2m0-3V7" />
+      <rect x="5.5" y="5.5" width="5" height="5" rx=".75" />
+    </Glyph>
+  )
+}
+
+export function IconCut(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="4" cy="4" r="2.25" />
+      <circle cx="4" cy="12" r="2.25" />
+      <path d="M5.7 5.6 14 14M5.7 10.4 14 2" />
+    </Glyph>
+  )
+}
+
+export function IconCopy(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="5.5" y="5.5" width="8.5" height="9" rx="1.5" />
+      <path d="M3 10H2.5a1 1 0 0 1-1-1V2.5a1 1 0 0 1 1-1H9a1 1 0 0 1 1 1V3" />
+    </Glyph>
+  )
+}
+
+export function IconPaste(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="5.5" y="1.5" width="5" height="3" rx="1" />
+      <path d="M5 3H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-1M6 8h4m-4 3h3" />
+    </Glyph>
+  )
+}
+
+export function IconDuplicate(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="4.5" y="4.5" width="10" height="10" rx="1.5" />
+      <path d="M1.5 10V3A1.5 1.5 0 0 1 3 1.5h7M7.5 9.5h4m-2-2v4" />
+    </Glyph>
+  )
+}
+
 export function IconGrid(props: IconProps) {
   return (
     <Glyph {...props}>
@@ -411,6 +457,146 @@ export function IconSparkle(props: IconProps) {
       <path d="M13.5 2v3M12 3.5h3" />
       <path d="M2.5 4.5h7a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5H6L3 14v-2.5H2.5A1.5 1.5 0 0 1 1 10V6a1.5 1.5 0 0 1 1.5-1.5Z" />
       <path d="M4.5 7.5h3.5M4.5 9.5h2" />
+    </Glyph>
+  )
+}
+
+/* ---------- 画布排列、组合与层级图标 ---------- */
+
+export function IconAlignLeft(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 2.5v11" />
+      <rect x="5" y="3.5" width="8.5" height="3.2" rx="0.8" />
+      <rect x="5" y="9.3" width="5.5" height="3.2" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconAlignCenter(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 2v2M8 7v2M8 12.2V14" />
+      <rect x="3" y="3.8" width="10" height="3.2" rx="0.8" />
+      <rect x="4.8" y="9" width="6.4" height="3.2" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconAlignRight(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M13.5 2.5v11" />
+      <rect x="2.5" y="3.5" width="8.5" height="3.2" rx="0.8" />
+      <rect x="5.5" y="9.3" width="5.5" height="3.2" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconAlignTop(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 2.5h11" />
+      <rect x="3.5" y="5" width="3.2" height="8.5" rx="0.8" />
+      <rect x="9.3" y="5" width="3.2" height="5.5" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconAlignMiddle(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 8h2M7 8h2M12.2 8H14" />
+      <rect x="3.8" y="3" width="3.2" height="10" rx="0.8" />
+      <rect x="9" y="4.8" width="3.2" height="6.4" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconAlignBottom(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 13.5h11" />
+      <rect x="3.5" y="2.5" width="3.2" height="8.5" rx="0.8" />
+      <rect x="9.3" y="5.5" width="3.2" height="5.5" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconDistributeX(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 2.5v11M13.5 2.5v11" />
+      <rect x="6.2" y="4.2" width="3.6" height="7.6" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconDistributeY(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 2.5h11M2.5 13.5h11" />
+      <rect x="4.2" y="6.2" width="7.6" height="3.6" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconGroup(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 4.5V2.8A.8.8 0 0 1 2.8 2h1.7M11.5 2h1.7a.8.8 0 0 1 .8.8v1.7M14 11.5v1.7a.8.8 0 0 1-.8.8h-1.7M4.5 14H2.8a.8.8 0 0 1-.8-.8v-1.7" />
+      <rect x="4.3" y="4.3" width="4.4" height="4.4" rx="0.8" />
+      <rect x="7.3" y="7.3" width="4.4" height="4.4" rx="0.8" />
+    </Glyph>
+  )
+}
+
+export function IconUngroup(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2.2" y="2.2" width="5.2" height="5.2" rx="0.9" />
+      <rect x="8.6" y="8.6" width="5.2" height="5.2" rx="0.9" />
+      <path d="M10.5 3.5l2 2M12.5 3.5l-2 2M3.5 10.5l2 2M5.5 10.5l-2 2" />
+    </Glyph>
+  )
+}
+
+export function IconBringToFront(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2.2" y="2.2" width="7.2" height="7.2" rx="1" />
+      <path d="M11.5 6.6h1.5a.8.8 0 0 1 .8.8v5.6a.8.8 0 0 1-.8.8H7.4a.8.8 0 0 1-.8-.8v-1.5" />
+      <path d="M4.2 5.8h3.2M5.8 4.2v3.2" />
+    </Glyph>
+  )
+}
+
+export function IconBringForward(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2.2" y="5.8" width="6.2" height="6.2" rx="1" />
+      <path d="M7.6 3.5h5.2a.8.8 0 0 1 .8.8v5.2" />
+      <path d="M10.8 7.5V2.8M8.8 4.8l2-2 2 2" />
+    </Glyph>
+  )
+}
+
+export function IconSendBackward(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2.2" y="4" width="6.2" height="6.2" rx="1" />
+      <path d="M7.6 12.5h5.2a.8.8 0 0 0 .8-.8V6.5" />
+      <path d="M10.8 8.5v4.7M8.8 11.2l2 2 2-2" />
+    </Glyph>
+  )
+}
+
+export function IconSendToBack(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="6.6" y="6.6" width="7.2" height="7.2" rx="1" />
+      <path d="M4.5 9.4H3a.8.8 0 0 1-.8-.8V3a.8.8 0 0 1 .8-.8h5.6a.8.8 0 0 1 .8.8v1.5" />
+      <path d="M8.6 10.2h3.2" />
     </Glyph>
   )
 }

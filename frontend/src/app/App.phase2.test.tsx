@@ -1,12 +1,17 @@
-import type { ComponentProps, ComponentType, ReactNode } from 'react'
+import type { ComponentProps, ComponentType, MutableRefObject, ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HmiCanvas } from '../canvas/HmiCanvas'
+import type { HmiCanvasHandle, HmiCanvasProps } from '../canvas/HmiCanvas'
+import { CanvasContextMenu } from '../canvas/CanvasContextMenu'
 import * as selectInteraction from '../components/selectInteraction'
 import { Tooltip } from '../components/Tooltip'
-import type { AlarmEvent, AuthMeResponse, HmiRole, ProjectResponse, ScreenJson, TagDefinition } from '../contracts'
+import type {
+  AlarmEvent, AuthMeResponse, DataSourceMode, HmiRole, ProjectResponse, ScreenJson, TagDefinition,
+} from '../contracts'
 import { getWidgetManifest } from '../core/widgetRegistry'
 import { EditorShell } from '../editor/EditorShell'
+import { AiSidebar } from '../ai/AiSidebar'
 import { AuditDrawer } from '../panels/AuditDrawer'
 import { LoginModal } from '../panels/LoginModal'
 import { UserManagementModal } from '../panels/UserManagementModal'
@@ -20,6 +25,7 @@ import App, { navScreenId } from './App'
 import { ConfirmDialog } from './confirm'
 import { DiagnosticsDialog } from './DiagnosticsDialog'
 import { FaceplateHost } from './FaceplateHost'
+import { RunQuickActionBar } from './RunQuickActionBar'
 import { SimulatorDrawer } from './SimulatorDrawer'
 import { TopBar } from './TopBar'
 
@@ -91,6 +97,9 @@ function setup(options: {
   initialDrift?: boolean
   tags?: TagDefinition[]
   initialScreen?: ScreenJson
+  dataSourceMode?: DataSourceMode
+  liveControlEnabled?: boolean
+  mountCanvas?: (props: HmiCanvasProps) => Partial<HmiCanvasHandle>
 } = {}) {
   let role = options.role === undefined ? 'engineer' : options.role
   let readAuth = options.readAuth ?? false
@@ -98,6 +107,7 @@ function setup(options: {
   let disk = options.initialScreen ?? screen
   const browser = Object.assign(new EventTarget(), { location: { search: options.embed ? '?mode=embed&readonly=1' : '' } })
   vi.stubGlobal('window', browser)
+  vi.stubGlobal('document', { querySelector: vi.fn(() => null) })
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const user = () => role === null ? null : { id: 1, username: role, role }
     if (url === '/api/auth/me') return Response.json({ authenticated: role !== null, user: user() })
@@ -111,7 +121,10 @@ function setup(options: {
     }
     if (url === '/api/project') {
       if (readAuth && role === null) return new Response(null, { status: 401 })
-      return Response.json({ ...project, mode: readAuth ? 'production' : 'dev' })
+      return Response.json({
+        ...project, mode: readAuth ? 'production' : 'dev', liveControlEnabled: options.liveControlEnabled,
+        project: { ...project.project, dataSourceMode: options.dataSourceMode ?? 'simulator' },
+      })
     }
     if (url === '/api/tags') return Response.json({ devices: [], tags: options.tags ?? [], values: {} })
     if (url === '/api/screens/main') return Response.json(disk, { headers: { ETag: `"rev${disk.revision}"` } })
@@ -131,6 +144,10 @@ function setup(options: {
     // Run the shell in the hook harness, leaving expensive child surfaces as JSX boundaries.
     const child = App().props.children
     return child.type(child.props) as ReactNode
+  }, (tree) => {
+    const element = findElement<HmiCanvasProps>(tree, (node) => node.type === HmiCanvas) as
+      (ReactElement<HmiCanvasProps> & { ref: MutableRefObject<Partial<HmiCanvasHandle>> }) | undefined
+    if (element && options.mountCanvas) element.ref.current = options.mountCanvas(element.props)
   })
   const settle = async () => {
     await new Promise<void>((resolve) => setImmediate(resolve))
@@ -808,4 +825,385 @@ it('P2 numeric-input 经正常 App 入口把工程点表里的绑定点位真实
   expect(host.screen.nodes.find(({ id }) => id === 'num1')?.tagBindings.cmd).toBe('setpoint.cmd')
   expect(host.tagTypes?.get('setpoint.cmd')).toBe('int16')
   expect(host.tagTypes?.get('setpoint.value')).toBe('int16')
+})
+
+const groupedScreen: ScreenJson = {
+  ...screen,
+  nodes: [
+    { id: 'n1', widgetId: 'breaker-qf', x: 0, y: 0, width: 60, height: 60, props: { label: '1QF' }, tagBindings: {}, groupId: 'g1' },
+    { id: 'n2', widgetId: 'disconnector-qs', x: 80, y: 0, width: 60, height: 60, props: { label: '1QS' }, tagBindings: {}, groupId: 'g1' },
+  ],
+}
+
+const runtimeNodeScreen: ScreenJson = {
+  ...screen,
+  nodes: [{
+    id: 'n1', widgetId: 'numeric-box', x: 0, y: 0, width: 100, height: 40,
+    props: { label: '温度' }, tagBindings: { value: 'temp' },
+  }],
+}
+
+it('wires edit-mode CanvasContextMenu to canvas commands, grid/snap and clears on AI/save/mode switches', async () => {
+  const handle = {
+    runCommand: vi.fn(), paste: vi.fn(() => true), batchEdit: vi.fn(), updateNode: vi.fn(), focusGroupMember: vi.fn(),
+    focusGroup: vi.fn(), addNode: vi.fn(() => 'new-node'), zoomToFit: vi.fn(),
+    toggleGrid: vi.fn(() => false), toggleSnap: vi.fn(() => false), undo: vi.fn(), redo: vi.fn(),
+    flushLabelEditor: vi.fn(() => true), getUnsavedAiTxId: vi.fn(() => 0),
+    exportScreen: vi.fn(() => groupedScreen),
+  }
+  const app = setup({ initialScreen: groupedScreen, mountCanvas: () => handle })
+  app.render()
+  await app.settle()
+  expect(getProps(app.render(), CanvasContextMenu)).toBeUndefined()
+  getProps(app.render(), TopBar)!.onToggleEdit()
+  let tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)?.target).toBeNull()
+
+  const canvas = getProps(tree, HmiCanvas)!
+  canvas.onEditorStateChange!(
+    {
+      selectedNodeId: null, selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false,
+      selectedNodeIds: ['n1', 'n2'], selectionCount: 2, selectedNodeCount: 2,
+      canPaste: true, canGroup: true, canUngroup: false,
+    },
+    groupedScreen,
+    canvas.screen,
+  )
+  tree = app.render()
+  getProps(tree, HmiCanvas)!.onCanvasContextMenu!({
+    kind: 'selection', clientX: 20, clientY: 30, nodeIds: ['n1', 'n2'], groupId: null,
+  })
+  tree = app.render()
+  const menu = getProps(tree, CanvasContextMenu)!
+  expect(menu.target).toEqual({
+    kind: 'selection', clientX: 20, clientY: 30, nodeIds: ['n1', 'n2'], groupId: null,
+  })
+  expect(menu.selectedNodes.map(({ id }) => id)).toEqual(['n1', 'n2'])
+  expect(menu.canPaste).toBe(true)
+  expect(menu.canGroup).toBe(true)
+  expect(menu.canUngroup).toBe(false)
+  expect(menu.showGrid).toBe(true)
+  expect(menu.snapEnabled).toBe(true)
+
+  menu.onCopy()
+  expect(handle.runCommand).toHaveBeenLastCalledWith('copy')
+  expect(getProps(app.render(), CanvasContextMenu)?.target).toBeNull()
+
+  menu.onCut()
+  menu.onDuplicate()
+  menu.onDelete()
+  menu.onSelectAll()
+  menu.onAlign('alignLeft')
+  menu.onDistribute('distributeX')
+  menu.onReorder('bringToFront')
+  menu.onGroup()
+  menu.onUngroup()
+  expect(handle.runCommand.mock.calls.map(([command]) => command)).toEqual([
+    'copy', 'cut', 'duplicate', 'delete', 'selectAll',
+    'alignLeft', 'distributeX', 'bringToFront', 'group', 'ungroup',
+  ])
+
+  menu.onPasteAt({ x: 12, y: 34 })
+  expect(handle.paste).toHaveBeenLastCalledWith({ at: { x: 12, y: 34 } })
+  menu.onToggleLock(true)
+  expect(handle.batchEdit).toHaveBeenLastCalledWith({ locked: true })
+  expect(handle.updateNode).not.toHaveBeenCalled()
+  menu.onInspectMember('n1')
+  expect(handle.focusGroupMember).toHaveBeenLastCalledWith('n1')
+  menu.onInsertText({ x: 50, y: 60 })
+  expect(handle.addNode).toHaveBeenLastCalledWith('text-label', { x: 50, y: 60 })
+  menu.onFitView()
+  expect(handle.zoomToFit).toHaveBeenCalledOnce()
+  menu.onToggleGrid()
+  expect(handle.toggleGrid).toHaveBeenCalledOnce()
+  menu.onToggleSnap()
+  expect(handle.toggleSnap).toHaveBeenCalledOnce()
+  tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)?.showGrid).toBe(false)
+  expect(getProps(tree, CanvasContextMenu)?.snapEnabled).toBe(false)
+
+  // 打开 AI 清空菜单；AI 拾取状态不渲染菜单。
+  getProps(tree, HmiCanvas)!.onCanvasContextMenu!({
+    kind: 'blank', clientX: 5, clientY: 6, canvasPoint: { x: 7, y: 8 },
+  })
+  tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)?.target).not.toBeNull()
+  getProps(tree, TopBar)!.onToggleAi()
+  tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)?.target).toBeNull()
+  getProps(getProps(tree, EditorShell)!.aiPanel, AiSidebar)!.onTogglePick!()
+  expect(getProps(app.render(), CanvasContextMenu)).toBeUndefined()
+  getProps(getProps(app.render(), EditorShell)!.aiPanel, AiSidebar)!.onTogglePick!()
+
+  // 保存清空菜单。
+  const save = vi.spyOn(apiClient, 'saveScreen').mockResolvedValue({
+    screen: { ...groupedScreen, revision: 2 }, etag: '"rev2"',
+  })
+  tree = app.render()
+  getProps(tree, HmiCanvas)!.onCanvasContextMenu!({
+    kind: 'node', clientX: 1, clientY: 2, nodeId: 'n1', groupId: 'g1',
+  })
+  tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)?.target).not.toBeNull()
+  getProps(tree, EditorShell)!.onSave()
+  expect(getProps(app.render(), CanvasContextMenu)?.target).toBeNull()
+  await app.settle()
+  save.mockRestore()
+
+  // 切模式清空菜单。
+  tree = app.render()
+  getProps(tree, HmiCanvas)!.onCanvasContextMenu!({
+    kind: 'node', clientX: 1, clientY: 2, nodeId: 'n1', groupId: 'g1',
+  })
+  tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)?.target).not.toBeNull()
+  getProps(tree, TopBar)!.onToggleEdit()
+  tree = app.render()
+  expect(getProps(tree, CanvasContextMenu)).toBeUndefined()
+  getProps(tree, TopBar)!.onToggleEdit()
+  expect(getProps(app.render(), CanvasContextMenu)?.target).toBeNull()
+})
+
+it('wires focused group member context and group actions between HmiCanvas, EditorShell and the canvas handle', async () => {
+  const handle = {
+    runCommand: vi.fn(), exportScreen: vi.fn(() => groupedScreen), focusGroupMember: vi.fn(), focusGroup: vi.fn(),
+  }
+  const app = setup({ initialScreen: groupedScreen, mountCanvas: () => handle })
+  app.render()
+  await app.settle()
+  getProps(app.render(), TopBar)!.onToggleEdit()
+  let tree = app.render()
+  const canvas = getProps(tree, HmiCanvas)!
+  expect(canvas.onFocusedGroupMemberChange).toBeTypeOf('function')
+  canvas.onFocusedGroupMemberChange!({ nodeId: 'n1', groupId: 'g1' })
+  tree = app.render()
+  let shell = getProps(tree, EditorShell)!
+  expect(shell.focusedGroupInfo).toEqual({ nodeId: 'n1', groupId: 'g1' })
+  shell.onInspectMember!('n1')
+  expect(handle.focusGroupMember).toHaveBeenCalledExactlyOnceWith('n1')
+  shell.onReturnToGroup!('g1')
+  expect(handle.focusGroup).toHaveBeenCalledExactlyOnceWith('g1')
+
+  // 孤立选中单一成员时进入单节点 Inspector 分支。
+  getProps(tree, HmiCanvas)!.onEditorStateChange!(
+    {
+      selectedNodeId: 'n1', selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false,
+      selectionCount: 1, selectedNodeCount: 1, selectedNodeIds: ['n1'],
+    },
+    groupedScreen,
+    getProps(tree, HmiCanvas)!.screen,
+  )
+  tree = app.render()
+  shell = getProps(tree, EditorShell)!
+  expect(shell.selectedNode?.id).toBe('n1')
+  expect(shell.focusedGroupInfo).toEqual({ nodeId: 'n1', groupId: 'g1' })
+
+  getProps(tree, HmiCanvas)!.onFocusedGroupMemberChange!(null)
+  expect(getProps(app.render(), EditorShell)?.focusedGroupInfo).toBeNull()
+
+  // 退出编辑清空聚焦上下文，重返编辑不残留。
+  getProps(app.render(), HmiCanvas)!.onFocusedGroupMemberChange!({ nodeId: 'n1', groupId: 'g1' })
+  app.render()
+  getProps(app.render(), TopBar)!.onToggleEdit()
+  expect(getProps(app.render(), EditorShell)).toBeUndefined()
+  getProps(app.render(), TopBar)!.onToggleEdit()
+  expect(getProps(app.render(), EditorShell)?.focusedGroupInfo).toBeNull()
+})
+
+it('wires RunQuickActionBar to runtime right-click, full panel and notify, and clears on mode/screen/full panel', async () => {
+  const handle = { exportScreen: vi.fn(() => runtimeNodeScreen), toggleGrid: vi.fn(() => true), toggleSnap: vi.fn(() => true) }
+  const app = setup({ initialScreen: runtimeNodeScreen, mountCanvas: () => handle })
+  app.render()
+  await app.settle()
+  let tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)?.request).toBeNull()
+
+  const canvas = getProps(tree, HmiCanvas)!
+  canvas.onRunWidgetContextMenu!({ nodeId: 'n1', faceplateId: 'trend-chart', clientX: 50, clientY: 60 })
+  tree = app.render()
+  let bar = getProps(tree, RunQuickActionBar)!
+  expect(bar.request).toEqual({ nodeId: 'n1', faceplateId: 'trend-chart', clientX: 50, clientY: 60 })
+  expect(bar.screen).toEqual(runtimeNodeScreen)
+  expect(bar.readonly).toBe(false)
+  expect(bar.reloading).toBe(false)
+  expect(bar.tagTypes).toBeInstanceOf(Map)
+
+  bar.onNotify!('warn', '快捷栏提示')
+  expect(notify).toHaveBeenCalledWith('快捷栏提示', 'warn')
+  bar.onClose!()
+  expect(getProps(app.render(), RunQuickActionBar)?.request).toBeNull()
+
+  // 完整面板入口：清空快捷栏并打开 FaceplateHost。
+  getProps(app.render(), HmiCanvas)!.onRunWidgetContextMenu!({
+    nodeId: 'n1', faceplateId: 'numeric-box', clientX: 10, clientY: 20,
+  })
+  tree = app.render()
+  getProps(tree, RunQuickActionBar)!.onOpenFullPanel!('numeric-box', 'n1')
+  tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)?.request).toBeNull()
+  expect(getProps(tree, FaceplateHost)?.open).toEqual({ faceplateId: 'numeric-box', nodeId: 'n1' })
+
+  // 双击/画布直接打开完整面板同样收起快捷栏。
+  getProps(tree, HmiCanvas)!.onRunWidgetContextMenu!({
+    nodeId: 'n1', faceplateId: 'numeric-box', clientX: 10, clientY: 20,
+  })
+  tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)?.request).not.toBeNull()
+  getProps(tree, HmiCanvas)!.onOpenFaceplate!('switch-control', 'n1')
+  tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)?.request).toBeNull()
+  expect(getProps(tree, FaceplateHost)?.open).toEqual({ faceplateId: 'switch-control', nodeId: 'n1' })
+
+  // 聚焦节点随运行态保持，切到编辑模式时清空。
+  getProps(tree, HmiCanvas)!.onFocusRunNode!('n1')
+  tree = app.render()
+  expect(getProps(tree, HmiCanvas)?.focusedRunNodeId).toBe('n1')
+  getProps(tree, TopBar)!.onToggleEdit()
+  tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)).toBeUndefined()
+  expect(getProps(tree, HmiCanvas)?.mode).toBe('edit')
+  expect(getProps(tree, HmiCanvas)?.focusedRunNodeId).toBeNull()
+  getProps(tree, TopBar)!.onToggleEdit()
+  tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)?.request).toBeNull()
+
+  // 切画面清空快捷栏。
+  getProps(tree, HmiCanvas)!.onRunWidgetContextMenu!({
+    nodeId: 'n1', faceplateId: 'numeric-box', clientX: 10, clientY: 20,
+  })
+  tree = app.render()
+  expect(getProps(tree, RunQuickActionBar)?.request).not.toBeNull()
+  getProps(tree, TopBar)!.onSelectScreen('alarm')
+  tree = await app.settle()
+  expect(getProps(tree, RunQuickActionBar)?.request).toBeNull()
+})
+
+it('P1-4 App 将未保存组合/取消组合的实时草稿节点传给 EditorShell 供 BatchInspector 成员清单同步', async () => {
+  const baseNodes: ScreenJson['nodes'] = [
+    { id: 'n1', widgetId: 'breaker-qf', x: 0, y: 0, width: 60, height: 60, props: { label: '1QF' }, tagBindings: {} },
+    { id: 'n2', widgetId: 'disconnector-qs', x: 80, y: 0, width: 60, height: 60, props: { label: '1QS' }, tagBindings: {} },
+  ]
+  const baseScreen: ScreenJson = { ...screen, nodes: baseNodes, edges: [] }
+  const handle = {
+    runCommand: vi.fn(), exportScreen: vi.fn(() => baseScreen), clearSelection: vi.fn(),
+    toggleGrid: vi.fn(() => true), toggleSnap: vi.fn(() => true),
+  }
+  const app = setup({ initialScreen: baseScreen, mountCanvas: () => handle })
+  app.render()
+  await app.settle()
+  getProps(app.render(), TopBar)!.onToggleEdit()
+  let tree = app.render()
+  let shell = getProps(tree, EditorShell)!
+  expect(shell.screen.nodes.every((node) => node.groupId === undefined)).toBe(true)
+  expect(shell.draftNodes?.every((node) => node.groupId === undefined)).toBe(true)
+
+  const canvas = getProps(tree, HmiCanvas)!
+  const baseline = canvas.screen
+  const groupedDraft: ScreenJson = {
+    ...baseline,
+    nodes: baseline.nodes.map((node) => ({ ...node, groupId: 'g-unsaved' })),
+  }
+  canvas.onEditorStateChange!({
+    selectedNodeId: null, selectedEdgeId: null, dirty: true, canUndo: true, canRedo: false,
+    selectedNodeIds: ['n1', 'n2'], selectionCount: 2, selectedNodeCount: 2,
+    selectionUnitCount: 1, canGroup: false, canUngroup: true,
+  }, groupedDraft, baseline)
+  tree = app.render()
+  shell = getProps(tree, EditorShell)!
+  // 保存基线 screen 保持原样，仅 draftNodes 反映未保存组合。
+  expect(shell.screen.nodes.every((node) => node.groupId === undefined)).toBe(true)
+  expect(shell.draftNodes?.map((node) => node.groupId)).toEqual(['g-unsaved', 'g-unsaved'])
+  let markup = renderToStaticMarkup(<EditorShell {...shell} />)
+  expect(markup).toContain('已组合单元')
+  expect(markup).toContain('组成员清单')
+  expect(markup).toContain('1QF')
+  expect(markup).toContain('1QS')
+
+  // 未保存取消组合后草稿节点 groupId 消失，成员清单与组合卡片实时撤回。
+  const ungroupedDraft: ScreenJson = {
+    ...baseline,
+    nodes: baseline.nodes.map((node) => ({ ...node })),
+  }
+  getProps(app.render(), HmiCanvas)!.onEditorStateChange!({
+    selectedNodeId: null, selectedEdgeId: null, dirty: true, canUndo: true, canRedo: true,
+    selectedNodeIds: ['n1', 'n2'], selectionCount: 2, selectedNodeCount: 2,
+    selectionUnitCount: 2, canGroup: true, canUngroup: false,
+  }, ungroupedDraft, baseline)
+  tree = app.render()
+  shell = getProps(tree, EditorShell)!
+  expect(shell.draftNodes?.every((node) => node.groupId === undefined)).toBe(true)
+  markup = renderToStaticMarkup(<EditorShell {...shell} />)
+  expect(markup).not.toContain('已组合单元')
+  expect(markup).not.toContain('组成员清单')
+  expect(markup).toContain('组合为整体')
+})
+
+it.each([
+  [undefined, true],
+  [false, true],
+  [true, false],
+] as const)(
+  'shares the live write readonly gate between FaceplateHost and RunQuickActionBar (liveControlEnabled=%s → readonly %s)',
+  async (liveControlEnabled, readonly) => {
+    const app = setup({ dataSourceMode: 'live', liveControlEnabled, initialScreen: runtimeNodeScreen })
+    app.render()
+    const tree = await app.settle()
+    expect(getProps(tree, FaceplateHost)?.readonly).toBe(readonly)
+    expect(getProps(tree, RunQuickActionBar)?.readonly).toBe(readonly)
+    expect(getProps(tree, FaceplateHost)?.requireVersionContext).toBe(true)
+    expect(getProps(tree, RunQuickActionBar)?.requireVersionContext).toBe(true)
+  },
+)
+
+it('P0-1 useProjectSession 收到 tags 热重载通知后，点表本体与 tagsEtag 同步发布并反映到控制入口', async () => {
+  const initialTags: TagDefinition[] = [
+    { id: 'qf.status', name: '分合位', deviceId: 'sim', access: 'ro', dataType: 'bool' },
+  ]
+  const nextTags: TagDefinition[] = [
+    ...initialTags,
+    { id: 'qf.new', name: '新点', deviceId: 'sim', access: 'ro', dataType: 'bool' },
+  ]
+  const app = setup({ initialScreen: runtimeNodeScreen })
+  const originalFetch = app.fetch.getMockImplementation()!
+  let resolveTags: ((value: Response) => void) | undefined
+  let tagReads = 0
+  app.fetch.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === '/api/tags') {
+      tagReads += 1
+      if (tagReads === 1) {
+        return Promise.resolve(Response.json(
+          { devices: [], tags: initialTags, values: {}, tagsEtag: '"tags-A"' },
+          { headers: { ETag: '"tags-A"' } },
+        ))
+      }
+      if (tagReads === 2) {
+        return new Promise<Response>((resolve) => { resolveTags = resolve })
+      }
+    }
+    return originalFetch(url, init)
+  })
+
+  app.render()
+  const loaded = await app.settle()
+  expect(getProps(loaded, RunQuickActionBar)?.expectedTagsEtag).toBe('tags-A')
+  expect(getProps(loaded, FaceplateHost)?.expectedTagsEtag).toBe('tags-A')
+
+  const socket = TestSocket.instances[0]
+  socket.open()
+  socket.frame('project_reloaded', { scope: 'tags', etag: 'tags-B' })
+  const pending = await app.settle()
+  // 新版本通知立即推进版本凭据以阻断旧版本写入；新版点表本体尚未返回时不伪造数据。
+  expect(getProps(pending, RunQuickActionBar)?.expectedTagsEtag).toBe('tags-B')
+  expect(getProps(pending, FaceplateHost)?.expectedTagsEtag).toBe('tags-B')
+  expect(getProps(pending, RunQuickActionBar)?.tagTypes?.has('qf.new')).toBe(false)
+  expect(resolveTags).toBeTypeOf('function')
+
+  resolveTags!(Response.json(
+    { devices: [], tags: nextTags, values: {}, tagsEtag: '"tags-B"' },
+    { headers: { ETag: '"tags-B"' } },
+  ))
+  const refreshed = await app.settle()
+  expect(getProps(refreshed, RunQuickActionBar)?.expectedTagsEtag).toBe('tags-B')
+  expect(getProps(refreshed, FaceplateHost)?.expectedTagsEtag).toBe('tags-B')
+  expect(getProps(refreshed, RunQuickActionBar)?.tagTypes?.has('qf.new')).toBe(true)
 })

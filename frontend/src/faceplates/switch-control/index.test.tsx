@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CommandWriteResponse, FaceplateProps } from '../../contracts'
 import { getWidgetManifest } from '../../core/widgetRegistry'
-import { HmiApiError } from '../../services/apiClient'
+import { apiClient, HmiApiError } from '../../services/apiClient'
+import { authStore } from '../../services/authStore'
 import { realtimeStore } from '../../services/realtimeStore'
 import SwitchControl from './index'
 
@@ -40,7 +41,7 @@ function mountFaceplate() {
 
   const manifest = getWidgetManifest('breaker-qf')
   if (!manifest) throw new Error('breaker-qf manifest is missing')
-  const props: FaceplateProps = {
+  const props: FaceplateProps & { requireVersionContext?: boolean } = {
     screenId: 'main-power',
     node: {
       id: 'qf1', widgetId: 'breaker-qf', x: 0, y: 0, width: 56, height: 72,
@@ -81,13 +82,21 @@ function mountFaceplate() {
 }
 
 describe('switch-control', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubGlobal('window', new EventTarget())
     realtimeStore.setConnectionStatus('connected')
+    authStore.reset()
+    vi.spyOn(apiClient, 'getMe').mockResolvedValue({
+      authenticated: true,
+      user: { id: 1, username: 'operator', role: 'operator' },
+    })
+    await authStore.refresh()
   })
 
   afterEach(() => {
     realtimeStore.setConnectionStatus('disconnected')
+    authStore.reset()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -183,6 +192,7 @@ describe('switch-control', () => {
     expect(view.props.writeCommand).toHaveBeenCalledExactlyOnceWith({
       tagId: 'qf1.open', value: true, confirmed: true,
       screenId: 'main-power', nodeId: 'qf1', interlockTag: 'qf1.lock',
+      clientCommandId: expect.any(String),
     })
   })
 
@@ -324,5 +334,176 @@ describe('switch-control', () => {
     expect(markup).toContain('指令被后端联锁或绑定校验拦截（409）')
     expect(markup).toContain('联锁条件未满足 · BLOCKED_INTERLOCK')
     expect(markup).toContain('req-http')
+  })
+
+  it('reloading 期间禁用操作并阻断确认提交', () => {
+    const view = mountFaceplate()
+    view.props.reloading = true
+    const { markup, click } = view.render()
+    expect(markup).toContain('画面正在热重载，暂不可下发')
+    expect(markup).toMatch(/<button[^>]+disabled=""[^>]*>合闸<\/button>/)
+    expect(markup).toMatch(/<button[^>]+disabled=""[^>]*>分闸<\/button>/)
+    click('分闸')
+    expect(view.render().markup).not.toContain('确认执行分闸')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
+  })
+
+  it('auth.ready=false 时禁用操作并提示正在校验身份', () => {
+    authStore.reset()
+    const view = mountFaceplate()
+    const { markup, click } = view.render()
+    expect(markup).toContain('正在校验身份，暂不可下发')
+    expect(markup).toMatch(/<button[^>]+disabled=""[^>]*>合闸<\/button>/)
+    expect(markup).toMatch(/<button[^>]+disabled=""[^>]*>分闸<\/button>/)
+    click('分闸')
+    expect(view.render().markup).not.toContain('确认执行分闸')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
+  })
+
+  it('status.value=null 即使 quality=good 也保守显示未知而非已分闸', () => {
+    const view = mountFaceplate()
+    view.props.values.status = { id: 'qf1.status', value: null, quality: 'good', tsMs: 1 }
+    const { markup } = view.render()
+    expect(markup).toContain('? 状态未知')
+    expect(markup).toContain('data-state="unknown"')
+    expect(markup).not.toContain('已分闸')
+    expect(markup).not.toContain('已合闸')
+  })
+
+  it('进入确认后 expectedTagsEtag 变化自动撤回并提示，提交数为 0', () => {
+    const view = mountFaceplate()
+    view.props.expectedTagsEtag = 'tags-A'
+    view.props.expectedScreenRevision = 5
+    view.render().click('分闸')
+    expect(view.render().markup).toContain('确认执行分闸')
+
+    view.props.expectedTagsEtag = 'tags-B'
+    const stale = view.render()
+    expect(stale.markup).toMatch(/<button[^>]+disabled=""[^>]*>确认执行分闸<\/button>/)
+    stale.flushEffects()
+    const cancelled = view.render().markup
+    expect(cancelled).not.toContain('确认执行分闸')
+    expect(cancelled).toContain('点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
+  })
+
+  it('进入确认后 expectedScreenRevision 变化自动撤回并提示，提交数为 0', () => {
+    const view = mountFaceplate()
+    view.props.expectedTagsEtag = 'tags-A'
+    view.props.expectedScreenRevision = 5
+    view.render().click('分闸')
+    expect(view.render().markup).toContain('确认执行分闸')
+
+    view.props.expectedScreenRevision = 6
+    const stale = view.render()
+    stale.flushEffects()
+    const cancelled = view.render().markup
+    expect(cancelled).not.toContain('确认执行分闸')
+    expect(cancelled).toContain('点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
+  })
+
+  it('进入确认后 auth 变化自动撤回并提示，提交数为 0', async () => {
+    const view = mountFaceplate()
+    view.props.expectedTagsEtag = 'tags-A'
+    view.props.expectedScreenRevision = 5
+    view.render().click('分闸')
+    expect(view.render().markup).toContain('确认执行分闸')
+
+    vi.mocked(apiClient.getMe).mockResolvedValue({
+      authenticated: true,
+      user: { id: 2, username: 'op2', role: 'operator' },
+    })
+    await authStore.refresh()
+    const stale = view.render()
+    stale.flushEffects()
+    const cancelled = view.render().markup
+    expect(cancelled).not.toContain('确认执行分闸')
+    expect(cancelled).toContain('点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
+  })
+
+  it('P2 同账号会话过期恢复（sessionVersion 变化）后自动撤回确认且不下发', async () => {
+    const view = mountFaceplate()
+    view.props.expectedTagsEtag = 'tags-A'
+    view.props.expectedScreenRevision = 5
+    view.render().click('分闸')
+    expect(view.render().markup).toContain('确认执行分闸')
+
+    const versionBefore = authStore.getState().sessionVersion
+    authStore.markSessionExpired()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const renewed = authStore.getState()
+    expect(renewed.ready).toBe(true)
+    expect(renewed.user).toMatchObject({ username: 'operator', role: 'operator' })
+    expect(renewed.sessionVersion).toBeGreaterThan(versionBefore)
+
+    const stale = view.render()
+    stale.flushEffects()
+    const cancelled = view.render().markup
+    expect(cancelled).not.toContain('确认执行分闸')
+    expect(cancelled).toContain('点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
+  })
+
+  it.each(['blocked', 'reloading', 'authPending', 'versionMissing'] as const)(
+    'P2 latestRef 提交时复核 %s 阻断旧确认下发',
+    async (condition) => {
+      const view = mountFaceplate()
+      view.props.expectedTagsEtag = 'tags-A'
+      view.props.expectedScreenRevision = 5
+      view.render().click('分闸')
+      expect(view.render().markup).toContain('确认执行分闸')
+
+      if (condition === 'blocked') {
+        view.props.values.interlock = { id: 'qf1.lock', quality: 'good', value: true, tsMs: 2 }
+      } else if (condition === 'reloading') {
+        view.props.reloading = true
+      } else if (condition === 'authPending') {
+        authStore.reset()
+      } else {
+        view.props.requireVersionContext = true
+        view.props.expectedTagsEtag = undefined
+      }
+      const stale = view.render()
+      // 效果尚未冲刷：按钮虽已禁用，旧确认处理器仍会被触发，submit 必须再次实时复核。
+      stale.click('确认执行分闸')
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(view.props.writeCommand).not.toHaveBeenCalled()
+      const markup = view.render().markup
+      expect(markup).not.toContain('确认执行分闸')
+      if (condition === 'blocked') {
+        stale.flushEffects()
+        expect(view.render().markup).not.toContain('确认执行分闸')
+      } else {
+        expect(markup).toContain(
+          condition === 'versionMissing'
+            ? '点表版本或画面修订尚未就绪，等待配置就绪后再下发'
+            : '点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对',
+        )
+      }
+    },
+  )
+
+  it('强触旧确认提交也只携带冻结时的版本凭据', async () => {
+    const view = mountFaceplate()
+    view.props.expectedTagsEtag = 'tags-A'
+    view.props.expectedScreenRevision = 5
+    vi.mocked(view.props.writeCommand).mockResolvedValue({ ok: true, requestId: 'req-frozen', result: 'ok' })
+    view.render().click('分闸')
+    const confirmation = view.render()
+    // 不重新渲染直接改 props 并调用旧确认：提交必须仍使用冻结快照。
+    view.props.expectedTagsEtag = 'tags-B'
+    view.props.expectedScreenRevision = 6
+    confirmation.click('确认执行分闸')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(view.props.writeCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      expectedTagsEtag: 'tags-A',
+      expectedScreenRevision: 5,
+      clientCommandId: expect.any(String),
+    }))
   })
 })

@@ -20,6 +20,7 @@ import { screenBaselineSignature } from '../ai/proposalBaseline'
 import { TagManager } from '../tags/TagManager'
 import App from './App'
 import { FaceplateHost } from './FaceplateHost'
+import { RunQuickActionBar } from './RunQuickActionBar'
 import { TagManagementDialog } from './TagManagementDialog'
 import { ConfirmDialog } from './confirm'
 import { TopBar } from './TopBar'
@@ -96,6 +97,7 @@ afterEach(() => {
 function setup(options: {
   role?: HmiRole | null; mode?: 'dev' | 'production'; embed?: boolean
   dataSourceMode?: DataSourceMode
+  liveControlEnabled?: boolean
   readonly?: boolean
   mountCanvas?: (props: HmiCanvasProps) => Partial<HmiCanvasHandle>
   extraScreen?: ScreenJson
@@ -124,7 +126,8 @@ function setup(options: {
     const user = () => role === null ? null : { id: 1, username: role, role }
     if (url === '/api/auth/me') return Response.json({ authenticated: role !== null, user: user() })
     if (url === '/api/project') return Response.json({
-      ...project, mode, project: { ...project.project, screens, dataSourceMode: options.dataSourceMode ?? 'simulator' },
+      ...project, mode, liveControlEnabled: options.liveControlEnabled,
+      project: { ...project.project, screens, dataSourceMode: options.dataSourceMode ?? 'simulator' },
     })
     if (url === '/api/auth/logout') { role = null; return new Response(null, { status: 204 }) }
     if (url === '/api/tags') {
@@ -190,6 +193,107 @@ function keydown(key: string, modifiers: Partial<KeyboardEvent> = {}, target?: o
   return event
 }
 
+describe('canvas commands', () => {
+  it('uses the same commands from the toolbar and keyboard and keeps other input local', async () => {
+    const runCommand = vi.fn<HmiCanvasHandle['runCommand']>()
+    const app = setup({ mountCanvas: () => ({ exportScreen: () => screen, runCommand }) })
+    const press = (key: string, modifiers: Partial<KeyboardEvent> = {}, target?: object) => {
+      const event = keydown(key, modifiers, target)
+      app.browser.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    app.render()
+    const top = getProps(await app.settle(), TopBar)!
+    expect(press('v')).toBe(false)
+    top.onToggleEdit()
+    const editor = getProps(app.render(), EditorShell)!
+    for (const key of ['a', 'C', 'x', 'v', 'd']) expect(press(key)).toBe(true)
+    expect(press('V', { ctrlKey: false, metaKey: true })).toBe(true)
+    expect(press('g')).toBe(true)
+    expect(press('G', { shiftKey: true })).toBe(true)
+    expect(press('g', { ctrlKey: false, metaKey: true })).toBe(true)
+    for (const key of ['Escape', 'Delete', 'Backspace']) expect(press(key, { ctrlKey: false })).toBe(true)
+    editor.onCommand('duplicate')
+    expect(runCommand.mock.calls.flat()).toEqual([
+      'selectAll', 'copy', 'cut', 'paste', 'duplicate', 'paste', 'group', 'ungroup', 'group',
+      'clear', 'delete', 'delete', 'duplicate',
+    ])
+    runCommand.mockClear()
+    for (const selector of ['input', 'select', 'textarea', 'aside', '[role="textbox"]', '[role="dialog"]']) {
+      const field = { closest: (match: string) => match.includes(selector) ? {} : null }
+      for (const key of ['a', 'c', 'x', 'v', 'd', 'g']) expect(press(key, {}, field)).toBe(false)
+      expect(press('G', { shiftKey: true }, field)).toBe(false)
+      expect(press('Delete', { ctrlKey: false }, field)).toBe(false)
+    }
+    expect(press('c', {}, { isContentEditable: true })).toBe(false)
+    expect(press('d', { isComposing: true })).toBe(false)
+    expect(press('x', { keyCode: 229 })).toBe(false)
+    expect(press('d', { altKey: true })).toBe(false)
+    expect(press('v', { repeat: true })).toBe(true)
+    vi.mocked(document.querySelector).mockReturnValueOnce({} as Element)
+    expect(press('v')).toBe(false)
+    Object.assign(app.browser, { getSelection: () => ({ isCollapsed: false }) })
+    expect(press('c')).toBe(false)
+    expect(runCommand).not.toHaveBeenCalled()
+  })
+
+  it('routes layout and variable actions only to the active editable canvas and reports rejections', async () => {
+    const batchEdit = vi.fn<HmiCanvasHandle['batchEdit']>().mockReturnValueOnce('不能改变尺寸。')
+    const addVariable = vi.fn<HmiCanvasHandle['addVariable']>().mockReturnValueOnce('变量不可读取。')
+    const runCommand = vi.fn<HmiCanvasHandle['runCommand']>()
+    const app = setup({ mountCanvas: () => ({
+      exportScreen: () => screen, batchEdit, addVariable, runCommand, clearSelection: vi.fn(),
+    }) })
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    const tree = app.render()
+    const editor = getProps(tree, EditorShell)!
+    function apply(shell: typeof editor) {
+      shell.onCommand('alignCenter')
+      shell.onBatchEdit!({ dx: 20, height: 10 })
+      shell.onAddVariable!(' T1 ', { x: 190, y: 280 })
+      shell.onAddVariable!('B1')
+    }
+    apply(editor)
+    expect(notify).toHaveBeenCalledWith('不能改变尺寸。', 'warn')
+    expect(notify).toHaveBeenCalledWith('变量不可读取。', 'warn')
+    vi.mocked(document.querySelector).mockReturnValue({} as Element)
+    apply(editor)
+    vi.mocked(document.querySelector).mockReturnValue(null)
+    getProps(tree, TopBar)!.onToggleAi()
+    getProps(getProps(app.render(), EditorShell)!.aiPanel, AiSidebar)!.onTogglePick!()
+    apply(getProps(app.render(), EditorShell)!)
+    vi.spyOn(apiClient, 'login').mockResolvedValueOnce({ user: { id: 1, username: 'engineer', role: 'engineer' } })
+    await authStore.login('engineer', 'test')
+    apply(editor)
+    expect(runCommand.mock.calls).toEqual([['alignCenter']])
+    expect(batchEdit.mock.calls).toEqual([[{ dx: 20, height: 10 }]])
+    expect(addVariable.mock.calls).toEqual([[' T1 ', { x: 190, y: 280 }], ['B1', undefined]])
+  })
+
+  it('blocks commands while picking, rejects stale handlers after login and reports refused cuts', async () => {
+    const runCommand = vi.fn<HmiCanvasHandle['runCommand']>().mockReturnValueOnce('有连线通向选区外。')
+    const app = setup({ mountCanvas: () => ({ exportScreen: () => screen, runCommand, clearSelection: vi.fn() }) })
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    const tree = app.render()
+    const oldSession = getProps(tree, HmiCanvas)!.sessionVersion
+    const editor = getProps(tree, EditorShell)!
+    editor.onCommand('cut')
+    expect(notify).toHaveBeenCalledWith('有连线通向选区外。', 'warn')
+    getProps(tree, TopBar)!.onToggleAi()
+    getProps(getProps(app.render(), EditorShell)!.aiPanel, AiSidebar)!.onTogglePick!()
+    getProps(app.render(), EditorShell)!.onCommand('paste')
+    for (const key of ['a', 'c', 'x', 'v', 'd']) app.browser.dispatchEvent(keydown(key))
+    app.browser.dispatchEvent(keydown('Backspace', { ctrlKey: false }))
+    vi.spyOn(apiClient, 'login').mockResolvedValueOnce({ user: { id: 1, username: 'engineer', role: 'engineer' } })
+    await authStore.login('engineer', 'test')
+    editor.onCommand('paste')
+    expect(getProps(app.render(), HmiCanvas)!.sessionVersion).not.toBe(oldSession)
+    expect(runCommand.mock.calls.flat()).toEqual(['cut'])
+  })
+})
+
 describe('point catalog entry and lifecycle', () => {
   const catalog: TagsJson = {
     schemaVersion: '1.0', devices: [{ id: 'sim', enabled: true, protocol: 'simulator' }],
@@ -205,6 +309,54 @@ describe('point catalog entry and lifecycle', () => {
     return child.render(() => TagManagementDialog(props))
   }
   const editorAi = (shell: ReactNode) => getProps(getProps(shell, EditorShell)?.aiPanel, AiSidebar)
+
+  it('guards variable drops through confirmation, including an observed catalog update before the new GET', async () => {
+    const variableDropAt = vi.fn<HmiCanvasHandle['variableDropAt']>().mockReturnValue({ tone: 'create', message: '新建' })
+    const bindVariable = vi.fn<HmiCanvasHandle['bindVariable']>().mockReturnValue({ ok: true, message: '已绑定温度' })
+    const handle = { variableDropAt, bindVariable, exportScreen: vi.fn(() => screen), clearSelection: vi.fn() }
+    let reads = 0
+    let finish!: (response: Response) => void
+    const app = setup({
+      mountCanvas: () => handle,
+      intercept: (url) => {
+        if (url === '/api/tags') return ++reads === 1 ? sendTags('"v1"') : new Promise((resolve) => { finish = resolve })
+      },
+    })
+    app.render()
+    getProps(await app.settle(), TopBar)!.onToggleEdit()
+    const tree = app.render()
+    const editor = getProps(tree, EditorShell)!
+    const target = { tag: editor.tagsMap.get('temp')! } as Parameters<HmiCanvasHandle['bindVariable']>[0]
+    handle.exportScreen.mockClear() // Entering edit mode takes its own snapshot.
+    const drag = editor.onBeginVariableDrag!('temp')!
+    const client = { x: 310, y: 250 }
+    expect(drag.inspect(client)?.tone).toBe('create')
+    expect(variableDropAt).toHaveBeenCalledWith('temp', client)
+    expect(handle.exportScreen).not.toHaveBeenCalled()
+    vi.mocked(document.querySelector).mockReturnValueOnce({} as Element)
+    drag.bind(target, 'value')
+    expect(bindVariable).not.toHaveBeenCalled()
+    drag.bind(target, 'value')
+    expect(bindVariable).toHaveBeenCalledExactlyOnceWith(target, 'value')
+    expect(notify).toHaveBeenCalledWith('已绑定温度', 'success')
+
+    const stale = editor.onBeginVariableDrag!('temp')!
+    getProps(tree, HmiCanvas)!.onDraftMutation!(editor.screen)
+    expect(stale.inspect(client)?.tone).toBe('reject')
+    stale.bind(target, 'value')
+    const prior = editor.onBeginVariableDrag!('temp')!
+    app.reloadTags('v2')
+    prior.bind(target, 'value')
+    expect(getProps(app.render(), EditorShell)!.onBeginVariableDrag!('temp')).toBeUndefined()
+    finish(sendTags('"v2"'))
+    const next = getProps(await app.settle(), EditorShell)!.onBeginVariableDrag!('temp')!
+    expect(next.inspect(client)?.tone).toBe('create')
+    vi.spyOn(apiClient, 'login').mockResolvedValueOnce({ user: { id: 1, username: 'engineer', role: 'engineer' } })
+    await authStore.login('engineer', 'test')
+    next.bind(target, 'value')
+    expect(bindVariable).toHaveBeenCalledTimes(1)
+    expect(app.fetch.mock.calls.some(([, init]) => init.method === 'PUT')).toBe(false)
+  })
 
   it.each([
     [{ role: 'engineer' }, true], [{ role: 'admin' }, true], [{ role: 'operator' }, false],
@@ -338,15 +490,24 @@ describe('point catalog entry and lifecycle', () => {
     }
   })
 
-  it.each(['simulator', 'live'] as const)('uses the existing readonly Faceplate gate for %s', async (dataSourceMode) => {
-    const app = setup({ dataSourceMode })
-    app.render()
-    const shell = await app.settle()
-    expect(getProps(shell, FaceplateHost)?.readonly).toBe(dataSourceMode === 'live')
-    const toolbar = getProps(shell, TopBar)!
-    expect(toolbar.onOpenTagManager).toBeTypeOf('function')
-    expect(renderToStaticMarkup(<TopBar {...toolbar} />)).not.toContain('现场只读')
-  })
+  it.each([
+    ['simulator', undefined, false],
+    ['live', undefined, true],
+    ['live', false, true],
+    ['live', true, false],
+  ] as const)(
+    'keeps live readonly until liveControlEnabled === true (%s, %s → readonly %s)',
+    async (dataSourceMode, liveControlEnabled, readonly) => {
+      const app = setup({ dataSourceMode, liveControlEnabled })
+      app.render()
+      const shell = await app.settle()
+      expect(getProps(shell, FaceplateHost)?.readonly).toBe(readonly)
+      expect(getProps(shell, RunQuickActionBar)?.readonly).toBe(readonly)
+      const toolbar = getProps(shell, TopBar)!
+      expect(toolbar.onOpenTagManager).toBeTypeOf('function')
+      expect(renderToStaticMarkup(<TopBar {...toolbar} />)).not.toContain('现场只读')
+    },
+  )
 
   it('reads the latest real draft, preserves editor shortcuts and never treats HTTP values as telemetry', async () => {
     const child = createHookRenderer()
@@ -1051,7 +1212,7 @@ describe('EditorShell right panel', () => {
     canvasHost: { current: null },
     onAddWidget: () => {}, onDropWidget: () => {}, onSave: () => {}, onUndo: () => {}, onRedo: () => {},
     onToggleGrid: () => {}, onToggleSnap: () => {}, onZoomIn: () => {}, onZoomOut: () => {},
-    onZoomToFit: () => {}, onInsertText: () => {}, onDeleteSelected: () => {},
+    onZoomToFit: () => {}, onInsertText: () => {}, onCommand: () => {},
     onUpdateNode: () => {}, onUpdateEdge: () => {}, onBindTag: () => {},
     onSwapWidget: () => undefined, onMetaChange: () => {}, onNotify: () => {},
   }

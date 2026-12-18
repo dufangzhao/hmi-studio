@@ -135,7 +135,9 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   const publishTags = useCallback((request: number, next: { tags: TagsResponse; etag: string | null }) => {
     if (request <= tagReads.current.accepted) return false
     tagReads.current.accepted = request
-    setTags(next.tags)
+    // 点表本体与版本凭据必须来自同一次读取：头部 ETag 可用时同步写入 tagsEtag 字段，
+    // 避免读取方在 `tags` 与 `tagsEtag` 之间看到不同版本的组合。
+    setTags(next.etag === null ? next.tags : { ...next.tags, tagsEtag: next.etag })
     observeTagsEtag(next.etag)
     return true
   }, [observeTagsEtag])
@@ -322,6 +324,8 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       if (typeof payload.etag === 'string') {
         const observed = tagsEtagRef.current
         if (!observed || !sameEtag(observed, payload.etag)) {
+          // 新版本通知立即推进版本凭据（阻断旧版本写入/拖放），并作废更早的在途读取；
+          // 点表本体由 refreshTags 的读取在 publishTags 中与响应 ETag 原子发布并保持一致。
           tagReads.current.accepted = tagReads.current.issued
           observeTagsEtag(payload.etag)
         }

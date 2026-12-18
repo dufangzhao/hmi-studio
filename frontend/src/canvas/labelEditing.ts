@@ -62,7 +62,7 @@ export function bindLabelEditing(
     return node && !node.locked ? readEditableLabel(node, target.key) : undefined
   }
 
-  function hit(target: EventTarget | null) {
+  function hit(target: EventTarget | null, allowGrouped = false) {
     if (!(target instanceof Element)) return undefined
     const label = target.closest<HTMLElement>(marker)
     const key = label?.getAttribute('data-label-key')
@@ -72,7 +72,9 @@ export function bindLabelEditing(
     if (!label || !key || !node?.isNode() || !surface.contains(label)) return undefined
     const hitTarget = { node, key }
     const editable = read(hitTarget)
-    return editable ? { target: hitTarget, label, editable } : undefined
+    // Group members keep whole-group click selection; only double-click edits their label.
+    if (!editable || (!allowGrouped && node.getData<ScreenNode | undefined>()?.groupId)) return undefined
+    return { target: hitTarget, label, editable }
   }
 
   function locate(target: Target): HTMLElement | undefined {
@@ -238,7 +240,7 @@ export function bindLabelEditing(
         return
       }
     }
-    if (!result || result.editable.kind === 'text') {
+    if (!result || result.editable.kind === 'text' || event.ctrlKey || event.metaKey) {
       clear()
       return
     }
@@ -264,11 +266,12 @@ export function bindLabelEditing(
     if (result && result.editable.kind !== 'text') consume(event)
   }, capture)
   surface.addEventListener('dblclick', (event) => {
-    const result = event.button === 0 ? hit(event.target) : undefined
+    if (event.ctrlKey || event.metaKey) return
+    const result = event.button === 0 ? hit(event.target, true) : undefined
     if (!result) return
     consume(event)
     if (result.editable.kind !== 'text') select(result.target)
-    else if (!graph.isSelected(result.target.node)) graph.resetSelection(result.target.node)
+    else graph.resetSelection(result.target.node)
     openEditor(result.target, result.editable.text, result.editable.kind === 'text')
   }, capture)
   win.addEventListener('pointermove', move, capture)

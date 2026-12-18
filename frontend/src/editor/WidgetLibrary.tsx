@@ -1,9 +1,13 @@
 import { Tooltip } from '../components/Tooltip'
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { WidgetManifest } from '../contracts'
+import type { TagDefinition, WidgetManifest } from '../contracts'
 import { widgetManifests } from '../core/widgetRegistry'
 import { IconSearch } from '../app/icons'
+import { VARIABLE_DRAG_MIME } from './variableWidget'
+import { VariableLibrary, readDraggedVariable } from './VariableLibrary'
+
+export { readDraggedVariable }
 
 const CATEGORY_ORDER = ['electrical', 'control', 'display', 'equipment', 'annotation'] as const
 
@@ -23,7 +27,8 @@ const CATEGORY_HINT: Record<(typeof CATEGORY_ORDER)[number], string> = {
   annotation: '文字、分组框与静态图片',
 }
 
-const DRAG_MIME = 'application/x-hmi-widget'
+export const WIDGET_DRAG_MIME = 'application/x-hmi-widget'
+const DRAG_MIME = WIDGET_DRAG_MIME
 
 /**
  * 紧凑网格使用短名称，完整名称、型号与默认尺寸保留在 `title` 与无障碍标签中。
@@ -68,12 +73,20 @@ export function widgetShortName(manifest: { id: string; name: string }): string 
   return Object.hasOwn(WIDGET_SHORT_NAME, manifest.id) ? WIDGET_SHORT_NAME[manifest.id] : manifest.name
 }
 
+export type LibraryTab = 'widgets' | 'variables'
+
 export interface WidgetLibraryProps {
   disabled?: boolean
+  tags?: readonly TagDefinition[]
   onAdd: (widgetId: string) => void
+  onAddVariable?: (tagId: string) => void
+  onVariableDrag?: (id: string | null) => void
 }
 
-export function WidgetLibrary({ onAdd, disabled = false }: WidgetLibraryProps) {
+export function WidgetLibrary({
+  onAdd, onAddVariable, onVariableDrag, tags = [], disabled = false,
+}: WidgetLibraryProps) {
+  const [tab, setTab] = useState<LibraryTab>('widgets')
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 
@@ -105,78 +118,111 @@ export function WidgetLibrary({ onAdd, disabled = false }: WidgetLibraryProps) {
   }
 
   return (
-    <aside className="hmi-library" aria-label="控件库">
+    <aside className="hmi-library" aria-label={tab === 'variables' ? '变量库' : '控件库'}>
       <div className="hmi-library__head">
-        <span className="hmi-panel-title">控件库</span>
-        <span className="hmi-muted tabular-nums">{widgetManifests.size}</span>
+        <div className="hmi-library__switch" role="group" aria-label="左侧面板切换">
+          <button
+            type="button"
+            className="hmi-library__tab"
+            data-active={tab === 'widgets'}
+            aria-pressed={tab === 'widgets'}
+            onClick={() => setTab('widgets')}
+          >
+            <span>控件</span>
+            <span className="hmi-library__count tabular-nums">{widgetManifests.size}</span>
+          </button>
+          <button
+            type="button"
+            className="hmi-library__tab"
+            data-active={tab === 'variables'}
+            aria-pressed={tab === 'variables'}
+            onClick={() => setTab('variables')}
+          >
+            <span>变量</span>
+            <span className="hmi-library__count tabular-nums">{tags.length}</span>
+          </button>
+        </div>
       </div>
-      <label className="hmi-search hmi-library__search">
-        <IconSearch size={13} />
-        <input
-          type="search"
-          value={query}
-          placeholder="搜索控件"
-          aria-label="搜索控件"
-          onChange={(event) => setQuery(event.target.value)}
+
+      {tab === 'variables' ? (
+        <VariableLibrary
+          tags={tags}
+          disabled={disabled}
+          onAddVariable={onAddVariable}
+          onVariableDrag={onVariableDrag}
         />
-      </label>
-      <div className="hmi-library__list">
-        {groups.length === 0 ? <p className="hmi-muted hmi-library__empty">没有匹配的控件。</p> : null}
-        {groups.map((group) => {
-          const open = !collapsed.has(group.category)
-          return (
-            <section key={group.category} className="hmi-library__group">
-              <Tooltip content={group.hint}>
-                <button
-                  type="button"
-                  className="hmi-library__group-head"
-                  aria-expanded={open}
-                  onClick={() => toggle(group.category)}
-                >
-                  <span className="hmi-library__caret" data-open={open} aria-hidden="true">▸</span>
-                  <span className="hmi-section-title">{group.label}</span>
-                  <span className="hmi-muted tabular-nums">{group.items.length}</span>
-                </button>
-              </Tooltip>
-              {open
-                ? (
-                  <ul className="hmi-library__items">
-                    {group.items.map((manifest) => (
-                      <li key={manifest.id}>
-                        <Tooltip content={`${manifest.name}（${manifest.id}） · ${manifest.defaultSize.width}×${manifest.defaultSize.height}`}>
-                          <button
-                            type="button"
-                            className="hmi-library__item"
-                            draggable={!disabled}
-                            disabled={disabled}
-                            aria-label={`${manifest.name}（${manifest.id}）`}
-                            onClick={() => onAdd(manifest.id)}
-                            onDragStart={(event) => {
-                              event.dataTransfer.setData(DRAG_MIME, manifest.id)
-                              event.dataTransfer.setData('text/plain', manifest.id)
-                              event.dataTransfer.effectAllowed = 'copy'
-                            }}
-                          >
-                            <span className="hmi-library__glyph" aria-hidden="true">
-                              <WidgetGlyph manifest={manifest} />
-                            </span>
-                            <span className="hmi-library__name">{widgetShortName(manifest)}</span>
-                          </button>
-                        </Tooltip>
-                      </li>
-                    ))}
-                  </ul>
-                )
-                : null}
-            </section>
-          )
-        })}
-      </div>
+      ) : (
+        <>
+          <label className="hmi-search hmi-library__search">
+            <IconSearch size={13} />
+            <input
+              type="search"
+              value={query}
+              placeholder="搜索控件"
+              aria-label="搜索控件"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <div className="hmi-library__list">
+            {groups.length === 0 ? <p className="hmi-muted hmi-library__empty">没有匹配的控件。</p> : null}
+            {groups.map((group) => {
+              const open = !collapsed.has(group.category)
+              return (
+                <section key={group.category} className="hmi-library__group">
+                  <Tooltip content={group.hint}>
+                    <button
+                      type="button"
+                      className="hmi-library__group-head"
+                      aria-expanded={open}
+                      onClick={() => toggle(group.category)}
+                    >
+                      <span className="hmi-library__caret" data-open={open} aria-hidden="true">▸</span>
+                      <span className="hmi-section-title">{group.label}</span>
+                      <span className="hmi-muted tabular-nums">{group.items.length}</span>
+                    </button>
+                  </Tooltip>
+                  {open
+                    ? (
+                      <ul className="hmi-library__items">
+                        {group.items.map((manifest) => (
+                          <li key={manifest.id}>
+                            <Tooltip content={`${manifest.name}（${manifest.id}） · ${manifest.defaultSize.width}×${manifest.defaultSize.height}`}>
+                              <button
+                                type="button"
+                                className="hmi-library__item"
+                                draggable={!disabled}
+                                disabled={disabled}
+                                aria-label={`${manifest.name}（${manifest.id}）`}
+                                onClick={() => onAdd(manifest.id)}
+                                onDragStart={(event) => {
+                                  event.dataTransfer.setData(DRAG_MIME, manifest.id)
+                                  event.dataTransfer.setData('text/plain', manifest.id)
+                                  event.dataTransfer.effectAllowed = 'copy'
+                                }}
+                              >
+                                <span className="hmi-library__glyph" aria-hidden="true">
+                                  <WidgetGlyph manifest={manifest} />
+                                </span>
+                                <span className="hmi-library__name">{widgetShortName(manifest)}</span>
+                              </button>
+                            </Tooltip>
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                    : null}
+                </section>
+              )
+            })}
+          </div>
+        </>
+      )}
     </aside>
   )
 }
 
 export function readDraggedWidget(dataTransfer: DataTransfer): string | null {
+  if (dataTransfer.getData(VARIABLE_DRAG_MIME)) return null
   return dataTransfer.getData(DRAG_MIME) || dataTransfer.getData('text/plain') || null
 }
 

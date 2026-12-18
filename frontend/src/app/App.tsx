@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { HmiCanvas } from '../canvas/HmiCanvas'
+import { CanvasContextMenu } from '../canvas/CanvasContextMenu'
+import { editorShortcut } from '../canvas/editorShortcuts'
+import type { CanvasBatchPatch, CanvasCommand } from '../canvas/selectionEditing'
+import { staleDrop } from '../canvas/variableDrop'
+import type { VariableDropPlan } from '../canvas/variableDrop'
 import { ButtonTitleTooltips } from '../components/Tooltip'
 import { isOpenSelectTarget } from '../components/selectInteraction'
-import type { CanvasEditorState, HmiCanvasHandle } from '../canvas/HmiCanvas'
+import type { CanvasContextMenuTarget, CanvasEditorState, HmiCanvasHandle, RunWidgetContextMenuRequest } from '../canvas/HmiCanvas'
 import { ScreenConflictError } from '../contracts'
 import type {
   AiConfigView, AlarmEvent, AlarmPriority, BuiltInThemeId, Point, ScreenConflict, ScreenJson, ScreenProposal,
@@ -20,9 +25,12 @@ import { wsClient } from '../services/wsClient'
 import { DiagnosticsDialog, useDiagnostics } from './DiagnosticsDialog'
 import { EditorShell } from '../editor/EditorShell'
 import type { EditorRightPanel } from '../editor/EditorShell'
+import type { VariableDrag } from '../editor/useVariableDrop'
+import { normalizeEtag } from './screenSync'
 import { EmbedStatusDot } from './EmbedStatusDot'
 import { FaceplateHost } from './FaceplateHost'
 import type { OpenFaceplate } from './FaceplateHost'
+import { RunQuickActionBar } from './RunQuickActionBar'
 import { SimulatorDrawer } from './SimulatorDrawer'
 import { TagManagementDialog } from './TagManagementDialog'
 import { TopBar } from './TopBar'
@@ -116,9 +124,15 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const [editorState, setEditorState] = useState<CanvasEditorState>(IDLE_EDITOR_STATE)
   const [meta, setMeta] = useState<ScreenMetaDraft>({})
   const [draft, setDraft] = useState<null | ReturnType<HmiCanvasHandle['exportScreen']>>(null)
+  /** 最近一次画布实时草稿（含未保存新增/组合/拆组），仅用于编辑器展示与成员查询。 */
+  const [draftScreen, setDraftScreen] = useState<ScreenJson | null>(null)
   const [conflict, setConflict] = useState<ConflictSummary | null>(null)
   const [saving, setSaving] = useState(false)
   const [faceplate, setFaceplate] = useState<OpenFaceplate | null>(null)
+  const [contextMenu, setContextMenu] = useState<CanvasContextMenuTarget | null>(null)
+  const [runQuickBar, setRunQuickBar] = useState<RunWidgetContextMenuRequest | null>(null)
+  const [focusedRunNodeId, setFocusedRunNodeId] = useState<string | null>(null)
+  const [focusedGroupMember, setFocusedGroupMember] = useState<{ nodeId: string; groupId: string } | null>(null)
   const [simulatorOpen, setSimulatorOpen] = useState(false)
   const [drift, setDrift] = useState(false)
   const [driftLoaded, setDriftLoaded] = useState(false)
@@ -188,9 +202,14 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setEditorState(IDLE_EDITOR_STATE)
     setMeta(metaRef.current)
     setDraft(nextScreen)
+    setDraftScreen(nextScreen)
     setConflict(null)
     setGridVisible(true)
     setSnapEnabled(true)
+    setContextMenu(null)
+    setRunQuickBar(null)
+    setFocusedRunNodeId(null)
+    setFocusedGroupMember(null)
   }, [])
 
   const onAdoptScreen = useCallback((next: ScreenJson) => {
@@ -232,6 +251,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
    */
   const aiAvailable = !embedOrReadonly && devMode && hasEditRole(auth)
   const aiVisible = editing ? rightPanel === 'ai' : aiOpen
+  // 切换编辑/运行模式、切画面或编辑权限变化时收起旧右键菜单、快捷栏与聚焦状态。
+  useEffect(() => {
+    setContextMenu(null)
+    setRunQuickBar(null)
+    setFocusedRunNodeId(null)
+    setFocusedGroupMember(null)
+  }, [editing, mode, screen?.id])
   /**
    * 未发送草稿的作用域：离开编辑、切画面后立刻不成立，旧文字不会在新上下文闪现。
    * 同一画面、同一编辑会话内关闭助手再打开时恢复。
@@ -495,6 +521,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
     postToHost('ready', { screenId: screen.id, title: screen.title, readonly: params.readonly })
   }, [screen, readyPosted, params.readonly])
 
+  // 切屏或重置时让实时草稿与当前会话画面保持同屏；同屏编辑期间保留未保存草稿。
+  useEffect(() => {
+    if (!screen) return
+    setDraftScreen((current) => (current && current.id === screen.id ? current : screen))
+  }, [screen])
+
   useEffect(() => {
     if (!project) return
     void diagnostics.refresh()
@@ -549,6 +581,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     canvasDirtyRef.current = next.dirty
     setEditorState(next)
     setDraft(snapshot)
+    setDraftScreen(snapshot)
     if (next.selectedLabelKey) {
       setPicking(false)
       setRightPanel('props')
@@ -557,7 +590,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const refreshDraft = useCallback(() => {
     const snapshot = canvas.current?.exportScreen()
-    if (snapshot) setDraft(snapshot)
+    if (snapshot) {
+      setDraft(snapshot)
+      setDraftScreen(snapshot)
+    }
   }, [])
 
   const updateMeta = useCallback((patch: ScreenMetaDraft) => {
@@ -667,7 +703,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const changeRightPanel = useCallback((panel: EditorRightPanel) => {
     setPicking(false)
-    if (panel === 'ai') canvas.current?.clearLabelSelection?.()
+    if (panel === 'ai') {
+      setContextMenu(null)
+      canvas.current?.clearLabelSelection?.()
+    }
     setRightPanel(panel)
   }, [])
 
@@ -676,6 +715,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       notify('AI 助手仅在 dev 模式下对工程师及以上账号开放。', 'warn')
       return
     }
+    setContextMenu(null)
     if (editing) {
       changeRightPanel(rightPanel === 'ai' ? 'props' : 'ai')
       return
@@ -748,6 +788,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     }
     const applied = handle.exportScreen()
     setDraft(applied)
+    setDraftScreen(applied)
     setApplyState(key, { signature: screenBaselineSignature(applyScreenMeta(applied, metaRef.current)) })
     notify('AI 提案已应用到草稿，可按 Ctrl+Z 一次撤销；满意后点击保存', 'success')
   }
@@ -761,6 +802,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setRightPanel('props')
     setMode('edit')
     setFaceplate(null)
+    setContextMenu(null)
+    setRunQuickBar(null)
+    setFocusedRunNodeId(null)
+    setFocusedGroupMember(null)
   }
 
   const applyTagsProposal = async (proposal: TagsProposal, key: string) => {
@@ -824,6 +869,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const switchScreen = useCallback(async (screenId: string) => {
     if (saving || screenId === session.activeScreenId) return
     const run = async () => {
+      setContextMenu(null)
+      setRunQuickBar(null)
+      setFocusedRunNodeId(null)
+      setFocusedGroupMember(null)
       canvas.current?.clearLabelSelection?.()
       const ok = await session.switchScreen(screenId)
       if (!ok) {
@@ -851,6 +900,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const performSave = useCallback(async (force: boolean): Promise<'saved' | 'kept_draft' | 'failed'> => {
     if (!screen || canvasBaseline.current !== screen || !editing || !hasEditRole(authStore.getState())) return 'failed'
+    setContextMenu(null)
     const handle = canvas.current
     if (handle?.flushLabelEditor?.() === false) return 'failed'
     const exported = handle?.exportScreen() ?? screen
@@ -931,7 +981,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setRightPanel('props')
     setMode('edit')
     setFaceplate(null)
-    setDraft(canvas.current?.exportScreen() ?? screen ?? null)
+    setContextMenu(null)
+    setRunQuickBar(null)
+    setFocusedRunNodeId(null)
+    setFocusedGroupMember(null)
+    const liveDraft = canvas.current?.exportScreen() ?? screen ?? null
+    setDraft(liveDraft)
+    setDraftScreen(liveDraft)
   }, [canEdit, editing, notify, performSave, readEdits, resetEditor, saving, screen, session])
 
   const pickable = editing && aiAvailable && rightPanel === 'ai'
@@ -955,7 +1011,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   useEffect(() => {
     if (!picking) return undefined
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if (isOpenSelectTarget(event.target)) return
       // 弹窗（设置、确认等）优先消费 Esc；拾取只处理没有弹窗的场景。
       if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
@@ -974,6 +1030,83 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const save = useCallback(() => { void performSave(false) }, [performSave])
 
+  const runCanvasEdit = useCallback((edit: (handle: HmiCanvasHandle) => string | void) => {
+    const current = authStore.getState()
+    if (!editing || pickingElements || current.sessionVersion !== auth.sessionVersion || !hasEditRole(current) ||
+      !canvas.current || canvasBaseline.current !== screen || tagManagerLifetime.current || confirmRequest ||
+      document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
+    const warning = edit(canvas.current)
+    if (warning) notify(warning, 'warn')
+  }, [auth.sessionVersion, confirmRequest, editing, notify, pickingElements, screen])
+
+  const runCanvasCommand = useCallback((command: CanvasCommand) => {
+    runCanvasEdit((handle) => handle.runCommand(command))
+  }, [runCanvasEdit])
+
+  const handleCanvasCommand = useCallback((command: CanvasCommand) => {
+    setContextMenu(null)
+    runCanvasCommand(command)
+  }, [runCanvasCommand])
+
+  const toggleGrid = useCallback(() => {
+    setGridVisible(canvas.current?.toggleGrid() ?? false)
+  }, [])
+
+  const toggleSnap = useCallback(() => {
+    setSnapEnabled(canvas.current?.toggleSnap() ?? false)
+  }, [])
+
+  const toggleContextLock = useCallback((locked: boolean) => {
+    const nodeIds = contextMenu?.kind === 'node'
+      ? [contextMenu.nodeId]
+      : contextMenu?.kind === 'selection' ? contextMenu.nodeIds : []
+    if (!nodeIds.length) return
+    // 选中节点（含多选/组合）在同一事务内批量加锁或解锁，只产生一个撤销步。
+    runCanvasEdit((handle) => handle.batchEdit({ locked }))
+  }, [contextMenu, runCanvasEdit])
+
+  const batchEdit = useCallback((patch: CanvasBatchPatch) => {
+    runCanvasEdit((handle) => handle.batchEdit(patch))
+  }, [runCanvasEdit])
+
+  const addVariable = useCallback((tagId: string, client?: Point) => {
+    runCanvasEdit((handle) => handle.addVariable(tagId, client))
+  }, [runCanvasEdit])
+
+  // A reload notice can arrive before the corresponding saved catalog. Remember
+  // the version that accompanied the map, not the version of a pending read.
+  const { tagsMap, readTagsEtag, observedScreenEtag } = session
+  const catalogVersion = useMemo(() => normalizeEtag(session.tagsEtag ?? ''), [tagsMap])
+  const beginVariableDrag = useCallback((tagId: string): VariableDrag | undefined => {
+    let drag: VariableDrag | undefined
+    runCanvasEdit((source) => {
+      const seq = editSeqRef.current
+      const current = (handle: HmiCanvasHandle) => handle === source && editSeqRef.current === seq &&
+        !loggingOutRef.current && catalogVersion === normalizeEtag(readTagsEtag() ?? '') &&
+        observedScreenEtag === readScreenVersions().observedEtag
+      if (!current(source) || !tagsMap.has(tagId)) return staleDrop
+      drag = {
+        inspect(client) {
+          let plan: VariableDropPlan | undefined
+          runCanvasEdit((handle) => {
+            plan = current(handle) ? handle.variableDropAt(tagId, client) : { tone: 'reject', message: staleDrop }
+          })
+          return plan
+        },
+        bind(target, key) {
+          runCanvasEdit((handle) => {
+            if (!current(handle) || target.tag.id !== tagId) return staleDrop
+            const result = handle.bindVariable(target, key)
+            if (!result?.ok) return result?.message ?? staleDrop
+            changeRightPanel('props')
+            notify(result.message, 'success')
+          })
+        },
+      }
+    })
+    return drag
+  }, [runCanvasEdit, catalogVersion, tagsMap, readTagsEtag, observedScreenEtag, readScreenVersions, changeRightPanel, notify])
+
   const reloadFromDisk = useCallback(async () => {
     const ok = await session.reloadScreen()
     if (!ok) {
@@ -986,31 +1119,27 @@ function AppShell({ params }: { params: AppUrlParams }) {
   useEffect(() => {
     if (!editing) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return
-      const key = event.key.toLowerCase()
-      if (key !== 's' && key !== 'z' && key !== 'y') return
+      const command = editorShortcut(event)
+      if (!command || (command === 'clear' && (pickingElements || canvasHost.current?.hasAttribute('data-hmi-variable-drag')))) return
       if (tagManagerLifetime.current) {
-        if (key === 's') event.preventDefault()
+        if (command === 'save') event.preventDefault()
         return
       }
-      if (confirmRequest || document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      if (key === 's') {
-        event.preventDefault()
-        if (!event.isComposing && event.keyCode !== 229) save()
-        return
-      }
-      if (event.isComposing || event.keyCode === 229) return
-      const target = event.target as HTMLElement | null
-      if (target?.isContentEditable || target?.closest?.('input, textarea, select, [role="textbox"]')) return
+      if (confirmRequest || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel, [role="menu"]')) return
       event.preventDefault()
+      if (command === 'save') {
+        save()
+        return
+      }
       if (pickingElements) return
-      if (key === 'y' || event.shiftKey) canvas.current?.redo()
-      else canvas.current?.undo()
+      if (command === 'undo') runCanvasEdit((handle) => handle.undo())
+      else if (command === 'redo') runCanvasEdit((handle) => handle.redo())
+      else if (!event.repeat) runCanvasCommand(command)
     }
     const options = { capture: true }
     window.addEventListener('keydown', onKey, options)
     return () => window.removeEventListener('keydown', onKey, options)
-  }, [confirmRequest, editing, pickingElements, save])
+  }, [confirmRequest, editing, pickingElements, runCanvasCommand, runCanvasEdit, save])
 
   const addWidget = useCallback((widgetId: string, clientPoint?: Point) => {
     const manifest = getWidgetManifest(widgetId)
@@ -1063,6 +1192,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [editorState.selectedNodeId, refreshDraft])
 
   const openFaceplate = useCallback((faceplateId: string, nodeId: string) => {
+    setRunQuickBar(null)
     setFaceplate({ faceplateId, nodeId })
     const node = draft?.nodes.find(({ id }) => id === nodeId)
     postToHost('tagSelected', {
@@ -1193,15 +1323,29 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setAlarmDrawerOpen((open) => !open)
   }, [])
 
+  const resolvedDraftScreen = screen
+    ? (draftScreen && draftScreen.id === screen.id ? draftScreen
+      : draft && draft.id === screen.id ? draft : screen)
+    : (draftScreen ?? draft)
   const selectedNode = useMemo(
-    () => draft?.nodes.find(({ id }) => id === editorState.selectedNodeId) ?? null,
-    [draft, editorState.selectedNodeId],
+    () => resolvedDraftScreen?.nodes.find(({ id }) => id === editorState.selectedNodeId) ?? null,
+    [resolvedDraftScreen, editorState.selectedNodeId],
   )
   const selectedEdge = useMemo(
-    () => draft?.edges.find(({ id }) => id === editorState.selectedEdgeId) ?? null,
-    [draft, editorState.selectedEdgeId],
+    () => resolvedDraftScreen?.edges.find(({ id }) => id === editorState.selectedEdgeId) ?? null,
+    [resolvedDraftScreen, editorState.selectedEdgeId],
   )
   const selectedManifest = selectedNode ? getWidgetManifest(selectedNode.widgetId) ?? null : null
+  const selectedCanvasNodes = useMemo(() => {
+    const ids = editorState.selectedNodeIds
+    if (!ids?.length) return []
+    const nodes = (resolvedDraftScreen ?? screen)?.nodes ?? []
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    return ids.flatMap((id) => {
+      const node = byId.get(id)
+      return node ? [node] : []
+    })
+  }, [resolvedDraftScreen, editorState.selectedNodeIds, screen])
   const aiSelectedNodes = useMemo<AiSelectedNode[]>(() => {
     if (!editing || !draft || draft.id !== screen?.id || !aiPickedNodeIds.length) return []
     const nodes = new Map(draft.nodes.map((node) => [node.id, node]))
@@ -1258,15 +1402,37 @@ function AppShell({ params }: { params: AppUrlParams }) {
     )
   }
 
+  // 受控真机只读门控：默认关闭显式开关时 live 工程仍强制只读，FaceplateHost 与运行快捷栏共用同一判定。
+  const requireVersionContext = project.project.dataSourceMode === 'live'
+  const writeReadonly = params.readonly || session.reconnectUnverified ||
+    (requireVersionContext && project.liveControlEnabled !== true)
+  // Phase 11 防过期版本凭据：去除 HTTP ETag 首尾可选引号，与后端原样 ETag 对齐。
+  const stripOuterQuotes = (etag: string | null | undefined): string | null => {
+    if (typeof etag !== 'string') return null
+    const trimmed = etag.trim()
+    if (!trimmed) return null
+    return trimmed.replace(/^"|"$/g, '')
+  }
+  // 优先使用会话已观察到的版本凭据：WS 新版本通知会先推进它以立即阻断旧版本写入，
+  // 点表本体随后由同一 GET 与版标一起发布。
+  const currentTagsEtag = stripOuterQuotes(session.tagsEtag) ?? stripOuterQuotes(session.tags?.tagsEtag)
+  const currentScreenRevision = screen.revision ?? session.revision
+
   const runCanvas = (
     <HmiCanvas
       ref={canvas}
       screen={screen}
       mode={editing ? 'edit' : 'run'}
+      sessionVersion={auth.sessionVersion}
       embed={params.embed}
       tagsMap={session.tagsMap}
       store={realtimeStore}
       onOpenFaceplate={openFaceplate}
+      focusedRunNodeId={focusedRunNodeId}
+      onFocusRunNode={setFocusedRunNodeId}
+      onCanvasContextMenu={setContextMenu}
+      onRunWidgetContextMenu={setRunQuickBar}
+      onFocusedGroupMemberChange={setFocusedGroupMember}
       onDraftMutation={markCanvasMutation}
       onHistoryMetaChange={restoreHistoryMeta}
       onEditorStateChange={handleEditorState}
@@ -1403,15 +1569,17 @@ function AppShell({ params }: { params: AppUrlParams }) {
           ? (
             <EditorShell
               screen={screen}
+              draftNodes={(resolvedDraftScreen ?? screen).nodes}
               revision={session.revision ?? screen.revision}
               tags={session.tags?.tags ?? []}
               tagsMap={session.tagsMap}
-              edges={draft?.edges ?? screen.edges}
+              edges={(resolvedDraftScreen ?? screen).edges}
               editorState={{ ...editorState, dirty }}
               selectedNode={selectedNode}
               selectedEdge={selectedEdge}
               selectedManifest={selectedManifest}
               meta={meta}
+              focusedGroupInfo={focusedGroupMember}
               saving={saving}
               zoomLabel={zoomLabel}
               gridVisible={gridVisible}
@@ -1426,15 +1594,20 @@ function AppShell({ params }: { params: AppUrlParams }) {
               onAddWidget={addWidget}
               onDropWidget={(widgetId, client) => addWidget(widgetId, client)}
               onSave={save}
-              onUndo={() => canvas.current?.undo()}
-              onRedo={() => canvas.current?.redo()}
-              onToggleGrid={() => setGridVisible(canvas.current?.toggleGrid() ?? false)}
-              onToggleSnap={() => setSnapEnabled(canvas.current?.toggleSnap() ?? false)}
+              onUndo={() => runCanvasEdit((handle) => handle.undo())}
+              onRedo={() => runCanvasEdit((handle) => handle.redo())}
+              onToggleGrid={toggleGrid}
+              onToggleSnap={toggleSnap}
               onZoomIn={() => canvas.current?.zoomIn()}
               onZoomOut={() => canvas.current?.zoomOut()}
               onZoomToFit={() => canvas.current?.zoomToFit()}
               onInsertText={() => addWidget('text-label')}
-              onDeleteSelected={() => canvas.current?.deleteSelected()}
+              onCommand={runCanvasCommand}
+              onInspectMember={(nodeId) => canvas.current?.focusGroupMember(nodeId)}
+              onReturnToGroup={(groupId) => canvas.current?.focusGroup(groupId)}
+              onBatchEdit={batchEdit}
+              onAddVariable={addVariable}
+              onBeginVariableDrag={beginVariableDrag}
               onUpdateNode={updateNode}
               onUpdateEdge={updateEdge}
               onBindTag={bindTag}
@@ -1506,13 +1679,65 @@ function AppShell({ params }: { params: AppUrlParams }) {
         {!params.embed && !editing && aiOpen && aiAvailable ? aiPanel : null}
       </main>
 
+      {editing && !pickingElements && (
+        <CanvasContextMenu
+          target={contextMenu}
+          selectedNodes={selectedCanvasNodes}
+          canPaste={editorState.canPaste === true}
+          canGroup={editorState.canGroup === true}
+          canUngroup={editorState.canUngroup === true}
+          showGrid={gridVisible}
+          snapEnabled={snapEnabled}
+          onClose={() => setContextMenu(null)}
+          onCopy={() => handleCanvasCommand('copy')}
+          onCut={() => handleCanvasCommand('cut')}
+          onDuplicate={() => handleCanvasCommand('duplicate')}
+          onDelete={() => handleCanvasCommand('delete')}
+          onSelectAll={() => handleCanvasCommand('selectAll')}
+          onPasteAt={(point) => canvas.current?.paste({ at: point })}
+          onAlign={(kind) => handleCanvasCommand(kind)}
+          onDistribute={(axis) => handleCanvasCommand(axis)}
+          onReorder={(dir) => handleCanvasCommand(dir)}
+          onGroup={() => handleCanvasCommand('group')}
+          onUngroup={() => handleCanvasCommand('ungroup')}
+          onToggleLock={toggleContextLock}
+          onInspectMember={(nodeId) => canvas.current?.focusGroupMember(nodeId)}
+          onInsertText={(point) => canvas.current?.addNode('text-label', point)}
+          onFitView={() => canvas.current?.zoomToFit()}
+          onToggleGrid={toggleGrid}
+          onToggleSnap={toggleSnap}
+        />
+      )}
+
+      {mode === 'run' && (
+        <RunQuickActionBar
+          request={runQuickBar}
+          screen={screen}
+          tagTypes={tagTypes}
+          readonly={writeReadonly}
+          reloading={session.reloadingScreen}
+          expectedTagsEtag={currentTagsEtag}
+          expectedScreenRevision={currentScreenRevision}
+          requireVersionContext={requireVersionContext}
+          onClose={() => setRunQuickBar(null)}
+          onOpenFullPanel={(faceplateId, nodeId) => {
+            setRunQuickBar(null)
+            openFaceplate(faceplateId, nodeId)
+          }}
+          onNotify={(kind, message) => notify(message, kind)}
+        />
+      )}
+
       <ButtonTitleTooltips>
         <FaceplateHost
           open={faceplate}
           screen={screen}
           tagTypes={tagTypes}
-          readonly={params.readonly || session.reconnectUnverified || project.project.dataSourceMode === 'live'}
+          readonly={writeReadonly}
           reloading={session.reloadingScreen}
+          expectedTagsEtag={currentTagsEtag}
+          expectedScreenRevision={currentScreenRevision}
+          requireVersionContext={requireVersionContext}
           onClose={closeFaceplate}
           onNotify={notify}
         />

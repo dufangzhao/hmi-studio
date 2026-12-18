@@ -1,19 +1,26 @@
 import type { ReactNode, RefObject } from 'react'
 import type { CanvasEditorState, EdgePatch, NodePatch } from '../canvas/HmiCanvas'
+import type { CanvasBatchPatch, CanvasCommand } from '../canvas/selectionEditing'
 import type { Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import type { ScreenMetaDraft } from '../app/screenMeta'
 import type { Notify } from '../app/toast'
 import { ButtonTitleTooltips } from '../components/Tooltip'
+import { BatchInspector } from './BatchInspector'
 import { EditorToolbar } from './EditorToolbar'
 import { Inspector } from './Inspector'
-import { WidgetLibrary, readDraggedWidget } from './WidgetLibrary'
+import { useVariableDrop } from './useVariableDrop'
+import type { VariableDrag } from './useVariableDrop'
+import { WidgetLibrary } from './WidgetLibrary'
+import './editor.css'
 
 /** 编辑态右侧栏：属性检查器 / AI 助手，二者共用同一栏位避免双侧栏挤压画布。 */
 export type EditorRightPanel = 'props' | 'ai'
 
 export interface EditorShellProps {
   screen: ScreenJson
+  /** 当前画布实时草稿节点（含未保存新增/组合/拆组）；仅用于检查器展示与成员查询，不改保存基线。 */
+  draftNodes?: readonly ScreenNode[]
   revision: number
   edges: readonly ScreenEdge[]
   tags: readonly TagDefinition[]
@@ -23,6 +30,8 @@ export interface EditorShellProps {
   selectedEdge: ScreenEdge | null
   selectedManifest: WidgetManifest | null
   meta: ScreenMetaDraft
+  /** 组合内单成员聚焦信息；存在时由壳层透传给单节点 `Inspector`。 */
+  focusedGroupInfo?: { nodeId: string; groupId: string } | null
   saving: boolean
   zoomLabel: string
   gridVisible: boolean
@@ -39,6 +48,9 @@ export interface EditorShellProps {
   aiPanel?: ReactNode
   onAddWidget: (widgetId: string) => void
   onDropWidget: (widgetId: string, client: Point) => void
+  onAddVariable?: (tagId: string, client?: Point) => void
+  onBeginVariableDrag?: (tagId: string) => VariableDrag | undefined
+  onBatchEdit?: (patch: CanvasBatchPatch) => void
   onSave: () => void
   onUndo: () => void
   onRedo: () => void
@@ -48,7 +60,15 @@ export interface EditorShellProps {
   onZoomOut: () => void
   onZoomToFit: () => void
   onInsertText: () => void
-  onDeleteSelected: () => void
+  onCommand: (command: CanvasCommand) => void
+  /** 组成员清单/右键菜单进入单成员聚焦编辑。 */
+  onInspectMember?: (nodeId: string) => void
+  /** 单节点聚焦时返回整组选中。 */
+  onReturnToGroup?: (groupId: string) => void
+  /** 批量面板组合；缺省回退到 `onCommand('group')`。 */
+  onGroup?: () => void
+  /** 批量面板/单节点面板取消组合；缺省回退到 `onCommand('ungroup')`。 */
+  onUngroup?: () => void
   onUpdateNode: (patch: NodePatch) => void
   onUpdateEdge: (patch: EdgePatch) => void
   onBindTag: (slotKey: string, tagId: string | null) => void
@@ -57,14 +77,40 @@ export interface EditorShellProps {
   onNotify: Notify
 }
 
+function selectedNodesOf(nodes: readonly ScreenNode[], ids: readonly string[] | undefined): ScreenNode[] {
+  if (!ids?.length) return []
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  return ids.flatMap((id) => {
+    const node = byId.get(id)
+    return node ? [node] : []
+  })
+}
+
 export function EditorShell(props: EditorShellProps) {
+  const drop = useVariableDrop(props)
   const aiAvailable = props.aiAvailable === true
   // 权限收紧时（`aiAvailable` 变假）立即回落到属性页，避免残留无权内容。
   const panel: EditorRightPanel = aiAvailable && props.rightPanel === 'ai' ? 'ai' : 'props'
-  const inspected = props.editorState.selectedLabelKey ? '标签' : props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面'
+  const { selectionCount = 0 } = props.editorState
+  const multiple = selectionCount > 1
+  const inspected = multiple ? '多选' : props.editorState.selectedLabelKey ? '标签'
+    : props.selectedNode ? '节点' : props.selectedEdge ? '连线' : '画面'
+  const selectedNodes = selectedNodesOf(props.draftNodes ?? props.screen.nodes, props.editorState.selectedNodeIds)
+  // 草稿只替换节点与连线供检查器展示/成员查询；标题、修订号、画布元数据与保存基线仍取 props.screen。
+  const inspectorScreen = props.draftNodes
+    ? { ...props.screen, nodes: [...props.draftNodes], edges: [...props.edges] }
+    : props.screen
+  const onGroup = props.onGroup ?? (() => props.onCommand('group'))
+  const onUngroup = props.onUngroup ?? (() => props.onCommand('ungroup'))
   return (
     <div className="hmi-editor" data-panel={panel}>
-      <WidgetLibrary onAdd={props.onAddWidget} disabled={props.picking} />
+      <WidgetLibrary
+        tags={props.tags}
+        onAdd={props.onAddWidget}
+        onAddVariable={props.onAddVariable}
+        onVariableDrag={drop.onVariableDrag}
+        disabled={props.picking}
+      />
       <div className="hmi-editor__center">
         <EditorToolbar
           state={props.editorState}
@@ -82,23 +128,13 @@ export function EditorShell(props: EditorShellProps) {
           onZoomOut={props.onZoomOut}
           onZoomToFit={props.onZoomToFit}
           onInsertText={props.onInsertText}
-          onDeleteSelected={props.onDeleteSelected}
+          onCommand={props.onCommand}
           picking={props.picking === true}
         />
         <div
           ref={props.canvasHost}
           className="hmi-editor__canvas"
-          onDragOver={(event) => {
-            event.preventDefault()
-            event.dataTransfer.dropEffect = props.picking ? 'none' : 'copy'
-          }}
-          onDrop={(event) => {
-            event.preventDefault()
-            if (props.picking) return
-            const widgetId = readDraggedWidget(event.dataTransfer)
-            if (!widgetId) return
-            props.onDropWidget(widgetId, { x: event.clientX, y: event.clientY })
-          }}
+          {...drop.handlers}
         >
           {props.children}
           {props.overlays}
@@ -117,11 +153,23 @@ export function EditorShell(props: EditorShellProps) {
         )}
         {panel === 'ai'
           ? <div className="hmi-editor__right-body hmi-editor__right-body--ai">{props.aiPanel}</div>
-          : (
+          : multiple ? (
+            <BatchInspector
+              state={props.editorState}
+              picking={props.picking === true}
+              selectedNodes={selectedNodes}
+              screen={inspectorScreen}
+              onBatchEdit={props.onBatchEdit}
+              onCommand={props.onCommand}
+              onInspectMember={props.onInspectMember}
+              onGroup={onGroup}
+              onUngroup={onUngroup}
+            />
+          ) : (
             <div className="hmi-editor__right-body">
               <ButtonTitleTooltips>
                 <Inspector
-                  screen={props.screen}
+                  screen={inspectorScreen}
                   revision={props.revision}
                   edges={props.edges}
                   node={props.selectedNode}
@@ -129,6 +177,9 @@ export function EditorShell(props: EditorShellProps) {
                   manifest={props.selectedManifest}
                   selectedLabelKey={props.editorState.selectedLabelKey}
                   onClearLabelSelection={props.onClearLabelSelection}
+                  focusedGroupInfo={props.focusedGroupInfo}
+                  onReturnToGroup={props.onReturnToGroup}
+                  onUngroup={onUngroup}
                   tags={props.tags}
                   tagsMap={props.tagsMap}
                   meta={props.meta}
@@ -143,6 +194,7 @@ export function EditorShell(props: EditorShellProps) {
             </div>
           )}
       </aside>
+      {drop.feedback}
     </div>
   )
 }

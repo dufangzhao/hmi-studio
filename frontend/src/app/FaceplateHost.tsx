@@ -29,12 +29,19 @@ interface FaceplateHostProps {
   readonly: boolean
   /** 当前画面正在拉取热重载后的新版本，Faceplate 必须阻断旧快照提交。 */
   reloading?: boolean
+  /** Phase 11 防过期版本凭据：点表原样 ETag 与画面修订号。 */
+  expectedTagsEtag?: string | null
+  expectedScreenRevision?: number | null
+  /** live 工程必须携带有效版本凭据（点表 ETag 与画面修订号）才允许提交写指令。 */
+  requireVersionContext?: boolean
   onClose: () => void
   onNotify?: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
 }
 
 export function FaceplateHost({
-  open, screen, tagTypes, readonly, reloading = false, onClose, onNotify,
+  open, screen, tagTypes, readonly, reloading = false,
+  expectedTagsEtag = null, expectedScreenRevision = null, requireVersionContext = false,
+  onClose, onNotify,
 }: FaceplateHostProps) {
   const node = open ? screen.nodes.find(({ id }) => id === open.nodeId) : undefined
   const manifest = node ? getWidgetManifest(node.widgetId) : undefined
@@ -78,7 +85,10 @@ export function FaceplateHost({
       if (event.target === event.currentTarget) onClose()
     }}>
       {Component
-        ? <FaceplateBoundary {...{ Component, screen, node, manifest, tagTypes, readonly, reloading, onClose }} />
+        ? <FaceplateBoundary {...{
+          Component, screen, node, manifest, tagTypes, readonly, reloading,
+          expectedTagsEtag, expectedScreenRevision, requireVersionContext, onClose,
+        }} />
         : <FallbackFaceplate faceplateId={faceplateId} node={node} manifest={manifest} onClose={onClose} />}
     </div>
   )
@@ -92,13 +102,22 @@ export function FaceplateBoundary(props: {
   tagTypes?: ReadonlyMap<string, TagDataType>
   readonly: boolean
   reloading: boolean
+  expectedTagsEtag?: string | null
+  expectedScreenRevision?: number | null
+  requireVersionContext?: boolean
   onClose: () => void
 }) {
-  const { Component, screen, node, manifest, tagTypes, readonly, reloading, onClose } = props
+  const {
+    Component, screen, node, manifest, tagTypes, readonly, reloading,
+    expectedTagsEtag, expectedScreenRevision, requireVersionContext, onClose,
+  } = props
   const values = useTagValues(node.tagBindings)
   const writeCommand = useMemo(() => apiClient.writeCommand, [])
+  const VersionedComponent = Component as React.ComponentType<
+    FaceplateProps & { requireVersionContext?: boolean }
+  >
   return (
-    <Component
+    <VersionedComponent
       screenId={screen.id}
       node={node}
       manifest={manifest}
@@ -106,6 +125,9 @@ export function FaceplateBoundary(props: {
       tagTypes={tagTypes}
       readonly={readonly}
       reloading={reloading}
+      expectedTagsEtag={expectedTagsEtag}
+      expectedScreenRevision={expectedScreenRevision}
+      requireVersionContext={requireVersionContext === true}
       onClose={onClose}
       writeCommand={writeCommand}
     />

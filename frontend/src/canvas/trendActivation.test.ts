@@ -14,6 +14,15 @@ it('routes a run-mode numeric box bound to value into the trend dialog', () => {
   expect(trendFaceplateId('run', numeric(), null)).toBe(TREND_FACEPLATE_ID)
 })
 
+it('opens the same historical chart for a bound sparkline and respects explicit overrides', () => {
+  const sparkline = numeric({ widgetId: 'trend-sparkline' })
+  expect(trendFaceplateId('run', sparkline, undefined)).toBe('trend-chart')
+  expect(trendFaceplateId('edit', sparkline, undefined)).toBeNull()
+  expect(trendFaceplateId('run', { ...sparkline, tagBindings: { value: ' ' } }, null)).toBeNull()
+  expect(trendFaceplateId('run', { ...sparkline, faceplateOverride: 'custom' }, undefined)).toBeNull()
+  expect(trendFaceplateId('run', sparkline, 'custom')).toBeNull()
+})
+
 it('never opens a trend in edit mode so clicks keep selecting the node', () => {
   expect(trendFaceplateId('edit', numeric(), undefined)).toBeNull()
 })

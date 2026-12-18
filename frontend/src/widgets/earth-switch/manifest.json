@@ -43,7 +43,10 @@
     }
   },
   "tagSlots": {
-    "status": { "label": "合位反馈", "dataTypes": ["bool"], "direction": "read", "required": true }
+    "status": { "label": "合位反馈", "dataTypes": ["bool"], "direction": "read", "required": true },
+    "cmdClose": { "label": "合闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
+    "cmdOpen": { "label": "分闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
+    "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
   "ports": [
     { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
@@ -58,6 +61,7 @@
       "pairs": [["top", "bottom"]]
     }
   },
+  "faceplate": "switch-control",
   "style": {
     "tone": ["auto", "neutral", "accent", "warning", "alarm", "success"],
     "variant": ["solid", "soft", "outline", "ghost"],
@@ -76,6 +80,7 @@
     "--hmi-good",
     "--hmi-alarm-warn",
     "--hmi-alarm-high",
+    "--hmi-interlock-bg",
     "--hmi-radius-sm",
     "--hmi-radius-md",
     "--hmi-radius-lg",

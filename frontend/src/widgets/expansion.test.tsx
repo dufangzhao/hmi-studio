@@ -9,6 +9,9 @@ import { apiClient, getAssetUrl } from '../services/apiClient'
 import { authStore } from '../services/authStore'
 import CommandPanel from '../faceplates/command-panel'
 import AnalogGauge from './analog-gauge'
+import {
+  DEFAULT_GAUGE_ZONES, defaultZonesForRange, matchesDefaultGaugeZones, rescaleZonesForRange,
+} from './analog-gauge/zones'
 import NavButton from './nav-button'
 import PushButton from './push-button'
 import SelectorSwitch from './selector-switch'
@@ -357,6 +360,128 @@ describe('analog-gauge', () => {
     expect(markup).not.toContain('>20.0</text>')
     expect(markup).toContain('data-pointer="true"')
     expect(markup).toContain('转速')
+  })
+
+  it('draws compact scale labels that never collide with the decimal reading', () => {
+    const markup = renderWidget(AnalogGauge, widget({ values: { value: tag('speed.value', 20) } }))
+    expect(markup).toContain('data-scale-label="true"')
+    expect(markup).toContain('>15</text>')
+    expect(markup).toContain('>0</text>')
+    expect(markup.match(/>15\.0<\/text>/g) ?? []).toHaveLength(1)
+  })
+
+  it('draws the muted track and rescales untouched default zones to a custom range', () => {
+    const markup = renderWidget(AnalogGauge, widget({
+      props: { min: 0, max: 100 },
+      values: { value: tag('speed.value', 50) },
+    }))
+    expect(markup).toContain('data-gauge-track="true"')
+    expect(markup).toContain('stroke="var(--hmi-good)"')
+    expect(markup).toContain('stroke="var(--hmi-alarm-warn)"')
+    expect(markup).toContain('stroke="var(--hmi-alarm-high)"')
+    expect(markup).toContain('>100</text>')
+
+    const legacy = renderWidget(AnalogGauge, widget({
+      props: { min: 0, max: 100, zones: DEFAULT_GAUGE_ZONES },
+      values: { value: tag('speed.value', 50) },
+    }))
+    expect(legacy).toContain('stroke="var(--hmi-good)"')
+    expect(legacy).toContain('stroke="var(--hmi-alarm-warn)"')
+    expect(legacy).toContain('stroke="var(--hmi-alarm-high)"')
+  })
+
+  it('keeps custom user zones strictly clamped to the configured range', () => {
+    const markup = renderWidget(AnalogGauge, widget({
+      props: { min: 0, max: 100, zones: [{ from: -10, to: 20, color: 'good' }] },
+      values: { value: tag('speed.value', 50) },
+    }))
+    expect(markup).toContain('stroke="var(--hmi-good)"')
+    expect(markup).not.toContain('stroke="var(--hmi-alarm-warn)"')
+    expect(markup).not.toContain('stroke="var(--hmi-alarm-high)"')
+  })
+
+  it('shares strict default-zone detection and linear rescaling helpers', () => {
+    expect(matchesDefaultGaugeZones(DEFAULT_GAUGE_ZONES)).toBe(true)
+    expect(matchesDefaultGaugeZones(undefined)).toBe(false)
+    expect(matchesDefaultGaugeZones([{ from: 0, to: 10, color: 'good' }])).toBe(false)
+    expect(matchesDefaultGaugeZones([{ from: 0, to: 10, color: 'warn' }])).toBe(false)
+    expect(matchesDefaultGaugeZones([
+      { from: 0, to: 10, color: 'good', note: 'A' },
+      { from: 10, to: 13, color: 'warn' },
+      { from: 13, to: 15, color: 'alarm' },
+    ])).toBe(false)
+    expect(defaultZonesForRange(0, 30)).toEqual([
+      { from: 0, to: 20, color: 'good' },
+      { from: 20, to: 26, color: 'warn' },
+      { from: 26, to: 30, color: 'alarm' },
+    ])
+    expect(defaultZonesForRange(10, 10)).toEqual([])
+    expect(rescaleZonesForRange(DEFAULT_GAUGE_ZONES, 0, 100, 0, 200))
+      .toEqual(defaultZonesForRange(0, 200))
+    expect(rescaleZonesForRange(
+      [{ from: 0, to: 5, color: 'good', note: 'A', threshold: 4 }], 0, 10, 0, 100,
+    )).toEqual([{ from: 0, to: 5, color: 'good', note: 'A', threshold: 4 }])
+    expect(rescaleZonesForRange([], 0, 10, 0, 100)).toBeNull()
+    expect(rescaleZonesForRange([{ from: 0, to: 5, color: 'good' }], 10, 10, 0, 100)).toBeNull()
+  })
+
+  it('keeps green/warn/alarm zones and finite geometry for sub-0.001 ranges', () => {
+    const zones = defaultZonesForRange(0, 0.001)
+    expect(zones).toHaveLength(3)
+    expect(zones.every((zone) => Number.isFinite(zone.from) && Number.isFinite(zone.to) && zone.to > zone.from))
+      .toBe(true)
+    expect(zones.map((zone) => zone.color)).toEqual(['good', 'warn', 'alarm'])
+
+    const markup = renderWidget(AnalogGauge, widget({
+      props: { min: 0, max: 0.001, zones: DEFAULT_GAUGE_ZONES, majorTicks: 6 },
+      values: { value: tag('speed.value', 0.0005) },
+    }))
+    expect(markup).not.toContain('NaN')
+    expect(markup).not.toContain('data-invalid-range="true"')
+    expect(markup).toContain('stroke="var(--hmi-good)"')
+    expect(markup).toContain('stroke="var(--hmi-alarm-warn)"')
+    expect(markup).toContain('stroke="var(--hmi-alarm-high)"')
+    expect(markup).toContain('>0.0002</text>')
+    expect(markup).toContain('>0.001</text>')
+  })
+
+  it('formats large-base small-span ticks distinctly instead of repeating scientific notation', () => {
+    const markup = renderWidget(AnalogGauge, widget({
+      props: { min: 100000, max: 100010, majorTicks: 6 },
+      values: { value: tag('speed.value', 100005) },
+    }))
+    expect(markup).not.toContain('NaN')
+    expect(markup).toContain('>100000</text>')
+    expect(markup).toContain('>100002</text>')
+    expect(markup).toContain('>100004</text>')
+    expect(markup).toContain('>100006</text>')
+    expect(markup).toContain('>100008</text>')
+    expect(markup).toContain('>100010</text>')
+    expect(markup).not.toContain('>1.00e+5</text>')
+  })
+
+  it('renders extreme huge ranges without NaN and rejects overflowing spans', () => {
+    const zones = defaultZonesForRange(0, 1e307)
+    expect(zones).toHaveLength(3)
+    expect(zones.every((zone) => Number.isFinite(zone.from) && Number.isFinite(zone.to) && zone.to > zone.from))
+      .toBe(true)
+    const huge = renderWidget(AnalogGauge, widget({
+      props: { min: 0, max: 1e307, zones: DEFAULT_GAUGE_ZONES, majorTicks: 6 },
+      values: { value: tag('speed.value', 5e306) },
+    }))
+    expect(huge).not.toContain('NaN')
+    expect(huge).not.toContain('Infinity')
+    expect(huge).toContain('data-scale-label="true"')
+    expect(huge).toContain('stroke="var(--hmi-good)"')
+
+    expect(defaultZonesForRange(-1e308, 1e308)).toEqual([])
+    const overflow = renderWidget(AnalogGauge, widget({
+      props: { min: -1e308, max: 1e308, zones: DEFAULT_GAUGE_ZONES },
+      values: { value: tag('speed.value', 0) },
+    }))
+    expect(overflow).toContain('data-invalid-range="true"')
+    expect(overflow).not.toContain('NaN')
+    expect(overflow).not.toContain('Infinity')
   })
 
   it('clamps below the minimum', () => {

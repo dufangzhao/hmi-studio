@@ -15,6 +15,7 @@ export interface HmiNodeCell extends NodeMetadata {
   id: string
   shape: typeof HMI_NODE_SHAPE
   data: ScreenNode
+  hmiOrder?: number
 }
 
 export interface HmiEdgeCell extends EdgeMetadata {
@@ -330,12 +331,14 @@ export function x6ToScreenJson(screen: ScreenJson, cells: CanvasCells): ScreenJs
   }
   return {
     ...structuredClone(screen),
-    nodes: preserveOrder(screen.nodes, cells.nodes.map(nodeFromX6Cell)),
+    nodes: preserveOrder(screen.nodes, cells.nodes, (cell) => cell.hmiOrder).map(nodeFromX6Cell),
     edges: preserveOrder(screen.edges, edges),
   }
 }
 
-function preserveOrder<T extends { id: string }>(original: readonly T[], current: T[]): T[] {
+export function preserveOrder<T extends { id: string }>(
+  original: readonly { id: string }[], current: T[], addedOrder?: (item: T) => number | undefined,
+): T[] {
   const remaining = new Map(current.map((item) => [item.id, item]))
   const ordered: T[] = []
   for (const { id } of original) {
@@ -344,5 +347,7 @@ function preserveOrder<T extends { id: string }>(original: readonly T[], current
     ordered.push(item)
     remaining.delete(id)
   }
-  return [...ordered, ...remaining.values()]
+  const added = [...remaining.values()]
+  if (addedOrder) added.sort((a, b) => (addedOrder(a) ?? Infinity) - (addedOrder(b) ?? Infinity))
+  return [...ordered, ...added]
 }

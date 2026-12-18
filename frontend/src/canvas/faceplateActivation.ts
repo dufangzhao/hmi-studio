@@ -1,63 +1,72 @@
 type Coordinates = Pick<MouseEvent, 'clientX' | 'clientY'>
 type OpenFaceplate = (faceplateId: string, nodeId: string) => void
 
+/** A click can focus a widget, but only a deliberate double click or
+ * keyboard action can authorize a panel during that event's dispatch. */
 export function createFaceplateActivation(notify: OpenFaceplate) {
-  type Request = Parameters<OpenFaceplate>
   let press: {
     start: Coordinates
-    widget: EventTarget
+    widget: object | null
     blocked: boolean
-    fallback?: Request
+    released: boolean
   } | undefined
-  let activation: {
-    event: Event
-    blocked: boolean
-    claimed: boolean
-    fallback?: Request
-  } | undefined
+  let previous: { widget: object | null; blocked: boolean } | undefined
+  let authorized: Event | undefined
 
-  function move({ clientX, clientY }: Coordinates): void {
-    if (press && Math.hypot(clientX - press.start.clientX, clientY - press.start.clientY) > 5) {
+  function move({ clientX, clientY }: Coordinates) {
+    if (press && !press.released && Math.hypot(clientX - press.start.clientX, clientY - press.start.clientY) > 5) {
       press.blocked = true
     }
   }
 
-  function open(faceplateId: string, nodeId: string): void {
-    if (activation?.event.eventPhase) {
-      if (activation.blocked || activation.claimed) return
-      activation.claimed = true
-    }
-    notify(faceplateId, nodeId)
+  function valid(widget: object | null) {
+    return !press || (!press.blocked && press.widget === widget)
   }
 
   return {
-    press(start: Coordinates, widget: EventTarget | null) {
-      press = widget ? { start, widget, blocked: false } : undefined
+    press(start: Coordinates, widget: object | null) {
+      press = { start, widget, blocked: false, released: false }
+      authorized = undefined
     },
     move,
-    release(point: Coordinates, widget: EventTarget | null) {
+    release(point: Coordinates, widget: object | null) {
       move(point)
-      if (press && press.widget !== widget) press.blocked = true
+      if (!press) return
+      if (press.widget !== widget) press.blocked = true
+      press.released = true
     },
-    offerFallback(widget: EventTarget, faceplateId: string, nodeId: string) {
-      if (press?.widget === widget) press.fallback = [faceplateId, nodeId]
-    },
-    captureClick(event: MouseEvent, widget: EventTarget | null) {
-      const mousePress = event.detail > 0 ? press : undefined
+    captureClick(event: MouseEvent, widget: object | null) {
+      const badFirst = event.detail > 1 && previous && (previous.blocked || previous.widget !== widget)
+      const blocked = event.button !== 0 || !valid(widget) || !!badFirst
+      previous = { widget, blocked }
       press = undefined
-      activation = {
-        event,
-        blocked: !!mousePress?.blocked,
-        claimed: false,
-        fallback: mousePress?.widget === widget ? mousePress.fallback : undefined,
-      }
+      authorized = undefined
+      return !blocked
+    },
+    captureDoubleClick(event: MouseEvent, widget: object) {
+      const allowed = event.button === 0 && valid(widget) &&
+        (!previous || (!previous.blocked && previous.widget === widget))
+      previous = undefined
+      press = undefined
+      authorized = allowed ? event : undefined
+      return allowed
+    },
+    captureContextMenu(event: MouseEvent, widget: object) {
+      move(event)
+      const allowed = valid(widget)
+      authorized = previous = press = undefined
+      return allowed
     },
     captureKey(event: KeyboardEvent) {
-      activation = { event, blocked: false, claimed: false }
+      const allowed = !event.repeat && !event.isComposing && event.keyCode !== 229 && !event.defaultPrevented &&
+        !event.altKey && !event.metaKey && !event.ctrlKey && (event.key === 'Enter' || event.key === ' ')
+      authorized = allowed ? event : undefined
+      return allowed
     },
-    open,
-    openFallback(event: MouseEvent) {
-      if (activation?.event === event && activation.fallback) open(...activation.fallback)
+    open(faceplateId: string, nodeId: string) {
+      if (!authorized?.eventPhase) return
+      authorized = undefined
+      notify(faceplateId, nodeId)
     },
   }
 }

@@ -1,0 +1,340 @@
+/* 编辑态画布右键菜单：严格消费 core/themes.ts 的 --hmi-* 语义 Token，零硬编码色值。 */
+
+.hmi-ctx-menu {
+  position: fixed;
+  z-index: 950;
+  width: 248px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface-alpha);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--hmi-shadow-lg);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  user-select: none;
+  outline: none;
+}
+
+.hmi-ctx-menu__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hmi-ctx-menu__block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px;
+}
+
+.hmi-ctx-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 4px;
+  font: 600 10.5px/14px var(--hmi-font-sans);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-ctx-menu__sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-ctx-menu__sep {
+  height: 1px;
+  margin: 5px 2px;
+  background: var(--hmi-border);
+}
+
+.hmi-ctx-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--hmi-radius-sm);
+  background: transparent;
+  color: var(--hmi-text-primary);
+  font: 500 12px/1.25 var(--hmi-font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.hmi-ctx-menu__item > svg {
+  flex: none;
+  color: var(--hmi-text-muted);
+  transition: color 110ms ease;
+}
+
+.hmi-ctx-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-ctx-menu__item:hover:not(:disabled),
+.hmi-ctx-menu__item:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--hmi-accent) 36%, var(--hmi-border));
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  outline: none;
+}
+
+.hmi-ctx-menu__item:hover:not(:disabled) > svg,
+.hmi-ctx-menu__item:focus-visible:not(:disabled) > svg {
+  color: var(--hmi-accent);
+}
+
+.hmi-ctx-menu__item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.hmi-ctx-menu__item--featured {
+  border-color: color-mix(in srgb, var(--hmi-accent) 32%, var(--hmi-border));
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  font-weight: 600;
+}
+
+.hmi-ctx-menu__item--featured > svg {
+  color: var(--hmi-accent);
+}
+
+.hmi-ctx-menu__item--featured:hover:not(:disabled),
+.hmi-ctx-menu__item--featured:focus-visible:not(:disabled) {
+  border-color: var(--hmi-accent);
+  background: color-mix(in srgb, var(--hmi-accent) 18%, var(--hmi-surface));
+}
+
+.hmi-ctx-menu__item--danger {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-ctx-menu__item--danger > svg {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-ctx-menu__item--danger:hover:not(:disabled),
+.hmi-ctx-menu__item--danger:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-ctx-menu__item--danger:hover:not(:disabled) > svg,
+.hmi-ctx-menu__item--danger:focus-visible:not(:disabled) > svg {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-ctx-menu__kbd {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.hmi-ctx-menu__item:hover:not(:disabled) .hmi-ctx-menu__kbd,
+.hmi-ctx-menu__item:focus-visible:not(:disabled) .hmi-ctx-menu__kbd {
+  border-color: color-mix(in srgb, var(--hmi-accent) 35%, var(--hmi-border));
+  color: var(--hmi-accent);
+}
+
+.hmi-ctx-menu__item--danger:hover:not(:disabled) .hmi-ctx-menu__kbd,
+.hmi-ctx-menu__item--danger:focus-visible:not(:disabled) .hmi-ctx-menu__kbd {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 40%, var(--hmi-border));
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-ctx-menu__state {
+  flex: none;
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-ctx-menu__check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--hmi-accent);
+}
+
+/* 对齐 / 分布 / 图层 紧凑按钮网格 */
+
+.hmi-ctx-menu__grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.hmi-ctx-menu__grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.hmi-ctx-menu__grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.hmi-ctx-menu__tile,
+.hmi-ctx-menu__cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font: 500 10.5px/1.2 var(--hmi-font-sans);
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.hmi-ctx-menu__tile {
+  flex-direction: column;
+  gap: 3px;
+  height: 40px;
+  padding: 3px 2px;
+}
+
+.hmi-ctx-menu__tile--compact {
+  height: 38px;
+  font-size: 10px;
+}
+
+.hmi-ctx-menu__cell {
+  justify-content: flex-start;
+  gap: 5px;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.hmi-ctx-menu__tile:hover:not(:disabled),
+.hmi-ctx-menu__tile:focus-visible:not(:disabled),
+.hmi-ctx-menu__cell:hover:not(:disabled),
+.hmi-ctx-menu__cell:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--hmi-accent) 42%, var(--hmi-border));
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  outline: none;
+}
+
+.hmi-ctx-menu__tile:disabled,
+.hmi-ctx-menu__cell:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+/* 组合内单成员直达清单 */
+
+.hmi-ctx-menu__members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.hmi-ctx-menu__member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font: 500 11.5px/1.3 var(--hmi-font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.hmi-ctx-menu__member:hover,
+.hmi-ctx-menu__member:focus-visible {
+  border-color: color-mix(in srgb, var(--hmi-accent) 42%, var(--hmi-border));
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  outline: none;
+}
+
+.hmi-ctx-menu__member-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.hmi-ctx-menu__member-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.hmi-ctx-menu__member-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-ctx-menu__member:hover .hmi-ctx-menu__member-kind,
+.hmi-ctx-menu__member:focus-visible .hmi-ctx-menu__member-kind {
+  color: var(--hmi-accent);
+}
+
+.hmi-ctx-menu__member-lock {
+  flex: none;
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-ctx-menu__tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.hmi-ctx-menu__tip > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--hmi-accent);
+}

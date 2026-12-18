@@ -24,6 +24,59 @@
   cursor: pointer;
 }
 
+.hmi-widget-host[data-run-focused="true"] {
+  outline: 1.5px solid var(--hmi-accent);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px var(--hmi-accent-soft);
+}
+
+.hmi-smart-guides {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+  color: var(--hmi-accent);
+}
+
+.hmi-canvas[data-picking] .hmi-smart-guides {
+  display: none;
+}
+
+.hmi-smart-guides [data-group-context] {
+  fill: none;
+  stroke: color-mix(in srgb, var(--hmi-accent) 70%, var(--hmi-border));
+  stroke-width: 1.5;
+  stroke-dasharray: 7 5;
+}
+
+.hmi-smart-guides line,
+.hmi-smart-guides path {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.hmi-smart-guides line {
+  stroke-dasharray: 5 3;
+}
+
+.hmi-smart-guides [data-equal-spacing="true"] {
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-smart-guides g rect {
+  stroke: currentColor;
+  fill: var(--hmi-surface);
+}
+
+.hmi-smart-guides text {
+  fill: var(--hmi-text-primary);
+  font: 600 11px var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .hmi-canvas[data-label-editing] .hmi-widget-host:not([data-locked]) [data-label-key]:not([data-label-key='text']) {
   cursor: move;
   touch-action: none;
@@ -72,6 +125,19 @@
 .hmi-canvas .hmi-x6-surface .x6-widget-transform {
   border-color: var(--hmi-accent);
   box-shadow: none;
+}
+
+/* Hit the actual node, label or port. X6 writes pointer-events on each box inline. */
+.hmi-canvas .hmi-x6-surface .x6-widget-selection-box {
+  pointer-events: none !important;
+}
+
+/* Locked labels can extend beyond the symbol. Don't drop through them onto another node. */
+[data-hmi-variable-drag] .hmi-widget-host :is(
+  [data-label-key], .hmi-info-tag, .hmi-symbol-caption, .hmi-flow-arrow-value,
+  .hmi-interlock-badge, .hmi-symbol-badge, .hmi-thermal-badge
+) {
+  pointer-events: auto;
 }
 
 .hmi-canvas .hmi-x6-surface .x6-widget-transform > div {

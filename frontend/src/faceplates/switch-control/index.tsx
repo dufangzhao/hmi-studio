@@ -21,16 +21,54 @@ interface Confirmation {
   cmdCloseTag: string | undefined
   cmdOpenTag: string | undefined
   statusTag: string | undefined
+  /** 进入二次确认时冻结的版本、画面修订与身份快照。 */
+  frozenTagsEtag: string | null
+  frozenScreenRevision: number | null
+  frozenAuthKey: string
+  /** 本次待确认操作的幂等编号：取消或请求彻底结束后重新生成。 */
+  clientCommandId: string
+}
+
+interface SwitchControlProps extends FaceplateProps {
+  requireVersionContext?: boolean
 }
 
 interface Feedback {
-  kind: 'success' | 'blocked' | 'error'
+  kind: 'success' | 'blocked' | 'error' | 'state_unknown'
   message: string
   requestId?: string
   at: string
 }
 
 const actionText: Record<Action, string> = { close: '合闸', open: '分闸' }
+const STATE_UNKNOWN_MSG = '指令已发出但状态未知，请现场或待下一轮只读采样确认，切勿盲目重试'
+const CONFIRM_CONTEXT_CHANGED_MSG = '点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对'
+const CONFIG_NOT_READY_MSG = '点表版本或画面修订尚未就绪，等待配置就绪后再下发'
+const DUPLICATE_COMMAND_ID_MSG = '该指令请求已提交过，系统已拦截重复下发，请关闭确认后重新核对实时状态再操作。'
+const WRITE_POLICY_REQUIRED_MSG = '该测点尚未在点表中显式授权实时写入（需配置 allowWrite 及必要限幅/写功能码），当前保持只读保护。'
+const WRITE_LIMIT_EXCEEDED_MSG = '输入数值超出该测点允许的安全写入范围（writeLimits）。'
+
+function specificWriteCodeMessage(code: string | null | undefined): string | undefined {
+  if (code === 'DUPLICATE_COMMAND_ID') return DUPLICATE_COMMAND_ID_MSG
+  if (code === 'WRITE_POLICY_REQUIRED') return WRITE_POLICY_REQUIRED_MSG
+  if (code === 'WRITE_LIMIT_EXCEEDED') return WRITE_LIMIT_EXCEEDED_MSG
+  return undefined
+}
+
+function isTerminalWriteCode(code: string | null | undefined): boolean {
+  return specificWriteCodeMessage(code) !== undefined
+}
+
+function newClientCommandId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.()
+  if (typeof uuid === 'string' && uuid.length > 0) return uuid
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+function detailCodeOf(error: HmiApiError): string | undefined {
+  const detail = error.detail as { code?: unknown } | undefined
+  return error.code ?? (typeof detail?.code === 'string' ? detail.code : undefined)
+}
 const kindText: Record<string, string> = {
   'breaker-qf': '断路器 (QF)',
   'disconnector-qs': '隔离开关 (QS)',
@@ -49,6 +87,18 @@ function changedTargetFeedback(): Feedback {
   }
 }
 
+function contextChangedFeedback(): Feedback {
+  return { kind: 'blocked', message: CONFIRM_CONTEXT_CHANGED_MSG, at: clock(Date.now()) }
+}
+
+function configNotReadyFeedback(): Feedback {
+  return { kind: 'blocked', message: CONFIG_NOT_READY_MSG, at: clock(Date.now()) }
+}
+
+function authKeyOf(auth: ReturnType<typeof useAuth>): string {
+  return `${auth.user?.username ?? ''}:${auth.user?.role ?? ''}:${auth.ready}:${auth.sessionVersion}:${auth.sessionExpired}`
+}
+
 /**
  * 工业安全两步确认弹窗。
  *
@@ -58,47 +108,90 @@ function changedTargetFeedback(): Feedback {
  * 操作被禁止或确认目标发生变更时撤回 Step 2。
  */
 export default function SwitchControl({
-  screenId, node, manifest, values, readonly, onClose, writeCommand,
-}: FaceplateProps) {
+  screenId, node, manifest, values, readonly, reloading = false, requireVersionContext = false,
+  expectedTagsEtag, expectedScreenRevision,
+  onClose, writeCommand,
+}: SwitchControlProps) {
   const [step, setStep] = useState<Confirmation | null>(null)
   const [pending, setPending] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const dialog = useRef<HTMLDivElement>(null)
+  const submitting = useRef(false)
   const titleId = useId()
   const disconnected = useConnectionStatus() !== 'connected'
   const auth = useAuth()
-
-  // 服务端权威角色决定能否下发：未登录（401）或 `viewer`（403）一律不给操作入口。
-  // `auth.ready === false` 表示 `/api/auth/me` 尚未返回，此时**不**提前锁死按钮：
-  // 未知身份不等于无权，真正的拦截由后端 401/403 兜底并在下方明确回显。
+  const authKey = authKeyOf(auth)
+  const authPending = !auth.ready
   const canControl = roleAllows(auth.user?.role, 'operator')
-  const authBlocked = auth.ready && !canControl
+  // 身份未就绪与无权限均保守阻断；身份就绪且有角色时再展示无权引导。
+  const authBlocked = authPending || !canControl
   const authHint = auth.user
     ? `当前账号「${auth.user.username}」为${roleLabel(auth.user.role)}，无权下发控制指令；请使用操作员及以上账号。`
     : '请登录操作员及以上账号后执行控制。'
 
+  const hasTagsEtag = typeof expectedTagsEtag === 'string' && expectedTagsEtag.length > 0
+  const hasScreenRevision = typeof expectedScreenRevision === 'number' && Number.isFinite(expectedScreenRevision)
+  const versionContextMissing = requireVersionContext && (!hasTagsEtag || !hasScreenRevision)
+
   const nodeLabel = label(node)
   const { cmdClose, cmdOpen, interlock: interlockTag, status: statusTag } = node.tagBindings
   const status = values.status
-  const reliable = status !== undefined && isQualityReliable(status.quality)
-  const closed = reliable ? status.value === true : undefined
+  // 只有质量可信且取值严格为布尔量才允许判为已合闸/已分闸；null 或非布尔一律未知。
+  const reliable = status !== undefined && isQualityReliable(status.quality) && typeof status.value === 'boolean'
+  const closed = reliable ? (status.value as boolean) : undefined
   const interlockBound = interlockTag !== undefined
   const interlockActive = isInterlockActive(values.interlock, interlockBound)
-  const blocked = disconnected || interlockActive || readonly || authBlocked
-  const warning = disconnected
-    ? '实时通讯已断开，禁止远程操作'
-    : interlockActive ? warningTitle(interlockBound, values.interlock) : undefined
+  const blocked = disconnected || reloading || interlockActive || readonly || authBlocked || versionContextMissing
+  const warning = reloading
+    ? '画面正在热重载，暂不可下发'
+    : versionContextMissing
+      ? CONFIG_NOT_READY_MSG
+      : disconnected
+        ? '实时通讯已断开，禁止远程操作'
+        : interlockActive
+          ? warningTitle(interlockBound, values.interlock)
+          : authPending
+            ? '正在校验身份，暂不可下发'
+            : undefined
   const confirmationChanged = step !== null && (
     step.screenId !== screenId || step.nodeId !== node.id || step.nodeLabel !== nodeLabel ||
     step.cmdCloseTag !== cmdClose || step.cmdOpenTag !== cmdOpen ||
     step.interlockTag !== interlockTag || step.statusTag !== statusTag
   )
+  const confirmationContextChanged = step !== null && (
+    (expectedTagsEtag ?? null) !== step.frozenTagsEtag ||
+    (expectedScreenRevision ?? null) !== step.frozenScreenRevision ||
+    authKey !== step.frozenAuthKey ||
+    authPending || reloading || readonly || disconnected
+  )
+
+  /**
+   * 提交瞬间的复核必须读取「最近一次渲染」的条件：事件可能由旧按钮引用派发，
+   * 闭包里的状态可能已经过期。只缓存校验状态，不参与渲染结果。
+   */
+  const latestRef = useRef({
+    blocked, reloading, authReady: auth.ready, versionContextMissing,
+    confirmationContextChanged, confirmationChanged,
+    node, cmdCloseTag: cmdClose, cmdOpenTag: cmdOpen, interlockTag, nodeLabel,
+    screenId, authKey, expectedTagsEtag, expectedScreenRevision,
+  })
+  latestRef.current = {
+    blocked, reloading, authReady: auth.ready, versionContextMissing,
+    confirmationContextChanged, confirmationChanged,
+    node, cmdCloseTag: cmdClose, cmdOpenTag: cmdOpen, interlockTag, nodeLabel,
+    screenId, authKey, expectedTagsEtag, expectedScreenRevision,
+  }
 
   useEffect(() => {
     if (!step) return
+    if (confirmationContextChanged) {
+      setFeedback(contextChangedFeedback())
+      setStep(null)
+      return
+    }
     if (confirmationChanged) setFeedback(changedTargetFeedback())
     if (confirmationChanged || blocked) setStep(null)
-  }, [step, confirmationChanged, blocked])
+  }, [step, confirmationContextChanged, confirmationChanged, blocked])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -116,23 +209,38 @@ export default function SwitchControl({
   }, [])
 
   function startConfirmation(action: Action, tagId: string | undefined) {
-    if (blocked || pending || tagId === undefined) return
+    if (blocked || pending || submitting.current || tagId === undefined) return
     setStep({
       action, tagId, interlockTag, nodeId: node.id, nodeLabel, screenId,
       cmdCloseTag: cmdClose, cmdOpenTag: cmdOpen, statusTag,
+      frozenTagsEtag: expectedTagsEtag ?? null,
+      frozenScreenRevision: expectedScreenRevision ?? null,
+      frozenAuthKey: authKey,
+      clientCommandId: newClientCommandId(),
     })
   }
 
   async function submit() {
-    if (!step || pending) return
+    if (!step || pending || submitting.current) return
+    const current = latestRef.current
+    if (current.confirmationContextChanged || current.versionContextMissing) {
+      setStep(null)
+      setFeedback(current.versionContextMissing ? configNotReadyFeedback() : contextChangedFeedback())
+      return
+    }
+    if (current.blocked || current.reloading || !current.authReady) {
+      setStep(null)
+      return
+    }
     const actionSlot = step.action === 'close' ? 'cmdClose' : 'cmdOpen'
-    if (confirmationChanged ||
-      node.tagBindings[actionSlot] !== step.tagId || node.tagBindings.interlock !== step.interlockTag) {
+    if (current.confirmationChanged ||
+      current.node.tagBindings[actionSlot] !== step.tagId ||
+      current.node.tagBindings.interlock !== step.interlockTag) {
       setStep(null)
       setFeedback(changedTargetFeedback())
       return
     }
-    if (blocked) return
+    submitting.current = true
     setPending(true)
     try {
       const response = await writeCommand({
@@ -142,18 +250,25 @@ export default function SwitchControl({
         screenId: step.screenId,
         nodeId: step.nodeId,
         interlockTag: step.interlockTag,
+        // 只提交进入确认时冻结的版本与幂等编号，绝不读取更新后的新版本。
+        clientCommandId: step.clientCommandId,
+        ...(step.frozenTagsEtag !== null ? { expectedTagsEtag: step.frozenTagsEtag } : {}),
+        ...(step.frozenScreenRevision !== null ? { expectedScreenRevision: step.frozenScreenRevision } : {}),
       })
-      setFeedback(describe(response, step.action))
-      if (response.ok) setStep(null)
+      const outcome = describe(response, step.action)
+      setFeedback(outcome)
+      if (response.ok || outcome.kind === 'state_unknown' || isTerminalWriteCode(response.code)) setStep(null)
     } catch (error) {
       const failure = describeFailure(error)
       setFeedback({
-        kind: 'error',
+        kind: failure.kind,
         message: failure.message,
         requestId: failure.requestId,
         at: clock(Date.now()),
       })
+      if (failure.clearStep) setStep(null)
     } finally {
+      submitting.current = false
       setPending(false)
     }
   }
@@ -188,7 +303,7 @@ export default function SwitchControl({
         </div>
 
         <div className="hmi-faceplate-body">
-          {authBlocked && !readonly
+          {auth.ready && !canControl && !readonly
             ? (
               <div className="hmi-faceplate-warning hmi-faceplate-warning--auth" role="alert">
                 <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden="true" focusable="false">
@@ -223,7 +338,7 @@ export default function SwitchControl({
 
           {readonly
             ? <p className="hmi-faceplate-note">当前为只读模式，仅可查看状态。</p>
-            : authBlocked
+            : auth.ready && !canControl
               ? <p className="hmi-faceplate-note">控制指令已锁定：登录操作员及以上账号后自动解锁。</p>
               : step === null
                 ? <div className="hmi-faceplate-actions">
@@ -246,7 +361,9 @@ export default function SwitchControl({
                     <div className="hmi-faceplate-actions">
                       <button
                         type="button" className="hmi-faceplate-button hmi-faceplate-submit"
-                        data-tone={step.action} disabled={blocked || confirmationChanged || pending} onClick={() => void submit()}
+                        data-tone={step.action}
+                        disabled={blocked || confirmationChanged || confirmationContextChanged || pending}
+                        onClick={() => void submit()}
                       >
                         {pending ? '指令下发中…' : `确认执行${actionText[step.action]}`}
                       </button>
@@ -259,12 +376,18 @@ export default function SwitchControl({
                     </div>
                   </div>}
 
-          {feedback && <div className="hmi-faceplate-result" data-kind={feedback.kind} role="status">
-            {feedback.message}
-            {feedback.requestId && <> · <code>{feedback.requestId}</code></>}
-            <br />
-            <code>{feedback.at}</code>
-          </div>}
+          {feedback && (
+            <div
+              className="hmi-faceplate-result"
+              data-kind={feedback.kind}
+              role={feedback.kind === 'state_unknown' ? 'alert' : 'status'}
+            >
+              {feedback.message}
+              {feedback.requestId && <> · <code>{feedback.requestId}</code></>}
+              <br />
+              <code>{feedback.at}</code>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -310,12 +433,25 @@ function describe(response: CommandWriteResponse, action: Action): Feedback {
   if (response.ok) {
     return { kind: 'success', message: `${actionText[action]}指令已下发`, requestId: response.requestId, at }
   }
+  const specific = specificWriteCodeMessage(response.code)
+  if (specific) {
+    return { kind: 'blocked', message: specific, requestId: response.requestId, at }
+  }
   const detail = response.message ? `：${response.message}` : ''
   // 统一「中文主文案（中文码名 · 原始码）」：原始码与后端 message 只作诊断后缀，
   // 主文案不得直接拼接英文原因。
   const diagnostic = response.code
     ? `${auditCodeLabel(response.code)} · ${response.code}`
     : `${auditResultLabel(response.result)} · ${response.result}`
+  if (response.result === 'state_unknown') {
+    const codeSuffix = response.code ? `（${response.code}）` : '（state_unknown）'
+    return {
+      kind: 'state_unknown',
+      message: `${STATE_UNKNOWN_MSG}${codeSuffix}${detail}`,
+      requestId: response.requestId,
+      at,
+    }
+  }
   // `rejected_auth`：未登录（AUTH_REQUIRED）或角色不足（FORBIDDEN），文案必须让操作员一眼看懂该做什么。
   if (response.result === 'rejected_auth') {
     return {
@@ -365,15 +501,40 @@ function describeHttpFailure(status: number): string {
  * 网络/未知异常（如 `TypeError('Failed to fetch')`）不得把英文原文当主文案；
  * `HmiApiError` 若响应体带 `code`/`requestId`，保留中文化码名、原码与请求号。
  */
-function describeFailure(error: unknown): { message: string; requestId?: string } {
+function describeFailure(error: unknown): {
+  kind: Feedback['kind']; message: string; requestId?: string; clearStep: boolean
+} {
   if (error instanceof HmiApiError) {
-    const code = error.code
+    const code = detailCodeOf(error)
     const requestId = requestIdOf(error.detail)
+    const specific = specificWriteCodeMessage(code)
+    if (specific) return { kind: 'blocked', message: specific, requestId, clearStep: true }
+    const body = error.detail as { result?: unknown; message?: unknown } | undefined
+    const bodyResult = typeof body?.result === 'string' ? body.result : undefined
+    const bodyMessage = typeof body?.message === 'string' && body.message ? `：${body.message}` : ''
+    if (error.status === 504 || bodyResult === 'state_unknown') {
+      const codeSuffix = code ? `（${code}）` : '（state_unknown）'
+      return {
+        kind: 'state_unknown',
+        message: `${STATE_UNKNOWN_MSG}${codeSuffix}${bodyMessage}`,
+        requestId,
+        clearStep: true,
+      }
+    }
     const diagnostic = code ? `（${auditCodeLabel(code)} · ${code}）` : ''
-    return { message: `${describeHttpFailure(error.status)}${diagnostic}`, requestId }
+    return {
+      kind: 'error',
+      message: `${describeHttpFailure(error.status)}${diagnostic}${bodyMessage}`,
+      requestId,
+      clearStep: false,
+    }
   }
   const raw = error instanceof Error ? error.message : String(error)
-  return { message: `指令下发失败：网络或服务异常（诊断：${raw}）` }
+  return {
+    kind: 'error',
+    message: `指令下发失败：网络或服务异常（诊断：${raw}）`,
+    clearStep: false,
+  }
 }
 
 function requestIdOf(detail: unknown): string | undefined {

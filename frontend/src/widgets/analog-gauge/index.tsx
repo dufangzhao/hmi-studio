@@ -1,21 +1,21 @@
 import { useId } from 'react'
 import type { WidgetRenderProps } from '../../contracts'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
-import { numberValue, records, text } from '../_shared/props'
+import { numberValue, text } from '../_shared/props'
 import '../_shared/widgets.css'
+import { defaultZonesForRange, matchesDefaultGaugeZones } from './zones'
+import type { GaugeZoneTone } from './zones'
 
-const zoneTokens = {
+const zoneTokens: Record<GaugeZoneTone, string> = {
   good: '--hmi-good',
   warn: '--hmi-alarm-warn',
   alarm: '--hmi-alarm-high',
-  accent: '--hmi-accent',
-} as const
+}
 
-type ZoneTone = keyof typeof zoneTokens
 interface GaugeZone {
   from: number
   to: number
-  tone: ZoneTone
+  tone: GaugeZoneTone
 }
 
 const CX = 84
@@ -23,6 +23,7 @@ const CY = 84
 const RADIUS = 60
 const START_ANGLE = 135
 const SWEEP_ANGLE = 270
+const SCALE_LABEL_RADIUS = RADIUS - 15
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -44,11 +45,46 @@ function arcPath(from: number, to: number, radius = RADIUS): string {
   return `M ${x0} ${y0} A ${radius} ${radius} 0 ${large} 1 ${x1} ${y1}`
 }
 
+/**
+ * 刻度数字使用基于当前刻度步长的精简格式：
+ * - 常规整数不带 `.0`，避免与中心读数 `15.0` 混淆；
+ * - 大数小跨度（如 100000..100010）按步长保留可分辨的整数刻度，不把全部刻度挤成 `1.00e+5`；
+ * - 极小/极大数值改用足够有效位的科学计数，确保无 `NaN` 且各刻度可区分。
+ */
+function formatScaleValue(value: number, step: number): string {
+  if (!Number.isFinite(value)) return ''
+  const normalized = Object.is(value, -0) ? 0 : value
+  if (normalized === 0) return '0'
+  const abs = Math.abs(normalized)
+  const absStep = Number.isFinite(step) && step > 0 ? step : 0
+  if (abs >= 1e12 || abs < 1e-6) {
+    const ratio = absStep > 0 ? abs / absStep : abs
+    const sigDigits = Number.isFinite(ratio) && ratio > 0
+      ? Math.min(15, Math.max(3, Math.ceil(Math.log10(ratio)) + 2))
+      : 6
+    const rounded = Number(normalized.toPrecision(sigDigits))
+    return String(Object.is(rounded, -0) ? 0 : rounded)
+  }
+  const decimals = absStep > 0
+    ? Math.min(12, Math.max(0, Math.ceil(-Math.log10(absStep)) + 2))
+    : 3
+  const factor = 10 ** decimals
+  const scaled = normalized * factor
+  if (!Number.isFinite(factor) || !Number.isFinite(scaled)) {
+    const rounded = Number(normalized.toPrecision(12))
+    return String(Object.is(rounded, -0) ? 0 : rounded)
+  }
+  const rounded = Math.round(scaled) / factor
+  return String(Object.is(rounded, -0) ? 0 : rounded)
+}
+
 /** 非法分区（缺 from/to、to<=from、未知色调）一律忽略，不阻断其余分区绘制。 */
-function gaugeZones(props: WidgetRenderProps['props'], min: number, max: number): GaugeZone[] {
-  if (!(max > min)) return []
+function gaugeZones(raw: unknown, min: number, max: number): GaugeZone[] {
+  if (!(max > min) || !Array.isArray(raw)) return []
   const zones: GaugeZone[] = []
-  for (const zone of records(props, 'zones')) {
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    const zone = item as Record<string, unknown>
     const from = zone.from
     const to = zone.to
     if (typeof from !== 'number' || !Number.isFinite(from)) continue
@@ -57,13 +93,28 @@ function gaugeZones(props: WidgetRenderProps['props'], min: number, max: number)
     const start = clamp(from, min, max)
     const end = clamp(to, min, max)
     if (!(end > start)) continue
-    zones.push({ from: start, to: end, tone: zone.color as ZoneTone })
+    zones.push({ from: start, to: end, tone: zone.color as GaugeZoneTone })
   }
   return zones
 }
 
 /**
- * 指针仪表：270° 圆弧刻度 + 彩色分区弧 + 指针 + 中心读数。
+ * 色段来源：
+ * - `zones` 缺省或仍是未定制的工厂默认 `[0..10, 10..13, 13..15]`：按当前 [min, max] 比例铺满，
+ *   兼容旧画面把量程改成 100 但保存的 zones 仍是 0..15 的情况；
+ * - 用户已定制其他数值区间：严格按保存值钳制到 [min, max] 绘制，不擅自重缩放。
+ */
+function effectiveZones(raw: unknown, min: number, max: number): GaugeZone[] {
+  if (raw === undefined || matchesDefaultGaugeZones(raw)) {
+    return defaultZonesForRange(min, max).map((zone) => ({
+      from: zone.from, to: zone.to, tone: zone.color,
+    }))
+  }
+  return gaugeZones(raw, min, max)
+}
+
+/**
+ * 指针仪表：270° 圆弧轨道 + 彩色分区弧 + 主刻度数字 + 指针 + 中心读数。
  *
  * 越界值先钳制到量程再换算角度与读数；质量不可靠时隐藏指针并显示 `----`。
  * 渐变与裁剪 id 由 `useId()` 派生，保证同屏多实例不互相覆盖。
@@ -90,7 +141,7 @@ export default function AnalogGauge({ props, values }: WidgetRenderProps) {
   const max = validRange ? rawMax : 1
   const decimals = numberValue(props, 'decimals', 1)
   const tickCount = Math.max(2, Math.min(21, Math.round(numberValue(props, 'majorTicks', 6))))
-  const zones = validRange ? gaugeZones(props, min, max) : []
+  const zones = validRange ? effectiveZones(props.zones, min, max) : []
 
   const runtime = values.value
   const reliable = runtime !== undefined && isQualityReliable(runtime.quality)
@@ -105,6 +156,16 @@ export default function AnalogGauge({ props, values }: WidgetRenderProps) {
   const pointerAngle = START_ANGLE + SWEEP_ANGLE * fraction
   const [pointerX, pointerY] = polar(pointerAngle, RADIUS - 18)
   const angleOf = (value: number) => START_ANGLE + SWEEP_ANGLE * ((value - min) / (max - min))
+  const tickStep = validRange && tickCount > 1 ? (max - min) / (tickCount - 1) : 0
+  const ticks = Array.from({ length: tickCount }, (_, index) => {
+    const ratio = index / (tickCount - 1)
+    const angle = START_ANGLE + SWEEP_ANGLE * ratio
+    return {
+      angle,
+      value: min + (max - min) * ratio,
+      scale: validRange,
+    }
+  })
 
   return (
     <div
@@ -134,20 +195,35 @@ export default function AnalogGauge({ props, values }: WidgetRenderProps) {
         />
 
         <g clipPath={`url(#${clipId})`}>
+          {/* 完整量程底槽：即使只配置了局部色段，表盘也不会发空。 */}
+          <path
+            className="hmi-gauge-track" data-gauge-track="true"
+            d={arcPath(START_ANGLE, START_ANGLE + SWEEP_ANGLE)} fill="none"
+            stroke="var(--hmi-border)" strokeWidth={8} opacity={0.55}
+          />
           {zones.map((zone, index) => (
             <path
               key={index} d={arcPath(angleOf(zone.from), angleOf(zone.to))} fill="none"
               stroke={`var(${zoneTokens[zone.tone]})`} strokeWidth={8} opacity={0.8}
             />
           ))}
-          {Array.from({ length: tickCount }, (_, index) => {
-            const tickAngle = START_ANGLE + SWEEP_ANGLE * (index / (tickCount - 1))
-            const [x1, y1] = polar(tickAngle, RADIUS - 12)
-            const [x2, y2] = polar(tickAngle, RADIUS - 3)
+          {ticks.map((tick, index) => {
+            const [x1, y1] = polar(tick.angle, RADIUS - 12)
+            const [x2, y2] = polar(tick.angle, RADIUS - 3)
             return <line
               key={index} x1={x1} y1={y1} x2={x2} y2={y2}
               stroke="var(--hmi-text-muted)" strokeWidth={1.4}
             />
+          })}
+          {ticks.map((tick, index) => {
+            if (!tick.scale) return null
+            const [x, y] = polar(tick.angle, SCALE_LABEL_RADIUS)
+            return <text
+              key={index} className="hmi-gauge-scale" data-scale-label="true"
+              x={x} y={y} textAnchor="middle" dominantBaseline="central"
+              fill="var(--hmi-text-muted)" fontFamily="var(--hmi-font-mono)"
+              fontSize={7.5} fontWeight={600}
+            >{formatScaleValue(tick.value, tickStep)}</text>
           })}
         </g>
 

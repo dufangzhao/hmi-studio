@@ -65,7 +65,7 @@ describe('dedicated label page routing', () => {
     expect(markup).toContain('设备名称')
     expect(markup).toContain('value="T02 主变压器"')
 
-    // 专用页只改标签；几何、连接点、通用样式、动态属性和绑定仍由原控件页负责。
+    // 专用页只改标签；几何、连接点、动态属性和绑定仍由原控件页负责。
     expect(markup).not.toContain('几何与层')
     expect(markup).not.toContain('通用样式')
     expect(markup).not.toContain('动态属性')
@@ -83,7 +83,11 @@ describe('dedicated label page routing', () => {
     const plainText = inspector(textNode, textManifest, 'text')
     expect(plainText).toContain('几何与层')
     expect(plainText).toContain('文字内容')
-    expect(plainText).toContain('这个控件无需绑定变量。')
+    expect(plainText).toContain('value="普通文字"')
+    expect(plainText).toContain('变量绑定')
+    expect(plainText).toContain('aria-label="显示值/文本 绑定变量"')
+    expect(plainText).toContain('未绑定变量')
+    expect(plainText).not.toContain('这个控件无需绑定变量。')
     expect(plainText).not.toMatch(/动态属性说明|变量绑定说明/)
     expect(plainText).not.toContain('文字属性')
     expect(plainText).not.toContain('返回控件属性')
@@ -106,9 +110,10 @@ describe('dedicated label page routing', () => {
     const markup = inspector(nodeFor({ label: 'T02' }), equipmentManifest)
     expect(markup).toContain('几何与层')
     expect(markup).not.toContain('文字属性')
-    for (const title of ['通用样式', '动态属性', '变量绑定']) {
+    for (const title of ['动态属性', '变量绑定']) {
       expect(markup.split(`aria-label="${title}说明"`)).toHaveLength(2)
     }
+    expect(markup).not.toContain('通用样式')
     expect(markup).toContain('叠加层（JSON 数组）')
     expect(markup).toContain('尚未绑定扩展变量')
     expect(markup).not.toMatch(/失焦后按|扩展绑定字段的名称格式|\^temp\[1-6\]/)
