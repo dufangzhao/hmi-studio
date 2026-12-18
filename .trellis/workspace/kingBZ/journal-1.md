@@ -323,3 +323,40 @@ Phase 2 实现 SQLite WAL 历史与只增审计、常驻报警、RBAC、趋势�
 ### Next Steps
 
 - [开发路线图](../../tasks/12-15-twincat-ads-roadmap/prd.md)建议先开展第九阶段。用缩比台副本的 `.tmc` 文件离线选取变量，再与新版文件或已运行的 PLC 核对。第十阶段再安排 Modbus 地址规划与代码生成。第十一阶段另行确认写入范围。
+
+
+## Session 9: Canvas UX Upgrade, Widget Fixes & Phase 11 Controlled Live Write
+
+**Date**: 2026-12-18
+**Task**: Canvas UX Upgrade, Widget Fixes & Phase 11 Controlled Live Write
+**Branch**: `main`
+
+### Summary
+
+Delivered 9 canvas/widget/run-mode UX improvements and Phase 11 controlled live write (ADS + Modbus TCP), passed Gate-1-R3/Gate-2-R4 independent reviews and 39/39 full-stack browser + Modbus loopback E2E checks, refreshed 5197 preview (default liveControlEnabled=false), created 5 batched local commits and archived 12-18-canvas-ux-and-live-write.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `510d3af` | (see git log) |
+| `af26622` | (see git log) |
+| `718ab11` | (see git log) |
+| `7732dc9` | (see git log) |
+| `526bb12` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
