@@ -19,6 +19,7 @@ import { screenReferencesForTag } from './tagRefs'
 import {
   AdsImportPanel, TagImportWizard, type AdsImportPanelProps, type TagImportWizardProps,
 } from './import'
+import { TwinCatSyncPanel, type TwinCatSyncPanelProps } from './import/TwinCatSyncPanel'
 import { TagTwinCatExport, type TagTwinCatExportProps } from './TagTwinCatExport'
 
 vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
@@ -839,6 +840,82 @@ describe('数据源独立保存和文件范围', () => {
     } finally {
       formRenderer.unmount()
       page.unmount()
+      renderer.unmount()
+    }
+  })
+
+  it('导入来源栏增加「TwinCAT 工程」，保留原表格和在线读取，尊重锁定源且仅应用到草稿', () => {
+    const renderer = createHookRenderer()
+    const base = managerProps()
+    const onSave = vi.fn(base.onSave)
+    const readTwinCatFiles = vi.fn(async () => ({ origin: 'tmc' as const, complete: true, warnings: [], nodes: [] }))
+    const readAdsSnapshot = vi.fn(async () => ({ origin: 'ads-online' as const, complete: true, symbolVersion: 1, warnings: [], nodes: [] }))
+    const props = {
+      ...base,
+      initial: {
+        ...base.initial,
+        tags: {
+          ...base.initial.tags,
+          devices: [...base.initial.tags.devices, adsDeviceDefinition],
+        },
+      },
+      onSave,
+      fetchAdsSymbols: vi.fn(),
+      previewAdsImport: vi.fn(),
+      readTwinCatFiles,
+      readAdsSnapshot,
+    }
+    const draw = () => renderer.render(() => TagManager(props))
+    const button = (name: string) => managerButton(draw(), name)
+    const filter = (name: string) => findElement<{ onClick: () => void }>(draw(), el =>
+      el.props.className === 'hmi-tagmanager__filter-item' && el.props.children[0].props.children === name)!.props
+    try {
+      // 全部变量 -> 导入变量：显示三个来源
+      button('导入变量').onClick()
+      const allSourcesHtml = renderToStaticMarkup(draw())
+      expect(allSourcesHtml).toContain('文件导入（Excel / CSV / TwinCAT XML）')
+      expect(allSourcesHtml).toContain('TwinCAT 工程')
+      expect(allSourcesHtml).toContain('从PLC读取变量（ADS）')
+      expect(findElement(draw(), el => el.type === TagImportWizard)).toBeDefined()
+
+      // 切到 TwinCAT 工程，未锁定源，并应用到草稿（不自动保存）
+      button('TwinCAT 工程').onClick()
+      const panel = findElement<TwinCatSyncPanelProps>(draw(), el => el.type === TwinCatSyncPanel)!.props
+      expect(panel.lockedDeviceId).toBeUndefined()
+      expect(panel.readTwinCatFiles).toBe(readTwinCatFiles)
+      expect(panel.readAdsSnapshot).toBe(readAdsSnapshot)
+      const next = structuredClone(panel.catalog)
+      next.tags.push({
+        id: 'MAIN.New',
+        name: 'New',
+        dataType: 'float32',
+        access: 'ro',
+        deviceId: 'ads-plc-1',
+        address: { ads: { symbolPath: 'MAIN.New', rawType: 'REAL' } },
+      })
+      panel.onApply(next, 'TwinCAT 工程同步已应用到草稿（新增 1 条）')
+      expect(onSave).not.toHaveBeenCalled()
+      expect(renderToStaticMarkup(draw())).toContain('未保存 · 1 项')
+      expect(renderToStaticMarkup(draw())).toContain('TwinCAT 工程同步已应用到草稿（新增 1 条），尚未保存')
+
+      // 锁定模拟器源：显示 TwinCAT 工程，隐藏 ADS 在线读取，尊重 lockedDeviceId
+      filter('sim-1').onClick()
+      button('导入变量').onClick()
+      const simHtml = renderToStaticMarkup(draw())
+      expect(simHtml).toContain('TwinCAT 工程')
+      expect(simHtml).not.toContain('从PLC读取变量（ADS）')
+      button('TwinCAT 工程').onClick()
+      expect(findElement<TwinCatSyncPanelProps>(draw(), el => el.type === TwinCatSyncPanel)!.props.lockedDeviceId).toBe('sim-1')
+      findElement<TwinCatSyncPanelProps>(draw(), el => el.type === TwinCatSyncPanel)!.props.onCancel()
+
+      // 锁定 Modbus 源：不显示 TwinCAT 工程与 ADS 来源栏
+      filter('meter-mb-1').onClick()
+      button('导入变量').onClick()
+      const mbHtml = renderToStaticMarkup(draw())
+      expect(mbHtml).not.toContain('aria-label="导入来源"')
+      expect(mbHtml).not.toContain('>TwinCAT 工程<')
+      expect(mbHtml).not.toContain('从PLC读取变量（ADS）')
+    } finally {
       renderer.unmount()
     }
   })

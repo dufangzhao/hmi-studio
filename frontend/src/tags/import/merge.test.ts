@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { TagDefinition, TagsJson } from '../../contracts'
+import type { TagDefinition, TagsJson, TagSourceMeta } from '../../contracts'
 import { autoMapping, clone, demoCatalog, sheet } from './fixtures'
-import { buildTagImportPreview } from './merge'
+import { buildTagImportPreview, reconcileImportedWritePolicy } from './merge'
 import type { TagImportDefaults } from './types'
 
 function run(
@@ -780,5 +780,277 @@ describe('点表归属和重导保护', () => {
     expect(preview.applicable).toBe(false)
     expect(preview.errors[0].message).toContain('类型冲突')
     expect(preview.catalog.tags).toEqual(demoCatalog.tags)
+  })
+})
+
+describe('重导已有变量时保留来源元数据', () => {
+  const sourceMeta: TagSourceMeta = {
+    origin: 'tmc',
+    symbolPath: 'MAIN.Axis[1].Speed',
+    rawType: 'LREAL',
+    plcProject: 'Untitled3_TC3',
+    rawComment: '  转速  ',
+    arrayBounds: '[1..3]',
+    syncedAt: '2026-12-17T18:00:00Z',
+    status: 'active',
+  }
+
+  function catalogWithSource(): TagsJson {
+    return {
+      schemaVersion: '1.0',
+      devices: [
+        { id: 'plc', protocol: 'beckhoff-ads', enabled: true, ads: { amsNetId: 'local', adsPort: 851 } },
+        { id: 'sim-1', protocol: 'simulator', enabled: true },
+      ],
+      tags: [
+        {
+          id: 'MAIN.Speed', name: '主轴转速', group: '主轴', dataType: 'float64', access: 'ro',
+          deviceId: 'plc', unit: 'rpm', format: '0.0', initialValue: 1500,
+          address: { ads: { symbolPath: 'MAIN.Speed', rawType: 'LREAL' } },
+          sourceMeta: { ...sourceMeta },
+          alarm: { enabled: true, h: 3000 },
+          history: { enabled: true, mode: 'cov' },
+        },
+        {
+          id: 'MAIN.Word', name: '状态字', dataType: 'uint16', access: 'ro', deviceId: 'plc',
+          address: { ads: { symbolPath: 'MAIN.Word', rawType: 'WORD' } },
+          sourceMeta: { origin: 'ads-online', symbolPath: 'MAIN.Word', rawType: 'WORD', symbolVersion: 7 },
+        },
+        {
+          id: 'MAIN.Label', name: '标签', dataType: 'string', access: 'ro', deviceId: 'plc',
+          address: { ads: { symbolPath: 'MAIN.Label', rawType: 'STRING(32)', stringLength: 32 } },
+          sourceMeta: { origin: 'tmc', symbolPath: 'MAIN.Label', rawType: 'STRING(32)', status: 'missing' },
+        },
+        {
+          id: 'SIM.Temp', name: '模拟温度', group: '模拟', dataType: 'float32', access: 'ro',
+          deviceId: 'sim-1', unit: '℃', initialValue: 25,
+          sourceMeta: { origin: 'tmc', symbolPath: 'SIM.Temp', rawType: 'REAL', status: 'missing' },
+        },
+        {
+          id: 'LEGACY.Temp', name: '旧表温度', dataType: 'float32', access: 'ro', deviceId: 'sim-1',
+        },
+      ],
+    }
+  }
+
+  it('只按编号改中文名称时保留来源元数据深拷贝', () => {
+    const catalog = catalogWithSource()
+    const original = tag(catalog, 'MAIN.Speed')!
+    const { preview } = run(catalog, ['信号编号', '信号名称'], [
+      ['MAIN.Speed', '主轴转速（改名）'],
+    ])
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts).toMatchObject({ modified: 1, unchanged: 0, errors: 0 })
+    const updated = tag(preview.catalog, 'MAIN.Speed')!
+    expect(updated.name).toBe('主轴转速（改名）')
+    expect(updated.sourceMeta).toEqual(sourceMeta)
+    expect(updated.sourceMeta).not.toBe(original.sourceMeta)
+    expect(original.sourceMeta).toEqual(sourceMeta)
+    expect(tag(preview.catalog, 'MAIN.Word')?.sourceMeta).toEqual(catalog.tags[1].sourceMeta)
+    expect(tag(preview.catalog, 'MAIN.Label')?.sourceMeta).toEqual(catalog.tags[2].sourceMeta)
+    expect(tag(preview.catalog, 'SIM.Temp')?.sourceMeta).toEqual(catalog.tags[3].sourceMeta)
+  })
+
+  it('非身份字段更新保留来源，换数据源或 ADS 地址身份不继承', () => {
+    const catalog = catalogWithSource()
+    const nonIdentity = run(catalog, [
+      '信号编号', '信号名称', '分组', '单位', '显示格式', '读写权限', '初始值', '高限', '历史死区',
+    ], [
+      ['MAIN.Speed', '主轴转速（新）', '主轴/主传动', 'r/min', '0.00', 'rw', '1600', '3100', '0.2'],
+    ]).preview
+    expect(nonIdentity.applicable).toBe(true)
+    const changed = tag(nonIdentity.catalog, 'MAIN.Speed')!
+    expect(changed).toMatchObject({
+      name: '主轴转速（新）', group: '主轴/主传动', unit: 'r/min', format: '0.00',
+      access: 'rw', initialValue: 1600,
+    })
+    expect(changed.alarm?.h).toBe(3100)
+    expect(changed.history?.deadband).toBe(0.2)
+    expect(changed.sourceMeta).toEqual(sourceMeta)
+
+    const movedSymbol = run(catalog, ['信号编号', 'ADS 变量路径'], [
+      ['MAIN.Speed', 'MAIN.Speed2'],
+    ]).preview
+    expect(movedSymbol.applicable).toBe(true)
+    expect(tag(movedSymbol.catalog, 'MAIN.Speed')?.address?.ads?.symbolPath).toBe('MAIN.Speed2')
+    expect(tag(movedSymbol.catalog, 'MAIN.Speed')).not.toHaveProperty('sourceMeta')
+
+    const changedRawType = run(catalog, ['信号编号', 'ADS 原始类型'], [
+      ['MAIN.Word', 'UINT'],
+    ]).preview
+    expect(changedRawType.applicable).toBe(true)
+    expect(tag(changedRawType.catalog, 'MAIN.Word')?.address?.ads?.rawType).toBe('UINT')
+    expect(tag(changedRawType.catalog, 'MAIN.Word')).not.toHaveProperty('sourceMeta')
+
+    const changedLength = run(catalog, ['信号编号', 'ADS 字符串长度'], [
+      ['MAIN.Label', '64'],
+    ]).preview
+    expect(changedLength.applicable).toBe(true)
+    expect(tag(changedLength.catalog, 'MAIN.Label')?.address?.ads?.stringLength).toBe(64)
+    expect(tag(changedLength.catalog, 'MAIN.Label')).not.toHaveProperty('sourceMeta')
+
+    const changedDevice = run(catalog, basicHeaders, [
+      ['MAIN.Speed', '主轴转速', 'rpm', 'float64', 'ro', 'sim-1'],
+    ]).preview
+    expect(changedDevice.applicable).toBe(false)
+    expect(changedDevice.errors.some((issue) => issue.code === 'SOURCE_CONFLICT')).toBe(true)
+    expect(tag(changedDevice.catalog, 'MAIN.Speed')?.sourceMeta).toEqual(sourceMeta)
+  })
+
+  it('纯模拟变量与无来源旧表按原规则处理，新增不继承来源', () => {
+    const catalog = catalogWithSource()
+    const simulator = run(catalog, ['信号编号', '信号名称', '单位'], [
+      ['SIM.Temp', '模拟温度（新）', 'K'],
+    ]).preview
+    expect(simulator.applicable).toBe(true)
+    expect(tag(simulator.catalog, 'SIM.Temp')).toMatchObject({
+      name: '模拟温度（新）', unit: 'K',
+    })
+    expect(tag(simulator.catalog, 'SIM.Temp')?.sourceMeta).toEqual(catalog.tags[3].sourceMeta)
+
+    const legacy = run(catalog, ['信号编号', '信号名称'], [
+      ['LEGACY.Temp', '旧表温度（改名）'],
+    ]).preview
+    expect(legacy.applicable).toBe(true)
+    expect(tag(legacy.catalog, 'LEGACY.Temp')?.name).toBe('旧表温度（改名）')
+    expect(tag(legacy.catalog, 'LEGACY.Temp')).not.toHaveProperty('sourceMeta')
+
+    const added = run(catalog, [
+      '信号编号', '信号名称', '数据类型', '读写权限', '设备编号', 'ADS 变量路径', 'ADS 原始类型',
+    ], [
+      ['NEW.ADS', '新增变量', 'float64', 'ro', 'plc', 'NEW.ADS', 'LREAL'],
+    ]).preview
+    expect(added.applicable).toBe(true)
+    expect(tag(added.catalog, 'NEW.ADS')).not.toHaveProperty('sourceMeta')
+  })
+})
+
+describe('重导保留写入安全策略与自动撤权', () => {
+  function policyCatalog(): TagsJson {
+    return {
+      schemaVersion: '1.0',
+      devices: [{ id: 'sim-1', protocol: 'simulator', enabled: true }],
+      tags: [
+        {
+          id: 'T02.Temp1', name: 'T02 上层油温', dataType: 'float32', access: 'rw', deviceId: 'sim-1',
+          unit: '℃', initialValue: 62.4,
+          address: { s7: { spec: 'DB1.DBW10' } },
+          allowWrite: true,
+          writeLimits: { min: -5, max: 250, step: 0.5 },
+          interlocks: ['T02.PressureOk', 'T02.BlockOk'],
+        },
+      ],
+    }
+  }
+
+  it('重导更新名称与单位时完整保留 allowWrite、writeLimits 与 interlocks', () => {
+    const catalog = policyCatalog()
+    const original = catalog.tags[0]
+    const { preview } = run(catalog, ['信号编号', '信号名称', '单位'], [
+      ['T02.Temp1', 'T02 上层油温（改）', 'K'],
+    ])
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts).toMatchObject({ added: 0, modified: 1, unchanged: 0, errors: 0, warnings: 0 })
+    const updated = tag(preview.catalog, 'T02.Temp1')!
+    expect(updated.name).toBe('T02 上层油温（改）')
+    expect(updated.unit).toBe('K')
+    expect(updated.allowWrite).toBe(true)
+    expect(updated.writeLimits).toEqual({ min: -5, max: 250, step: 0.5 })
+    expect(updated.interlocks).toEqual(['T02.PressureOk', 'T02.BlockOk'])
+    expect(updated.writeLimits).not.toBe(original.writeLimits)
+    expect(updated.interlocks).not.toBe(original.interlocks)
+    expect(catalog).toEqual(policyCatalog())
+  })
+
+  it('重导更改物理地址时自动撤销 allowWrite 并输出告警，仍保留数值限幅与联锁', () => {
+    const { preview } = run(policyCatalog(), ['信号编号', 'S7地址'], [
+      ['T02.Temp1', 'DB1.DBW20'],
+    ])
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts).toMatchObject({ modified: 1, errors: 0 })
+    const updated = tag(preview.catalog, 'T02.Temp1')!
+    expect(updated.address?.s7?.spec).toBe('DB1.DBW20')
+    expect(updated).not.toHaveProperty('allowWrite')
+    expect(updated.writeLimits).toEqual({ min: -5, max: 250, step: 0.5 })
+    expect(updated.interlocks).toEqual(['T02.PressureOk', 'T02.BlockOk'])
+    const warning = preview.rows[0].warnings.find((issue) => issue.code === 'WRITE_POLICY_REVOKED')
+    expect(warning).toMatchObject({ severity: 'warn', rowNumber: 2 })
+    expect(warning?.message).toContain('物理地址已变更')
+    expect(warning?.message).toContain('已自动撤销')
+    expect(warning?.message).toContain('allowWrite')
+    expect(warning?.message).toContain('重新授权')
+    expect(preview.warnings.some((issue) => issue.code === 'WRITE_POLICY_REVOKED')).toBe(true)
+    expect(preview.counts.warnings).toBeGreaterThanOrEqual(1)
+  })
+
+  it('重导将读写权限改为只读时撤销 allowWrite 并清除不兼容 writeLimits', () => {
+    const { preview } = run(policyCatalog(), ['信号编号', '读写权限'], [
+      ['T02.Temp1', 'ro'],
+    ])
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts).toMatchObject({ modified: 1, errors: 0 })
+    const updated = tag(preview.catalog, 'T02.Temp1')!
+    expect(updated.access).toBe('ro')
+    expect(updated).not.toHaveProperty('allowWrite')
+    expect(updated).not.toHaveProperty('writeLimits')
+    expect(updated.interlocks).toEqual(['T02.PressureOk', 'T02.BlockOk'])
+    const row = preview.rows[0]
+    expect(row.warnings.map((issue) => issue.code)).toEqual(
+      expect.arrayContaining(['WRITE_LIMITS_CLEARED', 'WRITE_POLICY_REVOKED']),
+    )
+    const revoked = row.warnings.find((issue) => issue.code === 'WRITE_POLICY_REVOKED')
+    expect(revoked?.message).toContain('读写权限（只读）已变更')
+    expect(revoked?.message).toContain('已自动撤销')
+    expect(row.warnings.find((issue) => issue.code === 'WRITE_LIMITS_CLEARED')?.message).toContain('writeLimits')
+  })
+
+  it('数据类型改为 bool/string 或数据源变化时撤权并清理失效限幅（直接验证提交规则）', () => {
+    const existing: TagDefinition = policyCatalog().tags[0]
+    const base = {
+      id: existing.id, name: existing.name, access: existing.access, deviceId: existing.deviceId,
+      address: { s7: { spec: 'DB1.DBW10' } },
+    }
+    const boolResult = reconcileImportedWritePolicy(
+      existing,
+      { ...base, dataType: 'bool', initialValue: true },
+      { protocol: 'simulator' },
+    )
+    expect(boolResult.allowWrite).toBeUndefined()
+    expect(boolResult.writeLimits).toBeUndefined()
+    expect(boolResult.interlocks).toEqual(['T02.PressureOk', 'T02.BlockOk'])
+    expect(boolResult.warnings.map((warning) => warning.code)).toEqual([
+      'WRITE_LIMITS_CLEARED', 'WRITE_POLICY_REVOKED',
+    ])
+    expect(boolResult.warnings[0].message).toContain('bool')
+    expect(boolResult.warnings[1].message).toContain('数据类型已变更')
+    expect(boolResult.warnings[1].message).toContain('已自动撤销')
+
+    const stringResult = reconcileImportedWritePolicy(
+      existing,
+      { ...base, dataType: 'string', initialValue: null },
+      { protocol: 'simulator' },
+    )
+    expect(stringResult.allowWrite).toBeUndefined()
+    expect(stringResult.writeLimits).toBeUndefined()
+    expect(stringResult.warnings.map((warning) => warning.code)).toEqual([
+      'WRITE_LIMITS_CLEARED', 'WRITE_POLICY_REVOKED',
+    ])
+
+    const deviceResult = reconcileImportedWritePolicy(
+      existing,
+      { ...base, dataType: 'float32', deviceId: 'sim-2', initialValue: 62.4 },
+      { protocol: 'simulator' },
+    )
+    expect(deviceResult.allowWrite).toBeUndefined()
+    expect(deviceResult.writeLimits).toEqual({ min: -5, max: 250, step: 0.5 })
+    expect(deviceResult.warnings.map((warning) => warning.code)).toEqual(['WRITE_POLICY_REVOKED'])
+    expect(deviceResult.warnings[0].message).toContain('数据源已变更')
+
+    const blockedType = run(policyCatalog(), ['信号编号', '数据类型'], [['T02.Temp1', 'bool']]).preview
+    expect(blockedType.applicable).toBe(false)
+    expect(blockedType.errors.some((issue) => issue.code === 'DATA_TYPE_CHANGED')).toBe(true)
+    expect(tag(blockedType.catalog, 'T02.Temp1')).toMatchObject({
+      dataType: 'float32', allowWrite: true, writeLimits: { min: -5, max: 250, step: 0.5 },
+    })
   })
 })

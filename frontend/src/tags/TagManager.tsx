@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
 import type {
   AdsPreviewRequest, AdsPreviewResponse, AdsSymbolsRequest, AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
   DataSourceMode, DeviceStatusResponse, ScreenJson, TagRefsResponse, TagRuntimeValue, TagsJson, TagsVersion,
+  TwinCatSnapshot,
 } from '../contracts'
 import { IconClose, IconRefresh, IconSave, IconWarning } from '../app/icons'
 import { isOpenSelectTarget } from '../components/selectInteraction'
@@ -33,6 +34,7 @@ import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
 import { TagSignalTable } from './TagSignalTable'
 import { ADS_READ_LABEL, AdsImportPanel, TagImportWizard } from './import'
 import type { TagImportWizardProps } from './import'
+import { TWINCAT_SYNC_LABEL, TwinCatSyncPanel } from './import/TwinCatSyncPanel'
 import { TagTwinCatExport } from './TagTwinCatExport'
 import type { TagTwinCatExportProps } from './TagTwinCatExport'
 import './tagManager.css'
@@ -52,7 +54,7 @@ export interface TagManagerProps {
   parseFile: TagManagerParseFile
   exportFile: TagTwinCatExportProps['exportFile']
   validate: TagManagerValidate
-  getRefs: (id: string) => Promise<TagRefsResponse>
+  getRefs: (id: string, signal?: AbortSignal) => Promise<TagRefsResponse>
   onSave: (catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>
   onClose: () => void
   onReload: (signal: AbortSignal) => Promise<TagsVersion>
@@ -62,6 +64,10 @@ export interface TagManagerProps {
   fetchAdsSymbols?: (body: AdsSymbolsRequest, signal: AbortSignal) => Promise<AdsSymbolsResponse>
   /** 可选 ADS 导入非破坏性预览回调。 */
   previewAdsImport?: (body: AdsPreviewRequest, signal: AbortSignal) => Promise<AdsPreviewResponse>
+  /** 可选 TwinCAT 离线工程（.tmc/.tpy/XML/源码）解析回调；提供时在导入来源栏启用「TwinCAT 工程」。 */
+  readTwinCatFiles?: (files: readonly File[], signal: AbortSignal) => Promise<TwinCatSnapshot>
+  /** 可选 ADS 在线完整快照读取回调，供「TwinCAT 工程」主动与 PLC 核对使用。 */
+  readAdsSnapshot?: (body: AdsTestRequest, signal: AbortSignal) => Promise<TwinCatSnapshot>
 }
 
 type View = 'signals' | 'devices' | 'import' | 'export'
@@ -144,7 +150,7 @@ export function TagManager(props: TagManagerProps) {
   const [refsState, setRefsState] = useState<Record<string, RefsState>>({})
   const [refsGeneration, setRefsGeneration] = useState(0)
   const [deleteChecking, setDeleteChecking] = useState(false)
-  const [importSource, setImportSource] = useState<'file' | 'ads'>('file')
+  const [importSource, setImportSource] = useState<'file' | 'ads' | 'twincat'>('file')
   const [fileDeviceId, setFileDeviceId] = useState<string | null>(null)
   const [fileOrigin, setFileOrigin] = useState<'signals' | 'devices'>('signals')
 
@@ -210,10 +216,15 @@ export function TagManager(props: TagManagerProps) {
   const busy = saving || checking || reloading || deleteChecking
   const fileView = view === 'import' || view === 'export'
   const adsImportAvailable = Boolean(props.fetchAdsSymbols && props.previewAdsImport)
+  const twinCatSyncAvailable = Boolean(props.readTwinCatFiles)
 
   const creating = editor?.kind === 'new-device'
   const filteredSource = catalog.devices.find(device => device.id === filters.deviceId)
   const fileDevice = importCatalog.devices.find(device => device.id === fileDeviceId)
+  const showAdsImportSource = adsImportAvailable && (!fileDeviceId || fileDevice?.protocol === 'beckhoff-ads')
+  const showTwinCatImportSource = twinCatSyncAvailable && (
+    !fileDeviceId || fileDevice?.protocol === 'beckhoff-ads' || fileDevice?.protocol === 'simulator'
+  )
   const exportCatalog = useMemo(() => fileDeviceId === null ? importCatalog : {
     ...importCatalog, devices: importCatalog.devices.filter(item => item.id === fileDeviceId),
     tags: importCatalog.tags.filter(tag => tag.deviceId === fileDeviceId),
@@ -625,7 +636,7 @@ export function TagManager(props: TagManagerProps) {
     if (fileOrigin === 'signals') signalsTabRef.current?.focus({ preventScroll: true })
   }
 
-  function openFiles(next: 'import' | 'export', id: string | null, source: 'file' | 'ads' = 'file') {
+  function openFiles(next: 'import' | 'export', id: string | null, source: 'file' | 'ads' | 'twincat' = 'file') {
     if (busy || saveAbort.current || reloadAbort.current || creating) return
     setFileOrigin(view === 'devices' ? 'devices' : 'signals')
     setImportSource(source)
@@ -953,7 +964,7 @@ export function TagManager(props: TagManagerProps) {
         {view === 'import'
           ? (
             <div className="hmi-tagmanager__import">
-              {adsImportAvailable && (!fileDeviceId || fileDevice?.protocol === 'beckhoff-ads') ? (
+              {showAdsImportSource || showTwinCatImportSource ? (
                 <div className="hmi-ads-import__source-bar" role="group" aria-label="导入来源">
                   <button
                     type="button"
@@ -964,18 +975,47 @@ export function TagManager(props: TagManagerProps) {
                   >
                     文件导入（Excel / CSV / TwinCAT XML）
                   </button>
-                  <button
-                    type="button"
-                    className="hmi-btn hmi-btn--tiny"
-                    aria-pressed={importSource === 'ads'}
-                    data-active={importSource === 'ads' ? 'true' : undefined}
-                    onClick={() => setImportSource('ads')}
-                  >
-                    {ADS_READ_LABEL}
-                  </button>
+                  {showTwinCatImportSource ? (
+                    <button
+                      type="button"
+                      className="hmi-btn hmi-btn--tiny"
+                      aria-pressed={importSource === 'twincat'}
+                      data-active={importSource === 'twincat' ? 'true' : undefined}
+                      onClick={() => setImportSource('twincat')}
+                    >
+                      {TWINCAT_SYNC_LABEL}
+                    </button>
+                  ) : null}
+                  {showAdsImportSource ? (
+                    <button
+                      type="button"
+                      className="hmi-btn hmi-btn--tiny"
+                      aria-pressed={importSource === 'ads'}
+                      data-active={importSource === 'ads' ? 'true' : undefined}
+                      onClick={() => setImportSource('ads')}
+                    >
+                      {ADS_READ_LABEL}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
-              {importSource === 'ads' && adsImportAvailable ? (
+              {importSource === 'twincat' && showTwinCatImportSource ? (
+                <TwinCatSyncPanel
+                  key={fileDeviceId ?? 'twincat-default'}
+                  catalog={importCatalog}
+                  initialDeviceId={fileDeviceId}
+                  lockedDeviceId={fileDeviceId ?? undefined}
+                  readings={fileStatus.data?.devices}
+                  unsavedDeviceIds={[...diff.addedDevices, ...diff.modifiedDevices]}
+                  draftScreen={props.draftScreen}
+                  readTwinCatFiles={props.readTwinCatFiles!}
+                  readAdsSnapshot={props.readAdsSnapshot}
+                  validate={props.validate}
+                  getRefs={props.getRefs}
+                  onApply={(next, summary) => applyImport(next, summary)}
+                  onCancel={closeFileView}
+                />
+              ) : importSource === 'ads' && showAdsImportSource ? (
                 <AdsImportPanel
                   key={fileDeviceId ?? 'ads-default'}
                   catalog={importCatalog}

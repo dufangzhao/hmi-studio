@@ -1,4 +1,5 @@
 import type {
+  DeviceDefinition,
   ModbusRawType,
   TagAccess,
   TagAddress,
@@ -11,9 +12,10 @@ import type {
 } from '../../contracts'
 import {
   describeModbusOverlap, findModbusOverlaps, isBitArea, isRegisterArea, modbusAddressProblems,
-  modbusOccupancy, rawTypeLabel,
+  modbusOccupancy, rawTypeLabel, registerWidth,
 } from '../modbusMapping'
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi, tagTypeLabel } from '../tagType'
+import { canonicalJson, sameTagSource } from '../tagDraft'
 import { ADS_READ_LABEL } from './adsTree'
 import { resolveImportField, buildMappingIssues, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
 import type {
@@ -212,7 +214,17 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         committed.set(id, { added: true })
       } else if (outcome.result.changes.length > 0) {
         outcome.result.status = 'modified'
-        updates.set(id, commitTag(outcome.tag))
+        const committedTag = commitTag(outcome.tag, existing, devices.get(existing.deviceId))
+        updates.set(id, committedTag.tag)
+        for (const warning of committedTag.warnings) {
+          outcome.result.warnings.push({
+            code: warning.code,
+            severity: 'warn',
+            message: warning.message,
+            rowNumber: outcome.result.rowNumber,
+            column: '—',
+          })
+        }
         committed.set(id, { added: false, before: existing })
       } else {
         outcome.result.status = 'unchanged'
@@ -224,7 +236,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     const update = updates.get(tag.id)
     return update ? structuredClone(update) : structuredClone(tag)
   })
-  for (const tag of newTags) outTags.push(commitTag(tag))
+  for (const tag of newTags) outTags.push(commitTag(tag).tag)
   const outCatalog: TagsJson = {
     schemaVersion: '1.0',
     devices: structuredClone(catalog.devices),
@@ -1162,7 +1174,141 @@ function rowIsBlank(row: ParsedTagRow, columns: ReadonlyMap<ImportFieldKey, numb
   return true
 }
 
-function commitTag(tag: WorkingTag): TagDefinition {
+type WriteLimits = NonNullable<TagDefinition['writeLimits']>
+
+export interface ImportWritePolicyWarning {
+  code: 'WRITE_LIMITS_CLEARED' | 'WRITE_POLICY_REVOKED'
+  message: string
+}
+
+export interface ImportWritePolicyResult {
+  allowWrite?: boolean
+  writeLimits?: WriteLimits
+  interlocks?: string[]
+  warnings: ImportWritePolicyWarning[]
+}
+
+function validWriteLimits(limits: TagDefinition['writeLimits']): limits is WriteLimits {
+  if (!limits || typeof limits !== 'object') return false
+  const keys = ['min', 'max', 'step'] as const
+  if (!keys.some((key) => limits[key] !== undefined)) return false
+  for (const key of keys) {
+    const value = limits[key]
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) return false
+  }
+  if (limits.min !== undefined && limits.max !== undefined && limits.min > limits.max) return false
+  if (limits.step !== undefined && !(limits.step > 0)) return false
+  return true
+}
+
+/** 与后端 `Diagnostics.HasLiveWritePolicy` 一致的授权条件，避免合并结果违反 HMI_WRITE_POLICY。 */
+function hasLiveWritePolicy(
+  dataType: TagDataType,
+  access: TagAccess,
+  address: TagAddress | undefined,
+  limits: TagDefinition['writeLimits'],
+  device?: Pick<DeviceDefinition, 'protocol'> | null,
+): boolean {
+  if (access !== 'rw' && access !== 'wo') return false
+  if (dataType !== 'bool' && dataType !== 'string') {
+    if (!validWriteLimits(limits) || limits.min === undefined || limits.max === undefined) return false
+  }
+  if (device?.protocol !== 'modbus-tcp') return true
+  const modbus = address?.modbus
+  if (!modbus) return false
+  if (modbus.area === 'coil') return modbus.writeFunc === 'fc05'
+  if (modbus.area === 'holdingRegister') {
+    const width = registerWidth(modbus.rawType ?? dataType)
+    if (modbus.writeFunc === 'fc06') return width === 1
+    if (modbus.writeFunc === 'fc16') return width > 0
+  }
+  return false
+}
+
+/**
+ * 重导既有测点时核对写入安全策略：
+ * - 普通元数据变更完整深拷贝保留 allowWrite / writeLimits / interlocks；
+ * - 物理地址、数据源、数据类型变更或改为只读时撤销 allowWrite 并告警；
+ * - 非数值类型或只读测点不保留失效/违反 HMI001 的 writeLimits。
+ */
+export function reconcileImportedWritePolicy(
+  existing: TagDefinition,
+  committed: TagDefinition,
+  device?: Pick<DeviceDefinition, 'protocol'> | null,
+): ImportWritePolicyResult {
+  const warnings: ImportWritePolicyWarning[] = []
+  const policy: ImportWritePolicyResult = { warnings }
+
+  const addressChanged = canonicalJson(existing.address ?? null) !== canonicalJson(committed.address ?? null)
+  const deviceChanged = existing.deviceId !== committed.deviceId
+  const dataTypeChanged = existing.dataType !== committed.dataType
+  const accessBecameRo = existing.access !== 'ro' && committed.access === 'ro'
+  const controlChanged = addressChanged || deviceChanged || dataTypeChanged || accessBecameRo
+
+  if (Array.isArray(existing.interlocks)) {
+    policy.interlocks = structuredClone(existing.interlocks)
+  }
+
+  const numeric = committed.dataType !== 'bool' && committed.dataType !== 'string'
+  const readOnly = committed.access === 'ro'
+
+  if (existing.writeLimits !== undefined) {
+    if (!numeric) {
+      warnings.push({
+        code: 'WRITE_LIMITS_CLEARED',
+        message: `变量「${committed.id}」的数据类型 ${tagTypeLabel(committed.dataType)} 不支持数值写入范围，`
+          + '已自动清除原 writeLimits，请核对后重新配置。',
+      })
+    } else if (readOnly) {
+      warnings.push({
+        code: 'WRITE_LIMITS_CLEARED',
+        message: `变量「${committed.id}」已设为只读权限，不再适用数值写入范围，`
+          + '已自动清除原 writeLimits，请核对后重新配置。',
+      })
+    } else if (!validWriteLimits(existing.writeLimits)) {
+      warnings.push({
+        code: 'WRITE_LIMITS_CLEARED',
+        message: `变量「${committed.id}」的原写入范围 writeLimits 无效，已自动清除，请核对后重新配置。`,
+      })
+    } else {
+      policy.writeLimits = structuredClone(existing.writeLimits)
+    }
+  }
+
+  if (existing.allowWrite === true) {
+    const reasons: string[] = []
+    if (addressChanged) reasons.push('物理地址')
+    if (deviceChanged) reasons.push('数据源')
+    if (dataTypeChanged) reasons.push('数据类型')
+    if (accessBecameRo) reasons.push('读写权限（只读）')
+    const livePolicyOk = hasLiveWritePolicy(
+      committed.dataType, committed.access, committed.address, policy.writeLimits, device,
+    )
+    if (controlChanged || readOnly || !livePolicyOk) {
+      const cause = controlChanged
+        ? `的${reasons.join('/')}已变更`
+        : readOnly
+          ? '当前为只读测点，不允许保留真机写入授权'
+          : '原真机写入授权 allowWrite 不满足当前写入策略'
+      warnings.push({
+        code: 'WRITE_POLICY_REVOKED',
+        message: `变量「${committed.id}」${cause}，已自动撤销该测点的真机写入授权 allowWrite，请核对后重新授权。`,
+      })
+    } else {
+      policy.allowWrite = true
+    }
+  } else if (existing.allowWrite === false) {
+    policy.allowWrite = false
+  }
+
+  return policy
+}
+
+function commitTag(
+  tag: WorkingTag,
+  existing?: TagDefinition,
+  device?: Pick<DeviceDefinition, 'protocol'> | null,
+): { tag: TagDefinition; warnings: ImportWritePolicyWarning[] } {
   const output: Record<string, unknown> = {
     id: tag.id,
     name: tag.name,
@@ -1173,5 +1319,17 @@ function commitTag(tag: WorkingTag): TagDefinition {
   for (const key of ['group', 'unit', 'format', 'initialValue', 'initialQuality', 'address', 'alarm', 'history'] as const) {
     if (tag[key] !== undefined) output[key] = tag[key]
   }
-  return output as unknown as TagDefinition
+  const committed = output as unknown as TagDefinition
+  let warnings: ImportWritePolicyWarning[] = []
+  if (existing) {
+    const policy = reconcileImportedWritePolicy(existing, committed, device)
+    warnings = policy.warnings
+    if (policy.allowWrite !== undefined) committed.allowWrite = policy.allowWrite
+    if (policy.writeLimits !== undefined) committed.writeLimits = policy.writeLimits
+    if (policy.interlocks !== undefined) committed.interlocks = policy.interlocks
+  }
+  if (existing?.sourceMeta && sameTagSource(existing, committed)) {
+    committed.sourceMeta = structuredClone(existing.sourceMeta)
+  }
+  return { tag: committed, warnings }
 }

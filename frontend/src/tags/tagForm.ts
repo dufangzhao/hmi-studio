@@ -4,13 +4,14 @@ import type {
   EditableDevice, EditableTag, ModbusArea, ModbusAddress, ModbusByteOrder, ModbusRawType,
   ModbusWriteFunc, TagPatch,
 } from './tagDraft'
-import { canonicalJson, deviceDefaults, isBlankTagId, switchDeviceProtocol, trimBlankText } from './tagDraft'
-import { isRegisterArea, modbusAddressProblems } from './modbusMapping'
+import { applyTagPatch, canonicalJson, deviceDefaults, isBlankTagId, switchDeviceProtocol, trimBlankText } from './tagDraft'
+import { isRegisterArea, modbusAddressProblems, registerWidth } from './modbusMapping'
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi } from './tagType'
 
 export interface FormIssue {
   field: string
   message: string
+  code?: string
 }
 
 export interface TagFormState {
@@ -54,6 +55,11 @@ export interface TagFormState {
   historyIntervalSec: string
   historyDeadband: string
   historyRetentionDays: string
+  allowWrite: boolean
+  writeLimitMin: string
+  writeLimitMax: string
+  writeLimitStep: string
+  interlocksText: string
 }
 
 function text(value: string | number | null | undefined): string {
@@ -108,7 +114,179 @@ export function tagFormFromTag(tag: EditableTag): TagFormState {
     historyIntervalSec: text(tag.history?.intervalSec),
     historyDeadband: text(tag.history?.deadband),
     historyRetentionDays: text(tag.history?.retentionDays),
+    allowWrite: tag.allowWrite === true,
+    writeLimitMin: text(tag.writeLimits?.min),
+    writeLimitMax: text(tag.writeLimits?.max),
+    writeLimitStep: text(tag.writeLimits?.step),
+    interlocksText: (tag.interlocks ?? []).join(', '),
   }
+}
+
+const WRITE_LIMIT_KEYS = ['min', 'max', 'step'] as const
+type WriteLimitKey = (typeof WRITE_LIMIT_KEYS)[number]
+const WRITE_LIMIT_LABELS: Record<WriteLimitKey, string> = {
+  min: '最小值',
+  max: '最大值',
+  step: '步长',
+}
+
+/** 联锁点位输入：逗号（中英文）/分号/换行分隔，保序去重并忽略空白项。 */
+export function parseInterlockIds(text: string): string[] {
+  const ids: string[] = []
+  const seen = new Set<string>()
+  for (const part of text.split(/[\r\n,，;；]+/)) {
+    const id = trimBlankText(part)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    ids.push(id)
+  }
+  return ids
+}
+
+export type WritePolicyTag = Pick<
+  EditableTag,
+  'id' | 'dataType' | 'access' | 'deviceId' | 'allowWrite' | 'writeLimits' | 'interlocks' | 'address'
+>
+
+export interface WritePolicyIssue extends FormIssue {
+  code: string
+}
+
+export type TagCollection = readonly EditableTag[] | ReadonlyMap<string, EditableTag>
+
+function lookupTag(tags: TagCollection | undefined, id: string): { found: boolean; tag?: EditableTag } {
+  if (!tags) return { found: false }
+  if (Array.isArray(tags)) {
+    const tag = tags.find((item) => item.id === id)
+    return tag ? { found: true, tag } : { found: false }
+  }
+  const map = tags as ReadonlyMap<string, EditableTag>
+  return map.has(id) ? { found: true, tag: map.get(id) } : { found: false }
+}
+
+function writeLimitsValid(limits: EditableTag['writeLimits'] | undefined): boolean {
+  if (!limits) return false
+  if (!WRITE_LIMIT_KEYS.some((key) => limits[key] !== undefined)) return false
+  for (const key of WRITE_LIMIT_KEYS) {
+    const value = limits[key]
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) return false
+  }
+  const { min, max, step } = limits
+  if (min !== undefined && max !== undefined && min > max) return false
+  if (step !== undefined && !(step > 0)) return false
+  return true
+}
+
+/**
+ * 与后端 `Diagnostics.HasLiveWritePolicy` 对齐的受控写入授权检查。
+ * 数值类型必须给出有效 min/max；Modbus TCP 还必须具备与区域和宽度相符的写功能码。
+ */
+function hasLiveWritePolicy(
+  device: Pick<EditableDevice, 'protocol'>,
+  tag: WritePolicyTag,
+): boolean {
+  if (tag.allowWrite !== true || (tag.access !== 'rw' && tag.access !== 'wo')) return false
+  if (tag.dataType !== 'bool' && tag.dataType !== 'string') {
+    const limits = tag.writeLimits
+    if (!limits || !writeLimitsValid(limits) || limits.min === undefined || limits.max === undefined) return false
+  }
+  if (device.protocol !== 'modbus-tcp') return true
+  const modbus = tag.address?.modbus
+  if (!modbus) return false
+  if (modbus.area === 'coil') return modbus.writeFunc === 'fc05'
+  if (modbus.area === 'holdingRegister') {
+    const width = registerWidth(modbus.rawType ?? tag.dataType)
+    if (modbus.writeFunc === 'fc06') return width === 1
+    if (modbus.writeFunc === 'fc16') return width > 0
+  }
+  return false
+}
+
+/**
+ * 受控写入策略校验（Diagnostics.cs 第 120–160 / 230–250 行前端镜像）：
+ * writeLimits 结构/数值、allowWrite 授权前提与 interlocks 引用约束。
+ */
+export function validateWritePolicy(
+  tag: WritePolicyTag,
+  device?: Pick<EditableDevice, 'protocol'> | null,
+  tags?: TagCollection,
+): WritePolicyIssue[] {
+  const issues: WritePolicyIssue[] = []
+  const limits = tag.writeLimits
+  if (limits !== undefined && limits !== null) {
+    const numeric = tag.dataType !== 'bool' && tag.dataType !== 'string'
+    const present = WRITE_LIMIT_KEYS.some((key) => limits[key] !== undefined)
+    if (!numeric || !present) {
+      issues.push({
+        field: 'writeLimits',
+        code: 'HMI001',
+        message: '仅数值信号可以设置写入范围。最小值不得大于最大值，步长必须为正数。',
+      })
+    } else {
+      for (const key of WRITE_LIMIT_KEYS) {
+        const value = limits[key]
+        if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+          issues.push({
+            field: `writeLimits.${key}`,
+            code: 'HMI001',
+            message: `写入范围${WRITE_LIMIT_LABELS[key]}必须为有限数字。`,
+          })
+        }
+      }
+      const { min, max, step } = limits
+      if (typeof min === 'number' && Number.isFinite(min) &&
+          typeof max === 'number' && Number.isFinite(max) && min > max) {
+        issues.push({
+          field: 'writeLimits.min',
+          code: 'HMI001',
+          message: '写入范围最小值不得大于最大值。',
+        })
+      }
+      if (typeof step === 'number' && Number.isFinite(step) && step <= 0) {
+        issues.push({
+          field: 'writeLimits.step',
+          code: 'HMI001',
+          message: '写入步长必须为正数。',
+        })
+      }
+    }
+  }
+
+  if (tag.allowWrite === true && device && !hasLiveWritePolicy(device, tag)) {
+    issues.push({
+      field: 'allowWrite',
+      code: 'HMI_WRITE_POLICY',
+      message: `信号「${tag.id}」授权写入须具备写权限。数值须设置有效上下限，Modbus 须指定与地址和宽度相符的写功能码。`,
+    })
+  }
+
+  if (tag.interlocks !== undefined && tag.interlocks !== null) {
+    for (let index = 0; index < tag.interlocks.length; index++) {
+      const id = tag.interlocks[index]
+      const field = `interlocks.${index}`
+      if (typeof id !== 'string' || isBlankTagId(id)) {
+        issues.push({ field, code: 'HMI006', message: `找不到联锁信号「${String(id)}」。` })
+        continue
+      }
+      if (id === tag.id) {
+        issues.push({
+          field,
+          code: 'HMI_INTERLOCK_TARGET',
+          message: `信号「${tag.id}」不能用自身或同一物理地址作为联锁。`,
+        })
+        continue
+      }
+      if (tags === undefined) continue
+      const gate = lookupTag(tags, id)
+      if (!gate.found) {
+        issues.push({ field, code: 'HMI006', message: `找不到联锁信号「${id}」。` })
+      } else if (gate.tag && (gate.tag.dataType !== 'bool' || gate.tag.access === 'wo')) {
+        issues.push({ field, code: 'HMI008', message: `联锁信号「${id}」必须是可读取的布尔信号。` })
+      }
+    }
+  }
+
+  return issues
 }
 
 function parseInitialValue(form: TagFormState, tag: EditableTag): { value: TagValue | undefined; issue?: FormIssue } {
@@ -194,6 +372,11 @@ function adsAddressesEqual(left: AdsAddress, right: AdsAddress): boolean {
   return canonicalJson(comparableAds(left)) === canonicalJson(comparableAds(right))
 }
 
+export interface TagFormContext {
+  /** 当前草稿中的全部点位；用于检查联锁引用是否存在、可读且不是自身。 */
+  tags?: TagCollection
+}
+
 /**
  * 表单 → 字段补丁。只有与原始数据不同的字段才进入补丁；
  * 失焦和下拉选择本身不会调用本函数，详情区需要用户明确点击“应用修改”。
@@ -202,6 +385,7 @@ export function patchFromForm(
   form: TagFormState,
   tag: EditableTag,
   device?: Pick<EditableDevice, 'protocol'> | null,
+  context?: TagFormContext,
 ): { patch: TagPatch; errors: FormIssue[]; warnings: string[] } {
   const errors: FormIssue[] = []
   const warnings: string[] = []
@@ -495,6 +679,62 @@ export function patchFromForm(
     }
   }
 
+  const originalAllowWrite = tag.allowWrite === true
+  if (form.allowWrite !== originalAllowWrite) {
+    patch.allowWrite = form.allowWrite ? true : null
+  }
+
+  const minParsed = parseOptionalNumber(form.writeLimitMin, '最小写入值')
+  const maxParsed = parseOptionalNumber(form.writeLimitMax, '最大写入值')
+  const stepParsed = parseOptionalNumber(form.writeLimitStep, '写入步长')
+  if (!minParsed.ok) errors.push({ field: 'writeLimits.min', message: minParsed.message ?? '最小写入值无效。' })
+  if (!maxParsed.ok) errors.push({ field: 'writeLimits.max', message: maxParsed.message ?? '最大写入值无效。' })
+  if (!stepParsed.ok) errors.push({ field: 'writeLimits.step', message: stepParsed.message ?? '写入步长无效。' })
+  const limitsParseOk = minParsed.ok && maxParsed.ok && stepParsed.ok
+  const desiredLimits: { min?: number; max?: number; step?: number } = {}
+  if (minParsed.ok && minParsed.value !== null) desiredLimits.min = minParsed.value
+  if (maxParsed.ok && maxParsed.value !== null) desiredLimits.max = maxParsed.value
+  if (stepParsed.ok && stepParsed.value !== null) desiredLimits.step = stepParsed.value
+  const hasDesiredLimits = WRITE_LIMIT_KEYS.some((key) => desiredLimits[key] !== undefined)
+  if (!hasDesiredLimits) {
+    if (tag.writeLimits !== undefined) patch.writeLimits = null
+  } else if (limitsParseOk) {
+    const limitsPatch: NonNullable<TagPatch['writeLimits']> = {}
+    for (const key of WRITE_LIMIT_KEYS) {
+      const desired = desiredLimits[key]
+      const original = tag.writeLimits?.[key]
+      if (desired === undefined) {
+        if (original !== undefined) limitsPatch[key] = null
+      } else if (original !== desired) {
+        limitsPatch[key] = desired
+      }
+    }
+    if (Object.keys(limitsPatch).length > 0) patch.writeLimits = limitsPatch
+  }
+
+  const parsedInterlocks = parseInterlockIds(form.interlocksText)
+  const originalInterlocks = tag.interlocks ?? []
+  const interlocksEqual = parsedInterlocks.length === originalInterlocks.length &&
+    parsedInterlocks.every((id, index) => id === originalInterlocks[index])
+  if (!interlocksEqual) {
+    patch.interlocks = parsedInterlocks.length > 0 ? parsedInterlocks : null
+  }
+
+  const candidate = applyTagPatch(tag, patch)
+  const policyTag: WritePolicyTag = {
+    ...candidate,
+    dataType: form.dataType,
+    access: form.access,
+    deviceId: form.deviceId,
+    allowWrite: form.allowWrite ? true : undefined,
+    writeLimits: limitsParseOk && hasDesiredLimits ? desiredLimits : undefined,
+    interlocks: parsedInterlocks.length > 0 ? parsedInterlocks : undefined,
+  }
+  const policyIssues = validateWritePolicy(policyTag, device, context?.tags)
+  for (const issue of policyIssues) {
+    errors.push({ field: issue.field, message: issue.message, code: issue.code })
+  }
+
   return { patch, errors, warnings }
 }
 
@@ -502,8 +742,9 @@ export function formHasChanges(
   form: TagFormState,
   tag: EditableTag,
   device?: Pick<EditableDevice, 'protocol'> | null,
+  context?: TagFormContext,
 ): boolean {
-  const { patch, errors } = patchFromForm(form, tag, device)
+  const { patch, errors } = patchFromForm(form, tag, device, context)
   return errors.length > 0 || Object.keys(patch).length > 0
 }
 

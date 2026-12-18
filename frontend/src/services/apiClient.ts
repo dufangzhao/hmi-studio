@@ -9,9 +9,10 @@ import type {
   LoginResponse, PlcopenExportFile, PlcopenExportRequest, ProjectResponse, SavedTagCatalog, ScreenConflict,
   ScreenJson, ScreenVersion, SimulatorDriftResponse,
   SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsJson, TagsResponse, TagsVersion, UpdateUserRequest,
-  UserSummary, WidgetBundle,
+  TwinCatSnapshot, UserSummary, WidgetBundle,
 } from '../contracts'
 import type { ParsedTagSheet } from '../tags/import'
+import { adsNetIdError } from '../tags/tagForm'
 
 export class HmiApiError extends Error {
   constructor(readonly status: number, readonly detail: unknown) {
@@ -350,6 +351,86 @@ function projectAdsTestRequest(body: AdsTestRequest): AdsTestRequest {
   return projected
 }
 
+async function readSnapshot(response: Response, origin: TwinCatSnapshot['origin']): Promise<TwinCatSnapshot> {
+  const result = await json<TwinCatSnapshot>(response)
+  if (result?.origin !== origin || typeof result.complete !== 'boolean' ||
+      (result.plcProject != null && typeof result.plcProject !== 'string') ||
+      !Array.isArray(result.warnings) || !result.warnings.every(message => typeof message === 'string') ||
+      !Array.isArray(result.nodes) || result.nodes.some(entry => {
+        const node = entry?.node
+        return typeof node?.symbolPath !== 'string' || typeof node.name !== 'string' ||
+          typeof node.rawType !== 'string' || typeof node.hasChildren !== 'boolean' ||
+          typeof node.canBind !== 'boolean' || typeof node.isSystem !== 'boolean' ||
+          [entry.parentPath, node.comment, node.arrayBounds, node.hmiType, node.rejectReason]
+            .some(value => value != null && typeof value !== 'string')
+      })) {
+    throw new Error('服务返回的 TwinCAT 变量树格式或来源不符，请重新读取。')
+  }
+  return result
+}
+
+function relativePath(file: File): string {
+  return (file.webkitRelativePath || file.name).replaceAll('\\', '/')
+}
+
+export function readTwinCatFiles(files: readonly File[], signal: AbortSignal): Promise<TwinCatSnapshot> {
+  return readTagFileResponse(signal, async () => {
+    // 文件夹只取源码。编译文件和 PLCopen XML 由用户单独选择，避免上传目录中的其他 XML。
+    const source = files.filter(file => /\.(plcproj|tcgvl|tcpou|tcdut)$/i.test(file.name))
+    const single = files.filter(file => (files.length === 1 || !file.webkitRelativePath) && /\.(tmc|tpy|xml)$/i.test(file.name))
+    if (single.length && (single.length !== 1 || source.length)) {
+      throw new Error('TMC、TPY 或 PLCopen XML 必须单独上传。')
+    }
+    const projects = source.filter(file => /\.plcproj$/i.test(file.name))
+    if (projects.length > 1) throw new Error('检测到多个 PLC 工程，请只选择一个工程的源码。')
+    // plcproj 只能引用其所在目录及子目录内的文件。
+    const project = projects.length ? relativePath(projects[0]) : ''
+    const directory = project.slice(0, project.lastIndexOf('/') + 1).toLowerCase()
+    const selected = single.length ? single : source.filter(file => relativePath(file).toLowerCase().startsWith(directory))
+    if (selected.length === projects.length) throw new Error('请选择一个编译文件、PLCopen XML 或包含源码的文件夹。')
+    if (selected.length > 256 || selected.reduce((total, file) => total + file.size, 0) > 16 * 1024 * 1024) {
+      throw new Error('每次最多上传 256 个文件，合计不能超过 16 MiB。')
+    }
+    const body = new FormData()
+    const paths = new Set<string>()
+    const encoder = new TextEncoder()
+    for (const file of selected) {
+      const path = relativePath(file)
+      const segments = path.split('/')
+      if (segments.at(-1) !== file.name || encoder.encode(path).length > 1024 ||
+          segments.some(part => !part || /[. ]$|[\x00-\x1f\x7f-\x9f:*?"<>|]/.test(part)) ||
+          (!/\.tmc$/i.test(file.name) && segments.some(part => part.length > 255 || part.trim() !== part || /[%$;]/.test(part)))) {
+        throw new Error('请检查文件相对路径和原文件名。每个路径最多 1024 字节。')
+      }
+      if (paths.has(path.toLowerCase())) throw new Error('文件相对路径重复，请重新选择文件。')
+      if (!file.size) throw new Error('上传的文件内容为空。')
+      paths.add(path.toLowerCase())
+      body.append('files', file, file.name)
+      body.append('paths', path)
+    }
+    const origin = single.length === 0 ? 'source' : /\.tmc$/i.test(single[0].name) ? 'tmc'
+      : /\.tpy$/i.test(single[0].name) ? 'tpy' : 'xml'
+    return readSnapshot(await request('/api/tags/import/twincat-symbols', { method: 'POST', body, signal }), origin)
+  })
+}
+
+export function readAdsSnapshot(body: AdsTestRequest, signal: AbortSignal): Promise<TwinCatSnapshot> {
+  return readTagFileResponse(signal, async () => {
+    const { amsNetId, adsPort, timeoutMs } = body
+    const error = adsNetIdError(amsNetId)
+    if (error) throw new Error(error)
+    if (!Number.isInteger(adsPort) || adsPort < 1 || adsPort > 65535) {
+      throw new Error('请明确指定 ADS 端口，范围为 1 到 65535。')
+    }
+    if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 200 || timeoutMs > 30000)) {
+      throw new Error('ADS 请求超时时间须在 200 到 30000 毫秒之间。')
+    }
+    return readSnapshot(await request('/api/ads/snapshot', {
+      ...jsonBody('POST', projectAdsTestRequest(body)), signal, cache: 'no-store',
+    }), 'ads-online')
+  })
+}
+
 function projectAdsSymbolsRequest(body: AdsSymbolsRequest): AdsSymbolsRequest {
   // 仅保留后端 AdsSymbolsRequest 声明的 9 个字段并省略 undefined，防止透传展示字段触发 400。
   const projected: AdsSymbolsRequest = { amsNetId: body.amsNetId, adsPort: body.adsPort }
@@ -486,6 +567,6 @@ export const apiClient = {
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
   getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,
-  validateTagCatalog, testAdsConnection, fetchAdsSymbols, previewAdsImport,
+  validateTagCatalog, testAdsConnection, fetchAdsSymbols, previewAdsImport, readTwinCatFiles, readAdsSnapshot,
   getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,
 }

@@ -58,18 +58,21 @@ async function openManager(options: {
 }
 
 describe('TagManagementDialog ADS callbacks and 403 guard', () => {
-  it('wires the three ADS callbacks with local signals through the dialog', async () => {
+  it('wires the ADS and TwinCAT snapshot callbacks with local signals through the dialog', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_url: string, _init?: RequestInit) => Response.json({})))
     const { manager } = await openManager()
     expect(manager.testAds).toBeTypeOf('function')
     expect(manager.fetchAdsSymbols).toBeTypeOf('function')
     expect(manager.previewAdsImport).toBeTypeOf('function')
+    expect(manager.readTwinCatFiles).toBeTypeOf('function')
+    expect(manager.readAdsSnapshot).toBeTypeOf('function')
   })
 
   it.each([
     ['testAds', '/api/ads/test', { amsNetId: 'local', adsPort: 851 }],
     ['fetchAdsSymbols', '/api/ads/symbols', { amsNetId: 'local', adsPort: 851 }],
     ['previewAdsImport', '/api/tags/import/ads-preview', { deviceId: 'ads-plc-1', selectedSymbols: [] }],
+    ['readAdsSnapshot', '/api/ads/snapshot', { amsNetId: 'local', adsPort: 851 }],
   ] as const)(
     'keeps the tag manager open for 403 ADS_TARGET_NOT_ALLOWED from %s',
     async (method, url, body) => {
@@ -92,6 +95,30 @@ describe('TagManagementDialog ADS callbacks and 403 guard', () => {
       expect(init.signal).toBeInstanceOf(AbortSignal)
     },
   )
+
+  it('calls onAccessDenied for normal 403 from readTwinCatFiles and readAdsSnapshot, and aborts cleanly', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({
+      code: 'FORBIDDEN',
+      message: '权限不足',
+    }, { status: 403 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const dialogController = new AbortController()
+    const { manager, onAccessDenied } = await openManager({ signal: dialogController.signal })
+    const tmc = new File(['<TcModuleClass/>'], 'Application.tmc')
+    await expect(manager.readTwinCatFiles!([tmc], new AbortController().signal))
+      .rejects.toMatchObject({ status: 403 })
+    expect(onAccessDenied).toHaveBeenCalledTimes(1)
+    await expect(manager.readAdsSnapshot!({ amsNetId: 'local', adsPort: 851 }, new AbortController().signal))
+      .rejects.toMatchObject({ status: 403 })
+    expect(onAccessDenied).toHaveBeenCalledTimes(2)
+
+    const local = new AbortController()
+    local.abort()
+    await expect(manager.readTwinCatFiles!([tmc], local.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(manager.readAdsSnapshot!({ amsNetId: 'local', adsPort: 851 }, local.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(onAccessDenied).toHaveBeenCalledTimes(2)
+  })
 
   it.each([
     ['structured FORBIDDEN code', { code: 'FORBIDDEN', message: '权限不足' }],

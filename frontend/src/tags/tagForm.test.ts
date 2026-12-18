@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { applyTagPatch, switchDeviceProtocol, toTagsJson } from './tagDraft'
 import {
-  deviceFormFromDevice, deviceFormWithProtocol, newDeviceForm, parseAdsTestRequest, parseDeviceForm, patchFromForm,
-  tagFormFromTag,
+  deviceFormFromDevice, deviceFormWithProtocol, formHasChanges, newDeviceForm, parseAdsTestRequest,
+  parseDeviceForm, parseInterlockIds, patchFromForm, tagFormFromTag,
 } from './tagForm'
 import { boolTag, doubleTag, modbusDevice, tempTag } from './tagFixtures'
 
@@ -777,5 +777,218 @@ describe('Beckhoff ADS tag address form', () => {
     expect(applyTagPatch(conflictingTag, cleared.patch).address).toEqual({
       ads: { symbolPath: 'GVL.Temperature', rawType: 'LREAL' },
     })
+  })
+})
+
+describe('受控写入策略表单', () => {
+  const simDevice = { protocol: 'simulator' as const }
+  const rwNumeric: EditableTag = {
+    ...tempTag,
+    access: 'rw',
+    allowWrite: true,
+    writeLimits: { min: 0, max: 100, step: 0.5 },
+    interlocks: ['T02.PressureOk'],
+  }
+  const extraGate: EditableTag = {
+    ...boolTag,
+    id: 'T02.BlockOk',
+    name: '闭锁正常',
+    access: 'ro',
+  }
+
+  it('reads and patches allowWrite, writeLimits and interlocks without touching unrelated fields', () => {
+    const form = tagFormFromTag(rwNumeric)
+    expect(form).toMatchObject({
+      allowWrite: true,
+      writeLimitMin: '0',
+      writeLimitMax: '100',
+      writeLimitStep: '0.5',
+      interlocksText: 'T02.PressureOk',
+    })
+    expect(patchFromForm(form, rwNumeric, simDevice, { tags: [rwNumeric, boolTag] })).toMatchObject({
+      patch: {},
+      errors: [],
+    })
+
+    const updated = patchFromForm({
+      ...form,
+      writeLimitMin: '-5',
+      writeLimitMax: '250.5',
+      writeLimitStep: '',
+      interlocksText: 'T02.PressureOk, T02.BlockOk\nT02.BlockOk',
+    }, rwNumeric, simDevice, { tags: [rwNumeric, boolTag, extraGate] })
+    expect(updated.errors).toEqual([])
+    expect(updated.patch).toEqual({
+      writeLimits: { min: -5, max: 250.5, step: null },
+      interlocks: ['T02.PressureOk', 'T02.BlockOk'],
+    })
+    const applied = applyTagPatch(rwNumeric, updated.patch)
+    expect(applied.writeLimits).toEqual({ min: -5, max: 250.5 })
+    expect(applied.interlocks).toEqual(['T02.PressureOk', 'T02.BlockOk'])
+
+    const cleared = patchFromForm({
+      ...form,
+      allowWrite: false,
+      writeLimitMin: '',
+      writeLimitMax: '',
+      writeLimitStep: '',
+      interlocksText: ' , \n ',
+    }, rwNumeric, simDevice, { tags: [rwNumeric, boolTag] })
+    expect(cleared.errors).toEqual([])
+    expect(cleared.patch).toEqual({ allowWrite: null, writeLimits: null, interlocks: null })
+    const clearedTag = applyTagPatch(rwNumeric, cleared.patch)
+    expect(clearedTag).not.toHaveProperty('allowWrite')
+    expect(clearedTag).not.toHaveProperty('writeLimits')
+    expect(clearedTag).not.toHaveProperty('interlocks')
+  })
+
+  it('parses comma and newline separated interlocks in order without blank entries or duplicates', () => {
+    expect(parseInterlockIds(' T02.PressureOk , T02.BlockOk\nT02.PressureOk,\n\n')).toEqual([
+      'T02.PressureOk', 'T02.BlockOk',
+    ])
+    expect(parseInterlockIds(' \n , \u0085 ')).toEqual([])
+  })
+
+  it('requires write access and valid numeric min/max when allowWrite is enabled', () => {
+    const ro = { ...tempTag, access: 'ro' as const }
+    const roForm = { ...tagFormFromTag(ro), allowWrite: true, writeLimitMin: '0', writeLimitMax: '100' }
+    expect(patchFromForm(roForm, ro, simDevice, { tags: [ro] }).errors).toContainEqual(expect.objectContaining({
+      field: 'allowWrite',
+      code: 'HMI_WRITE_POLICY',
+      message: expect.stringContaining('写权限'),
+    }))
+
+    const rw = { ...tempTag, access: 'rw' as const }
+    const rwForm = { ...tagFormFromTag(rw), allowWrite: true, writeLimitMin: '0', writeLimitMax: '100' }
+    expect(patchFromForm(rwForm, rw, simDevice).errors.filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+
+    for (const form of [
+      { ...rwForm, writeLimitMin: '', writeLimitMax: '' },
+      { ...rwForm, writeLimitMax: '' },
+    ]) {
+      expect(patchFromForm(form, rw, simDevice).errors).toContainEqual(expect.objectContaining({
+        field: 'allowWrite',
+        code: 'HMI_WRITE_POLICY',
+        message: expect.stringContaining('上下限'),
+      }))
+    }
+  })
+
+  it('validates writeLimits ordering, step, finiteness and numeric-only types', () => {
+    const rw = { ...tempTag, access: 'rw' as const }
+    const reversed = patchFromForm({
+      ...tagFormFromTag(rw),
+      writeLimitMin: '10',
+      writeLimitMax: '5',
+    }, rw, simDevice)
+    expect(reversed.errors).toContainEqual(expect.objectContaining({
+      field: 'writeLimits.min',
+      code: 'HMI001',
+      message: expect.stringContaining('最小值不得大于最大值'),
+    }))
+
+    const zeroStep = patchFromForm({
+      ...tagFormFromTag(rw),
+      writeLimitMax: '100',
+      writeLimitStep: '0',
+    }, rw, simDevice)
+    expect(zeroStep.errors).toContainEqual(expect.objectContaining({
+      field: 'writeLimits.step',
+      code: 'HMI001',
+      message: expect.stringContaining('步长必须为正数'),
+    }))
+
+    const invalidNumber = patchFromForm({ ...tagFormFromTag(rw), writeLimitMin: 'abc' }, rw, simDevice)
+    expect(invalidNumber.errors).toContainEqual(expect.objectContaining({
+      field: 'writeLimits.min',
+      message: expect.stringContaining('有效数字'),
+    }))
+
+    const boolWithLimits: EditableTag = {
+      ...boolTag,
+      access: 'rw',
+      writeLimits: { min: 0, max: 1 },
+    }
+    expect(patchFromForm(tagFormFromTag(boolWithLimits), boolWithLimits, simDevice).errors)
+      .toContainEqual(expect.objectContaining({
+        field: 'writeLimits',
+        code: 'HMI001',
+        message: expect.stringContaining('仅数值信号'),
+      }))
+  })
+
+  it('matches Modbus TCP writeFunc checks to area and register width', () => {
+    const errorsFor = (
+      area: 'coil' | 'holdingRegister' | 'inputRegister',
+      dataType: 'bool' | 'uint16' | 'float32',
+      writeFunc: 'fc05' | 'fc06' | 'fc16',
+    ) => {
+      const tag: EditableTag = {
+        ...tempTag,
+        id: 'MB.Write',
+        deviceId: modbusDevice.id,
+        access: 'rw',
+        dataType,
+        initialValue: dataType === 'bool' ? true : 1,
+        address: { modbus: { area, offset: 1, writeFunc } },
+        allowWrite: true,
+        writeLimits: dataType === 'bool' ? undefined : { min: 0, max: 100 },
+      }
+      return patchFromForm(tagFormFromTag(tag), tag, modbusDevice, { tags: [tag] }).errors
+    }
+
+    expect(errorsFor('coil', 'bool', 'fc05').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+    expect(errorsFor('holdingRegister', 'uint16', 'fc06').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+    expect(errorsFor('holdingRegister', 'uint16', 'fc16').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+    expect(errorsFor('holdingRegister', 'float32', 'fc16').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+
+    for (const [area, dataType, writeFunc] of [
+      ['coil', 'bool', 'fc16'],
+      ['holdingRegister', 'float32', 'fc06'],
+      ['inputRegister', 'uint16', 'fc16'],
+    ] as const) {
+      expect(errorsFor(area, dataType, writeFunc)).toContainEqual(expect.objectContaining({
+        field: 'allowWrite',
+        code: 'HMI_WRITE_POLICY',
+      }))
+    }
+  })
+
+  it('validates interlock existence, self reference and readable bool gates in form context', () => {
+    const target: EditableTag = { ...rwNumeric, interlocks: undefined }
+    const readableBool: EditableTag = { ...boolTag, id: 'T02.GateOk', access: 'ro' }
+    const writeOnlyBool: EditableTag = { ...boolTag, id: 'T02.GateWo', access: 'wo' }
+    const numericGate: EditableTag = { ...doubleTag, id: 'T02.GateNum' }
+    const tags = [target, readableBool, writeOnlyBool, numericGate]
+    const base = { ...tagFormFromTag(target), interlocksText: 'T02.GateOk, T02.GateOk\n' }
+
+    const ok = patchFromForm(base, target, simDevice, { tags })
+    expect(ok.errors).toEqual([])
+    expect(ok.patch).toEqual({ interlocks: ['T02.GateOk'] })
+
+    const self = patchFromForm({ ...base, interlocksText: 'T02.Temp1' }, target, simDevice, { tags })
+    expect(self.errors).toContainEqual(expect.objectContaining({
+      field: 'interlocks.0',
+      code: 'HMI_INTERLOCK_TARGET',
+    }))
+    expect(formHasChanges({ ...base, interlocksText: 'T02.Temp1' }, target, simDevice, { tags })).toBe(true)
+
+    const missing = patchFromForm({ ...base, interlocksText: 'T02.Missing' }, target, simDevice, { tags })
+    expect(missing.errors).toContainEqual(expect.objectContaining({
+      field: 'interlocks.0',
+      code: 'HMI006',
+    }))
+
+    for (const id of ['T02.GateWo', 'T02.GateNum']) {
+      const invalid = patchFromForm({ ...base, interlocksText: id }, target, simDevice, { tags })
+      expect(invalid.errors).toContainEqual(expect.objectContaining({
+        field: 'interlocks.0',
+        code: 'HMI008',
+      }))
+    }
+
+    const blank = patchFromForm({ ...base, interlocksText: ' \n , ' }, target, simDevice, { tags })
+    expect(blank.errors).toEqual([])
+    expect(blank.patch).toEqual({})
   })
 })

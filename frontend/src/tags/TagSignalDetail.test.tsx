@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import type { EditableDevice, EditableTag, TagPatch } from './tagDraft'
-import { boolTag, draftScreen, editableDevices, editableTags, runtimeValues, tempTag } from './tagFixtures'
+import { boolTag, doubleTag, draftScreen, editableDevices, editableTags, runtimeValues, tempTag } from './tagFixtures'
 import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
 import type { TagSignalDetailProps } from './TagSignalDetail'
 import { screenReferencesForTag } from './tagRefs'
@@ -31,6 +31,18 @@ function detail(tag = tempTag, deviceId = 'meter-mb-1'): string {
 }
 
 describe('signal detail', () => {
+  it('来源记录默认收起，保留原注释并直接标明上次核对缺失', () => {
+    const html = detail({ ...tempTag, sourceMeta: {
+      origin: 'tmc', symbolPath: 'Line.Motor[1].Temp', rawType: 'REAL', status: 'missing',
+      rawComment: '原始温度 <低压>', arrayBounds: '[1..3]', symbolVersion: 0,
+    } }, 'sim-1')
+    expect(html).toMatch(/<details class="hmi-tagmanager__section"><summary>变量来源 · TMC.*上次核对未找到.*<\/summary>/)
+    expect(html).toContain('Line.Motor[1].Temp · REAL')
+    expect(html).toContain('原始温度 &lt;低压&gt;')
+    expect(html).toContain('符号版本 · 0')
+    expect(detail()).not.toContain('变量来源')
+  })
+
   it('属性和操作使用变量，保留用户名称中的“信号”原文', () => {
     const html = detail({ ...tempTag, name: '主变信号 A' })
     expect(html).toContain('aria-label="变量属性"')
@@ -314,7 +326,8 @@ describe('Beckhoff ADS signal detail', () => {
     expect(html).toContain('value="4040"')
     expect(html).toContain('value="16"')
     expect(html).not.toMatch(/>[^<]*float(?:32|64)/)
-    expect(html).toContain('ADS 只读')
+    expect(html).toContain('ADS 符号')
+    expect(html).not.toContain('ADS 只读')
     expect(html).not.toContain('Modbus 区域')
     expect(html).not.toContain('>S7 地址<')
     expect(html).not.toContain('symbolPath')
@@ -404,4 +417,239 @@ describe('Beckhoff ADS signal detail', () => {
       renderer.unmount()
     }
   })
+})
+
+describe('Phase 11 受控写入策略', () => {
+  const rwNumeric: EditableTag = {
+    ...tempTag,
+    access: 'rw',
+    allowWrite: true,
+    writeLimits: { min: -5, max: 250, step: 0.5 },
+    interlocks: ['T02.PressureOk'],
+  }
+  const readableBool: EditableTag = {
+    ...boolTag,
+    id: 'T02.BlockOk',
+    name: '闭锁正常',
+    access: 'ro',
+  }
+  const writeOnlyBool: EditableTag = {
+    ...boolTag,
+    id: 'T02.WriteOnly',
+    name: '只写开关',
+    access: 'wo',
+  }
+  const stringTag: EditableTag = {
+    ...doubleTag,
+    id: 'T02.Text',
+    name: '文本位',
+    dataType: 'string',
+    initialValue: null,
+    access: 'ro',
+  }
+
+  it('edits allowWrite, numeric writeLimits and readable bool interlock candidates', () => {
+    const html = renderToStaticMarkup(
+      <TagSignalDetail
+        {...{
+          ...formProps(rwNumeric),
+          tags: [rwNumeric, readableBool, writeOnlyBool, stringTag],
+        }}
+      />,
+    )
+    expect(html).toContain('受控写入策略')
+    expect(html).toContain('允许真机控制写入（allowWrite）')
+    expect(html).toContain('HMI_ALLOW_LIVE_CONTROL')
+    expect(html).toContain('最小写入值')
+    expect(html).toContain('最大写入值')
+    expect(html).toContain('步长')
+    expect(html).toContain('class="hmi-input hmi-input--num" aria-label="最小写入值"')
+    expect(html).toContain('value="-5"')
+    expect(html).toContain('value="250"')
+    expect(html).toContain('value="0.5"')
+    expect(html).toContain('aria-label="允许真机控制写入"')
+    expect(html).not.toMatch(/<option value="T02\.Temp1"/)
+    expect(html).not.toContain('value="T02.WriteOnly"')
+    expect(html).not.toContain('value="T02.Text"')
+    expect(html).toContain('<option value="T02.BlockOk">T02.BlockOk · 闭锁正常</option>')
+    expect(html).toContain('aria-label="联锁点位列表"')
+    expect(html).toContain('T02.PressureOk')
+    expect(html).not.toContain('授权写入须具备写权限')
+  })
+
+  it('shows a collapsed read-only hint without write controls for a clean ro tag', () => {
+    const html = detail()
+    expect(html).toContain('<summary>当前为只读测点</summary>')
+    expect(html).not.toContain('允许真机控制写入（allowWrite）')
+    expect(html).not.toContain('清除写入策略')
+  })
+
+  it('warns on legacy ro write policy and offers a one-click clear', () => {
+    const legacy: EditableTag = {
+      ...tempTag,
+      access: 'ro',
+      allowWrite: true,
+      writeLimits: { min: 0, max: 100 },
+      interlocks: ['T02.PressureOk'],
+    }
+    const renderer = createHookRenderer()
+    const props = { ...formProps(legacy), tags: [legacy, boolTag] }
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      let html = renderToStaticMarkup(draw())
+      expect(html).toContain('当前为只读测点')
+      expect(html).toContain('遗留了受控写入配置')
+      expect(html).toContain('allowWrite 已开启')
+      expect(html).toContain('清除写入策略')
+      expect(html).toContain('授权写入须具备写权限')
+      expect(html).not.toContain('允许真机控制写入（allowWrite）')
+
+      const clear = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '清除写入策略')!
+      clear.props.onClick()
+      html = renderToStaticMarkup(draw())
+      expect(html).toContain('<summary>当前为只读测点</summary>')
+      expect(html).not.toContain('清除写入策略')
+      expect(html).not.toContain('遗留了受控写入配置')
+      expect(html).not.toContain('授权写入须具备写权限')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('adds and removes interlock IDs from candidates and blocks self or unreadable gates', () => {
+    const target: EditableTag = { ...rwNumeric, interlocks: undefined }
+    const renderer = createHookRenderer()
+    const props = {
+      ...formProps(target),
+      tags: [target, readableBool, writeOnlyBool],
+    }
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      const select = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
+        element.type === 'select' && element.props['aria-label'] === '添加联锁点位')!
+      select.props.onChange({ target: { value: 'T02.BlockOk' } })
+      let html = renderToStaticMarkup(draw())
+      expect(html).toContain('T02.BlockOk')
+      expect(html).not.toContain('value="T02.BlockOk"')
+
+      const textarea = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
+        element.type === 'textarea' && element.props['aria-label'] === '联锁点位输入')!
+      textarea.props.onChange({ target: { value: 'T02.Temp1\nT02.BlockOk' } })
+      html = renderToStaticMarkup(draw())
+      expect(html).toContain('不能用自身')
+      const applyBlocked = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改')!
+      applyBlocked.props.onClick()
+      expect(props.onApply).not.toHaveBeenCalled()
+
+      textarea.props.onChange({ target: { value: 'T02.WriteOnly' } })
+      html = renderToStaticMarkup(draw())
+      expect(html).toContain('必须是可读取的布尔信号')
+
+      textarea.props.onChange({ target: { value: 'T02.BlockOk, T02.Temp1' } })
+      const remove = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && element.props['aria-label'] === '移除联锁 T02.BlockOk')!
+      remove.props.onClick()
+      html = renderToStaticMarkup(draw())
+      expect(html).not.toContain('移除联锁 T02.BlockOk')
+
+      textarea.props.onChange({ target: { value: 'T02.BlockOk' } })
+      const apply = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改')!
+      apply.props.onClick()
+      expect(props.onApply).toHaveBeenCalledWith({ interlocks: ['T02.BlockOk'] })
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('shows allowWrite policy errors and blocks apply when numeric limits are missing', () => {
+    const target: EditableTag = { ...tempTag, access: 'rw', allowWrite: false }
+    const renderer = createHookRenderer()
+    const props = { ...formProps(target), tags: [target, boolTag] }
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      const checkbox = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
+        element.type === 'input' && element.props['aria-label'] === '允许真机控制写入')!
+      checkbox.props.onChange({ target: { checked: true } })
+      let html = renderToStaticMarkup(draw())
+      expect(html).toContain('授权写入须具备写权限')
+      const apply = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改')!
+      apply.props.onClick()
+      expect(props.onApply).not.toHaveBeenCalled()
+      html = renderToStaticMarkup(draw())
+      expect(html).toContain('授权写入须具备写权限')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('shows a clear action for legacy writeLimits on non-numeric signals', () => {
+    const boolWithLimits: EditableTag = {
+      ...boolTag,
+      access: 'rw',
+      writeLimits: { min: 0, max: 1 },
+    }
+    const renderer = createHookRenderer()
+    const props = { ...formProps(boolWithLimits), tags: [boolWithLimits] }
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      let html = renderToStaticMarkup(draw())
+      expect(html).toContain('仅数值信号可以设置写入范围')
+      expect(html).toContain('清除写入限幅')
+      const clear = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '清除写入限幅')!
+      clear.props.onClick()
+      html = renderToStaticMarkup(draw())
+      expect(html).not.toContain('仅数值信号可以设置写入范围')
+      expect(html).not.toContain('清除写入限幅')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it.each(['bool', 'string'] as const)(
+    'keeps clearing invalid writeLimits text after switching to %s',
+    (targetType) => {
+      const numericRw: EditableTag = {
+        ...tempTag,
+        access: 'rw',
+        allowWrite: false,
+        initialValue: null,
+        address: { s7: { spec: 'DB1.DBW6' } },
+        alarm: undefined,
+        history: undefined,
+      }
+      const renderer = createHookRenderer()
+      const props = { ...formProps(numericRw), tags: [numericRw, boolTag] }
+      const draw = () => renderer.render(() => TagSignalDetail(props))
+      try {
+        expect(renderToStaticMarkup(draw())).toContain('aria-label="最小写入值"')
+        const min = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
+          element.type === 'input' && element.props['aria-label'] === '最小写入值')!
+        min.props.onChange({ target: { value: 'abc' } })
+        expect(renderToStaticMarkup(draw())).toContain('最小写入值需填写有效数字')
+
+        const type = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
+          element.type === 'select' && element.props['aria-label'] === '画面数据类型')!
+        type.props.onChange({ target: { value: targetType } })
+        let html = renderToStaticMarkup(draw())
+        expect(html).not.toContain('aria-label="最小写入值"')
+        expect(html).toContain('最小写入值需填写有效数字')
+        expect(html).toContain('清除写入限幅')
+
+        const clear = findElement<{ onClick: () => void }>(draw(), (element) =>
+          element.type === 'button' && [element.props.children].flat().join('') === '清除写入限幅')!
+        clear.props.onClick()
+        html = renderToStaticMarkup(draw())
+        expect(html).not.toContain('清除写入限幅')
+        expect(html).not.toContain('最小写入值需填写有效数字')
+        expect(html).not.toContain('仅数值信号可以设置写入范围')
+      } finally {
+        renderer.unmount()
+      }
+    },
+  )
 })

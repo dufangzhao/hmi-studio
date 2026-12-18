@@ -1,6 +1,6 @@
 import type {
   AdsAddress, AdsDevice, DeviceDefinition, TagAccess, TagAddress, TagAlarm, TagDataType, TagDefinition, TagHistory,
-  TagQuality, TagRuntimeValue, TagValue, TagsJson, TagsVersion,
+  TagQuality, TagRuntimeValue, TagSourceMeta, TagValue, TagsJson, TagsVersion,
 } from '../contracts'
 
 /** 草稿里的数据源：协议字段允许缺省，便于表单在切换协议时保留公共字段。 */
@@ -37,8 +37,12 @@ export interface EditableTag {
   initialQuality?: TagQuality
   initialValue?: TagValue
   address?: TagAddress
+  sourceMeta?: TagSourceMeta
   alarm?: TagAlarm
   history?: TagHistory
+  allowWrite?: boolean
+  writeLimits?: { min?: number; max?: number; step?: number }
+  interlocks?: string[]
 }
 
 export interface CatalogDraft {
@@ -112,6 +116,9 @@ export interface TagPatch {
   address?: TagAddressPatch | null
   alarm?: TagAlarmPatch | null
   history?: TagHistoryPatch | null
+  allowWrite?: boolean | null
+  writeLimits?: { min?: number | null; max?: number | null; step?: number | null } | null
+  interlocks?: string[] | null
 }
 
 function clone<T>(value: T): T {
@@ -174,6 +181,20 @@ export function trimBlankText(value: string): string {
   return value.replace(TRIM_BLANK_PATTERN, '')
 }
 
+export function adsPathKey(path: string): string {
+  return trimBlankText(path).toLowerCase()
+}
+
+/** 数据源、类型与 ADS 符号身份未变时，原来源信息仍适用；诊断索引不参与比较。 */
+export function sameTagSource(prev: EditableTag, next: EditableTag): boolean {
+  const before = prev.address?.ads
+  const after = next.address?.ads
+  return prev.deviceId === next.deviceId && prev.dataType === next.dataType &&
+    adsPathKey(before?.symbolPath ?? '') === adsPathKey(after?.symbolPath ?? '') &&
+    trimBlankText(before?.rawType ?? '').toUpperCase() === trimBlankText(after?.rawType ?? '').toUpperCase() &&
+    before?.stringLength === after?.stringLength
+}
+
 export function hasTagId(tags: readonly EditableTag[], id: string, exceptId?: string): boolean {
   const needle = id.trim()
   return tags.some((tag) => tag.id === needle && tag.id !== exceptId)
@@ -201,7 +222,11 @@ export function createTag(
 }
 
 export function copyTag(source: EditableTag, id: string): EditableTag {
-  return { ...clone(source), id: id.trim(), name: `${source.name}（副本）` }
+  const copy = clone(source)
+  delete copy.sourceMeta
+  // 复制点位不得继承真机写入授权；操作员必须在新点位显式重新开启。
+  delete copy.allowWrite
+  return { ...copy, id: id.trim(), name: `${source.name}（副本）` }
 }
 
 export function upsertTag(tags: readonly EditableTag[], tag: EditableTag): EditableTag[] {
@@ -451,6 +476,31 @@ export function applyTagPatch(tag: EditableTag, patch: TagPatch): EditableTag {
     if (patch.history === null) delete next.history
     else if (patch.history) next.history = dropUndefined(mergeHistory(next.history, patch.history))
   }
+  if ('allowWrite' in patch && patch.allowWrite !== undefined) {
+    if (patch.allowWrite === null) delete next.allowWrite
+    else next.allowWrite = patch.allowWrite
+  }
+  if ('writeLimits' in patch && patch.writeLimits !== undefined) {
+    if (patch.writeLimits === null) {
+      delete next.writeLimits
+    } else {
+      const merged: { min?: number; max?: number; step?: number } = { ...(next.writeLimits ?? {}) }
+      for (const key of ['min', 'max', 'step'] as const) {
+        if (!(key in patch.writeLimits)) continue
+        const value = patch.writeLimits[key]
+        if (value === null || value === undefined) delete merged[key]
+        else merged[key] = value
+      }
+      if (Object.keys(merged).length > 0) next.writeLimits = merged
+      else delete next.writeLimits
+    }
+  }
+  if ('interlocks' in patch && patch.interlocks !== undefined) {
+    if (patch.interlocks === null) delete next.interlocks
+    else next.interlocks = [...patch.interlocks]
+  }
+  // 手工换源后，原 PLC 注释和核对结果不再适用。仅修改诊断索引不改变符号身份。
+  if (next.sourceMeta && !sameTagSource(tag, next)) delete next.sourceMeta
   return next
 }
 

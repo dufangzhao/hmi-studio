@@ -9,13 +9,13 @@ import {
   MODBUS_AREA_LABELS, MODBUS_AREAS, MODBUS_BYTE_ORDERS, MODBUS_WRITE_FUNCS, modbusNumberingHint, parseModbusOffset,
 } from './tagAddress'
 import type { EditableDevice, EditableTag, ModbusArea, ModbusByteOrder, ModbusRawType, ModbusWriteFunc, TagPatch } from './tagDraft'
-import { applyTagPatch, copyTag, createTag, suggestCopyId } from './tagDraft'
+import { applyTagPatch, copyTag, createTag, isBlankTagId, suggestCopyId } from './tagDraft'
 import {
   describeModbusOverlap, findModbusOverlaps, isBitArea, isModbusDevice, isRegisterArea, MODBUS_RAW_TYPES,
   modbusOccupancy, rawTypeLabel,
 } from './modbusMapping'
 import type { FormIssue, TagFormState } from './tagForm'
-import { formHasChanges, patchFromForm, tagFormFromTag } from './tagForm'
+import { formHasChanges, parseInterlockIds, patchFromForm, tagFormFromTag } from './tagForm'
 import { tagTypeInfo, tagTypeLabel, twinCatTypeHint, VISIBLE_TAG_TYPES } from './tagType'
 import type { TagUsageReference } from './tagRefs'
 import { describeReferenceSource, referencesByScreen } from './tagRefs'
@@ -76,6 +76,15 @@ function fieldError(errors: readonly FormIssue[], field: string): string | undef
   return errors.find((issue) => issue.field === field)?.message
 }
 
+function writeLimitsSummary(limits: { min?: number; max?: number; step?: number } | undefined): string {
+  if (!limits) return '未设置'
+  const parts: string[] = []
+  if (limits.min !== undefined) parts.push(`最小 ${limits.min}`)
+  if (limits.max !== undefined) parts.push(`最大 ${limits.max}`)
+  if (limits.step !== undefined) parts.push(`步长 ${limits.step}`)
+  return parts.length > 0 ? parts.join('，') : '空'
+}
+
 export interface TagSignalDetailProps {
   tag: EditableTag
   tags: readonly EditableTag[]
@@ -101,8 +110,8 @@ export function TagSignalDetail({
   const [warnings, setWarnings] = useState<string[]>([])
 
   const device = devices.find((item) => item.id === form.deviceId)
-  const preview = useMemo(() => patchFromForm(form, tag, device), [form, tag, device])
-  const dirty = useMemo(() => formHasChanges(form, tag, device), [form, tag, device])
+  const preview = useMemo(() => patchFromForm(form, tag, device, { tags }), [form, tag, device, tags])
+  const dirty = useMemo(() => formHasChanges(form, tag, device, { tags }), [form, tag, device, tags])
   const previewTag = useMemo(() => applyTagPatch(tag, preview.patch), [tag, preview.patch])
   const occupancy = previewTag.address?.modbus
     ? modbusOccupancy(previewTag.address.modbus, previewTag.dataType, device)
@@ -130,8 +139,45 @@ export function TagSignalDetail({
   const bitArea = form.modbusArea ? isBitArea(form.modbusArea) : false
   const rawTypeError = fieldError(preview.errors, 'modbusRawType')
   const isAdsDevice = device?.protocol === 'beckhoff-ads'
+  const source = previewTag.sourceMeta
   const showModbus = isModbusDevice(device)
   const needsByteOrder = occupancy?.width === 2 && !occupancy.reservation && !form.modbusByteOrder
+  const parsedInterlocks = useMemo(() => parseInterlockIds(form.interlocksText), [form.interlocksText])
+  const interlockCandidates = useMemo(() => tags.filter((item) =>
+    item.id !== tag.id && item.dataType === 'bool' && item.access !== 'wo' && !isBlankTagId(item.id)
+    && !parsedInterlocks.includes(item.id),
+  ), [tags, tag.id, parsedInterlocks])
+  const numericType = form.dataType !== 'bool' && form.dataType !== 'string'
+  const allowWriteError = fieldError(preview.errors, 'allowWrite')
+  const writeLimitsError = fieldError(preview.errors, 'writeLimits')
+  const interlockErrors = preview.errors.filter((issue) =>
+    issue.field === 'interlocks' || issue.field.startsWith('interlocks.'))
+  const policyErrors = preview.errors.filter((issue) =>
+    issue.field === 'allowWrite' || issue.field === 'writeLimits' || issue.field.startsWith('writeLimits.')
+    || issue.field === 'interlocks' || issue.field.startsWith('interlocks.'))
+  const draftWriteLimits = form.writeLimitMin.trim() !== ''
+    || form.writeLimitMax.trim() !== ''
+    || form.writeLimitStep.trim() !== ''
+  const draftWriteLimitErrors = preview.errors.filter((issue) =>
+    issue.field === 'writeLimits' || issue.field.startsWith('writeLimits.'))
+  const nonNumericWriteLimitsMessage = draftWriteLimitErrors[0]?.message
+    ?? '仅数值信号可以设置写入范围。最小值不得大于最大值，步长必须为正数。'
+  const showNonNumericWriteLimits = !numericType
+    && (draftWriteLimits || previewTag.writeLimits !== undefined)
+  const roHasDraftPolicy = form.allowWrite
+    || draftWriteLimits
+    || parsedInterlocks.length > 0
+  const roLeftover = roHasDraftPolicy
+    || previewTag.allowWrite === true
+    || previewTag.writeLimits !== undefined
+    || (previewTag.interlocks?.length ?? 0) > 0
+  const leftoverParts: string[] = []
+  if (previewTag.allowWrite === true || form.allowWrite) leftoverParts.push('allowWrite 已开启')
+  if (previewTag.writeLimits !== undefined) leftoverParts.push(`写入限幅（${writeLimitsSummary(previewTag.writeLimits)}）`)
+  else if (draftWriteLimits) leftoverParts.push('写入限幅输入未清除')
+  if ((previewTag.interlocks?.length ?? 0) > 0 || parsedInterlocks.length > 0) {
+    leftoverParts.push(`联锁 ${previewTag.interlocks?.length ?? parsedInterlocks.length} 项`)
+  }
 
   function patchField<K extends keyof TagFormState>(key: K, value: TagFormState[K]): void {
     setForm((current) => ({ ...current, [key]: value }))
@@ -139,8 +185,47 @@ export function TagSignalDetail({
     setWarnings([])
   }
 
+  function clearWritePolicy(): void {
+    setForm((current) => ({
+      ...current,
+      allowWrite: false,
+      writeLimitMin: '',
+      writeLimitMax: '',
+      writeLimitStep: '',
+      interlocksText: '',
+    }))
+    setErrors([])
+    setWarnings([])
+  }
+
+  function clearWriteLimits(): void {
+    setForm((current) => ({ ...current, writeLimitMin: '', writeLimitMax: '', writeLimitStep: '' }))
+    setErrors([])
+    setWarnings([])
+  }
+
+  function addInterlock(id: string): void {
+    if (!id || id === tag.id) return
+    setForm((current) => {
+      const currentIds = parseInterlockIds(current.interlocksText)
+      if (currentIds.includes(id)) return current
+      return { ...current, interlocksText: [...currentIds, id].join(', ') }
+    })
+    setErrors([])
+    setWarnings([])
+  }
+
+  function removeInterlock(id: string): void {
+    setForm((current) => ({
+      ...current,
+      interlocksText: parseInterlockIds(current.interlocksText).filter((item) => item !== id).join(', '),
+    }))
+    setErrors([])
+    setWarnings([])
+  }
+
   function apply(): void {
-    const result = patchFromForm(form, tag, device)
+    const result = patchFromForm(form, tag, device, { tags })
     setErrors(result.errors)
     setWarnings(result.warnings)
     if (result.errors.length > 0) return
@@ -293,10 +378,27 @@ export function TagSignalDetail({
           </Field>
         </Section>
 
+        {source && (
+          <details className="hmi-tagmanager__section">
+            <summary>
+              变量来源 · {({ tmc: 'TMC', tpy: 'TPY', xml: 'PLCopen XML', source: '工程源码', 'ads-online': '在线 ADS' })[source.origin]}
+              {source.status === 'missing' && <span className="hmi-tagmanager__warn"> · 上次核对未找到</span>}
+            </summary>
+            <div className="hmi-source-details">
+              <span>{source.symbolPath} · {source.rawType}</span>
+              {source.rawComment && <span>原注释 · {source.rawComment}</span>}
+              {source.arrayBounds && <span>数组范围 · {source.arrayBounds}</span>}
+              {source.plcProject && <span>工程 · {source.plcProject}</span>}
+              {source.symbolVersion != null && <span>符号版本 · {source.symbolVersion}</span>}
+              {source.syncedAt && <span>核对时间 · {new Date(source.syncedAt).toLocaleString('zh-CN')}</span>}
+            </div>
+          </details>
+        )}
+
         {device && device.protocol !== 'simulator' && <Section
           title="通信地址"
           hint={addressHint(device.protocol, bitArea)}
-          status={isAdsDevice ? 'ADS 只读' : undefined}
+          status={isAdsDevice ? 'ADS 符号' : undefined}
         >
           {isAdsDevice && form.modbusArea && (
             <button type="button" className="hmi-btn" onClick={() => patchField('modbusArea', '')}>
@@ -501,6 +603,169 @@ export function TagSignalDetail({
             </Field>
           )}
         </Section>}
+
+        <Section
+          title="受控写入策略"
+          hint="允许真机控制写入须显式开启并满足权限、限幅与协议写功能码要求；联锁只接受可读取的布尔点位。"
+        >
+          {form.access === 'ro'
+            ? (roLeftover
+              ? (
+                <>
+                  <div className="hmi-tagmanager__inline">
+                    <span className="hmi-tagmanager__warn" role="alert">
+                      当前为只读测点，但遗留了受控写入配置（{leftoverParts.join('、') || '写入策略'}）；真机写入会被拦截。
+                    </span>
+                    <button type="button" className="hmi-btn hmi-btn--tiny" onClick={clearWritePolicy}>
+                      清除写入策略
+                    </button>
+                  </div>
+                  {policyErrors.length > 0 && (
+                    <ul className="hmi-tagmanager__error-list" role="alert">
+                      {policyErrors.map((issue, index) => (
+                        <li key={`${issue.field}-${issue.message}-${index}`}>{issue.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )
+              : (
+                <details className="hmi-tagmanager__ro-policy">
+                  <summary>当前为只读测点</summary>
+                  <p className="hmi-form__hint">只读测点不能启用真机写入授权；如需控制请先将“读写权限”改为读写或只写。</p>
+                </details>
+              ))
+            : (
+              <>
+                <div className="hmi-tagmanager__inline">
+                  <label className="hmi-tagmanager__check">
+                    <input
+                      type="checkbox"
+                      aria-label="允许真机控制写入"
+                      checked={form.allowWrite}
+                      onChange={(event) => patchField('allowWrite', event.target.checked)}
+                    />
+                    允许真机控制写入（allowWrite）
+                  </label>
+                </div>
+                <span className="hmi-form__hint">
+                  须同时开启服务端启动开关 HMI_ALLOW_LIVE_CONTROL 方可生效；数值点须填写有效上下限，Modbus TCP 还须配置与区域和宽度相符的写功能码。
+                </span>
+                {allowWriteError && <span className="hmi-form__error" role="alert">{allowWriteError}</span>}
+                {numericType
+                  ? (
+                    <>
+                      <div className="hmi-tagmanager__grid2">
+                        <Field label="最小写入值" error={fieldError(preview.errors, 'writeLimits.min')}>
+                          <input
+                            className="hmi-input hmi-input--num"
+                            aria-label="最小写入值"
+                            value={form.writeLimitMin}
+                            placeholder="留空"
+                            onChange={(event) => patchField('writeLimitMin', event.target.value)}
+                          />
+                        </Field>
+                        <Field label="最大写入值" error={fieldError(preview.errors, 'writeLimits.max')}>
+                          <input
+                            className="hmi-input hmi-input--num"
+                            aria-label="最大写入值"
+                            value={form.writeLimitMax}
+                            placeholder="留空"
+                            onChange={(event) => patchField('writeLimitMax', event.target.value)}
+                          />
+                        </Field>
+                        <Field label="步长" error={fieldError(preview.errors, 'writeLimits.step')} hint="从最小值起算；留空表示不限制步长。">
+                          <input
+                            className="hmi-input hmi-input--num"
+                            aria-label="写入步长"
+                            value={form.writeLimitStep}
+                            placeholder="留空"
+                            onChange={(event) => patchField('writeLimitStep', event.target.value)}
+                          />
+                        </Field>
+                      </div>
+                      {writeLimitsError && <span className="hmi-form__error" role="alert">{writeLimitsError}</span>}
+                    </>
+                  )
+                  : (showNonNumericWriteLimits
+                    ? (
+                      <div className="hmi-tagmanager__inline">
+                        <span className="hmi-form__error" role="alert">
+                          {nonNumericWriteLimitsMessage}
+                        </span>
+                        <button type="button" className="hmi-btn hmi-btn--tiny" onClick={clearWriteLimits}>
+                          清除写入限幅
+                        </button>
+                      </div>
+                    )
+                    : null)}
+                <Field
+                  label="联锁点位"
+                  hint="写入前所有联锁均须为 false；仅可选用可读取的布尔点位，且不能引用自身。"
+                >
+                  <div className="hmi-tagmanager__inline">
+                    <textarea
+                      className="hmi-input"
+                      aria-label="联锁点位输入"
+                      rows={2}
+                      value={form.interlocksText}
+                      placeholder="可读取的布尔点位编号，多个用逗号或换行分隔"
+                      onChange={(event) => patchField('interlocksText', event.target.value)}
+                    />
+                    <select
+                      className="hmi-input"
+                      aria-label="添加联锁点位"
+                      value=""
+                      disabled={interlockCandidates.length === 0}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        if (value) addInterlock(value)
+                      }}
+                    >
+                      <option value="">
+                        {interlockCandidates.length === 0 ? '暂无可添加的可读布尔点位' : '从可读布尔点位添加…'}
+                      </option>
+                      {interlockCandidates.map((item) => (
+                        <option key={item.id} value={item.id}>{item.id} · {item.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </Field>
+                {interlockErrors.length > 0 && (
+                  <ul className="hmi-tagmanager__error-list" role="alert">
+                    {interlockErrors.map((issue, index) => (
+                      <li key={`${issue.field}-${issue.message}-${index}`}>{issue.message}</li>
+                    ))}
+                  </ul>
+                )}
+                {parsedInterlocks.length > 0 && (
+                  <ul className="hmi-tagmanager__ref-list" aria-label="联锁点位列表">
+                    {parsedInterlocks.map((id) => {
+                      const gate = tags.find((item) => item.id === id)
+                      const invalidGate = gate !== undefined && (gate.dataType !== 'bool' || gate.access === 'wo')
+                      return (
+                        <li key={id}>
+                          <span className="tabular-nums">{id}</span>
+                          <span className="hmi-muted">
+                            {gate ? gate.name : '未找到该点位'}
+                            {invalidGate ? ' · 非可读布尔信号' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            className="hmi-btn hmi-btn--tiny"
+                            aria-label={`移除联锁 ${id}`}
+                            onClick={() => removeInterlock(id)}
+                          >
+                            移除
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </>
+            )}
+        </Section>
 
         <Section title="阈值与报警" hint={!form.alarmConfigured ? undefined
           : form.dataType === 'bool' ? '达到所选状态时报警。未设置动作值时不按状态触发。'

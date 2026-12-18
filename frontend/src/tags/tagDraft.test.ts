@@ -8,6 +8,39 @@ import {
 import { doubleTag, tempTag, tagsVersion } from './tagFixtures'
 
 describe('draft clone and patch boundaries', () => {
+  it('keeps TwinCAT evidence through user edits, draft serialization and reloading', () => {
+    const version = tagsVersion()
+    const sourceMeta = {
+      origin: 'tmc' as const, symbolPath: 'MAIN.Axis[1].Speed', rawType: 'LREAL', rawComment: '  转速  ',
+      arrayBounds: '[1..3]', syncedAt: '2026-12-17T18:00:00Z', status: 'missing' as const,
+    }
+    version.tags.tags[2] = { ...doubleTag, sourceMeta }
+    const draft = catalogFromVersion(version)
+    draft.tags[2] = applyTagPatch(draft.tags[2], { name: '机组A', unit: 'r/min', history: { intervalSec: 20 } })
+    expect(draft.tags[2].sourceMeta).not.toBe(sourceMeta)
+    const saved = toTagsJson(draft)
+    expect(saved.tags[2].sourceMeta).toStrictEqual(sourceMeta)
+    expect(saved.tags[0]).not.toHaveProperty('sourceMeta')
+    expect(diffCatalog(catalogFromVersion(version), draft).modifiedTags).toEqual([doubleTag.id])
+    expect(catalogFromVersion({ ...version, tags: { ...saved, values: {} } })).toStrictEqual(draft)
+  })
+
+  it('drops old provenance only when copied or manually given another source or type', () => {
+    const ads = { symbolPath: 'MAIN.Word', rawType: 'WORD' }
+    const sourceMeta = { ...ads, origin: 'ads-online' as const, symbolVersion: 0 }
+    const original = { ...createTag({ id: 'A', deviceId: 'ads', dataType: 'uint16' }), address: { ads }, sourceMeta }
+    expect(copyTag(original, 'B')).not.toHaveProperty('sourceMeta')
+    expect(applyTagPatch(original, { deviceId: 'other' })).not.toHaveProperty('sourceMeta')
+    expect(applyTagPatch(original, { address: null })).not.toHaveProperty('sourceMeta')
+    expect(applyTagPatch(original, { dataType: 'bool' })).not.toHaveProperty('sourceMeta')
+    for (const replacement of [null, { ...ads, rawType: 'UINT' }, { ...ads, symbolPath: 'Other.Word' }]) {
+      expect(applyTagPatch(original, { address: { ads: replacement } })).not.toHaveProperty('sourceMeta')
+    }
+    const same = { ...ads, symbolPath: 'main.word', sourceIndexOffset: 12 }
+    expect(applyTagPatch(original, { address: { ads: same } }).sourceMeta).toStrictEqual(sourceMeta)
+    expect(original.sourceMeta).toEqual(sourceMeta)
+  })
+
   it('builds a schemaVersion 1.0 draft without runtime values', () => {
     const draft = catalogFromVersion(tagsVersion())
     expect(draft.schemaVersion).toBe('1.0')
@@ -295,5 +328,52 @@ describe('Beckhoff ADS device drafts', () => {
     expect(applyTagPatch(adsOnly, { address: { ads: null } }).address).toBeUndefined()
     const created = applyTagPatch(doubleTag, { address: { ads: { symbolPath: 'GEN.Speed', rawType: 'LREAL' } } })
     expect(created.address).toEqual({ ads: { symbolPath: 'GEN.Speed', rawType: 'LREAL' } })
+  })
+})
+
+describe('Phase 11 write policy draft fields', () => {
+  const authorized = {
+    ...tempTag,
+    access: 'rw' as const,
+    allowWrite: true,
+    writeLimits: { min: 0, max: 80, step: 0.5 },
+    interlocks: ['T02.PressureOk'],
+  }
+
+  it('deep merges allowWrite, writeLimits and interlocks and clears them with explicit null', () => {
+    const patched = applyTagPatch(authorized, { writeLimits: { max: 100, step: null } })
+    expect(patched.allowWrite).toBe(true)
+    expect(patched.writeLimits).toEqual({ min: 0, max: 100 })
+    expect(patched.interlocks).toEqual(['T02.PressureOk'])
+    expect(authorized.writeLimits).toEqual({ min: 0, max: 80, step: 0.5 })
+    expect(patched).not.toBe(authorized)
+
+    const clearedLimits = applyTagPatch(patched, { writeLimits: { min: null, max: null } })
+    expect(clearedLimits).not.toHaveProperty('writeLimits')
+
+    const clearedAll = applyTagPatch(clearedLimits, {
+      allowWrite: null,
+      interlocks: null,
+      writeLimits: { step: null },
+    })
+    expect(clearedAll).not.toHaveProperty('allowWrite')
+    expect(clearedAll).not.toHaveProperty('interlocks')
+    expect(clearedAll).not.toHaveProperty('writeLimits')
+  })
+
+  it('drops writeLimits when the patch removes its last remaining key and adds new ones cleanly', () => {
+    const cleared = applyTagPatch({ ...doubleTag, writeLimits: { min: 0 } }, { writeLimits: { min: null } })
+    expect(cleared).not.toHaveProperty('writeLimits')
+    const added = applyTagPatch(doubleTag, { writeLimits: { min: 0, max: 50 } })
+    expect(added.writeLimits).toEqual({ min: 0, max: 50 })
+  })
+
+  it('clears allowWrite when copying a tag so copies never inherit live write authorization', () => {
+    const copy = copyTag(authorized, ' T02.TempCopy ')
+    expect(copy.id).toBe('T02.TempCopy')
+    expect(copy).not.toHaveProperty('allowWrite')
+    expect(copy.writeLimits).toEqual({ min: 0, max: 80, step: 0.5 })
+    expect(copy.interlocks).toEqual(['T02.PressureOk'])
+    expect(authorized.allowWrite).toBe(true)
   })
 })

@@ -1,9 +1,9 @@
-import type { DiagnosticItem, ScreenJson } from '../contracts'
+import type { DiagnosticItem, ScreenJson, TagSourceMeta } from '../contracts'
 import { classifyS7Address } from './tagAddress'
-import { isBlankTagId, trimBlankText, type CatalogDraft, type CatalogDiff, type EditableDevice, type EditableTag } from './tagDraft'
+import { adsPathKey, isBlankTagId, trimBlankText, type CatalogDraft, type CatalogDiff, type EditableDevice, type EditableTag } from './tagDraft'
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi } from './tagType'
 import { describeModbusOverlap, findModbusOverlaps, modbusAddressProblems } from './modbusMapping'
-import { adsNetIdError } from './tagForm'
+import { adsNetIdError, validateWritePolicy } from './tagForm'
 
 export interface CatalogIssue {
   severity: 'error' | 'warn'
@@ -20,14 +20,51 @@ const ACCESS = new Set(['ro', 'rw', 'wo'])
 const PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
 const HISTORY_MODES = new Set(['cov', 'interval'])
 const PROTOCOLS = new Set(['simulator', 's7', 'modbus-tcp', 'modbus-rtu', 'beckhoff-ads'])
+const TWINCAT_ORIGINS = new Set<TagSourceMeta['origin']>(['tmc', 'tpy', 'xml', 'source', 'ads-online'])
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+/** 比较 PLC 声明时保留位串语义和有效长度，不能只看 HMI 类型。 */
+export function adsTypeKey(rawType: string, stringLength?: number | null): string | undefined {
+  const mapping = mapAdsRawTypeToHmi(rawType)
+  if (!mapping.ok) return undefined
+  if (mapping.dataType !== 'string') return stringLength == null ? mapping.normalizedRawType : undefined
+  const length = stringLength ?? mapping.stringLength
+  if (length === undefined || !Number.isInteger(length) || length < 1 || length > 65535 ||
+      (mapping.normalizedRawType !== 'STRING' && length !== mapping.stringLength)) return undefined
+  return `STRING(${length})`
+}
+
+function sourceMetaError(tag: EditableTag): string | undefined {
+  const meta = tag.sourceMeta
+  if (meta === undefined) return
+  if (!meta || !TWINCAT_ORIGINS.has(meta.origin) ||
+      typeof meta.symbolPath !== 'string' || isBlankTagId(meta.symbolPath) ||
+      typeof meta.rawType !== 'string' || isBlankTagId(meta.rawType)) {
+    return '请核对 TwinCAT 来源、完整变量路径和原始类型。'
+  }
+  if ((meta.status !== undefined && meta.status !== 'active' && meta.status !== 'missing') ||
+      (meta.symbolVersion !== undefined && (!Number.isInteger(meta.symbolVersion) || meta.symbolVersion < 0 || meta.symbolVersion > 4294967295)) ||
+      [meta.plcProject, meta.rawComment, meta.arrayBounds].some(value => value !== undefined && typeof value !== 'string') ||
+      (meta.syncedAt !== undefined && (typeof meta.syncedAt !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(meta.syncedAt) ||
+        !Number.isFinite(Date.parse(meta.syncedAt))))) {
+    return 'TwinCAT 来源信息格式有误，请重新核对。'
+  }
+  const ads = tag.address?.ads
+  const type = mapAdsRawTypeToHmi(meta.rawType)
+  if (!type.ok || type.dataType !== tag.dataType || (ads && (
+    typeof ads.symbolPath !== 'string' || adsPathKey(meta.symbolPath) !== adsPathKey(ads.symbolPath) ||
+    adsTypeKey(meta.rawType) !== adsTypeKey(ads.rawType, ads.stringLength)
+  ))) return 'TwinCAT 来源与当前变量路径或类型不一致，请重新核对。'
+}
+
 function checkTag(
   tag: EditableTag,
   devices: ReadonlyMap<string, EditableDevice>,
+  tags: ReadonlyMap<string, EditableTag>,
   issues: CatalogIssue[],
 ): void {
   const where = tag.id ? `变量 ${tag.id}` : '变量'
@@ -112,6 +149,10 @@ function checkTag(
 
   const ads = tag.address?.ads
   const device = devices.get(tag.deviceId)
+  const metaError = sourceMetaError(tag)
+  if (metaError) {
+    issues.push({ severity: 'error', code: 'TAG_SOURCE_META', message: `${where}：${metaError}`, tagId: tag.id, field: 'sourceMeta' })
+  }
   if (device?.protocol === 'beckhoff-ads') {
     if (!ads) {
       issues.push({
@@ -266,6 +307,16 @@ function checkTag(
     if (history.retentionDays !== undefined && (!finite(history.retentionDays) || history.retentionDays < 0)) {
       issues.push({ severity: 'error', code: 'TAG_HISTORY_RETENTION', message: `${where}：历史保留天数不能为负数。`, tagId: tag.id, field: 'history.retentionDays' })
     }
+  }
+
+  for (const problem of validateWritePolicy(tag, device, tags)) {
+    issues.push({
+      severity: 'error',
+      code: problem.code,
+      message: `${where}：${problem.message}`,
+      tagId: tag.id,
+      field: problem.field,
+    })
   }
 }
 
@@ -471,7 +522,7 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
       issues.push({ severity: 'error', code: 'TAG_DUPLICATE', message: `变量编号 ${tag.id} 重复；编号区分大小写，但同一编号只能出现一次。`, tagId: tag.id, field: 'id' })
     }
     tagIds.add(tag.id)
-    checkTag(tag, devices, issues)
+    checkTag(tag, devices, tagsById, issues)
   }
   const adsSymbols = new Map<string, EditableTag>()
   for (const tag of catalog.tags) {
@@ -479,7 +530,7 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
     if (!ads) continue
     const symbolPath = typeof ads.symbolPath === 'string' ? ads.symbolPath : ''
     if (!symbolPath || isBlankTagId(symbolPath)) continue
-    const normalized = trimBlankText(symbolPath).toLowerCase()
+    const normalized = adsPathKey(symbolPath)
     const key = `${tag.deviceId}\u0000${normalized}`
     const first = adsSymbols.get(key)
     if (first && first.id !== tag.id) {

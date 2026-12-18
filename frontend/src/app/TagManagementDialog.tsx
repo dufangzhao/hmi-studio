@@ -86,12 +86,14 @@ export function TagManagementDialog({
         run((active) => apiClient.parseTagFile(file, sheetIndex, encoding, active), local)}
       exportFile={(input, local) => run((active) => apiClient.exportPlcopenTags(input, active), local)}
       validate={(catalog, local) => run((active) => apiClient.validateTagCatalog(catalog, readDraftScreen(), active), local)}
-      getRefs={(id) => run((active) => apiClient.getTagRefs(id, active))}
+      getRefs={(id, local) => run((active) => apiClient.getTagRefs(id, active), local)}
       onSave={(catalog: TagsJson, etag, local) => run((active) => saveCatalog(catalog, etag, active), local)}
       onReload={(local) => run(readCatalog, local)}
       testAds={(body, local) => run((active) => apiClient.testAdsConnection(body, active), local)}
       fetchAdsSymbols={(body, local) => run((active) => apiClient.fetchAdsSymbols(body, active), local)}
       previewAdsImport={(body, local) => run((active) => apiClient.previewAdsImport(body, active), local)}
+      readTwinCatFiles={(files, local) => run((active) => apiClient.readTwinCatFiles(files, active), local)}
+      readAdsSnapshot={(body, local) => run((active) => apiClient.readAdsSnapshot(body, active), local)}
       onClose={onClose}
     />
   )

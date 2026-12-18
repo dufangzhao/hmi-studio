@@ -8,6 +8,27 @@ import { countIssues, hasBlockingIssue, issuesFromDiagnostics, saveSummary, vali
 import { draftScreen, tagsVersion } from './tagFixtures'
 
 describe('local catalog validation', () => {
+  it('validates optional source metadata without turning a missing mark into a live quality error', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    const tag = catalog.tags[2]
+    const sourceMeta = { origin: 'tmc' as const, symbolPath: 'AXIS.V', rawType: 'LREAL' }
+    tag.sourceMeta = sourceMeta
+    expect(validateCatalog(catalog)).toEqual([])
+    tag.address = { ads: { symbolPath: 'axis.v', rawType: 'LREAL' } }
+    tag.sourceMeta = { ...sourceMeta, status: 'missing', symbolVersion: 0, syncedAt: '2026-12-17T09:22:30+08:00' }
+    expect(validateCatalog(catalog)).toEqual([])
+    for (const invalid of [
+      { origin: 'manual' }, { rawType: ' ' }, { rawType: 'REAL' }, { symbolPath: ' \u0085' },
+      { symbolPath: 'other.v' }, { status: 'bad' }, { syncedAt: 'yesterday' }, { symbolVersion: -1 },
+      { symbolVersion: 0x100000000 }, { rawComment: 7 },
+    ]) {
+      tag.sourceMeta = { ...sourceMeta, ...invalid } as typeof sourceMeta
+      expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+        code: 'TAG_SOURCE_META', field: 'sourceMeta', tagId: tag.id, severity: 'error',
+      }))
+    }
+  })
+
   it('passes the baseline fixture and reports no blocking errors', () => {
     const issues = validateCatalog(catalogFromVersion(tagsVersion()))
     expect(issues.filter((issue) => issue.severity === 'error')).toEqual([])
@@ -768,5 +789,146 @@ describe('Beckhoff ADS validation', () => {
     for (const ads of [{ ...validAds(), excludeSystemVars: true }, { ...validAds(), excludeSystemVars: false }, omitting]) {
       expect(deviceIssues(ads)).toEqual([])
     }
+  })
+})
+
+describe('Phase 11 write policy validation', () => {
+  function writeTag(overrides: Partial<EditableTag> = {}): EditableTag {
+    return {
+      id: 'T02.Temp1',
+      name: 'T02 上层油温',
+      dataType: 'float32',
+      access: 'rw',
+      deviceId: 'sim-1',
+      allowWrite: true,
+      writeLimits: { min: 0, max: 100 },
+      ...overrides,
+    }
+  }
+
+  it('accepts a valid numeric allowWrite policy and readable bool interlocks', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[0] = writeTag({
+      address: { s7: { spec: 'DB1.DBW6' } },
+      interlocks: ['T02.PressureOk'],
+    })
+    expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+  })
+
+  it('reports HMI_WRITE_POLICY for ro, incomplete limits or Modbus writeFunc mismatches', () => {
+    const cases: EditableTag[] = [
+      writeTag({ access: 'ro' }),
+      writeTag({ writeLimits: { min: 0 } }),
+      writeTag({
+        deviceId: 'meter-mb-1',
+        address: { modbus: { area: 'holdingRegister', offset: 1, rawType: 'uint16', writeFunc: 'fc05' } },
+      }),
+    ]
+    for (const tag of cases) {
+      const catalog = catalogFromVersion(tagsVersion())
+      catalog.tags[0] = tag
+      expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'HMI_WRITE_POLICY',
+        tagId: tag.id,
+        field: 'allowWrite',
+      }))
+    }
+  })
+
+  it('matches Modbus TCP writeFunc checks to area and register width', () => {
+    const cases = [
+      ['coil', 'bool', 'fc05', true],
+      ['coil', 'bool', 'fc16', false],
+      ['holdingRegister', 'uint16', 'fc06', true],
+      ['holdingRegister', 'uint16', 'fc16', true],
+      ['holdingRegister', 'float32', 'fc16', true],
+      ['holdingRegister', 'float32', 'fc06', false],
+      ['inputRegister', 'uint16', 'fc16', false],
+    ] as const
+    for (const [area, dataType, writeFunc, valid] of cases) {
+      const tag = writeTag({
+        deviceId: 'meter-mb-1',
+        dataType,
+        initialValue: dataType === 'bool' ? true : 1,
+        writeLimits: dataType === 'bool' ? undefined : { min: 0, max: 100 },
+        address: { modbus: { area, offset: 1, writeFunc } },
+      })
+      const catalog = catalogFromVersion(tagsVersion())
+      catalog.tags[0] = tag
+      const issues = validateCatalog(catalog).filter((issue) => issue.code === 'HMI_WRITE_POLICY')
+      if (valid) expect(issues, `${area} ${dataType} ${writeFunc}`).toEqual([])
+      else expect(issues, `${area} ${dataType} ${writeFunc}`).toHaveLength(1)
+    }
+  })
+
+  it('does not require write limits when allowWrite is absent or false', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[0] = { ...catalog.tags[0], access: 'rw', allowWrite: false, writeLimits: { min: 0 } }
+    expect(validateCatalog(catalog).filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+  })
+
+  it('allows bool allowWrite without writeLimits when access permits writing', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[1] = {
+      ...catalog.tags[1],
+      access: 'rw',
+      allowWrite: true,
+      writeLimits: undefined,
+      interlocks: undefined,
+    }
+    expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
+  })
+
+  it('reports HMI001 for non-numeric, non-finite or misordered writeLimits', () => {
+    const invalid: EditableTag[] = [
+      writeTag({ dataType: 'bool', initialValue: true }),
+      writeTag({ writeLimits: { min: 10, max: 5 } }),
+      writeTag({ writeLimits: { min: 0, step: 0 } }),
+      writeTag({ writeLimits: { min: Number.NaN } }),
+      writeTag({ writeLimits: {} }),
+    ]
+    for (const tag of invalid) {
+      const catalog = catalogFromVersion(tagsVersion())
+      catalog.tags[0] = tag
+      expect(validateCatalog(catalog).filter((issue) => issue.tagId === tag.id && issue.code === 'HMI001'))
+        .not.toEqual([])
+    }
+  })
+
+  it('reports HMI006, HMI_INTERLOCK_TARGET and HMI008 for invalid interlock references', () => {
+    const catalog = catalogFromVersion(tagsVersion())
+    catalog.tags[0] = writeTag({
+      interlocks: [' ', 'T02.Missing', 'T02.Temp1', 'T02.PressureOk', 'T02.NumericGate', 'T02.WriteGate'],
+    })
+    catalog.tags.push(
+      {
+        ...catalog.tags[0],
+        id: 'T02.NumericGate',
+        dataType: 'float32',
+        access: 'ro',
+        initialValue: 1,
+        allowWrite: undefined,
+        writeLimits: undefined,
+        interlocks: undefined,
+      },
+      {
+        ...catalog.tags[0],
+        id: 'T02.WriteGate',
+        dataType: 'bool',
+        access: 'wo',
+        initialValue: true,
+        allowWrite: undefined,
+        writeLimits: undefined,
+        interlocks: undefined,
+      },
+    )
+    const issues = validateCatalog(catalog)
+    const byCode = (code: string) => issues
+      .filter((issue) => issue.tagId === 'T02.Temp1' && issue.code === code)
+      .map((issue) => issue.field)
+    expect(byCode('HMI006')).toEqual(['interlocks.0', 'interlocks.1'])
+    expect(byCode('HMI_INTERLOCK_TARGET')).toEqual(['interlocks.2'])
+    expect(byCode('HMI008')).toEqual(['interlocks.4', 'interlocks.5'])
   })
 })
