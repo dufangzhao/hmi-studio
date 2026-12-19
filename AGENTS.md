@@ -41,4 +41,4 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 ## HMI 工作区现状与基线
 
 - **只读历史参考**：`东方电气上位机_200423/`（12MW 海上风电机组型式试验站 FameView 工程）与 `界面截图/` 仅作只读需求参考，如需抽取点表或复用素材须在副本/独立输出目录进行。
-- **项目现状**：默认分支为 main。已完成前九阶段、连接与画布全面交互升级，以及第十一阶段受控写入核心实现与隔离环回验收（现场实体 PLC 写入待窗口验收）。后续状态请查 Trellis 活跃任务与[开发路线图](.trellis/tasks/12-15-twincat-ads-roadmap/prd.md)。只读历史样本保留在原处，不纳入提交。
+- **项目现状**：默认分支为 main。已完成前十一阶段、连接与画布全面交互升级，以及本机真实 TwinCAT 3 / TF6250 受控写入与双侧同步实机验收（生产现场实体 PLC 写入留待现场授权窗口验收）。后续状态请查 Trellis 活跃任务与[开发路线图](.trellis/tasks/12-15-twincat-ads-roadmap/prd.md)。只读历史样本保留在原处，不纳入提交。
