@@ -101,7 +101,10 @@ describe('signal detail', () => {
   it('offers bool true/false/unset initial values without collapsing false into empty', () => {
     const withAlarm = { ...boolTag, alarm: { enabled: true, onState: true } }
     const html = detail(withAlarm)
-    expect(html).toContain('<option value="true" selected="">合（true）</option>')
+    expect(html).toContain('<option value="true" selected="">true</option>')
+    expect(html).toContain('<option value="false">false</option>')
+    expect(html).not.toContain('合（true）')
+    expect(html).not.toContain('分（false）')
     expect(html).toContain('未设置')
     expect(html).toContain('动作值')
   })
@@ -461,18 +464,30 @@ describe('Phase 11 受控写入策略', () => {
     access: 'ro',
   }
 
-  it('edits allowWrite, numeric writeLimits and readable bool interlock candidates', () => {
+  it('edits numeric writeLimits and interlocks via left-table picker without allowWrite checkbox or manual textarea', () => {
     const html = renderToStaticMarkup(
       <TagSignalDetail
         {...{
           ...formProps(rwNumeric),
           tags: [rwNumeric, readableBool, writeOnlyBool, stringTag],
+          interlockPicker: {
+            active: false,
+            selectedIds: ['T02.PressureOk'],
+            onStart: vi.fn(),
+            onRemove: vi.fn(),
+            onStop: vi.fn(),
+          },
         }}
       />,
     )
     expect(html).toContain('受控写入策略')
     expect(html).toContain('aria-label="受控写入策略说明"')
-    expect(html).toContain('允许真机控制写入')
+    expect(html).not.toContain('允许真机控制写入')
+    expect(html).not.toContain('aria-label="允许真机控制写入"')
+    expect(html).not.toContain('aria-label="联锁点位输入"')
+    expect(html).not.toContain('aria-label="添加联锁点位"')
+    expect(html).toContain('从左侧列表选择')
+    expect(html).toContain('联锁规则：任一联锁点位为 true 或通信异常时禁止写入；全部为 false 且正常时才允许写入。')
     expect(html).toContain('最小写入值')
     expect(html).toContain('最大写入值')
     expect(html).toContain('步长')
@@ -480,18 +495,8 @@ describe('Phase 11 受控写入策略', () => {
     expect(html).toContain('value="-5"')
     expect(html).toContain('value="250"')
     expect(html).toContain('value="0.5"')
-    expect(html).toContain('aria-label="允许真机控制写入"')
-    expect(html).not.toContain('允许真机控制写入（allowWrite）')
-    expect(html).not.toContain('须同时开启服务端启动开关 HMI_ALLOW_LIVE_CONTROL 方可生效')
-    expect(html).not.toContain('从最小值起算；留空表示不限制步长。')
-    expect(html).not.toContain('写入前所有联锁均须为 false；仅可选用可读取的布尔点位，且不能引用自身。')
-    expect(html).not.toMatch(/<option value="T02\.Temp1"/)
-    expect(html).not.toContain('value="T02.WriteOnly"')
-    expect(html).not.toContain('value="T02.Text"')
-    expect(html).toContain('<option value="T02.BlockOk">T02.BlockOk · 闭锁正常</option>')
     expect(html).toContain('aria-label="联锁点位列表"')
     expect(html).toContain('T02.PressureOk')
-    expect(html).not.toContain('授权写入须具备写权限')
   })
 
   it('hides write policy section completely for a clean ro tag', () => {
@@ -518,9 +523,10 @@ describe('Phase 11 受控写入策略', () => {
       expect(html).toContain('受控写入策略')
       expect(html).toContain('当前为只读测点')
       expect(html).toContain('遗留了受控写入配置')
-      expect(html).toContain('allowWrite 已开启')
+      expect(html).toContain('写入限幅')
+      expect(html).toContain('联锁 1 项')
+      expect(html).not.toContain('allowWrite 已开启')
       expect(html).toContain('清除写入策略')
-      expect(html).toContain('授权写入须具备写权限')
       expect(html).not.toContain('aria-label="允许真机控制写入"')
 
       const clear = findElement<{ onClick: () => void }>(draw(), (element) =>
@@ -530,79 +536,66 @@ describe('Phase 11 受控写入策略', () => {
       expect(html).not.toContain('受控写入策略')
       expect(html).not.toContain('清除写入策略')
       expect(html).not.toContain('遗留了受控写入配置')
-      expect(html).not.toContain('授权写入须具备写权限')
     } finally {
       renderer.unmount()
     }
   })
 
-  it('adds and removes interlock IDs from candidates and blocks self or unreadable gates', () => {
-    const target: EditableTag = { ...rwNumeric, interlocks: undefined }
+  it('syncs picked interlocks from left-table bridge and supports removing legacy invalid gates', () => {
+    const target: EditableTag = { ...rwNumeric, interlocks: ['T02.WriteOnly'] }
     const renderer = createHookRenderer()
-    const props = {
+    const onStart = vi.fn()
+    const onRemove = vi.fn()
+    const onStop = vi.fn()
+    const props: TagSignalDetailProps = {
       ...formProps(target),
       tags: [target, readableBool, writeOnlyBool],
+      interlockPicker: { active: false, selectedIds: [], onStart, onRemove, onStop },
     }
     const draw = () => renderer.render(() => TagSignalDetail(props))
     try {
-      const select = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
-        element.type === 'select' && element.props['aria-label'] === '添加联锁点位')!
-      select.props.onChange({ target: { value: 'T02.BlockOk' } })
+      // 遗留只写点位作为联锁时给出报错且允许直接移除
       let html = renderToStaticMarkup(draw())
-      expect(html).toContain('T02.BlockOk')
-      expect(html).not.toContain('value="T02.BlockOk"')
-
-      const textarea = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
-        element.type === 'textarea' && element.props['aria-label'] === '联锁点位输入')!
-      textarea.props.onChange({ target: { value: 'T02.Temp1\nT02.BlockOk' } })
-      html = renderToStaticMarkup(draw())
-      expect(html).toContain('不能用自身')
-      const applyBlocked = findElement<{ onClick: () => void }>(draw(), (element) =>
-        element.type === 'button' && [element.props.children].flat().join('') === '应用修改')!
-      applyBlocked.props.onClick()
-      expect(props.onApply).not.toHaveBeenCalled()
-
-      textarea.props.onChange({ target: { value: 'T02.WriteOnly' } })
-      html = renderToStaticMarkup(draw())
       expect(html).toContain('必须是可读取的布尔信号')
-
-      textarea.props.onChange({ target: { value: 'T02.BlockOk, T02.Temp1' } })
-      const remove = findElement<{ onClick: () => void }>(draw(), (element) =>
-        element.type === 'button' && element.props['aria-label'] === '移除联锁 T02.BlockOk')!
-      remove.props.onClick()
+      const removeLegacy = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && element.props['aria-label'] === '移除联锁 T02.WriteOnly')!
+      removeLegacy.props.onClick()
       html = renderToStaticMarkup(draw())
-      expect(html).not.toContain('移除联锁 T02.BlockOk')
+      expect(html).toContain('未配置联锁点位')
 
-      textarea.props.onChange({ target: { value: 'T02.BlockOk' } })
+      // 点击「从左侧列表选择」触发左侧选择模式
+      const startBtn = findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '从左侧列表选择')!
+      startBtn.props.onClick()
+      expect(onStart).toHaveBeenCalledWith([])
+
+      // 左侧选中 T02.BlockOk 后同步到表单草稿并可正常应用
+      props.interlockPicker = { active: true, selectedIds: ['T02.BlockOk'], onStart, onRemove, onStop }
+      html = renderToStaticMarkup(draw())
+      expect(html).toContain('完成选择')
+      expect(html).toContain('T02.BlockOk')
+      expect(html).toContain('闭锁正常')
+
       const apply = findElement<{ onClick: () => void }>(draw(), (element) =>
         element.type === 'button' && [element.props.children].flat().join('') === '应用修改')!
       apply.props.onClick()
+      expect(onStop).toHaveBeenCalled()
       expect(props.onApply).toHaveBeenCalledWith({ interlocks: ['T02.BlockOk'] })
     } finally {
       renderer.unmount()
     }
   })
 
-  it('shows allowWrite policy errors and blocks apply when numeric limits are missing', () => {
-    const target: EditableTag = { ...tempTag, access: 'rw', allowWrite: false }
-    const renderer = createHookRenderer()
-    const props = { ...formProps(target), tags: [target, boolTag] }
-    const draw = () => renderer.render(() => TagSignalDetail(props))
-    try {
-      const checkbox = findElement<{ onChange: (event: unknown) => void }>(draw(), (element) =>
-        element.type === 'input' && element.props['aria-label'] === '允许真机控制写入')!
-      checkbox.props.onChange({ target: { checked: true } })
-      let html = renderToStaticMarkup(draw())
-      expect(html).toContain('授权写入须具备写权限')
-      const apply = findElement<{ onClick: () => void }>(draw(), (element) =>
-        element.type === 'button' && [element.props.children].flat().join('') === '应用修改')!
-      apply.props.onClick()
-      expect(props.onApply).not.toHaveBeenCalled()
-      html = renderToStaticMarkup(draw())
-      expect(html).toContain('授权写入须具备写权限')
-    } finally {
-      renderer.unmount()
+  it('shows non-blocking hint when live numeric rw tag is missing min/max limits', () => {
+    const target: EditableTag = {
+      ...adsTag,
+      dataType: 'float64',
+      access: 'rw',
+      writeLimits: undefined,
     }
+    const html = renderToStaticMarkup(<TagSignalDetail {...formProps(target)} />)
+    expect(html).toContain('真机写入数值变量前，需填写最小写入值和最大写入值。')
+    expect(html).not.toContain('允许真机控制写入')
   })
 
   it('shows a clear action for legacy writeLimits on non-numeric signals', () => {

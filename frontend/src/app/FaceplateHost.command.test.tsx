@@ -657,7 +657,7 @@ describe('command-panel 经 FaceplateHost 的真实入口', () => {
     [
       'WRITE_POLICY_REQUIRED',
       { ok: false, result: 'rejected_validation', code: 'WRITE_POLICY_REQUIRED', requestId: 'req-policy' },
-      '该测点尚未在点表中显式授权实时写入（需配置 allowWrite 及必要限幅/写功能码），当前保持只读保护。',
+      '该测点未满足真机写入条件（需设为读写或只写，数值须设写入上下限，Modbus 须配对应写功能码），当前保持只读保护。',
     ],
     [
       'WRITE_LIMIT_EXCEEDED',
@@ -701,7 +701,7 @@ describe('command-panel 经 FaceplateHost 的真实入口', () => {
       new HmiApiError(400, {
         ok: false, result: 'rejected_validation', code: 'WRITE_POLICY_REQUIRED', requestId: 'req-policy-http',
       }),
-      '该测点尚未在点表中显式授权实时写入（需配置 allowWrite 及必要限幅/写功能码），当前保持只读保护。',
+      '该测点未满足真机写入条件（需设为读写或只写，数值须设写入上下限，Modbus 须配对应写功能码），当前保持只读保护。',
     ],
     [
       'WRITE_LIMIT_EXCEEDED',
@@ -1041,5 +1041,44 @@ describe('command-panel 经 FaceplateHost 的真实入口', () => {
     view.render().click('确认下发')
     await flush()
     expect(write).toHaveBeenCalledTimes(2)
+  })
+
+  it('switch-pair 在 cmdClose===cmdOpen 同点位时合闸写 true、分闸写 false', async () => {
+    const write = vi.mocked(apiClient.writeCommand)
+    write.mockResolvedValue({ ok: true, requestId: 'req-pair', result: 'ok' })
+    const pairScreen = screenWithNode('switch-pair', {
+      status: 'Ctrl.MainSwitch',
+      cmdClose: 'Ctrl.MainSwitch',
+      cmdOpen: 'Ctrl.MainSwitch',
+    }, { label: '1QF 联动开关' })
+
+    const openView = mountHost({
+      screen: pairScreen,
+      values: { 'Ctrl.MainSwitch': tag('Ctrl.MainSwitch', true) },
+    })
+    openView.render().click('分闸')
+    expect(openView.render().markup).toContain('<b>false</b>')
+    openView.render().click('确认下发')
+    await flush()
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({
+      tagId: 'Ctrl.MainSwitch',
+      value: false,
+      confirmed: true,
+    }))
+
+    resetHooks()
+    const closeView = mountHost({
+      screen: pairScreen,
+      values: { 'Ctrl.MainSwitch': tag('Ctrl.MainSwitch', false) },
+    })
+    closeView.render().click('合闸')
+    expect(closeView.render().markup).toContain('<b>true</b>')
+    closeView.render().click('确认下发')
+    await flush()
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({
+      tagId: 'Ctrl.MainSwitch',
+      value: true,
+      confirmed: true,
+    }))
   })
 })

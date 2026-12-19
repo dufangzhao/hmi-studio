@@ -35,6 +35,7 @@ import { TagDeviceView } from './TagDeviceView'
 import type { ModbusToolkitLaunchOptions, Tf6250DraftPref } from './TagDeviceView'
 import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
 import { TagSignalTable } from './TagSignalTable'
+import { isInterlockCandidate } from './tagForm'
 import { ADS_READ_LABEL, AdsImportPanel, TagImportWizard } from './import'
 import type { TagImportWizardProps } from './import'
 import { TWINCAT_SYNC_LABEL, TwinCatSyncPanel } from './import/TwinCatSyncPanel'
@@ -186,6 +187,24 @@ export function TagManager(props: TagManagerProps) {
   const [tf6250Prefs, setTf6250Prefs] = useState<Record<string, Tf6250DraftPref>>({})
   const [modbusOrigin, setModbusOrigin] = useState<'signals' | 'devices'>('devices')
   const [modbusSession, setModbusSession] = useState(0)
+  const [interlockPicker, setInterlockPicker] = useState<{
+    targetTagId: string
+    selectedIds: string[]
+    savedFilters: TagFilterState
+    savedPage: number
+  } | null>(null)
+  const interlockPickerRef = useRef(interlockPicker)
+  interlockPickerRef.current = interlockPicker
+
+  const exitInterlockPicker = useCallback((restoreFilters = true) => {
+    const current = interlockPickerRef.current
+    if (!current) return
+    setInterlockPicker(null)
+    if (restoreFilters) {
+      setFilters(current.savedFilters)
+      setPage(current.savedPage)
+    }
+  }, [])
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const signalsTabRef = useRef<HTMLButtonElement>(null)
@@ -216,12 +235,28 @@ export function TagManager(props: TagManagerProps) {
   )
   const liveCounts = useMemo(() => countIssues(liveIssues), [liveIssues])
 
-  const filtered = useMemo(() => filterTags(catalog.tags, filters, changedIds), [catalog.tags, filters, changedIds])
+  const activeInterlockPicker = view === 'signals' && !editor && interlockPicker && interlockPicker.targetTagId === selectedTagId
+    ? interlockPicker
+    : null
+  const tablePool = useMemo(
+    () => activeInterlockPicker
+      ? catalog.tags.filter((tag) => isInterlockCandidate(tag, activeInterlockPicker.targetTagId))
+      : catalog.tags,
+    [catalog.tags, activeInterlockPicker],
+  )
+  const effectiveFilters = useMemo(
+    () => activeInterlockPicker
+      ? { ...filters, changedOnly: false, access: filters.access === 'wo' ? '' : filters.access }
+      : filters,
+    [filters, activeInterlockPicker],
+  )
+  const filtered = useMemo(() => filterTags(tablePool, effectiveFilters, changedIds), [tablePool, effectiveFilters, changedIds])
   const sorted = useMemo(() => sortTags(filtered, sort, catalog.devices), [filtered, sort, catalog.devices])
   const pageSlice = useMemo(() => paginate(sorted, page, pageSize), [sorted, page, pageSize])
-  const groups = useMemo(() => groupOptions(catalog.tags), [catalog.tags])
-  const counts = useMemo(() => tagFilterCounts(catalog.tags), [catalog.tags])
+  const groups = useMemo(() => groupOptions(tablePool), [tablePool])
+  const counts = useMemo(() => tagFilterCounts(tablePool), [tablePool])
   const visibleTagId = pageSlice.items.some(tag => tag.id === selectedTagId) ? selectedTagId : null
+  const detailVisible = Boolean(visibleTagId || activeInterlockPicker)
   // 导入向导只在草稿真正变化时换 catalog 引用；实时值刷新不会重置向导步骤。
   const importCatalog = useMemo(() => toTagsJson(catalog), [catalog])
 
@@ -368,7 +403,7 @@ export function TagManager(props: TagManagerProps) {
   }, [props.onClose])
 
   const requestClose = useCallback(() => {
-    // Esc/关闭先收起最上层的窗口内确认条，不直接丢弃草稿。
+    // Esc/关闭先收起最上层的窗口内确认条，再退出联锁选择模式，绝不直接丢弃草稿。
     if (deleteConfirm) {
       setDeleteConfirm(null)
       return
@@ -385,6 +420,10 @@ export function TagManager(props: TagManagerProps) {
       setPendingSave(null)
       return
     }
+    if (interlockPicker) {
+      exitInterlockPicker(true)
+      return
+    }
     if (saving || checking || reloading) {
       notify('正在保存或校验，请等待完成后再关闭。', 'warn')
       return
@@ -394,7 +433,7 @@ export function TagManager(props: TagManagerProps) {
       return
     }
     finishClose()
-  }, [checking, closeConfirm, deleteConfirm, dirty, creating, finishClose, notify, pendingSave, reloadConfirm, reloading, saving])
+  }, [checking, closeConfirm, deleteConfirm, dirty, creating, exitInterlockPicker, finishClose, interlockPicker, notify, pendingSave, reloadConfirm, reloading, saving])
 
   const createTagAndSelect = (tag: EditableTag) => {
     updateCatalog((current) => ({ ...current, tags: upsertTag(current.tags, tag) }))
@@ -409,12 +448,14 @@ export function TagManager(props: TagManagerProps) {
   }
 
   const applyPatch = (tag: EditableTag, patch: TagPatch) => {
+    exitInterlockPicker(true)
     const next = applyTagPatch(tag, patch)
     updateCatalog((current) => ({ ...current, tags: upsertTag(current.tags, next) }))
     notify(`${tag.id} 的修改已进入草稿。`, 'success')
   }
 
   const removeTagFromDraft = (id: string) => {
+    exitInterlockPicker(true)
     updateCatalog((current) => ({ ...current, tags: removeTag(current.tags, id) }))
     setDeleteConfirm(null)
     setSelectedTagId(null)
@@ -644,6 +685,7 @@ export function TagManager(props: TagManagerProps) {
       setPendingSave(null)
       setDeleteConfirm(null)
       setEditor(null)
+      setInterlockPicker(null)
       refsCache.current.clear()
       setRefsState({})
       setRefsGeneration((current) => current + 1)
@@ -663,6 +705,7 @@ export function TagManager(props: TagManagerProps) {
 
   const changeView = (next: View) => {
     if (busy || saveAbort.current || reloadAbort.current) return
+    exitInterlockPicker(true)
     setPendingSave(null)
     setView(next)
     setEditor(null)
@@ -805,6 +848,7 @@ export function TagManager(props: TagManagerProps) {
             data-active={view === 'signals' ? 'true' : undefined}
             disabled={busy || creating}
             onClick={() => {
+              setInterlockPicker(null)
               changeFilters(EMPTY_TAG_FILTERS)
               if (view !== 'signals') changeView('signals')
             }}
@@ -854,21 +898,21 @@ export function TagManager(props: TagManagerProps) {
             <aside className="hmi-tagmanager__filters" aria-label="变量筛选">
               <div className="hmi-tagmanager__filter-section" role="group" aria-label="数据源">
                 <div className="hmi-tagmanager__filter-title">数据源</div>
-                {filterItem('全部数据源', catalog.tags.length, !filters.deviceId, { deviceId: '' })}
+                {filterItem('全部数据源', tablePool.length, !filters.deviceId, { deviceId: '' })}
                 {catalog.devices.map(({ id }) =>
                   filterItem(id, counts.devices.get(id) ?? 0, filters.deviceId === id, { deviceId: id }))}
               </div>
               <div className="hmi-tagmanager__filter-section" role="group" aria-label="分组">
                 <div className="hmi-tagmanager__filter-title">分组</div>
-                {filterItem('全部分组', catalog.tags.length, !filters.group, { group: '' })}
+                {filterItem('全部分组', tablePool.length, !filters.group, { group: '' })}
                 {groups.map(({ group, count }) =>
                   filterItem(group, count, filters.group === group, { group }))}
               </div>
               <div className="hmi-tagmanager__filter-section" role="group" aria-label="权限">
                 <div className="hmi-tagmanager__filter-title">权限</div>
-                {filterItem('全部权限', catalog.tags.length, !filters.access, { access: '' })}
-                {(['ro', 'rw', 'wo'] as const).map(access =>
-                  filterItem(accessLabel(access), counts.access[access], filters.access === access, { access }))}
+                {filterItem('全部权限', tablePool.length, !effectiveFilters.access, { access: '' })}
+                {(activeInterlockPicker ? (['ro', 'rw'] as const) : (['ro', 'rw', 'wo'] as const)).map(access =>
+                  filterItem(accessLabel(access), counts.access[access], effectiveFilters.access === access, { access }))}
               </div>
               <div className="hmi-tagmanager__filter-section" role="group" aria-label="启用状态">
                 <div className="hmi-tagmanager__filter-title">启用状态</div>
@@ -885,7 +929,7 @@ export function TagManager(props: TagManagerProps) {
               tags={catalog.tags}
               page={pageSlice}
               pageSize={pageSize}
-              filters={filters}
+              filters={effectiveFilters}
               sort={sort}
               devices={catalog.devices}
               values={props.values}
@@ -893,8 +937,27 @@ export function TagManager(props: TagManagerProps) {
               changedIds={changedIds}
               draftCount={catalog.tags.length}
               busy={busy}
+              interlockPick={activeInterlockPicker && selectedTag ? {
+                targetTagId: selectedTag.id,
+                targetTagName: selectedTag.name,
+                selectedIds: activeInterlockPicker.selectedIds,
+                onToggle: (id) => {
+                  setInterlockPicker((current) => {
+                    if (!current || current.targetTagId !== selectedTag.id) return current
+                    const exists = current.selectedIds.includes(id)
+                    return {
+                      ...current,
+                      selectedIds: exists
+                        ? current.selectedIds.filter((item) => item !== id)
+                        : [...current.selectedIds, id],
+                    }
+                  })
+                },
+                onDone: () => exitInterlockPicker(true),
+              } : null}
               onSelect={(id) => {
                 cancelTagDelete()
+                setInterlockPicker(null)
                 setSelectedTagId(id)
                 setEditor(null)
               }}
@@ -911,12 +974,14 @@ export function TagManager(props: TagManagerProps) {
                 changePage(1)
               }}
               onAdd={() => {
+                setInterlockPicker(null)
                 setEditor({ kind: 'new-tag' })
                 setSelectedTagId(null)
                 setDeleteConfirm(null)
               }}
               onCopy={() => {
                 if (visibleTagId) {
+                  setInterlockPicker(null)
                   setEditor({ kind: 'copy-tag', sourceId: visibleTagId })
                   setDeleteConfirm(null)
                 }
@@ -1143,7 +1208,7 @@ export function TagManager(props: TagManagerProps) {
         )}
 
         {view === 'signals' && !editor && selectedTag && (
-          <div className="hmi-tagmanager__split" hidden={!visibleTagId}>
+          <div className="hmi-tagmanager__split" hidden={!detailVisible}>
             <TagSignalDetail
               key={`${selectedTag.id}:${JSON.stringify(selectedTag)}`}
               tag={selectedTag}
@@ -1153,17 +1218,53 @@ export function TagManager(props: TagManagerProps) {
               refs={mergedRefs}
               refsLoading={refsLoading}
               refsError={refsError}
-              busy={busy || !visibleTagId}
+              busy={busy || !detailVisible}
+              interlockPicker={{
+                active: Boolean(activeInterlockPicker),
+                selectedIds: activeInterlockPicker?.selectedIds ?? [],
+                onStart: (currentIds) => {
+                  const candidates = catalog.tags.filter((item) => isInterlockCandidate(item, selectedTag.id))
+                  const keepDevice = filters.deviceId && candidates.some((item) => item.deviceId === filters.deviceId)
+                  setInterlockPicker({
+                    targetTagId: selectedTag.id,
+                    selectedIds: [...currentIds],
+                    savedFilters: filters,
+                    savedPage: page,
+                  })
+                  setFilters({
+                    ...EMPTY_TAG_FILTERS,
+                    deviceId: keepDevice ? filters.deviceId : '',
+                  })
+                  setPage(1)
+                },
+                onRemove: (id) => {
+                  setInterlockPicker((current) => {
+                    if (!current || current.targetTagId !== selectedTag.id) return current
+                    if (!current.selectedIds.includes(id)) return current
+                    return {
+                      ...current,
+                      selectedIds: current.selectedIds.filter((item) => item !== id),
+                    }
+                  })
+                },
+                onStop: () => exitInterlockPicker(true),
+              }}
               onRetryRefs={() => loadRefs(selectedTag.id, true)}
               onApply={(patch) => applyPatch(selectedTag, patch)}
-              onCopy={() => setEditor({ kind: 'copy-tag', sourceId: selectedTag.id })}
+              onCopy={() => {
+                exitInterlockPicker(true)
+                setEditor({ kind: 'copy-tag', sourceId: selectedTag.id })
+              }}
               onDelete={() => void startDeleteTag(selectedTag.id)}
-              onBack={() => setSelectedTagId(null)}
+              onBack={() => {
+                exitInterlockPicker(true)
+                setSelectedTagId(null)
+              }}
             />
           </div>
         )}
 
-        {view === 'signals' && editor?.kind !== 'new-tag' && !visibleTagId ? emptyDetail() : null}
+        {view === 'signals' && editor?.kind !== 'new-tag' && !detailVisible ? emptyDetail() : null}
       </div>
 
       <footer className="hmi-dialog__foot hmi-tagmanager__foot">

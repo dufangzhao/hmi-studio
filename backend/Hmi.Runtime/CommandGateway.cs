@@ -158,7 +158,8 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
                 return Unavailable("设备未启用或编号不唯一。");
             var device = devices[0];
             if (!ProjectValidator.HasLiveWritePolicy(device, tag))
-                return Reject("WRITE_POLICY_REQUIRED", "须显式授权点位写入。数值须设置上下限，Modbus 须指定合法写功能码。");
+                return Reject("WRITE_POLICY_REQUIRED",
+                    "该测点未满足真机写入条件：需设为读写或只写，数值须设置有效上下限，Modbus 须指定合法写功能码。");
             if (CheckInterlocks(null) is { } interlocked) return interlocked;
             if (PhysicalTarget.Resolve(device, tag, _live.AdsTargets.LocalAmsNetId) is not { } target)
                 return Unavailable("写入目标地址无效。");

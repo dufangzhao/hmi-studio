@@ -84,6 +84,7 @@ export function auditRoleLabel(role: string | null | undefined): string {
  */
 
 export const AUDIT_ACTION_LABEL: Readonly<Record<string, string>> = {
+  'command.dispatch': '指令下发意图',
   'command.write': '控制写点',
   'alarm.ack': '报警确认',
   'auth.login': '登录',
@@ -103,10 +104,14 @@ export function auditActionLabel(action: string | null | undefined): string {
 /** 审计结果 → 中文与视觉色调；未知结果原样展示，绝不隐藏。 */
 export const AUDIT_RESULT_LABEL: Readonly<Record<string, string>> = {
   ok: '成功',
+  dispatching: '下发中',
   blocked_interlock: '联锁拦截',
+  blocked_unknown: '未知态闭锁',
   rejected_auth: '鉴权拒绝',
   rejected_stale_binding: '绑定过期',
+  rejected_duplicate: '重复指令拦截',
   rejected_validation: '校验失败',
+  state_unknown: '状态未知',
   driver_error: '驱动错误',
   audit_error: '审计写入失败',
 }
@@ -119,7 +124,13 @@ export function auditResultLabel(result: string | null | undefined): string {
 
 export function auditResultTone(result: string): 'good' | 'warn' | 'bad' {
   if (result === 'ok') return 'good'
-  if (result === 'blocked_interlock' || result === 'rejected_stale_binding') return 'warn'
+  if (
+    result === 'dispatching'
+    || result === 'blocked_interlock'
+    || result === 'blocked_unknown'
+    || result === 'rejected_stale_binding'
+    || result === 'rejected_duplicate'
+  ) return 'warn'
   return 'bad'
 }
 
@@ -129,12 +140,21 @@ export const AUDIT_CODE_LABEL: Readonly<Record<string, string>> = {
   FORBIDDEN: '角色权限不足',
   INVALID_COMMAND: '指令报文不合法',
   STALE_NODE_BINDING: '控件绑定已变更',
+  CLIENT_COMMAND_ID_REQUIRED: '缺少操作编号',
+  DUPLICATE_COMMAND_ID: '重复操作编号',
   UNKNOWN_TAG: '变量不存在',
   AMBIGUOUS_TAG: '变量重复定义',
   READ_ONLY: '变量只读',
   CONFIRMATION_REQUIRED: '缺少二次确认',
   INVALID_VALUE: '数值类型不匹配',
+  WRITE_POLICY_REQUIRED: '未授权实时写入',
+  PHYSICAL_ADDRESS_CONFLICT: '物理地址冲突',
+  WRITE_LIMIT_EXCEEDED: '超出写入安全限幅',
   BLOCKED_INTERLOCK: '联锁条件未满足',
+  PREVIOUS_WRITE_UNKNOWN: '上次写入状态未知',
+  WRITE_STATE_UNKNOWN: '写入结果未知',
+  READBACK_MISMATCH: '写入回读不一致',
+  STALE_READBACK: '过期回读已丢弃',
   DRIVER_UNAVAILABLE: '未配置在线驱动',
   DRIVER_ERROR: '驱动写入异常',
   AUDIT_WRITE_FAILED: '审计写入失败',
@@ -280,6 +300,7 @@ export function auditValueText(value: unknown, kind: 'tag' | 'alarm' = 'tag'): s
 }
 
 export const AUDIT_ACTION_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: 'command.dispatch', label: '指令下发意图' },
   { value: 'command.write', label: '控制写点' },
   { value: 'alarm.ack', label: '报警确认' },
   { value: 'auth.login', label: '登录' },
@@ -291,10 +312,14 @@ export const AUDIT_ACTION_OPTIONS: readonly { value: string; label: string }[] =
 
 export const AUDIT_RESULT_OPTIONS: readonly { value: string; label: string }[] = [
   { value: 'ok', label: '成功' },
+  { value: 'dispatching', label: '下发中' },
   { value: 'blocked_interlock', label: '联锁拦截' },
+  { value: 'blocked_unknown', label: '未知态闭锁' },
   { value: 'rejected_auth', label: '鉴权拒绝' },
   { value: 'rejected_stale_binding', label: '绑定过期' },
+  { value: 'rejected_duplicate', label: '重复指令拦截' },
   { value: 'rejected_validation', label: '校验失败' },
+  { value: 'state_unknown', label: '状态未知' },
   { value: 'driver_error', label: '驱动错误' },
   // `audit_error` 是响应专用、不落库的结果（后端 `Program.cs` 只在审计写入失败的
   // HTTP 响应里返回），因此不作为筛选下拉项；`AUDIT_RESULT_LABEL.audit_error`

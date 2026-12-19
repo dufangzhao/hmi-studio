@@ -123,9 +123,9 @@ public static partial class ProjectValidator
                 Add("HMI001", path + "/initialValue", $"Initial value is outside the range of {tag.DataType}.");
             if (tag.WriteLimits is { } writeLimits && (tag.DataType is "string" or "bool" || !writeLimits.IsValid))
                 Add("HMI001", path + "/writeLimits", "仅数值信号可以设置写入范围。最小值不得大于最大值，步长必须为正数。");
-            if (tag.AllowWrite == true && device is not null && !HasLiveWritePolicy(device, tag))
-                Add("HMI_WRITE_POLICY", path + "/allowWrite",
-                    $"信号「{tag.Id}」授权写入须具备写权限。数值须设置有效上下限，Modbus 须指定与地址和宽度相符的写功能码。");
+            if (tag.Address?.Modbus is { BitOffset: not null } && tag.Access is "rw" or "wo")
+                Add("HMI_WRITE_POLICY", path + "/access",
+                    $"信号「{tag.Id}」为寄存器按位解析点位，禁止设为可写权限。");
             var physical = PhysicalTarget.Resolve(device, tag, localAmsNetId);
             if (physical is { } target)
             {
@@ -133,8 +133,8 @@ public static partial class ProjectValidator
                 {
                     if (occupied.TryAdd(cell, tag)) continue;
                     var other = occupied[cell];
-                    // Old read plans with no explicit write grants retain their existing diagnostics.
-                    if (other.AllowWrite != true && tag.AllowWrite != true) continue;
+                    // Points with write access share the physical alias diagnostics.
+                    if (other.Access is not ("rw" or "wo") && tag.Access is not ("rw" or "wo")) continue;
                     Add("HMI_WRITE_ALIAS", path + "/address",
                         $"信号「{other.Id}」与「{tag.Id}」共用物理写地址 {cell.Endpoint} {cell.Area} [{cell.Offset}]，禁止写入。");
                     break;
@@ -231,7 +231,7 @@ public static partial class ProjectValidator
 
     public static bool HasLiveWritePolicy(DeviceDefinition device, TagDefinition tag)
     {
-        if (tag.AllowWrite != true || tag.Access is not ("rw" or "wo")) return false;
+        if (tag.Access is not ("rw" or "wo")) return false;
         if (tag.Address?.Modbus is { BitOffset: not null }) return false;
         if (tag.DataType is not ("bool" or "string") &&
             tag.WriteLimits is not { IsValid: true, Min: not null, Max: not null }) return false;

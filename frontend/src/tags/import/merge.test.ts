@@ -976,9 +976,9 @@ describe('重导保留写入安全策略与自动撤权', () => {
     const warning = preview.rows[0].warnings.find((issue) => issue.code === 'WRITE_POLICY_REVOKED')
     expect(warning).toMatchObject({ severity: 'warn', rowNumber: 2 })
     expect(warning?.message).toContain('物理地址已变更')
-    expect(warning?.message).toContain('已自动撤销')
+    expect(warning?.message).toContain('已自动清除')
     expect(warning?.message).toContain('allowWrite')
-    expect(warning?.message).toContain('重新授权')
+    expect(warning?.message).toContain('读写权限与写入策略')
     expect(preview.warnings.some((issue) => issue.code === 'WRITE_POLICY_REVOKED')).toBe(true)
     expect(preview.counts.warnings).toBeGreaterThanOrEqual(1)
   })
@@ -1000,7 +1000,7 @@ describe('重导保留写入安全策略与自动撤权', () => {
     )
     const revoked = row.warnings.find((issue) => issue.code === 'WRITE_POLICY_REVOKED')
     expect(revoked?.message).toContain('读写权限（只读）已变更')
-    expect(revoked?.message).toContain('已自动撤销')
+    expect(revoked?.message).toContain('已自动清除')
     expect(row.warnings.find((issue) => issue.code === 'WRITE_LIMITS_CLEARED')?.message).toContain('writeLimits')
   })
 
@@ -1023,7 +1023,7 @@ describe('重导保留写入安全策略与自动撤权', () => {
     ])
     expect(boolResult.warnings[0].message).toContain('bool')
     expect(boolResult.warnings[1].message).toContain('数据类型已变更')
-    expect(boolResult.warnings[1].message).toContain('已自动撤销')
+    expect(boolResult.warnings[1].message).toContain('已自动清除')
 
     const stringResult = reconcileImportedWritePolicy(
       existing,

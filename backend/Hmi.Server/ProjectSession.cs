@@ -655,7 +655,7 @@ internal sealed class ProjectSession : ILiveWriteSession
         if (fresh.Snapshot is not { } disk) return fresh.Report;
         var report = ProjectValidator.ValidateTagCandidate(disk, candidate, draft, includeAddressAdvice, ct);
         // Include aliases resolved only on this host and changes to existing screen interlocks.
-        if (!candidate.Data.Tags.Any(tag => tag.AllowWrite == true || tag.Interlocks is { Count: > 0 })) return report;
+        if (!candidate.Data.Tags.Any(tag => tag.Access is "rw" or "wo" || tag.Interlocks is { Count: > 0 })) return report;
         var proposed = disk with { Tags = candidate };
         var physical = ProjectValidator.Validate(proposed).Diagnostics
             .Where(d => d.Code is "HMI_WRITE_ALIAS" or "HMI_INTERLOCK_TARGET");

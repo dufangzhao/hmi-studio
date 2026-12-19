@@ -124,7 +124,7 @@
         "group": { "type": "string" },
         "dataType": { "enum": ["bool", "int16", "uint16", "int32", "uint32", "float32", "float64", "string"] },
         "access": { "enum": ["ro", "rw", "wo"] },
-        "allowWrite": { "type": "boolean", "default": false, "description": "显式授权现场写入。仍须具备写权限、数值上下限及适用的 Modbus 写功能码。" },
+        "allowWrite": { "type": "boolean", "default": false, "description": "向后兼容保留字段（已废弃）；当前统一按 access（rw/wo）与写入限幅、Modbus 写功能码控制现场写入。" },
         "deviceId": { "type": "string", "minLength": 1, "description": "引用 devices 中的 id。" },
         "unit": { "type": "string", "description": "工程量单位。" },
         "format": { "type": "string", "description": "工程量显示格式。" },

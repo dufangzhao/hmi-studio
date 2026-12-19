@@ -198,7 +198,7 @@ public static class ModbusAddressPlanner
         out string reason)
     {
         reason = "";
-        var writable = tag.Access is "rw" or "wo" || tag.AllowWrite == true;
+        var writable = tag.Access is "rw" or "wo";
         switch (tag.DataType)
         {
             case "string":
@@ -443,7 +443,7 @@ public static class ModbusAddressPlanner
     private static string DirectionOf(TagDefinition tag, ModbusAddress? address)
     {
         if (address?.BitOffset is not null) return "plcToModbus";
-        var writable = tag.Access is "rw" or "wo" || tag.AllowWrite == true;
+        var writable = tag.Access is "rw" or "wo";
         return writable && address?.Area is "coil" or "holdingRegister" ? "hmiToPlc" : "plcToModbus";
     }
 

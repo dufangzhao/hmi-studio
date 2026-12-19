@@ -22,7 +22,7 @@ const INVALID_VALUE = 'INVALID_VALUE'
 const FLOAT32_RANGE = '设定值超出该 float 变量的可表示范围（约 ±3.4028235e38）'
 const STATE_UNKNOWN_MSG = '指令已发出但状态未知，请现场或待下一轮只读采样确认，切勿盲目重试'
 const DUPLICATE_COMMAND_ID_MSG = '该指令请求已提交过，系统已拦截重复下发，请关闭确认后重新核对实时状态再操作。'
-const WRITE_POLICY_REQUIRED_MSG = '该测点尚未在点表中显式授权实时写入（需配置 allowWrite 及必要限幅/写功能码），当前保持只读保护。'
+const WRITE_POLICY_REQUIRED_MSG = '该测点未满足真机写入条件（需设为读写或只写，数值须设写入上下限，Modbus 须配对应写功能码），当前保持只读保护。'
 const WRITE_LIMIT_EXCEEDED_MSG = '输入数值超出该测点允许的安全写入范围（writeLimits）。'
 
 function specificWriteCodeMessage(code: string | null | undefined): string | undefined {
@@ -831,7 +831,9 @@ export default function CommandPanel({
     // 分合位互斥：已合闸不再允许合闸，已分闸不再允许分闸。
     if (actionSlot === 'cmdClose' && statusClosed === true) return
     if (actionSlot === 'cmdOpen' && statusClosed === false) return
-    const request = snapshot(actionSlot, true, actionLabel)
+    const singleCoil = cmdCloseTag !== undefined && cmdOpenTag !== undefined && cmdCloseTag === cmdOpenTag
+    const value = actionSlot === 'cmdOpen' && singleCoil ? false : true
+    const request = snapshot(actionSlot, value, actionLabel)
     if (request) setPending(request)
   }
 

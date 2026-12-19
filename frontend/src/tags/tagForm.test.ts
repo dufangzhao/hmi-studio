@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { applyTagPatch, switchDeviceProtocol, toTagsJson } from './tagDraft'
 import {
-  deviceFormFromDevice, deviceFormWithProtocol, formHasChanges, newDeviceForm, parseAdsTestRequest,
+  deviceFormFromDevice, deviceFormWithProtocol, formHasChanges, hasLiveWritePolicy, newDeviceForm, parseAdsTestRequest,
   parseDeviceForm, parseInterlockIds, patchFromForm, tagFormFromTag,
 } from './tagForm'
 import { boolTag, doubleTag, modbusDevice, tempTag } from './tagFixtures'
@@ -849,29 +849,17 @@ describe('受控写入策略表单', () => {
     expect(parseInterlockIds(' \n , \u0085 ')).toEqual([])
   })
 
-  it('requires write access and valid numeric min/max when allowWrite is enabled', () => {
-    const ro = { ...tempTag, access: 'ro' as const }
-    const roForm = { ...tagFormFromTag(ro), allowWrite: true, writeLimitMin: '0', writeLimitMax: '100' }
-    expect(patchFromForm(roForm, ro, simDevice, { tags: [ro] }).errors).toContainEqual(expect.objectContaining({
-      field: 'allowWrite',
-      code: 'HMI_WRITE_POLICY',
-      message: expect.stringContaining('写权限'),
-    }))
+  it('evaluates hasLiveWritePolicy by access and numeric min/max without requiring allowWrite', () => {
+    const ro = { ...tempTag, access: 'ro' as const, writeLimits: { min: 0, max: 100 } }
+    expect(hasLiveWritePolicy(simDevice, ro)).toBe(false)
 
-    const rw = { ...tempTag, access: 'rw' as const }
-    const rwForm = { ...tagFormFromTag(rw), allowWrite: true, writeLimitMin: '0', writeLimitMax: '100' }
-    expect(patchFromForm(rwForm, rw, simDevice).errors.filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+    const rwWithLimits = { ...tempTag, access: 'rw' as const, writeLimits: { min: 0, max: 100 } }
+    expect(hasLiveWritePolicy(simDevice, rwWithLimits)).toBe(true)
+    expect(hasLiveWritePolicy(simDevice, { ...rwWithLimits, allowWrite: false })).toBe(true)
 
-    for (const form of [
-      { ...rwForm, writeLimitMin: '', writeLimitMax: '' },
-      { ...rwForm, writeLimitMax: '' },
-    ]) {
-      expect(patchFromForm(form, rw, simDevice).errors).toContainEqual(expect.objectContaining({
-        field: 'allowWrite',
-        code: 'HMI_WRITE_POLICY',
-        message: expect.stringContaining('上下限'),
-      }))
-    }
+    expect(hasLiveWritePolicy(simDevice, { ...tempTag, access: 'rw' as const })).toBe(false)
+    expect(hasLiveWritePolicy(simDevice, { ...tempTag, access: 'rw' as const, writeLimits: { min: 0 } })).toBe(false)
+    expect(hasLiveWritePolicy(simDevice, { ...boolTag, access: 'rw' as const })).toBe(true)
   })
 
   it('validates writeLimits ordering, step, finiteness and numeric-only types', () => {
@@ -918,10 +906,10 @@ describe('受控写入策略表单', () => {
   })
 
   it('matches Modbus TCP writeFunc checks to area and register width', () => {
-    const errorsFor = (
+    const policyFor = (
       area: 'coil' | 'holdingRegister' | 'inputRegister',
       dataType: 'bool' | 'uint16' | 'float32',
-      writeFunc: 'fc05' | 'fc06' | 'fc16',
+      writeFunc: 'fc05' | 'fc06' | 'fc16' | undefined,
     ) => {
       const tag: EditableTag = {
         ...tempTag,
@@ -931,26 +919,24 @@ describe('受控写入策略表单', () => {
         dataType,
         initialValue: dataType === 'bool' ? true : 1,
         address: { modbus: { area, offset: 1, writeFunc } },
-        allowWrite: true,
         writeLimits: dataType === 'bool' ? undefined : { min: 0, max: 100 },
       }
-      return patchFromForm(tagFormFromTag(tag), tag, modbusDevice, { tags: [tag] }).errors
+      return hasLiveWritePolicy(modbusDevice, tag)
     }
 
-    expect(errorsFor('coil', 'bool', 'fc05').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
-    expect(errorsFor('holdingRegister', 'uint16', 'fc06').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
-    expect(errorsFor('holdingRegister', 'uint16', 'fc16').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
-    expect(errorsFor('holdingRegister', 'float32', 'fc16').filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+    expect(policyFor('coil', 'bool', 'fc05')).toBe(true)
+    expect(policyFor('holdingRegister', 'uint16', 'fc06')).toBe(true)
+    expect(policyFor('holdingRegister', 'uint16', 'fc16')).toBe(true)
+    expect(policyFor('holdingRegister', 'float32', 'fc16')).toBe(true)
 
     for (const [area, dataType, writeFunc] of [
       ['coil', 'bool', 'fc16'],
+      ['coil', 'bool', undefined],
       ['holdingRegister', 'float32', 'fc06'],
+      ['holdingRegister', 'uint16', undefined],
       ['inputRegister', 'uint16', 'fc16'],
     ] as const) {
-      expect(errorsFor(area, dataType, writeFunc)).toContainEqual(expect.objectContaining({
-        field: 'allowWrite',
-        code: 'HMI_WRITE_POLICY',
-      }))
+      expect(policyFor(area, dataType, writeFunc)).toBe(false)
     }
   })
 
@@ -1130,7 +1116,7 @@ describe('Modbus 寄存器按位解析表单', () => {
     }))
   })
 
-  it('rejects wo access and allowWrite on bit signals even without a device', () => {
+  it('rejects wo and rw access on bit signals even without a device', () => {
     const woTag: EditableTag = { ...bitTag, access: 'wo' }
     const wo = patchFromForm(tagFormFromTag(woTag), woTag, modbusDevice)
     expect(wo.errors).toContainEqual(expect.objectContaining({
@@ -1139,14 +1125,15 @@ describe('Modbus 寄存器按位解析表单', () => {
       message: expect.stringContaining('只写'),
     }))
 
-    const allowWriteTag: EditableTag = { ...bitTag, access: 'rw', allowWrite: true }
+    const rwBitTag: EditableTag = { ...bitTag, access: 'rw' }
     for (const device of [modbusDevice, undefined]) {
-      const result = patchFromForm(tagFormFromTag(allowWriteTag), allowWriteTag, device)
+      const result = patchFromForm(tagFormFromTag(rwBitTag), rwBitTag, device)
       expect(result.errors).toContainEqual(expect.objectContaining({
-        field: 'allowWrite',
+        field: 'access',
         code: 'HMI_WRITE_POLICY',
-        message: expect.stringContaining('禁止授权真机写入'),
+        message: expect.stringContaining('禁止设为可写权限'),
       }))
     }
+    expect(hasLiveWritePolicy(modbusDevice, rwBitTag)).toBe(false)
   })
 })

@@ -198,7 +198,7 @@ public sealed class ModbusBitAndCodegenTests
     }
 
     [Fact]
-    public void RegisterBitAllowWriteIsBlockedAndWriteEncoderRejectsIt()
+    public void RegisterBitWriteAccessIsBlockedAndWriteEncoderRejectsIt()
     {
         using var fixture = new SampleProject();
         fixture.Edit("tags.json", json =>
@@ -206,12 +206,13 @@ public sealed class ModbusBitAndCodegenTests
             json["devices"]!.AsArray().Add(JsonNode.Parse(
                 """{"id":"mb","protocol":"modbus-tcp","enabled":true,"modbus":{"host":"127.0.0.1","port":502,"unitId":1}}"""));
             json["tags"]!.AsArray().Add(JsonNode.Parse(
-                """{"id":"bit","name":"Bit","dataType":"bool","access":"rw","deviceId":"mb","allowWrite":true,"address":{"modbus":{"area":"holdingRegister","offset":32768,"bitOffset":3,"rawType":"uint16"}}}"""));
+                """{"id":"bit","name":"Bit","dataType":"bool","access":"rw","deviceId":"mb","address":{"modbus":{"area":"holdingRegister","offset":32768,"bitOffset":3,"rawType":"uint16"}}}"""));
         });
         var load = fixture.Load();
         Assert.NotNull(load.Snapshot);
         var diagnostic = Assert.Single(load.Report.Diagnostics, item => item.Code == "HMI_WRITE_POLICY");
-        Assert.Equal("/tags/5/allowWrite", diagnostic.Path);
+        Assert.Equal("/tags/5/access", diagnostic.Path);
+        Assert.Contains("禁止设为可写权限", diagnostic.Message);
         var catalog = load.Snapshot!.Tags;
         var device = catalog.Data.Devices.Single(item => item.Id == "mb");
         var tag = catalog.Data.Tags.Single(item => item.Id == "bit");
@@ -219,6 +220,36 @@ public sealed class ModbusBitAndCodegenTests
         var exception = Assert.Throws<ArgumentException>(() =>
             ModbusWriteEncoder.Encode(catalog, device, tag, JsonSerializer.SerializeToElement(true)));
         Assert.Contains("禁止写入", exception.Message);
+    }
+
+    [Fact]
+    public void ReadOnlyTagWithLegacyAllowWriteTrueIsPlannedAndGeneratedAsReadOnly()
+    {
+        var roLegacyBool = new TagDefinition(
+            "RO.LegacyBool", "旧只读布尔", "bool", "ro", MbDevice.Id,
+            Address: new(Modbus: new("holdingRegister", 32768, ByteOrder: "ABCD") { RawType = "uint16" }),
+            AllowWrite: true);
+        var roLegacyNum = new TagDefinition(
+            "RO.LegacyNum", "旧只读数值", "uint16", "ro", MbDevice.Id,
+            Address: new(Modbus: new("holdingRegister", 32769, ByteOrder: "ABCD") { RawType = "uint16" }),
+            AllowWrite: true);
+        var unmappedRoLegacy = new TagDefinition("RO.Unmapped", "旧未映射只读", "bool", "ro", MbDevice.Id, AllowWrite: true);
+        var catalog = new TagCatalog("1.0", [MbDevice], [roLegacyBool, roLegacyNum, unmappedRoLegacy]);
+        var element = JsonSerializer.SerializeToElement(catalog, HmiJson.Options);
+
+        var planned = ModbusAddressPlanner.Plan(catalog, new ModbusPlanRequest(element, MbDevice.Id, Scope: "repackAll"));
+        Assert.All(planned.Items, item =>
+        {
+            Assert.Equal("plcToModbus", item.Direction);
+            Assert.Null(item.WriteFunc);
+        });
+
+        var mappedCatalog = new TagCatalog("1.0", [MbDevice], [roLegacyNum]);
+        var mappedElement = JsonSerializer.SerializeToElement(mappedCatalog, HmiJson.Options);
+        var code = TwinCatModbusCodegen.Generate(mappedCatalog, new ModbusCodegenRequest(mappedElement, MbDevice.Id));
+        var row = Assert.Single(code.Entries, item => item.TagId == "RO.LegacyNum");
+        Assert.Equal("PLC -> Modbus", row.Direction);
+        Assert.DoesNotContain("HMI -> PLC", code.StProgram);
     }
 
     [Fact]

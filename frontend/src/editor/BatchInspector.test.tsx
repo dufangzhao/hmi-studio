@@ -1064,6 +1064,62 @@ describe('RunQuickActionBar', () => {
     expect(writeCommand).not.toHaveBeenCalled()
   })
 
+  it('单点位开关（cmdClose===cmdOpen）快捷栏合闸写 true、分闸写 false', async () => {
+    const node = sampleNode({
+      id: 'qf-single',
+      widgetId: 'breaker-qf',
+      props: { label: '1QF 主开关' },
+      tagBindings: {
+        status: 'Ctrl.MainSwitch',
+        cmdClose: 'Ctrl.MainSwitch',
+        cmdOpen: 'Ctrl.MainSwitch',
+      },
+    })
+    const renderer = createHookRenderer()
+    const writeCommand = vi.fn().mockResolvedValue({ ok: true, result: 'ok', requestId: 'req-single' })
+    const draw = () => renderer.render(() =>
+      RunQuickActionBar({
+        request: { nodeId: 'qf-single', faceplateId: 'switch-control', clientX: 240, clientY: 180 },
+        screen: sampleScreen([node]),
+        tagTypes: new Map<string, TagDataType>(),
+        readonly: false,
+        reloading: false,
+        onClose: vi.fn(),
+        onOpenFullPanel: vi.fn(),
+        onNotify: vi.fn(),
+        writeCommand,
+      }) as ReactNode,
+    )
+    const findBtn = (tree: ReactNode, label: string) =>
+      findElement<{ onClick?: () => void; disabled?: boolean; children?: ReactNode }>(
+        tree,
+        (el) => el.type === 'button' && textOf(el.props.children).includes(label),
+      )
+    try {
+      findBtn(draw(), '分闸')!.props.onClick!()
+      findBtn(draw(), '确认执行')!.props.onClick!()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(writeCommand).toHaveBeenLastCalledWith(expect.objectContaining({
+        tagId: 'Ctrl.MainSwitch',
+        value: false,
+        confirmed: true,
+      }))
+
+      findBtn(draw(), '合闸')!.props.onClick!()
+      findBtn(draw(), '确认执行')!.props.onClick!()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(writeCommand).toHaveBeenLastCalledWith(expect.objectContaining({
+        tagId: 'Ctrl.MainSwitch',
+        value: true,
+        confirmed: true,
+      }))
+    } finally {
+      renderer.unmount()
+    }
+  })
+
   it('Phase 11 快捷栏对新增写入错误码给出中文反馈并清除待确认', async () => {
     const node = sampleNode({
       id: 'qf1',
@@ -1079,7 +1135,7 @@ describe('RunQuickActionBar', () => {
     const cases = [
       [
         'WRITE_POLICY_REQUIRED',
-        '该测点尚未在点表中显式授权实时写入（需配置 allowWrite 及必要限幅/写功能码），当前保持只读保护。',
+        '该测点未满足真机写入条件（需设为读写或只写，数值须设写入上下限，Modbus 须配对应写功能码），当前保持只读保护。',
       ],
       [
         'WRITE_LIMIT_EXCEEDED',

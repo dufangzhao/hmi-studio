@@ -145,6 +145,14 @@ export function parseInterlockIds(text: string): string[] {
   return ids
 }
 
+/** 可作为联锁点位的候选信号：非自身、布尔类型、可读（非只写）且编号非空。 */
+export function isInterlockCandidate(candidate: EditableTag, targetTagId: string): boolean {
+  return candidate.id !== targetTagId
+    && candidate.dataType === 'bool'
+    && candidate.access !== 'wo'
+    && !isBlankTagId(candidate.id)
+}
+
 export type WritePolicyTag = Pick<
   EditableTag,
   'id' | 'dataType' | 'access' | 'deviceId' | 'allowWrite' | 'writeLimits' | 'interlocks' | 'address'
@@ -180,14 +188,15 @@ function writeLimitsValid(limits: EditableTag['writeLimits'] | undefined): boole
 }
 
 /**
- * 与后端 `Diagnostics.HasLiveWritePolicy` 对齐的受控写入授权检查。
- * 数值类型必须给出有效 min/max；Modbus TCP 还必须具备与区域和宽度相符的写功能码。
+ * 与后端 `Diagnostics.HasLiveWritePolicy` 对齐的受控写入条件检查。
+ * 统一以读写权限（rw/wo）作为可写前提；数值类型须给出有效 min/max；
+ * Modbus TCP 还须具备与区域和宽度相符的写功能码，且禁止寄存器按位解析点位写入。
  */
-function hasLiveWritePolicy(
+export function hasLiveWritePolicy(
   device: Pick<EditableDevice, 'protocol'>,
   tag: WritePolicyTag,
 ): boolean {
-  if (tag.allowWrite !== true || (tag.access !== 'rw' && tag.access !== 'wo')) return false
+  if (tag.access !== 'rw' && tag.access !== 'wo') return false
   // 含寄存器位偏移的信号共享同一寄存器字，禁止写入以避免读-改-写竞争。
   if (tag.address?.modbus?.bitOffset !== undefined) return false
   if (tag.dataType !== 'bool' && tag.dataType !== 'string') {
@@ -256,15 +265,6 @@ export function validateWritePolicy(
     }
   }
 
-  if (tag.allowWrite === true && device && tag.address?.modbus?.bitOffset === undefined
-    && !hasLiveWritePolicy(device, tag)) {
-    issues.push({
-      field: 'allowWrite',
-      code: 'HMI_WRITE_POLICY',
-      message: `信号「${tag.id}」授权写入须具备写权限。数值须设置有效上下限，Modbus 须指定与地址和宽度相符的写功能码。`,
-    })
-  }
-
   if (tag.address?.modbus?.bitOffset !== undefined) {
     if (tag.access === 'wo') {
       issues.push({
@@ -272,12 +272,11 @@ export function validateWritePolicy(
         code: 'HMI011',
         message: `信号「${tag.id}」含寄存器位偏移（bitOffset），必须可读，不能设为只写（wo）。`,
       })
-    }
-    if (tag.allowWrite === true) {
+    } else if (tag.access === 'rw') {
       issues.push({
-        field: 'allowWrite',
+        field: 'access',
         code: 'HMI_WRITE_POLICY',
-        message: `信号「${tag.id}」为寄存器按位解析点位，禁止授权真机写入（allowWrite）。`,
+        message: `信号「${tag.id}」为寄存器按位解析点位，禁止设为可写权限。`,
       })
     }
   }
@@ -318,7 +317,7 @@ function parseInitialValue(form: TagFormState, tag: EditableTag): { value: TagVa
     if (!raw.trim()) return { value: null }
     if (raw === 'true' || raw === '1' || raw === '是') return { value: true }
     if (raw === 'false' || raw === '0' || raw === '否') return { value: false }
-    return { value: undefined, issue: { field: 'initialValue', message: '开关量初始值只能选择合（true）、分（false）或未设置。' } }
+    return { value: undefined, issue: { field: 'initialValue', message: '布尔量初始值只能选择 true、false 或未设置。' } }
   }
   if (tag.dataType === 'string') return { value: raw }
   const parsed = parseOptionalNumber(raw, '初始值')

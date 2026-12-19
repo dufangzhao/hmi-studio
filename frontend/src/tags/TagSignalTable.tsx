@@ -35,6 +35,14 @@ function alarmLabel(tag: EditableTag): string {
   return tag.alarm.enabled ? '已启用' : '已配置未启用'
 }
 
+export interface TagTableInterlockPick {
+  targetTagId: string
+  targetTagName: string
+  selectedIds: readonly string[]
+  onToggle: (id: string) => void
+  onDone: () => void
+}
+
 export interface TagSignalTableProps {
   tags: readonly EditableTag[]
   page: PageSlice<EditableTag>
@@ -47,6 +55,8 @@ export interface TagSignalTableProps {
   changedIds: ReadonlySet<string>
   draftCount: number
   busy: boolean
+  /** 联锁点位选择模式：激活时表格转为可选布尔点位勾选清单。 */
+  interlockPick?: TagTableInterlockPick | null
   /** 管理窗口按数据源范围提供的导入、导出按钮。 */
   children?: ReactNode
   onSelect: (id: string) => void
@@ -71,13 +81,20 @@ function tableRows(
   columns: readonly TagTableColumn[],
   conflictByTagId: ReadonlyMap<string, string>,
 ) {
-  const { page, devices, values, selectedId, changedIds, draftCount } = props
+  const { page, devices, values, selectedId, changedIds, draftCount, interlockPick } = props
+  const picking = Boolean(interlockPick)
+  const pickedSet = picking ? new Set(interlockPick!.selectedIds) : null
   const deviceMap = new Map(devices.map((device) => [device.id, device]))
+
+  function activateRow(id: string): void {
+    if (interlockPick) interlockPick.onToggle(id)
+    else props.onSelect(id)
+  }
 
   function handleRowKey(event: KeyboardEvent<HTMLTableRowElement>, index: number): void {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      props.onSelect(page.items[index].id)
+      activateRow(page.items[index].id)
       return
     }
     const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
@@ -85,7 +102,7 @@ function tableRows(
     event.preventDefault()
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? page.items.length - 1 : index + delta
     if (next < 0 || next >= page.items.length) return
-    props.onSelect(page.items[next].id)
+    if (!picking) props.onSelect(page.items[next].id)
     const rows = event.currentTarget.closest('tbody')?.querySelectorAll<HTMLTableRowElement>('tr[data-tag-row]')
     rows?.[next]?.focus()
   }
@@ -93,9 +110,13 @@ function tableRows(
   if (!page.items.length) {
     return (
       <tr>
-        <td colSpan={columns.length}>
+        <td colSpan={columns.length + (picking ? 1 : 0)}>
           <p className="hmi-muted hmi-tagmanager__empty">
-            {draftCount === 0 ? '草稿里还没有变量。' : '没有符合当前搜索和筛选条件的变量。'}
+            {picking
+              ? '没有符合当前搜索或筛选条件的可选布尔变量。'
+              : draftCount === 0
+                ? '草稿里还没有变量。'
+                : '没有符合当前搜索和筛选条件的变量。'}
           </p>
         </td>
       </tr>
@@ -188,7 +209,8 @@ function tableRows(
   }
 
   return page.items.map((tag, index) => {
-    const selected = tag.id === selectedId
+    const selected = !picking && tag.id === selectedId
+    const picked = pickedSet?.has(tag.id) ?? false
     const changed = changedIds.has(tag.id)
     const hasConflict = conflictByTagId.has(tag.id)
     return (
@@ -197,20 +219,34 @@ function tableRows(
         data-tag-row="true"
         data-changed={changed ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}
+        data-picked={picked ? 'true' : undefined}
         data-conflict={hasConflict ? 'true' : undefined}
-        aria-selected={selected}
+        aria-selected={picking ? picked : selected}
         tabIndex={selected || index === 0 ? 0 : -1}
-        onClick={() => props.onSelect(tag.id)}
+        onClick={() => activateRow(tag.id)}
         onKeyDown={(event) => handleRowKey(event, index)}
       >
+        {picking ? (
+          <td className="hmi-tag-table__pick-cell" onClick={(event) => event.stopPropagation()}>
+            <input
+              type="checkbox"
+              aria-label={`选择联锁 ${tag.id}`}
+              checked={picked}
+              onChange={() => interlockPick!.onToggle(tag.id)}
+            />
+          </td>
+        ) : null}
         {columns.map(column => cell(column.key, tag, changed))}
       </tr>
     )
   })
 }
 
+const PICK_COL_WIDTH = 36
+
 export function TagSignalTable(props: TagSignalTableProps) {
-  const { page, pageSize, filters, sort, selectedId, draftCount, busy } = props
+  const { page, pageSize, filters, sort, selectedId, draftCount, busy, interlockPick } = props
+  const picking = Boolean(interlockPick)
   const viewport = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState(0)
   const [moreRight, setMoreRight] = useState(false)
@@ -231,9 +267,9 @@ export function TagSignalTable(props: TagSignalTableProps) {
   const rows = useMemo(() => tableRows(props, columns, conflictByTagId), [props, columns, conflictByTagId])
   const sizes = columns.map(column => columnSize(column, available,
     preview?.key === column.key ? preview.width : widths[column.key]))
-  const tableWidth = sizes.reduce((sum, size) => sum + size.width, 0)
+  const tableWidth = sizes.reduce((sum, size) => sum + size.width, 0) + (picking ? PICK_COL_WIDTH : 0)
   // 连两列最小宽度和一列短标签都放不下时，允许整表横向滚动。
-  const pinned = available === 0 || available >= 152
+  const pinned = available === 0 || available >= (picking ? 188 : 152)
 
   useEffect(() => {
     const wrap = viewport.current
@@ -274,7 +310,22 @@ export function TagSignalTable(props: TagSignalTableProps) {
   }
 
   return (
-    <section className="hmi-tagmanager__main hmi-tag-table" aria-label="变量表">
+    <section
+      className="hmi-tagmanager__main hmi-tag-table"
+      aria-label={picking ? '选择联锁点位' : '变量表'}
+      data-picking={picking ? 'true' : undefined}
+    >
+      {interlockPick ? (
+        <div className="hmi-tag-table__pick-banner" role="status">
+          <span>
+            正在为「<b>{interlockPick.targetTagName}</b>」选择联锁点位 · 仅显示可选的可读布尔变量（已选{' '}
+            <b className="tabular-nums">{interlockPick.selectedIds.length}</b> 项）
+          </span>
+          <button type="button" className="hmi-btn hmi-btn--tiny hmi-btn--primary" onClick={interlockPick.onDone}>
+            完成选择
+          </button>
+        </div>
+      ) : null}
       <div className="hmi-tagmanager__toolbar">
         <label className="hmi-search hmi-tagmanager__search">
           <IconSearch size={13} />
@@ -282,22 +333,26 @@ export function TagSignalTable(props: TagSignalTableProps) {
             type="search"
             value={filters.query}
             aria-label="搜索变量"
-            placeholder="搜索编号、名称、类型或地址"
+            placeholder={picking ? '搜索可选布尔变量的编号、名称或地址' : '搜索编号、名称、类型或地址'}
             onChange={(event) => props.onFilters({ ...filters, query: event.target.value })}
           />
         </label>
-        <Tooltip content={CHANGED_ONLY_HINT}>
-          <label className="hmi-tagmanager__check">
-            <input
-              type="checkbox"
-              aria-description={CHANGED_ONLY_HINT}
-              checked={filters.changedOnly}
-              onChange={(event) => props.onFilters({ ...filters, changedOnly: event.target.checked })}
-            />
-            只看已修改
-          </label>
-        </Tooltip>
-        {props.children}
+        {!picking ? (
+          <>
+            <Tooltip content={CHANGED_ONLY_HINT}>
+              <label className="hmi-tagmanager__check">
+                <input
+                  type="checkbox"
+                  aria-description={CHANGED_ONLY_HINT}
+                  checked={filters.changedOnly}
+                  onChange={(event) => props.onFilters({ ...filters, changedOnly: event.target.checked })}
+                />
+                只看已修改
+              </label>
+            </Tooltip>
+            {props.children}
+          </>
+        ) : null}
         {hasActiveFilters(filters) && (
           <button type="button" className="hmi-btn hmi-btn--link" onClick={() => props.onFilters(EMPTY_TAG_FILTERS)}>
             清除筛选
@@ -311,26 +366,32 @@ export function TagSignalTable(props: TagSignalTableProps) {
               save(DEFAULT_TAG_TABLE)
               if (viewport.current) viewport.current.scrollLeft = 0
             }} />
-          <button type="button" className="hmi-btn hmi-btn--primary" onClick={props.onAdd} disabled={busy}>
-            <IconPlus size={13} /> 新增变量
-          </button>
-          <button type="button" className="hmi-btn" onClick={props.onCopy} disabled={!selectedId || busy}>
-            复制
-          </button>
-          <button type="button" className="hmi-btn hmi-btn--danger-outline" onClick={props.onDelete} disabled={!selectedId || busy}>
-            <IconTrash size={13} /> 删除
-          </button>
+          {!picking ? (
+            <>
+              <button type="button" className="hmi-btn hmi-btn--primary" onClick={props.onAdd} disabled={busy}>
+                <IconPlus size={13} /> 新增变量
+              </button>
+              <button type="button" className="hmi-btn" onClick={props.onCopy} disabled={!selectedId || busy}>
+                复制
+              </button>
+              <button type="button" className="hmi-btn hmi-btn--danger-outline" onClick={props.onDelete} disabled={!selectedId || busy}>
+                <IconTrash size={13} /> 删除
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
 
       <div ref={viewport} className="hmi-tagmanager__table-wrap" data-pinned={pinned || undefined} onScroll={updateHint}
         style={{
+          '--tag-pick-width': `${PICK_COL_WIDTH}px`,
           '--tag-id-width': `${sizes[0].width}px`,
           '--tag-visible-width': available ? `${available}px` : '100%',
-          scrollPaddingLeft: pinned ? sizes[0].width + sizes[1].width : 0,
+          scrollPaddingLeft: pinned ? (picking ? PICK_COL_WIDTH : 0) + sizes[0].width + sizes[1].width : 0,
         } as CSSProperties}>
         <table className="hmi-tagmanager__table" style={{ width: tableWidth }}>
           <colgroup>
+            {picking ? <col key="__pick" style={{ width: PICK_COL_WIDTH }} /> : null}
             {columns.map(({ key }, index) => <col key={key} style={{ width: sizes[index].width }} />)}
           </colgroup>
           <thead onFocus={(event) => {
@@ -339,6 +400,9 @@ export function TagSignalTable(props: TagSignalTableProps) {
             }
           }}>
             <tr>
+              {picking ? (
+                <th scope="col" className="hmi-tag-table__pick-col" aria-label="联锁勾选" />
+              ) : null}
               {columns.map((column, index) => {
                 const { key, label } = column
                 const sorted = sort.key === key

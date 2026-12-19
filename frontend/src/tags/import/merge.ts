@@ -1376,7 +1376,7 @@ export function reconcileImportedWritePolicy(
           : '原真机写入授权 allowWrite 不满足当前写入策略'
       warnings.push({
         code: 'WRITE_POLICY_REVOKED',
-        message: `变量「${committed.id}」${cause}，已自动撤销该测点的真机写入授权 allowWrite，请核对后重新授权。`,
+        message: `变量「${committed.id}」${cause}，已自动清除遗留的 allowWrite 标记，请核对读写权限与写入策略。`,
       })
     } else {
       policy.allowWrite = true

@@ -229,6 +229,8 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
       : (address.writeFunc === 'fc06' || address.writeFunc === 'fc16') && functionCode === 3
     if (!valid || !matches) {
       error('writeFunc', '写功能码与 Modbus 区域不匹配：fc05 只用于线圈，fc06/fc16 只用于保持寄存器。')
+    } else if (address.writeFunc === 'fc06' && registerWidth(address.rawType ?? dataType) > 1) {
+      error('writeFunc', 'FC06 仅支持 16 位单寄存器写入，32 位数据类型请改用 FC16。')
     }
   }
   if (address.rawType !== undefined

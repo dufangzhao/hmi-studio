@@ -506,4 +506,40 @@ describe('switch-control', () => {
       clientCommandId: expect.any(String),
     }))
   })
+
+  it('合闸与分闸绑定同一布尔点位时，合闸写 true、分闸写 false，并在确认框显示写入值', async () => {
+    const view = mountFaceplate()
+    view.props.node = {
+      ...view.props.node,
+      tagBindings: {
+        status: 'Ctrl.MainSwitch',
+        cmdClose: 'Ctrl.MainSwitch',
+        cmdOpen: 'Ctrl.MainSwitch',
+        interlock: 'qf1.lock',
+      },
+    }
+    vi.mocked(view.props.writeCommand).mockResolvedValue({ ok: true, requestId: 'req-single', result: 'ok' })
+
+    view.render().click('合闸')
+    expect(view.render().markup).toContain('写入值 <b>true</b>')
+    view.render().click('确认执行合闸')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(view.props.writeCommand).toHaveBeenLastCalledWith(expect.objectContaining({
+      tagId: 'Ctrl.MainSwitch',
+      value: true,
+      confirmed: true,
+    }))
+
+    view.render().click('分闸')
+    expect(view.render().markup).toContain('写入值 <b>false</b>')
+    view.render().click('确认执行分闸')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(view.props.writeCommand).toHaveBeenLastCalledWith(expect.objectContaining({
+      tagId: 'Ctrl.MainSwitch',
+      value: false,
+      confirmed: true,
+    }))
+  })
 })

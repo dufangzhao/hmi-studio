@@ -822,28 +822,24 @@ describe('Phase 11 write policy validation', () => {
     expect(validateCatalog(catalog).filter((issue) => issue.severity === 'error')).toEqual([])
   })
 
-  it('reports HMI_WRITE_POLICY for ro, incomplete limits or Modbus writeFunc mismatches', () => {
-    const cases: EditableTag[] = [
-      writeTag({ access: 'ro' }),
-      writeTag({ writeLimits: { min: 0 } }),
-      writeTag({
-        deviceId: 'meter-mb-1',
-        address: { modbus: { area: 'holdingRegister', offset: 1, rawType: 'uint16', writeFunc: 'fc05' } },
-      }),
-    ]
-    for (const tag of cases) {
-      const catalog = catalogFromVersion(tagsVersion())
-      catalog.tags[0] = tag
-      expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
-        severity: 'error',
-        code: 'HMI_WRITE_POLICY',
-        tagId: tag.id,
-        field: 'allowWrite',
-      }))
-    }
+  it('allows draft rw numeric tags without blocking save while still reporting invalid Modbus writeFunc', () => {
+    const missingLimits = catalogFromVersion(tagsVersion())
+    missingLimits.tags[0] = writeTag({ writeLimits: { min: 0 } })
+    expect(validateCatalog(missingLimits).filter((issue) => issue.code === 'HMI_WRITE_POLICY')).toEqual([])
+
+    const badFunc = catalogFromVersion(tagsVersion())
+    badFunc.tags[0] = writeTag({
+      deviceId: 'meter-mb-1',
+      address: { modbus: { area: 'holdingRegister', offset: 1, rawType: 'uint16', writeFunc: 'fc05' } },
+    })
+    expect(validateCatalog(badFunc)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'TAG_MODBUS_WRITE_FUNC',
+      tagId: 'T02.Temp1',
+    }))
   })
 
-  it('matches Modbus TCP writeFunc checks to area and register width', () => {
+  it('matches Modbus TCP writeFunc checks to area and register width via address validation', () => {
     const cases = [
       ['coil', 'bool', 'fc05', true],
       ['coil', 'bool', 'fc16', false],
@@ -863,9 +859,11 @@ describe('Phase 11 write policy validation', () => {
       })
       const catalog = catalogFromVersion(tagsVersion())
       catalog.tags[0] = tag
-      const issues = validateCatalog(catalog).filter((issue) => issue.code === 'HMI_WRITE_POLICY')
+      const issues = validateCatalog(catalog).filter((issue) =>
+        issue.code === 'TAG_MODBUS_WRITE_FUNC' || issue.code === 'TAG_MODBUS_AREA',
+      )
       if (valid) expect(issues, `${area} ${dataType} ${writeFunc}`).toEqual([])
-      else expect(issues, `${area} ${dataType} ${writeFunc}`).toHaveLength(1)
+      else expect(issues.length, `${area} ${dataType} ${writeFunc}`).toBeGreaterThanOrEqual(1)
     }
   })
 
@@ -1111,14 +1109,14 @@ describe('Modbus 寄存器按位解析校验', () => {
       message: expect.stringContaining('只写'),
     }))
 
-    const allowWrite = bitCatalog()
-    allowWrite.tags = [bitTag('BIT.WRITE', 3, { access: 'rw', allowWrite: true })]
-    expect(validateCatalog(allowWrite)).toContainEqual(expect.objectContaining({
+    const rwBit = bitCatalog()
+    rwBit.tags = [bitTag('BIT.WRITE', 3, { access: 'rw' })]
+    expect(validateCatalog(rwBit)).toContainEqual(expect.objectContaining({
       severity: 'error',
       code: 'HMI_WRITE_POLICY',
       tagId: 'BIT.WRITE',
-      field: 'allowWrite',
-      message: expect.stringContaining('禁止授权真机写入'),
+      field: 'access',
+      message: expect.stringContaining('禁止设为可写权限'),
     }))
   })
 })

@@ -949,11 +949,14 @@ public sealed class LiveCommandWriteTests
     {
         using var fixture = new SampleProject();
         using var peer = new ModbusLoopbackPeer();
-        await using var app = ModbusApp(fixture, peer, Register(), configure: catalog => catalog with
+        await using var app = ModbusApp(fixture, peer, Register(), grant: null, configure: catalog => catalog with
         {
             Devices = [.. catalog.Devices, catalog.Devices.Single(d => d.Id == "mb") with { Id = "dup" }],
             Tags = [.. catalog.Tags, new("protected", "Protected", "uint16", "ro", "dup", Address: new(Modbus: Register()))]
         });
+        var setpoint = fixture.Snapshot().Tags.Data.Tags.Single(tag => tag.Id == Setpoint);
+        Assert.Equal("rw", setpoint.Access);
+        Assert.Null(setpoint.AllowWrite);
         Assert.Contains(fixture.Load().Report.Diagnostics, d => d.Code == "HMI_WRITE_ALIAS");
         var session = Session(app);
         Assert.True(session.ModbusChanges.TryRead(out var plan));
@@ -1268,31 +1271,91 @@ public sealed class LiveCommandWriteTests
     }
 
     [Theory]
-    [InlineData("missing")]
-    [InlineData("false")]
-    [InlineData("min")]
-    [InlineData("max")]
-    [InlineData("function")]
-    public async Task EachPhysicalGrantIsIndependentlyRequired(string missing)
+    [InlineData("min", "WRITE_POLICY_REQUIRED")]
+    [InlineData("max", "WRITE_POLICY_REQUIRED")]
+    [InlineData("function", "WRITE_POLICY_REQUIRED")]
+    [InlineData("wrong-function", "WRITE_POLICY_REQUIRED")]
+    [InlineData("ro", "READ_ONLY")]
+    public async Task EachPhysicalWriteRequirementIsIndependentlyRequired(string scenario, string expected)
     {
         using var fixture = new SampleProject();
         using var peer = new ModbusLoopbackPeer();
         await using var app = ModbusApp(fixture, peer, Register(), configure: catalog => catalog with
         {
-            Tags = catalog.Tags.Select(t => t.Id != Setpoint ? t : missing switch
+            Tags = catalog.Tags.Select(t => t.Id != Setpoint ? t : scenario switch
             {
-                "missing" => t with { AllowWrite = null },
-                "false" => t with { AllowWrite = false },
                 "min" => t with { WriteLimits = new(Max: 100) },
                 "max" => t with { WriteLimits = new(Min: 0) },
-                _ => t with { Address = new(Modbus: Register() with { WriteFunc = null }) }
+                "function" => t with { Address = new(Modbus: Register() with { WriteFunc = null }) },
+                "wrong-function" => t with { Address = new(Modbus: Register() with { WriteFunc = "fc06", RawType = "uint32" }) },
+                _ => t with { Access = "ro" }
             }).ToArray()
         });
-        Assert.Equal(missing is "missing" or "false", fixture.Load().Report.Valid);
+        Assert.True(fixture.Load().Report.Valid);
         var session = Session(app);
         await SeedModbus(session);
-        Assert.Equal("WRITE_POLICY_REQUIRED", (await Write(session, Set())).Code);
+        var result = await Write(session, Set());
+        Assert.Equal(expected, result.Code);
         Assert.False(peer.HasPendingConnection);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task AccessWriteWithoutAllowWriteAuthorizesControlledAdsWrite(bool? legacyAllowWrite)
+    {
+        using var fixture = new SampleProject();
+        var fake = new FakeAds();
+        await using var app = AdsApp(fixture, fake, configure: catalog => catalog with
+        {
+            Tags = catalog.Tags.Select(t => t.Id == Setpoint ? t with { AllowWrite = legacyAllowWrite } : t).ToArray()
+        });
+        Assert.True(fixture.Load().Report.Valid);
+        var definition = fixture.Snapshot().Tags.Data.Tags.Single(tag => tag.Id == Setpoint);
+        Assert.Equal("rw", definition.Access);
+        Assert.Equal(legacyAllowWrite, definition.AllowWrite);
+        var session = Session(app);
+        await SeedAds(session);
+        var result = await Write(session, Set());
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(20, result.NewValue!.Value.GetInt32());
+        Assert.Contains(fake.Events, e => e.StartsWith("send:"));
+        Assert.Contains(fake.Events, e => e.StartsWith("read:"));
+        var rows = await Audit(app);
+        Assert.Equal("dispatching", Assert.Single(rows, row => row.Action == "command.dispatch").Result);
+        var terminal = Assert.Single(rows, row => row.Action == "command.write");
+        Assert.Equal("ok", terminal.Result);
+        Assert.Null(terminal.Code);
+        Assert.Equal(result.RequestId, terminal.RequestId);
+        Assert.Equal(20, terminal.NewValue.GetInt32());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task AccessWriteWithoutAllowWriteAuthorizesControlledModbusWrite(bool? legacyAllowWrite)
+    {
+        using var fixture = new SampleProject();
+        using var peer = new ModbusLoopbackPeer();
+        await using var app = ModbusApp(fixture, peer, Register(), grant: legacyAllowWrite);
+        Assert.True(fixture.Load().Report.Valid);
+        var definition = fixture.Snapshot().Tags.Data.Tags.Single(tag => tag.Id == Setpoint);
+        Assert.Equal("rw", definition.Access);
+        Assert.Equal(legacyAllowWrite, definition.AllowWrite);
+        var session = Session(app);
+        await SeedModbus(session);
+        using var deadline = Deadline();
+        var (result, _) = await CompleteModbus(Write(session, Set()), peer, deadline.Token);
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(20, result.NewValue!.Value.GetInt32());
+        Assert.Equal(20, (await session.CaptureAsync(true)).Values![Setpoint].Value.GetInt32());
+        var rows = await Audit(app);
+        Assert.Equal("dispatching", Assert.Single(rows, row => row.Action == "command.dispatch").Result);
+        var terminal = Assert.Single(rows, row => row.Action == "command.write");
+        Assert.Equal("ok", terminal.Result);
+        Assert.Null(terminal.Code);
+        Assert.Equal(result.RequestId, terminal.RequestId);
+        Assert.Equal(20, terminal.NewValue.GetInt32());
     }
 
     [Theory]
@@ -1329,6 +1392,30 @@ public sealed class LiveCommandWriteTests
             await session.ApplyAdsAsync(device, new AdsPollEvent.Completed(1, true, AdsStateKind.Run, 1, 1, 1, 1, []), Ct);
         }
         Assert.Equal("BLOCKED_INTERLOCK", (await Write(session, new("cmd", ToJson(true), true))).Code);
+        Assert.Empty(fake.Events);
+    }
+
+    [Fact]
+    public async Task CandidateValidationReportsHostResolvedAliasForWriteAccessWithoutAllowWrite()
+    {
+        using var fixture = new SampleProject();
+        var fake = new FakeAds();
+        await using var app = HmiApplication.Build([.. fixture.ServerArgs("dev")], services =>
+        {
+            services.AddSingleton(new AdsTargets("local:851", "1.2.3.4.5.6"));
+            services.AddSingleton<IAdsWriteClientFactory>(fake);
+        });
+        var catalog = fixture.Snapshot().Tags.Data;
+        var candidate = catalog with
+        {
+            Devices = [.. catalog.Devices, new("a", "beckhoff-ads", true, Ads: new("1.2.3.4.5.6")),
+                new("b", "beckhoff-ads", true, Ads: new("127.0.0.1.1.1"))],
+            Tags = [.. catalog.Tags, new("cmd", "Cmd", "bool", "rw", "a", Address: new(Ads: new("GVL.shared", "BOOL"))),
+                new("protected", "Protected", "bool", "ro", "b", Address: new(Ads: new("\uFEFFgvl.SHARED\u0085", "BOOL")))]
+        };
+        var report = await Session(app).ValidateTagCandidateAsync(
+            JsonSerializer.SerializeToUtf8Bytes(candidate, HmiJson.Options), null, Ct);
+        Assert.Contains(report.Diagnostics, d => d is { Code: "HMI_WRITE_ALIAS", Severity: "error" });
         Assert.Empty(fake.Events);
     }
 

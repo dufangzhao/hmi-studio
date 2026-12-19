@@ -494,7 +494,7 @@ public sealed class ModbusAcquisitionApiTests
         Configure(fixture,
             [Device(allowed, "disabled") with { Enabled = false }, Device(allowed, "invalid"), Device(allowed, "write-only"),
                 Device(blocked, "blocked"), Device(allowed, "dns") with { Modbus = new(7, "localhost", allowed.Endpoint.Port) }],
-            Point("disabled.point", "bool", "coil", 0, device: "disabled"),
+            Point("disabled.point", "bool", "coil", 1, device: "disabled"),
             Point("blocked.point", "bool", "coil", 0, device: "blocked"),
             Point("dns.point", "bool", "coil", 0, device: "dns"),
             Point("wo.point", "bool", "coil", 0, device: "write-only", access: "wo", write: "fc05"),

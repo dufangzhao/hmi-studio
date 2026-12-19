@@ -1067,4 +1067,115 @@ describe('数据源独立保存和文件范围', () => {
       renderer.unmount()
     }
   })
+
+  it('从左侧变量列表勾选联锁点位时仅展示可读布尔候选，保持右侧草稿可见并在退出后恢复筛选', () => {
+    const initial = managerProps().initial
+    initial.tags.tags = [
+      { id: 'Ctrl.MainSwitch', name: '主开关控制', dataType: 'bool', access: 'rw', deviceId: 'sim-1' },
+      { id: 'Ctrl.Interlock', name: '安全联锁', dataType: 'bool', access: 'ro', deviceId: 'sim-1' },
+      { id: 'Ctrl.OtherBool', name: '备用布尔', dataType: 'bool', access: 'rw', deviceId: 'meter-mb-1' },
+      { id: 'Ctrl.WoBool', name: '只写布尔', dataType: 'bool', access: 'wo', deviceId: 'sim-1' },
+      { id: 'Ctrl.Temp', name: '温度模拟量', dataType: 'float32', access: 'ro', deviceId: 'sim-1' },
+    ]
+    const renderer = createHookRenderer()
+    const props = { ...managerProps(), initial }
+    const draw = () => renderer.render(() => TagManager(props))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    const detail = () => findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props
+    const detailSplit = () => findElement<{ hidden: boolean }>(draw(), el => el.props.className === 'hmi-tagmanager__split')!.props
+    try {
+      table().onFilters({ ...EMPTY_TAG_FILTERS, query: 'MainSwitch' })
+      table().onSelect('Ctrl.MainSwitch')
+      expect(detail().interlockPicker?.active).toBe(false)
+
+      // 进入左侧联锁选择模式：自动清空搜索词并仅保留非自身可读布尔变量，同时右侧保持可见
+      detail().interlockPicker!.onStart([])
+      expect(detail().interlockPicker?.active).toBe(true)
+      expect(detailSplit().hidden).toBe(false)
+      expect(table().interlockPick?.targetTagId).toBe('Ctrl.MainSwitch')
+      expect(table().page.items.map(t => t.id)).toEqual(['Ctrl.Interlock', 'Ctrl.OtherBool'])
+
+      // 在左侧勾选跨数据源点位，右侧同步接收已选列表
+      table().interlockPick!.onToggle('Ctrl.Interlock')
+      table().interlockPick!.onToggle('Ctrl.OtherBool')
+      expect(detail().interlockPicker?.selectedIds).toEqual(['Ctrl.Interlock', 'Ctrl.OtherBool'])
+
+      // 左侧搜索过滤掉所有行时，右侧仍保持可见且不丢弃已勾选结果
+      table().onFilters({ ...EMPTY_TAG_FILTERS, query: '不存在' })
+      expect(table().page.items).toEqual([])
+      expect(detailSplit().hidden).toBe(false)
+
+      // 退出选择模式后恢复进入前的搜索条件
+      table().interlockPick!.onDone()
+      expect(detail().interlockPicker?.active).toBe(false)
+      expect(table().filters.query).toBe('MainSwitch')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('多页点表第 2 页进入联锁选择后退出恢复页码，且 Esc 优先关闭确认弹窗、复制恢复筛选', () => {
+    const initial = managerProps().initial
+    initial.tags.tags = [
+      { id: 'A.Interlock', name: '安全联锁', dataType: 'bool', access: 'ro', deviceId: 'sim-1' },
+      ...Array.from({ length: 25 }, (_, i) => ({
+        id: `B.${String(i).padStart(2, '0')}`,
+        name: `普通数值 ${i}`,
+        dataType: 'float32' as const,
+        access: 'ro' as const,
+        deviceId: 'sim-1',
+      })),
+      { id: 'Z.Target', name: '第2页控制点', dataType: 'bool', access: 'rw', deviceId: 'sim-1' },
+    ]
+    const renderer = createHookRenderer()
+    const props = { ...managerProps(), initial }
+    const draw = () => renderer.render(() => TagManager(props))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    const detail = () => findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props
+    const split = () => findElement<{ hidden: boolean }>(draw(), el => el.props.className === 'hmi-tagmanager__split')!.props
+    const dialog = () => findElement<{ onKeyDown(e: unknown): void }>(draw(), el => el.type === 'dialog')!.props
+    try {
+      table().onPageSize(25)
+      table().onPage(2)
+      table().onSelect('Z.Target')
+      expect(table().page.page).toBe(2)
+      expect(split().hidden).toBe(false)
+
+      // 进入联锁选择跳到第 1 页，完成选择后恢复到第 2 页且右侧保持可见
+      detail().interlockPicker!.onStart([])
+      expect(table().page.page).toBe(1)
+      table().interlockPick!.onToggle('A.Interlock')
+      table().interlockPick!.onDone()
+      expect(table().page.page).toBe(2)
+      expect(table().selectedId).toBe('Z.Target')
+      expect(split().hidden).toBe(false)
+
+      // 选择模式下输入临时搜索词后点「复制变量」，恢复原筛选与第 2 页且复制表单保持可见
+      detail().interlockPicker!.onStart(['A.Interlock'])
+      table().onFilters({ ...EMPTY_TAG_FILTERS, query: '安全联锁' })
+      detail().onCopy()
+      expect(table().interlockPick).toBeNull()
+      expect(table().page.page).toBe(2)
+      expect(table().filters.query).toBe('')
+      expect(findElement<{ hidden: boolean }>(draw(), el => el.props.className === 'hmi-tagmanager__split')!.props.hidden).toBe(false)
+
+      // 验证 Esc 先收起顶层确认弹窗（重新加载确认）再收起联锁选择模式
+      findElement<TagCreateFormProps>(draw(), el => el.type === TagCreateForm)!.props.onCancel()
+      detail().interlockPicker!.onStart(['A.Interlock'])
+      // 制造脏草稿以便点击重新加载弹出确认框
+      detail().onApply({ name: '改名后' })
+      detail().interlockPicker!.onStart(['A.Interlock'])
+      managerButton(draw(), '重新加载').onClick()
+      expect(renderToStaticMarkup(draw())).toContain('确认重新加载磁盘版本')
+      dialog().onKeyDown({ key: 'Escape', target: null, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+      expect(renderToStaticMarkup(draw())).not.toContain('确认重新加载磁盘版本')
+      expect(detail().interlockPicker?.active).toBe(true)
+      // 第二次 Esc 才退出联锁选择模式并恢复第 2 页
+      dialog().onKeyDown({ key: 'Escape', target: null, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+      expect(detail().interlockPicker?.active).toBe(false)
+      expect(table().page.page).toBe(2)
+    } finally {
+      renderer.unmount()
+    }
+  })
 })

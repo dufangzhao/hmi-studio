@@ -197,17 +197,19 @@ describe('audit localization', () => {
   it('maps every audit action and result written by the backend', () => {
     // 键集必须与 backend 写入的枚举完全一致：少一项就会漏翻，多一项就是臆造。
     expect(Object.keys(AUDIT_ACTION_LABEL)).toEqual([
-      'command.write', 'alarm.ack', 'auth.login', 'auth.logout', 'screen.save', 'tags.save', 'ai.apply',
+      'command.dispatch', 'command.write', 'alarm.ack', 'auth.login', 'auth.logout', 'screen.save', 'tags.save', 'ai.apply',
     ])
     expect(Object.values(AUDIT_ACTION_LABEL)).toEqual([
-      '控制写点', '报警确认', '登录', '注销', '画面保存', '点表保存', 'AI 应用',
+      '指令下发意图', '控制写点', '报警确认', '登录', '注销', '画面保存', '点表保存', 'AI 应用',
     ])
     expect(Object.keys(AUDIT_RESULT_LABEL)).toEqual([
-      'ok', 'blocked_interlock', 'rejected_auth', 'rejected_stale_binding', 'rejected_validation',
+      'ok', 'dispatching', 'blocked_interlock', 'blocked_unknown', 'rejected_auth',
+      'rejected_stale_binding', 'rejected_duplicate', 'rejected_validation', 'state_unknown',
       'driver_error', 'audit_error',
     ])
     expect(Object.values(AUDIT_RESULT_LABEL)).toEqual([
-      '成功', '联锁拦截', '鉴权拒绝', '绑定过期', '校验失败', '驱动错误', '审计写入失败',
+      '成功', '下发中', '联锁拦截', '未知态闭锁', '鉴权拒绝', '绑定过期', '重复指令拦截', '校验失败',
+      '状态未知', '驱动错误', '审计写入失败',
     ])
     for (const [key, label] of Object.entries(AUDIT_ACTION_LABEL)) {
       expect(auditActionLabel(key)).toBe(label)
@@ -219,9 +221,13 @@ describe('audit localization', () => {
 
   it('maps every backend rejection code and quality code', () => {
     expect(Object.keys(AUDIT_CODE_LABEL)).toEqual([
-      'AUTH_REQUIRED', 'FORBIDDEN', 'INVALID_COMMAND', 'STALE_NODE_BINDING', 'UNKNOWN_TAG',
-      'AMBIGUOUS_TAG', 'READ_ONLY', 'CONFIRMATION_REQUIRED', 'INVALID_VALUE', 'BLOCKED_INTERLOCK',
-      'DRIVER_UNAVAILABLE', 'DRIVER_ERROR', 'AUDIT_WRITE_FAILED',
+      'AUTH_REQUIRED', 'FORBIDDEN', 'INVALID_COMMAND', 'STALE_NODE_BINDING',
+      'CLIENT_COMMAND_ID_REQUIRED', 'DUPLICATE_COMMAND_ID', 'UNKNOWN_TAG',
+      'AMBIGUOUS_TAG', 'READ_ONLY', 'CONFIRMATION_REQUIRED', 'INVALID_VALUE',
+      'WRITE_POLICY_REQUIRED', 'PHYSICAL_ADDRESS_CONFLICT', 'WRITE_LIMIT_EXCEEDED',
+      'BLOCKED_INTERLOCK', 'PREVIOUS_WRITE_UNKNOWN', 'WRITE_STATE_UNKNOWN',
+      'READBACK_MISMATCH', 'STALE_READBACK', 'DRIVER_UNAVAILABLE', 'DRIVER_ERROR',
+      'AUDIT_WRITE_FAILED',
     ])
     for (const [key, label] of Object.entries(AUDIT_CODE_LABEL)) {
       expect(auditCodeLabel(key)).toBe(label)

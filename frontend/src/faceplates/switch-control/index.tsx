@@ -14,6 +14,7 @@ type Action = 'close' | 'open'
 interface Confirmation {
   action: Action
   tagId: string
+  value: boolean
   interlockTag: string | undefined
   nodeId: string
   nodeLabel: string
@@ -45,7 +46,7 @@ const STATE_UNKNOWN_MSG = '指令已发出但状态未知，请现场或待下�
 const CONFIRM_CONTEXT_CHANGED_MSG = '点表版本、画面修订或会话状态已变化，已自动撤回待确认指令，请重新核对'
 const CONFIG_NOT_READY_MSG = '点表版本或画面修订尚未就绪，等待配置就绪后再下发'
 const DUPLICATE_COMMAND_ID_MSG = '该指令请求已提交过，系统已拦截重复下发，请关闭确认后重新核对实时状态再操作。'
-const WRITE_POLICY_REQUIRED_MSG = '该测点尚未在点表中显式授权实时写入（需配置 allowWrite 及必要限幅/写功能码），当前保持只读保护。'
+const WRITE_POLICY_REQUIRED_MSG = '该测点未满足真机写入条件（需设为读写或只写，数值须设写入上下限，Modbus 须配对应写功能码），当前保持只读保护。'
 const WRITE_LIMIT_EXCEEDED_MSG = '输入数值超出该测点允许的安全写入范围（writeLimits）。'
 
 function specificWriteCodeMessage(code: string | null | undefined): string | undefined {
@@ -135,6 +136,8 @@ export default function SwitchControl({
 
   const nodeLabel = label(node)
   const { cmdClose, cmdOpen, interlock: interlockTag, status: statusTag } = node.tagBindings
+  // 同一个布尔点同时绑定合闸与分闸时按单点位语义：合闸写 true、分闸写 false；双点位保持各自写 true。
+  const singleCoil = cmdClose !== undefined && cmdOpen !== undefined && cmdClose === cmdOpen
   const status = values.status
   // 只有质量可信且取值严格为布尔量才允许判为已合闸/已分闸；null 或非布尔一律未知。
   const reliable = status !== undefined && isQualityReliable(status.quality) && typeof status.value === 'boolean'
@@ -210,8 +213,9 @@ export default function SwitchControl({
 
   function startConfirmation(action: Action, tagId: string | undefined) {
     if (blocked || pending || submitting.current || tagId === undefined) return
+    const value = action === 'open' && singleCoil ? false : true
     setStep({
-      action, tagId, interlockTag, nodeId: node.id, nodeLabel, screenId,
+      action, tagId, value, interlockTag, nodeId: node.id, nodeLabel, screenId,
       cmdCloseTag: cmdClose, cmdOpenTag: cmdOpen, statusTag,
       frozenTagsEtag: expectedTagsEtag ?? null,
       frozenScreenRevision: expectedScreenRevision ?? null,
@@ -245,7 +249,7 @@ export default function SwitchControl({
     try {
       const response = await writeCommand({
         tagId: step.tagId,
-        value: true,
+        value: step.value,
         confirmed: true,
         screenId: step.screenId,
         nodeId: step.nodeId,
@@ -357,7 +361,7 @@ export default function SwitchControl({
                     <p>
                       请二次确认：对 <b>[{step.nodeLabel}]</b> 下发【{actionText[step.action]}】控制指令？
                     </p>
-                    <p>目标写点位 <code>{step.tagId}</code></p>
+                    <p>目标写点位 <code>{step.tagId}</code> · 写入值 <b>{String(step.value)}</b></p>
                     <div className="hmi-faceplate-actions">
                       <button
                         type="button" className="hmi-faceplate-button hmi-faceplate-submit"

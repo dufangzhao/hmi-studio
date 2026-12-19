@@ -310,7 +310,7 @@ public static class TwinCatModbusCodegen
         if (plcType is null) return null;
         // The heartbeat symbol is incremented/toggled by the PLC and must only flow into the
         // Modbus array, never be overwritten from the array even when the tag is rw.
-        var writable = !isHeartbeat && (tag.Access is "rw" or "wo" || tag.AllowWrite == true);
+        var writable = !isHeartbeat && tag.Access is "rw" or "wo";
         switch (mapping.FunctionCode)
         {
             case 1:
