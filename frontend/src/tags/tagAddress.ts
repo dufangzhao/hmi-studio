@@ -108,7 +108,10 @@ export function describeS7Address(address: TagAddress | undefined): string {
 export function describeModbusAddress(address: TagAddress | undefined): string {
   const modbus = address?.modbus
   if (!modbus) return ''
-  const parts = [`${MODBUS_AREA_LABELS[modbus.area] ?? modbus.area} · 偏移 ${formatModbusOffset(modbus.offset)}`]
+  const offsetText = modbus.bitOffset !== undefined
+    ? `${modbus.offset}.bit${modbus.bitOffset}${modbus.offset >= 0x1000 ? `（0x${modbus.offset.toString(16).toUpperCase()}）` : ''}`
+    : formatModbusOffset(modbus.offset)
+  const parts = [`${MODBUS_AREA_LABELS[modbus.area] ?? modbus.area} · 偏移 ${offsetText}`]
   if (modbus.rawType) parts.push(`原始 ${rawTypeLabel(modbus.rawType)}`)
   if (modbus.byteOrder) parts.push(`字节序 ${modbus.byteOrder}`)
   if (modbus.scale !== undefined) parts.push(`比例 ×${modbus.scale}`)

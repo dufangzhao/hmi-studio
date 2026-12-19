@@ -11,7 +11,7 @@ import type {
   TagsJson,
 } from '../../contracts'
 import {
-  describeModbusOverlap, findModbusOverlaps, isBitArea, isRegisterArea, modbusAddressProblems,
+  describeModbusOverlap, findModbusOverlaps, isBitArea, isModbusDevice, isRegisterArea, modbusAddressProblems,
   modbusOccupancy, rawTypeLabel, registerWidth,
 } from '../modbusMapping'
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi, tagTypeLabel } from '../tagType'
@@ -65,6 +65,7 @@ interface WorkingAddress {
     scale?: number
     bias?: number
     writeFunc?: 'fc05' | 'fc06' | 'fc16'
+    bitOffset?: number
   }
 }
 
@@ -602,6 +603,30 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
 
     applyModbus()
 
+    const effectiveModbus = address?.modbus ?? tag.address?.modbus ?? existing?.address?.modbus
+    const effectiveAccess = tag.access ?? existing?.access
+    const effectiveDeviceId = tag.deviceId ?? existing?.deviceId
+    const effectiveDevice = effectiveDeviceId ? devices.get(effectiveDeviceId) : undefined
+    if (isModbusDevice(effectiveDevice) && effectiveModbus?.area
+      && (effectiveModbus.area === 'discreteInput' || effectiveModbus.area === 'inputRegister')
+      && (effectiveAccess === 'rw' || effectiveAccess === 'wo')
+      && !result.errors.some((issue) => issue.field === 'modbusArea')) {
+      addIssue(
+        'error',
+        'MODBUS_AREA',
+        '离散输入和输入寄存器为 Modbus 只读区，读写或只写变量请改用线圈或保持寄存器，或将权限改为只读。',
+        'modbusArea',
+      )
+    }
+    if (effectiveModbus?.bitOffset !== undefined && effectiveAccess === 'wo') {
+      addIssue(
+        'error',
+        'HMI011',
+        '寄存器按位解析（bitOffset）不支持只写（wo）点位，请改为只读（ro）或清除位偏移。',
+        'modbusBitOffset',
+      )
+    }
+
     if (addressTouched && address) {
       if (address.modbus && (address.modbus.area === undefined || address.modbus.offset === undefined)) {
         addIssue(
@@ -666,6 +691,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       const areaRaw = source('modbusArea')
       const addressRaw = source('modbusAddress')
       const offsetRaw = source('modbusOffset')
+      const bitOffsetRaw = source('modbusBitOffset')
       const rawTypeRaw = source('modbusRawType')
       const propertyValues = new Map<ImportFieldKey, string>()
       for (const field of MODBUS_PROPERTY_FIELDS) {
@@ -673,7 +699,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         if (value !== undefined) propertyValues.set(field, value)
       }
       if (areaRaw === undefined && addressRaw === undefined && offsetRaw === undefined
-        && rawTypeRaw === undefined && propertyValues.size === 0) {
+        && bitOffsetRaw === undefined && rawTypeRaw === undefined && propertyValues.size === 0) {
         return
       }
 
@@ -686,6 +712,8 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       let rawTypeProvided = false
       let rawTypeValue: ModbusRawType | undefined
       let rawTypeClear = false
+      let bitOffsetProvided = false
+      let bitOffsetValue: number | undefined
 
       if (rawTypeRaw !== undefined) {
         rawTypeProvided = true
@@ -697,6 +725,22 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           rawTypeClear = true
         } else {
           rawTypeValue = parsed.value
+        }
+      }
+
+      if (bitOffsetRaw !== undefined) {
+        const parsed = parseIntegerText(bitOffsetRaw)
+        if (!parsed.ok || parsed.value < 0 || parsed.value > 15) {
+          addIssue(
+            'error',
+            'INVALID_MODBUS_BIT_OFFSET',
+            `寄存器位偏移「${bitOffsetRaw}」无效；须为 0–15 之间的整数（LSB=0）。`,
+            'modbusBitOffset',
+          )
+          blocked = true
+        } else {
+          bitOffsetProvided = true
+          bitOffsetValue = parsed.value
         }
       }
 
@@ -774,6 +818,15 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         )
         blocked = true
       }
+      if (!blocked && bitOffsetProvided && area !== undefined && isBitArea(area)) {
+        addIssue(
+          'error',
+          'INVALID_MODBUS_BIT_OFFSET',
+          '数字量区按位寻址，不能设置寄存器位偏移；请把该格留空或改用保持寄存器/输入寄存器。',
+          'modbusBitOffset',
+        )
+        blocked = true
+      }
 
       if (!blocked && offset !== undefined) {
         if (area === undefined) {
@@ -825,7 +878,16 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         )
         blocked = true
       }
-      if (!blocked && (rawTypeProvided || propertyValues.size > 0)) {
+      if (!blocked && bitOffsetProvided && !hasModbus) {
+        addIssue(
+          'error',
+          'MODBUS_INCOMPLETE',
+          '提供了寄存器位偏移，但没有可用的 Modbus 地址与区域；请同时提供区域和从 0 起的偏移。',
+          'modbusBitOffset',
+        )
+        blocked = true
+      }
+      if (!blocked && (rawTypeProvided || bitOffsetProvided || propertyValues.size > 0)) {
         if (!hasModbus) {
           addIssue(
             'error',
@@ -853,6 +915,11 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
             modbus.rawType = rawTypeValue
             addressTouched = true
           }
+        }
+        if (bitOffsetProvided && bitOffsetValue !== undefined && modbus.bitOffset !== bitOffsetValue) {
+          pushChange('modbusBitOffset', existingModbus?.bitOffset, bitOffsetValue)
+          modbus.bitOffset = bitOffsetValue
+          addressTouched = true
         }
         for (const [field, text] of propertyValues) {
           if (field === 'modbusByteOrder') {
@@ -894,7 +961,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         if (addressTouched) next.modbus = modbus
       }
 
-      // 区域切到位区时，已有 rawType 必须清除；文件明确提供 rawType 的情况已在上面拦截。
+      // 区域切到位区时，已有 rawType 与 bitOffset 必须清除；文件明确提供的情况已在上面拦截。
       if (!blocked && area !== undefined && isBitArea(area)) {
         const next = ensureAddress()
         const modbus = next.modbus ? { ...next.modbus } : { ...(existingModbus ?? {}) }
@@ -909,10 +976,21 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
           addressTouched = true
           next.modbus = modbus
         }
+        if (modbus.bitOffset !== undefined) {
+          pushChange(
+            'modbusBitOffset',
+            modbus.bitOffset,
+            undefined,
+            '数字量区按位寻址，已随区域切换清除寄存器位偏移',
+          )
+          delete modbus.bitOffset
+          addressTouched = true
+          next.modbus = modbus
+        }
       }
 
       const effectiveModbus = address?.modbus ?? existingModbus
-      const addressAffected = addressTouched || dataTypeRaw !== undefined || deviceRaw !== undefined
+      const addressAffected = addressTouched || dataTypeRaw !== undefined || deviceRaw !== undefined || accessRaw !== undefined
       if (!blocked && effectiveModbus && addressAffected
         && effectiveModbus.area !== undefined && effectiveModbus.offset !== undefined) {
         const effectiveType = tag.dataType ?? existing?.dataType
@@ -925,7 +1003,8 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
             effectiveDevice,
           )
           for (const change of result.changes) {
-            if (change.field !== 'modbusArea' && change.field !== 'modbusOffset' && change.field !== 'modbusRawType') {
+            if (change.field !== 'modbusArea' && change.field !== 'modbusOffset'
+              && change.field !== 'modbusBitOffset' && change.field !== 'modbusRawType') {
               continue
             }
             const suffix = `占用 ${occupancy.rangeText}`
@@ -940,6 +1019,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
             scale: 'modbusScale',
             bias: 'modbusBias',
             writeFunc: 'modbusWriteFunc',
+            bitOffset: 'modbusBitOffset',
             dataType: 'dataType',
           }
           const codeByProblem: Record<string, string> = {
@@ -950,11 +1030,13 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
             scale: 'MODBUS_SCALE',
             bias: 'MODBUS_BIAS',
             writeFunc: 'MODBUS_WRITE_FUNC',
+            bitOffset: 'MODBUS_BIT_OFFSET',
             dataType: 'MODBUS_DATA_TYPE',
           }
           for (const problem of modbusAddressProblems({
             address: effectiveModbus as NonNullable<TagAddress['modbus']>,
             dataType: effectiveType,
+            access: tag.access ?? existing?.access,
             device: effectiveDevice,
           })) {
             const field = importFieldByProblem[problem.field]
@@ -1210,6 +1292,8 @@ function hasLiveWritePolicy(
   device?: Pick<DeviceDefinition, 'protocol'> | null,
 ): boolean {
   if (access !== 'rw' && access !== 'wo') return false
+  // 含寄存器位偏移的信号共享同一寄存器字，禁止写入以避免读-改-写竞争。
+  if (address?.modbus?.bitOffset !== undefined) return false
   if (dataType !== 'bool' && dataType !== 'string') {
     if (!validWriteLimits(limits) || limits.min === undefined || limits.max === undefined) return false
   }

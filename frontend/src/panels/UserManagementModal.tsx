@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { HmiRole, UserSummary } from '../contracts'
 import { ROLE_RANK } from '../contracts'
@@ -30,6 +31,9 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
   const [draft, setDraft] = useState<{ username: string; password: string; role: HmiRole }>({
     username: '', password: '', role: 'operator',
   })
+  const [resetTarget, setResetTarget] = useState<UserSummary | null>(null)
+  const [resetPasswordText, setResetPasswordText] = useState('')
+  const [resetError, setResetError] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -47,6 +51,9 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
     if (!open) return
     void reload()
     setDraft({ username: '', password: '', role: 'operator' })
+    setResetTarget(null)
+    setResetPasswordText('')
+    setResetError(null)
   }, [open, reload])
 
   useEffect(() => {
@@ -54,13 +61,14 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (isOpenSelectTarget(event.target)) return
+        if (resetTarget) return
         event.stopPropagation()
         onClose()
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose])
+  }, [open, onClose, resetTarget])
 
   const activeAdminCount = useMemo(
     () => users.filter((user) => user.role === 'admin' && user.isActive).length,
@@ -107,14 +115,24 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
     }
   }
 
-  function resetPassword(user: UserSummary) {
-    const password = window.prompt(`为 ${user.username} 设置新口令：`)
-    if (password === null) return
-    if (!password) {
-      onNotify('新口令不能为空', 'warn')
+  function openResetPassword(user: UserSummary) {
+    setResetTarget(user)
+    setResetPasswordText('')
+    setResetError(null)
+  }
+
+  async function submitResetPassword() {
+    if (!resetTarget) return
+    if (!resetPasswordText) {
+      setResetError('新口令不能为空。')
       return
     }
-    void mutate(user.id, { password }, `${user.username} 口令`)
+    const target = resetTarget
+    const password = resetPasswordText
+    setResetTarget(null)
+    setResetPasswordText('')
+    setResetError(null)
+    await mutate(target.id, { password }, `${target.username} 口令`)
   }
 
   return (
@@ -209,7 +227,7 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
                         </button>
                         <button
                           type="button" className="hmi-btn hmi-btn--tiny" disabled={disabled}
-                          onClick={() => resetPassword(user)}
+                          onClick={() => openResetPassword(user)}
                         >
                           重置口令
                         </button>
@@ -270,6 +288,72 @@ export function UserManagementModal({ open, onClose, onNotify }: UserManagementM
           <button type="button" className="hmi-btn" onClick={onClose}>关闭</button>
         </footer>
       </div>
+      {resetTarget ? (
+        <ConfirmModal
+          title="重置用户口令"
+          subtitle={`目标账号：${resetTarget.username}`}
+          ariaLabel="重置用户口令"
+          role="alertdialog"
+          tone="warn"
+          icon="lock"
+          busy={busy.has(resetTarget.id)}
+          splitFooter
+          onCancel={() => {
+            if (!busy.has(resetTarget.id)) {
+              setResetTarget(null)
+              setResetPasswordText('')
+              setResetError(null)
+            }
+          }}
+          footer={(
+            <>
+              <button
+                type="button"
+                className="hmi-btn"
+                disabled={busy.has(resetTarget.id)}
+                onClick={() => {
+                  setResetTarget(null)
+                  setResetPasswordText('')
+                  setResetError(null)
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="hmi-btn hmi-btn--primary"
+                disabled={busy.has(resetTarget.id)}
+                onClick={() => void submitResetPassword()}
+              >
+                确认重置口令
+              </button>
+            </>
+          )}
+        >
+          <label className="hmi-form__row">
+            <span className="hmi-form__label">新口令</span>
+            <input
+              className="hmi-input"
+              type="password"
+              aria-label="新口令"
+              autoComplete="new-password"
+              autoFocus
+              value={resetPasswordText}
+              onChange={(event) => {
+                setResetPasswordText(event.target.value)
+                if (resetError) setResetError(null)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  void submitResetPassword()
+                }
+              }}
+            />
+            {resetError ? <span className="hmi-form__error" role="alert">{resetError}</span> : null}
+          </label>
+        </ConfirmModal>
+      ) : null}
     </div>
   )
 }

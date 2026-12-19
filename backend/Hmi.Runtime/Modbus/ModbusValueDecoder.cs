@@ -35,6 +35,16 @@ public static class ModbusValueDecoder
         }
 
         var address = mapping.Address;
+        if (mapping.IsRegisterBit)
+        {
+            var bitWire = data.Slice(offset * 2, 2);
+            Span<byte> bitOrdered = stackalloc byte[2];
+            Reorder(bitWire, bitOrdered, address.ByteOrder);
+            var wordValue = BinaryPrimitives.ReadUInt16BigEndian(bitOrdered);
+            var bitValue = ((wordValue >> address.BitOffset!.Value) & 1) != 0;
+            return new(mapping.Tag.Id, JsonSerializer.SerializeToElement(bitValue), null);
+        }
+
         var wire = data.Slice(offset * 2, mapping.Width * 2);
         Span<byte> ordered = stackalloc byte[4];
         Reorder(wire, ordered, address.ByteOrder);

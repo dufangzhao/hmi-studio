@@ -209,6 +209,12 @@
             "area": { "enum": ["coil", "discreteInput", "holdingRegister", "inputRegister"] },
             "offset": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "从零开始的地址偏移。" },
             "byteOrder": { "enum": ["ABCD", "BADC", "CDAB", "DCBA"], "default": "ABCD" },
+            "bitOffset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15,
+              "description": "可选的寄存器位偏移（0..15，LSB=0），仅用于保持/输入寄存器按位解析 bool 信号。"
+            },
             "scale": { "type": "number", "not": { "const": 0 }, "default": 1, "description": "工程量 = 原始值 × scale + bias。" },
             "bias": { "type": "number", "default": 0 },
             "rawType": {
@@ -218,7 +224,7 @@
             "writeFunc": { "enum": ["fc05", "fc06", "fc16"] }
           },
           "if": { "properties": { "area": { "enum": ["coil", "discreteInput"] } } },
-          "then": { "properties": { "rawType": false } }
+          "then": { "properties": { "rawType": false, "bitOffset": false } }
         },
         "ads": {
           "type": "object",

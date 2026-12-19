@@ -107,6 +107,28 @@
   box-shadow: inset 3px 0 0 var(--hmi-accent);
 }
 
+.hmi-tag-table .hmi-tagmanager__table tbody tr[data-conflict='true'] {
+  --tag-row-bg: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+  background: var(--tag-row-bg);
+}
+
+.hmi-tag-table tr[data-conflict='true']:not([data-selected='true']) td:first-child {
+  box-shadow: inset 3px 0 0 var(--hmi-alarm-warn);
+}
+
+.hmi-tagmanager__conflict-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 55%, var(--hmi-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 16%, var(--hmi-surface));
+  color: var(--hmi-alarm-warn);
+  font: 600 10.5px/15px var(--hmi-font-sans);
+}
+
 .hmi-tag-table .hmi-tagmanager__table tr:focus-visible {
   outline: none;
 }

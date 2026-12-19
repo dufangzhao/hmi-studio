@@ -125,12 +125,14 @@ function checkTag(
       scale: 'TAG_MODBUS_SCALE',
       bias: 'TAG_MODBUS_BIAS',
       writeFunc: 'TAG_MODBUS_WRITE_FUNC',
+      bitOffset: 'TAG_MODBUS_BIT_OFFSET',
       dataType: 'TAG_MODBUS_DATA_TYPE',
     }
     // 与后端校验一致：只做结构/区域/跨度错误，读取建议留给详情和导入预览。
     for (const problem of modbusAddressProblems({
       address: modbus,
       dataType: tag.dataType,
+      access: tag.access,
       device: devices.get(tag.deviceId),
       includeReadAdvice: false,
     })) {
@@ -554,7 +556,7 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
       code: 'HMI013',
       message: describeModbusOverlap(overlap),
       tagId: overlap.secondId,
-      field: 'address.modbus.offset',
+      field: overlap.bitOffset !== undefined ? 'address.modbus.bitOffset' : 'address.modbus.offset',
     })
   }
   return issues

@@ -1054,3 +1054,257 @@ describe('重导保留写入安全策略与自动撤权', () => {
     })
   })
 })
+
+describe('Modbus 寄存器按位解析导入合并', () => {
+  function bitCatalog(): TagsJson {
+    return {
+      schemaVersion: '1.0',
+      devices: [
+        { id: 'mb-1', protocol: 'modbus-tcp', enabled: true, modbus: { host: '127.0.0.1', port: 502, unitId: 1 } },
+        { id: 'sim-1', protocol: 'simulator', enabled: true },
+      ],
+      tags: [
+        {
+          id: 'Bit3', name: '位3', dataType: 'bool', access: 'ro', deviceId: 'mb-1', initialValue: false,
+          address: {
+            modbus: {
+              area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+              scale: 1, bias: 0, bitOffset: 3,
+            },
+          },
+        },
+        {
+          id: 'Word', name: '整字', dataType: 'uint16', access: 'ro', deviceId: 'mb-1', initialValue: 0,
+          address: {
+            modbus: { area: 'inputRegister', offset: 200, rawType: 'uint16', byteOrder: 'ABCD' },
+          },
+        },
+      ],
+    }
+  }
+
+  const bitHeaders = [
+    '信号编号', '信号名称', '数据类型', '读写权限', '设备编号',
+    'Modbus区域', 'Modbus偏移', '位偏移', '寄存器原始类型', '字节序',
+  ]
+
+  it('adds a new bit tag with 0–15 bitOffset and occupancy detail', () => {
+    const preview = run(bitCatalog(), bitHeaders, [
+      ['NEW.Bit15', '新位15', 'bool', 'ro', 'mb-1', 'Input registers', '300', '15', 'UINT', 'ABCD'],
+    ]).preview
+    expect(preview.applicable).toBe(true)
+    expect(preview.errors).toEqual([])
+    expect(preview.counts.added).toBe(1)
+    expect(tag(preview.catalog, 'NEW.Bit15')?.address?.modbus).toEqual({
+      area: 'inputRegister', offset: 300, rawType: 'uint16', byteOrder: 'ABCD', bitOffset: 15,
+    })
+    const change = preview.rows[0].changes.find((item) => item.field === 'modbusBitOffset')
+    expect(change).toMatchObject({ before: '—', after: '15' })
+    expect(change?.detail).toContain('300.bit15（寄存器第 15 位）')
+  })
+
+  it('keeps an existing bitOffset when the cell is blank and updates it when filled', () => {
+    const base = bitCatalog()
+    const blank = run(base, ['信号编号', '信号名称', '位偏移'], [['Bit3', '位3改名', '']]).preview
+    expect(blank.applicable).toBe(true)
+    expect(blank.errors).toEqual([])
+    expect(tag(blank.catalog, 'Bit3')).toMatchObject({
+      name: '位3改名',
+      address: { modbus: { offset: 100, bitOffset: 3 } },
+    })
+
+    const updated = run(base, ['信号编号', '位偏移'], [['Bit3', 4]]).preview
+    expect(updated.applicable).toBe(true)
+    expect(tag(updated.catalog, 'Bit3')?.address?.modbus).toMatchObject({
+      area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD', bitOffset: 4,
+    })
+    const change = updated.rows[0].changes.find((item) => item.field === 'modbusBitOffset')
+    expect(change).toMatchObject({ before: '3', after: '4' })
+    expect(change?.detail).toContain('100.bit4（寄存器第 4 位）')
+
+    const zero = run(updated.catalog, ['信号编号', '位偏移'], [['Bit3', 0]]).preview
+    expect(zero.applicable).toBe(true)
+    expect(tag(zero.catalog, 'Bit3')?.address?.modbus?.bitOffset).toBe(0)
+  })
+
+  it.each(['-1', '16', '1.5', 'abc'])('rejects invalid bitOffset %j without changing the tag', (raw) => {
+    const preview = run(bitCatalog(), ['信号编号', '位偏移'], [['Bit3', raw]]).preview
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'INVALID_MODBUS_BIT_OFFSET',
+      field: 'modbusBitOffset',
+    }))
+    expect(tag(preview.catalog, 'Bit3')?.address?.modbus?.bitOffset).toBe(3)
+  })
+
+  it('rejects bitOffset on bit areas and bitOffset without a Modbus address', () => {
+    const bitArea = run(bitCatalog(), ['信号编号', 'Modbus区域', 'Modbus偏移', '位偏移'], [
+      ['Bit3', '线圈', '5', '3'],
+    ]).preview
+    expect(bitArea.applicable).toBe(false)
+    expect(bitArea.errors).toContainEqual(expect.objectContaining({
+      code: 'INVALID_MODBUS_BIT_OFFSET', field: 'modbusBitOffset',
+    }))
+
+    const noAddress = run(bitCatalog(), [
+      '信号编号', '信号名称', '数据类型', '读写权限', '设备编号', '位偏移',
+    ], [
+      ['NEW.NOADDR', '无地址', 'bool', 'ro', 'mb-1', '3'],
+    ]).preview
+    expect(noAddress.applicable).toBe(false)
+    expect(noAddress.errors).toContainEqual(expect.objectContaining({
+      code: 'MODBUS_INCOMPLETE', field: 'modbusBitOffset',
+    }))
+  })
+
+  it('allows sharing one register across different bitOffsets and reports same-bit / word-bit conflicts', () => {
+    const shared = run(bitCatalog(), bitHeaders, [
+      ['Bit5', '位5', 'bool', 'ro', 'mb-1', 'Input registers', '100', '5', 'UINT', 'ABCD'],
+    ]).preview
+    expect(shared.applicable).toBe(true)
+    expect(shared.errors).toEqual([])
+    expect(shared.summary.conflicts).toBe(0)
+    expect(shared.warnings.filter((item) => item.code === 'MODBUS_OVERLAP')).toEqual([])
+    expect(tag(shared.catalog, 'Bit5')?.address?.modbus).toMatchObject({ offset: 100, bitOffset: 5 })
+
+    const duplicate = run(bitCatalog(), bitHeaders, [
+      ['Bit3Copy', '重复位', 'bool', 'ro', 'mb-1', 'Input registers', '100', '3', 'UINT', 'ABCD'],
+    ]).preview
+    expect(duplicate.applicable).toBe(true)
+    expect(duplicate.summary.conflicts).toBe(1)
+    const duplicateWarning = duplicate.rows[0].warnings.find((item) => item.code === 'MODBUS_OVERLAP')
+    expect(duplicateWarning?.message).toContain('在 100.bit3 位重复')
+    expect(duplicateWarning?.message).toContain('Bit3Copy')
+
+    const wordConflict = run(bitCatalog(), bitHeaders, [
+      ['Bit7', '位7', 'bool', 'ro', 'mb-1', 'Input registers', '200', '7', 'UINT', 'ABCD'],
+    ]).preview
+    expect(wordConflict.applicable).toBe(true)
+    expect(wordConflict.summary.conflicts).toBe(1)
+    const wordWarning = wordConflict.rows[0].warnings.find((item) => item.code === 'MODBUS_OVERLAP')
+    expect(wordWarning?.message).toContain('Word')
+    expect(wordWarning?.message).toContain('Bit7')
+    expect(wordWarning?.message).toContain('200.bit7')
+  })
+
+  it('clears a stale bitOffset when moving a tag to a bit area', () => {
+    const moved = run(bitCatalog(), ['信号编号', 'Modbus区域', 'Modbus偏移'], [
+      ['Bit3', '线圈', '5'],
+    ]).preview
+    expect(moved.applicable).toBe(true)
+    expect(tag(moved.catalog, 'Bit3')?.address?.modbus?.bitOffset).toBeUndefined()
+    expect(tag(moved.catalog, 'Bit3')?.address?.modbus?.rawType).toBeUndefined()
+    const change = moved.rows[0].changes.find((item) => item.field === 'modbusBitOffset')
+    expect(change?.detail).toContain('已随区域切换清除')
+  })
+
+  it('revokes allowWrite when a tag gains a bitOffset or is already a register bit', () => {
+    const existing: TagDefinition = {
+      id: 'BIT.W', name: '位写', dataType: 'bool', access: 'rw', deviceId: 'mb-1', allowWrite: true,
+      address: {
+        modbus: {
+          area: 'holdingRegister', offset: 100, rawType: 'uint16', writeFunc: 'fc06', bitOffset: 3,
+        },
+      },
+    }
+    const direct = reconcileImportedWritePolicy(
+      existing,
+      { ...existing, name: '位写改名' },
+      { protocol: 'modbus-tcp' },
+    )
+    expect(direct.allowWrite).toBeUndefined()
+    expect(direct.warnings.map((warning) => warning.code)).toContain('WRITE_POLICY_REVOKED')
+
+    const catalog = bitCatalog()
+    catalog.tags.push({
+      id: 'Writable', name: '可写', dataType: 'bool', access: 'rw', deviceId: 'mb-1', allowWrite: true,
+      address: {
+        modbus: { area: 'holdingRegister', offset: 50, rawType: 'uint16', byteOrder: 'ABCD' },
+      },
+    })
+    const preview = run(catalog, bitHeaders, [
+      ['Writable', '', 'bool', 'rw', 'mb-1', 'Output registers', '50', '3', 'UINT', 'ABCD'],
+    ]).preview
+    expect(preview.applicable).toBe(true)
+    expect(tag(preview.catalog, 'Writable')).not.toHaveProperty('allowWrite')
+    expect(preview.rows[0].warnings.map((item) => item.code)).toContain('WRITE_POLICY_REVOKED')
+    expect(preview.rows[0].warnings.find((item) => item.code === 'WRITE_POLICY_REVOKED')?.message)
+      .toContain('allowWrite')
+  })
+
+  it('blocks bitOffset combined with write-only access on add and access-only update', () => {
+    const added = run(bitCatalog(), bitHeaders, [
+      ['NEW.BitWo', '只写位', 'bool', 'wo', 'mb-1', '保持寄存器', '32768', '3', 'UINT', 'ABCD'],
+    ]).preview
+    expect(added.applicable).toBe(false)
+    expect(added.errors).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      field: 'modbusBitOffset',
+      message: expect.stringContaining('寄存器按位解析（bitOffset）不支持只写（wo）点位'),
+    }))
+    expect(added.rows[0].errors.some((issue) => issue.code === 'HMI011')).toBe(true)
+    expect(added.errors.some((issue) => issue.message.includes('请改为只读（ro）或清除位偏移'))).toBe(true)
+    expect(tag(added.catalog, 'NEW.BitWo')).toBeUndefined()
+
+    const updated = run(bitCatalog(), ['信号编号', '读写权限'], [['Bit3', 'wo']]).preview
+    expect(updated.applicable).toBe(false)
+    expect(updated.errors).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      field: 'modbusBitOffset',
+    }))
+    expect(updated.rows[0].errors.some((issue) => issue.code === 'HMI011')).toBe(true)
+    expect(tag(updated.catalog, 'Bit3')?.access).toBe('ro')
+    expect(tag(updated.catalog, 'Bit3')?.address?.modbus?.bitOffset).toBe(3)
+  })
+
+  it('allows bitOffset tags once access is read-only or the point moves to a coil', () => {
+    const woCatalog = bitCatalog()
+    woCatalog.tags[0].access = 'wo'
+    const readOnly = run(woCatalog, ['信号编号', '信号名称', '读写权限'], [
+      ['Bit3', '位3只读', 'ro'],
+    ]).preview
+    expect(readOnly.applicable).toBe(true)
+    expect(readOnly.errors).toEqual([])
+    expect(tag(readOnly.catalog, 'Bit3')).toMatchObject({
+      name: '位3只读',
+      access: 'ro',
+      address: { modbus: { offset: 100, bitOffset: 3 } },
+    })
+
+    const coil = run(bitCatalog(), ['信号编号', '读写权限', 'Modbus区域', 'Modbus偏移'], [
+      ['Bit3', 'wo', '线圈', '5'],
+    ]).preview
+    expect(coil.applicable).toBe(true)
+    expect(coil.errors).toEqual([])
+    expect(tag(coil.catalog, 'Bit3')).toMatchObject({
+      access: 'wo',
+      address: { modbus: { area: 'coil', offset: 5 } },
+    })
+    expect(tag(coil.catalog, 'Bit3')?.address?.modbus?.bitOffset).toBeUndefined()
+  })
+
+  it('blocks writable access on read-only Modbus areas on add and access-only update', () => {
+    const added = run(bitCatalog(), bitHeaders, [
+      ['NEW.RoAreaRw', '只读区读写', 'int16', 'rw', 'mb-1', 'Input registers', '32770', '', 'INT', 'ABCD'],
+    ]).preview
+    expect(added.applicable).toBe(false)
+    expect(added.errors).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'MODBUS_AREA',
+      field: 'modbusArea',
+      message: expect.stringContaining('离散输入和输入寄存器为 Modbus 只读区'),
+    }))
+
+    const accessOnly = run(bitCatalog(), ['信号编号', '读写权限'], [['Bit3', 'rw']]).preview
+    expect(accessOnly.applicable).toBe(false)
+    expect(accessOnly.errors).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'MODBUS_AREA',
+      field: 'modbusArea',
+    }))
+    expect(tag(accessOnly.catalog, 'Bit3')?.access).toBe('ro')
+  })
+})

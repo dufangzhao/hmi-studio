@@ -252,7 +252,13 @@ describe('Modbus heartbeat validation', () => {
 
   it('resolves heartbeat tag IDs verbatim without matching a trimmed ID', () => {
     const catalog = withHeartbeat(' pulse ')
-    const template = { ...catalog.tags[0], name: '心跳', deviceId: 'meter-mb-1', access: 'ro' as const }
+    const template = {
+      ...catalog.tags[0],
+      name: '心跳',
+      deviceId: 'meter-mb-1',
+      access: 'ro' as const,
+      address: { modbus: { area: 'holdingRegister' as const, offset: 100, rawType: 'uint16' as const, byteOrder: 'ABCD' as const } },
+    }
     catalog.tags.push({ ...template, id: 'pulse' })
 
     // 仅有 "pulse" 时，" pulse " 不能被当作已存在。
@@ -330,6 +336,7 @@ describe('Modbus heartbeat validation', () => {
       name: 'PLC 心跳',
       deviceId: 'meter-mb-1',
       access: 'rw',
+      address: { modbus: { area: 'holdingRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD' } },
     })
     for (const timeoutMs of [499, 300001, 3000.5, Number.NaN]) {
       catalog.devices[2] = {
@@ -930,5 +937,188 @@ describe('Phase 11 write policy validation', () => {
     expect(byCode('HMI006')).toEqual(['interlocks.0', 'interlocks.1'])
     expect(byCode('HMI_INTERLOCK_TARGET')).toEqual(['interlocks.2'])
     expect(byCode('HMI008')).toEqual(['interlocks.4', 'interlocks.5'])
+  })
+})
+
+describe('Modbus 寄存器按位解析校验', () => {
+  function bitCatalog(): CatalogDraft {
+    return {
+      schemaVersion: '1.0',
+      devices: [{
+        id: 'mb-1', protocol: 'modbus-tcp', enabled: true,
+        modbus: { host: '127.0.0.1', port: 502, unitId: 1 },
+      }],
+      tags: [],
+    }
+  }
+
+  function bitTag(
+    id: string,
+    bitOffset: number,
+    over: Partial<EditableTag> = {},
+  ): EditableTag {
+    return {
+      id,
+      name: id,
+      dataType: 'bool',
+      access: 'ro',
+      deviceId: 'mb-1',
+      initialValue: false,
+      address: {
+        modbus: {
+          area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+          scale: 1, bias: 0, bitOffset,
+        },
+      },
+      ...over,
+    }
+  }
+
+  it('allows multiple bits in one register and keeps clean catalogs issue-free', () => {
+    const catalog = bitCatalog()
+    catalog.tags = [
+      bitTag('B0', 0),
+      bitTag('B15', 15),
+      bitTag('B7', 7),
+    ]
+    expect(validateCatalog(catalog)).toEqual([])
+  })
+
+  it('warns when the same register bit is reused, naming the bit', () => {
+    const catalog = bitCatalog()
+    catalog.tags = [bitTag('A', 3), bitTag('B', 3)]
+    const issues = validateCatalog(catalog)
+    expect(issues).toContainEqual(expect.objectContaining({
+      severity: 'warn',
+      code: 'HMI013',
+      tagId: 'B',
+      field: 'address.modbus.bitOffset',
+      message: expect.stringContaining('在 100.bit3 位重复'),
+    }))
+    expect(hasBlockingIssue(issues)).toBe(false)
+  })
+
+  it('warns when a word-exclusive tag covers register bit tags', () => {
+    const catalog = bitCatalog()
+    catalog.tags = [
+      {
+        id: 'Word', name: '状态字', dataType: 'uint16', access: 'ro', deviceId: 'mb-1',
+        initialValue: 0,
+        address: {
+          modbus: {
+            area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+          },
+        },
+      },
+      bitTag('B3', 3),
+      bitTag('B4', 4),
+    ]
+    const issues = validateCatalog(catalog)
+    const overlaps = issues.filter((issue) => issue.code === 'HMI013')
+    expect(overlaps).toHaveLength(2)
+    for (const overlap of overlaps) {
+      expect(overlap.message).toContain('Word')
+      expect(overlap.message).toContain('寄存器第')
+      expect(overlap.severity).toBe('warn')
+    }
+    expect(overlaps.map((issue) => issue.tagId).sort()).toEqual(['B3', 'B4'])
+  })
+
+  it('reports invalid bitOffset and register bit field constraints as errors', () => {
+    const invalidRange = bitCatalog()
+    invalidRange.tags = [bitTag('BAD.RANGE', 16)]
+    expect(validateCatalog(invalidRange)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'TAG_MODBUS_BIT_OFFSET',
+      tagId: 'BAD.RANGE',
+      field: 'address.modbus.bitOffset',
+    }))
+
+    const bitArea = bitCatalog()
+    bitArea.tags = [{
+      ...bitTag('BAD.COIL', 3),
+      address: { modbus: { area: 'coil', offset: 5, bitOffset: 3 } },
+    }]
+    expect(validateCatalog(bitArea)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'TAG_MODBUS_BIT_OFFSET',
+      tagId: 'BAD.COIL',
+      field: 'address.modbus.bitOffset',
+    }))
+
+    const nonBool = bitCatalog()
+    nonBool.tags = [bitTag('BAD.TYPE', 3, { dataType: 'float32', initialValue: 1 })]
+    expect(validateCatalog(nonBool)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'TAG_MODBUS_DATA_TYPE',
+      tagId: 'BAD.TYPE',
+      field: 'address.modbus.dataType',
+    }))
+
+    const rawType = bitCatalog()
+    rawType.tags = [bitTag('BAD.RAW', 3, {
+      address: {
+        modbus: {
+          area: 'holdingRegister', offset: 100, rawType: 'int32', byteOrder: 'ABCD',
+          scale: 1, bias: 0, bitOffset: 3,
+        },
+      },
+    })]
+    expect(validateCatalog(rawType)).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'TAG_MODBUS_RAW_TYPE', tagId: 'BAD.RAW',
+    }))
+
+    const scaleBias = bitCatalog()
+    scaleBias.tags = [bitTag('BAD.SCALE', 3, {
+      address: {
+        modbus: {
+          area: 'holdingRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+          scale: 2, bias: 1, bitOffset: 3,
+        },
+      },
+    })]
+    const scaleIssues = validateCatalog(scaleBias)
+    expect(scaleIssues).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'TAG_MODBUS_SCALE', tagId: 'BAD.SCALE',
+    }))
+    expect(scaleIssues).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'TAG_MODBUS_BIAS', tagId: 'BAD.SCALE',
+    }))
+
+    const writeFunc = bitCatalog()
+    writeFunc.tags = [bitTag('BAD.WRITE', 3, {
+      access: 'rw',
+      address: {
+        modbus: {
+          area: 'holdingRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+          scale: 1, bias: 0, writeFunc: 'fc06', bitOffset: 3,
+        },
+      },
+    })]
+    expect(validateCatalog(writeFunc)).toContainEqual(expect.objectContaining({
+      severity: 'error', code: 'TAG_MODBUS_WRITE_FUNC', tagId: 'BAD.WRITE',
+    }))
+  })
+
+  it('blocks wo access and allowWrite on register bit signals', () => {
+    const wo = bitCatalog()
+    wo.tags = [bitTag('BIT.WO', 3, { access: 'wo' })]
+    expect(validateCatalog(wo)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI011',
+      tagId: 'BIT.WO',
+      field: 'access',
+      message: expect.stringContaining('只写'),
+    }))
+
+    const allowWrite = bitCatalog()
+    allowWrite.tags = [bitTag('BIT.WRITE', 3, { access: 'rw', allowWrite: true })]
+    expect(validateCatalog(allowWrite)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI_WRITE_POLICY',
+      tagId: 'BIT.WRITE',
+      field: 'allowWrite',
+      message: expect.stringContaining('禁止授权真机写入'),
+    }))
   })
 })

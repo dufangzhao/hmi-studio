@@ -1,0 +1,182 @@
+/* 统一二次确认弹窗：严格消费 core/themes.ts 的 --hmi-* 语义 Token，明暗双主题共用。 */
+
+@keyframes hmi-confirm-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes hmi-confirm-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hmi-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--hmi-backdrop);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: hmi-confirm-fade 120ms ease-out;
+}
+
+.hmi-confirm-backdrop--elevated {
+  z-index: 980;
+}
+
+.hmi-dialog.hmi-confirm-modal {
+  width: min(424px, calc(100vw - 32px));
+  max-width: 100%;
+  max-height: calc(100vh - 40px);
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-xl);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  box-shadow: var(--hmi-shadow-lg);
+  overflow: hidden;
+  animation: hmi-confirm-pop 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.hmi-dialog.hmi-confirm-modal[data-size='medium'] {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.hmi-dialog.hmi-confirm-modal[data-tone='primary'] {
+  box-shadow: inset 0 2px 0 var(--hmi-accent), var(--hmi-shadow-lg);
+}
+
+.hmi-dialog.hmi-confirm-modal[data-tone='warn'] {
+  box-shadow: inset 0 2px 0 var(--hmi-alarm-warn), var(--hmi-shadow-lg);
+}
+
+.hmi-dialog.hmi-confirm-modal[data-tone='danger'] {
+  box-shadow: inset 0 2px 0 var(--hmi-alarm-high), var(--hmi-shadow-lg);
+}
+
+.hmi-confirm-modal__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  height: auto;
+  padding: 12px 14px 12px 16px;
+  border-bottom: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-confirm-modal__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--hmi-radius-md);
+  border: 1px solid var(--hmi-border);
+  background: var(--hmi-surface);
+  color: var(--hmi-accent);
+}
+
+.hmi-confirm-modal[data-tone='primary'] .hmi-confirm-modal__icon {
+  border-color: color-mix(in srgb, var(--hmi-accent) 42%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 12%, var(--hmi-surface));
+  color: var(--hmi-accent);
+}
+
+.hmi-confirm-modal[data-tone='warn'] .hmi-confirm-modal__icon {
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 45%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 14%, var(--hmi-surface));
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-confirm-modal[data-tone='danger'] .hmi-confirm-modal__icon {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 14%, var(--hmi-surface));
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-confirm-modal__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-confirm-modal__title {
+  font: 650 14.5px/20px var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-confirm-modal__subtitle {
+  font: 400 11px/15px var(--hmi-font-sans);
+  color: var(--hmi-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-confirm-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.hmi-confirm-modal__message {
+  margin: 0;
+  font: 400 13px/21px var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+  word-break: break-word;
+}
+
+.hmi-confirm-modal__detail {
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-secondary, var(--hmi-text-muted));
+  font: 400 12px/18px var(--hmi-font-sans);
+}
+
+.hmi-confirm-modal__detail code {
+  font-family: var(--hmi-font-mono);
+  font-size: 11.5px;
+  color: var(--hmi-text-primary);
+  padding: 1px 5px;
+  border-radius: var(--hmi-radius-sm);
+  background: color-mix(in srgb, var(--hmi-border) 55%, transparent);
+}
+
+.hmi-confirm-modal__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-confirm-modal__foot--split > :first-child {
+  margin-right: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hmi-confirm-backdrop,
+  .hmi-dialog.hmi-confirm-modal {
+    animation: none;
+  }
+}

@@ -28,6 +28,7 @@ export interface TagFormState {
   s7: string
   modbusArea: '' | ModbusArea
   modbusOffset: string
+  modbusBitOffset: string
   modbusRawType: '' | ModbusRawType
   modbusByteOrder: '' | ModbusByteOrder
   modbusScale: string
@@ -87,6 +88,7 @@ export function tagFormFromTag(tag: EditableTag): TagFormState {
     s7: tag.address?.s7?.spec ?? '',
     modbusArea: tag.address?.modbus?.area ?? '',
     modbusOffset: text(tag.address?.modbus?.offset),
+    modbusBitOffset: text(tag.address?.modbus?.bitOffset),
     modbusRawType: tag.address?.modbus?.rawType ?? '',
     modbusByteOrder: tag.address?.modbus?.byteOrder ?? '',
     modbusScale: text(tag.address?.modbus?.scale),
@@ -186,6 +188,8 @@ function hasLiveWritePolicy(
   tag: WritePolicyTag,
 ): boolean {
   if (tag.allowWrite !== true || (tag.access !== 'rw' && tag.access !== 'wo')) return false
+  // 含寄存器位偏移的信号共享同一寄存器字，禁止写入以避免读-改-写竞争。
+  if (tag.address?.modbus?.bitOffset !== undefined) return false
   if (tag.dataType !== 'bool' && tag.dataType !== 'string') {
     const limits = tag.writeLimits
     if (!limits || !writeLimitsValid(limits) || limits.min === undefined || limits.max === undefined) return false
@@ -252,12 +256,30 @@ export function validateWritePolicy(
     }
   }
 
-  if (tag.allowWrite === true && device && !hasLiveWritePolicy(device, tag)) {
+  if (tag.allowWrite === true && device && tag.address?.modbus?.bitOffset === undefined
+    && !hasLiveWritePolicy(device, tag)) {
     issues.push({
       field: 'allowWrite',
       code: 'HMI_WRITE_POLICY',
       message: `信号「${tag.id}」授权写入须具备写权限。数值须设置有效上下限，Modbus 须指定与地址和宽度相符的写功能码。`,
     })
+  }
+
+  if (tag.address?.modbus?.bitOffset !== undefined) {
+    if (tag.access === 'wo') {
+      issues.push({
+        field: 'access',
+        code: 'HMI011',
+        message: `信号「${tag.id}」含寄存器位偏移（bitOffset），必须可读，不能设为只写（wo）。`,
+      })
+    }
+    if (tag.allowWrite === true) {
+      issues.push({
+        field: 'allowWrite',
+        code: 'HMI_WRITE_POLICY',
+        message: `信号「${tag.id}」为寄存器按位解析点位，禁止授权真机写入（allowWrite）。`,
+      })
+    }
   }
 
   if (tag.interlocks !== undefined && tag.interlocks !== null) {
@@ -445,6 +467,10 @@ export function patchFromForm(
     if (!scale.ok) errors.push({ field: 'modbusScale', message: scale.message ?? 'Modbus 比例无效。' })
     const bias = parseOptionalNumber(form.modbusBias, 'Modbus 偏置')
     if (!bias.ok) errors.push({ field: 'modbusBias', message: bias.message ?? 'Modbus 偏置无效。' })
+    const bitOffset = parseInteger(form.modbusBitOffset, 'Modbus 位偏移', 0, 15)
+    if (!bitOffset.ok) {
+      errors.push({ field: 'modbusBitOffset', message: bitOffset.message ?? 'Modbus 位偏移无效。' })
+    }
 
     const modbusPatch: NonNullable<NonNullable<TagPatch['address']>['modbus']> = {}
     if (offset.value !== null && originalModbus?.area !== form.modbusArea) {
@@ -452,6 +478,9 @@ export function patchFromForm(
     }
     if (offset.value !== null && originalModbus?.offset !== offset.value) {
       modbusPatch.offset = offset.value
+    }
+    if (bitOffset.ok && !numberEqual(originalModbus?.bitOffset, bitOffset.value)) {
+      modbusPatch.bitOffset = bitOffset.value
     }
     // 空选项表示“随信号类型/未设置”，只有用户明确清除时才写 null；打开表单不会补默认值。
     if ((originalModbus?.rawType ?? '') !== form.modbusRawType) {
@@ -474,7 +503,8 @@ export function patchFromForm(
     }
 
     // 单位只影响显示；改单位不能替代“整数 624 × 0.1”这类数值换算。
-    if (form.unit !== (tag.unit ?? '') && isRegisterArea(form.modbusArea)) {
+    if (form.unit !== (tag.unit ?? '') && isRegisterArea(form.modbusArea)
+      && bitOffset.ok && bitOffset.value === null) {
       const integerRaw = form.modbusRawType === 'int16' || form.modbusRawType === 'uint16'
         || form.modbusRawType === 'int32' || form.modbusRawType === 'uint32'
       if (integerRaw && scale.ok && (scale.value === null || scale.value === 1)
@@ -487,13 +517,14 @@ export function patchFromForm(
     }
 
     // 手工编辑与批量导入共用同一套区域/原始类型/跨度/字节序判定。
-    if (offsetValid && offset.value !== null && scale.ok && bias.ok) {
+    if (offsetValid && offset.value !== null && scale.ok && bias.ok && bitOffset.ok) {
       const effective: ModbusAddress = { area: form.modbusArea, offset: offset.value }
       if (form.modbusRawType) effective.rawType = form.modbusRawType
       if (form.modbusByteOrder) effective.byteOrder = form.modbusByteOrder
       if (scale.value !== null) effective.scale = scale.value
       if (bias.value !== null) effective.bias = bias.value
       if (form.modbusWriteFunc) effective.writeFunc = form.modbusWriteFunc
+      if (bitOffset.value !== null) effective.bitOffset = bitOffset.value
       const formFieldByProblem: Record<string, string> = {
         area: 'modbusArea',
         offset: 'modbusOffset',
@@ -502,9 +533,10 @@ export function patchFromForm(
         scale: 'modbusScale',
         bias: 'modbusBias',
         writeFunc: 'modbusWriteFunc',
+        bitOffset: 'modbusBitOffset',
         dataType: 'dataType',
       }
-      for (const problem of modbusAddressProblems({ address: effective, dataType: form.dataType, device })) {
+      for (const problem of modbusAddressProblems({ address: effective, dataType: form.dataType, access: form.access, device })) {
         const field = formFieldByProblem[problem.field] ?? problem.field
         if (problem.severity === 'error') {
           if (!errors.some((issue) => issue.field === field)) {

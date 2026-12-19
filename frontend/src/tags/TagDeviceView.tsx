@@ -9,8 +9,9 @@ import { sourceLabel } from './dataSourceStatus'
 import { SourceError } from './SourceError'
 import { AdsImportPanel, type AdsImportPanelProps } from './import/AdsImportPanel'
 import { ADS_READ_LABEL, formatAdsError } from './import/adsTree'
-import type { EditableDevice, EditableTag } from './tagDraft'
+import type { EditableDevice, EditableTag, ModbusByteOrder } from './tagDraft'
 import { toTagsJson, canonicalJson, formatDeviceEndpoint, isBlankTagId, protocolLabel, tagsUsingDevice } from './tagDraft'
+import { MODBUS_BYTE_ORDERS, parseModbusOffset } from './tagAddress'
 import type { DeviceFormState } from './tagForm'
 import { deviceFormFromDevice, deviceFormWithProtocol, parseAdsTestRequest, parseDeviceForm } from './tagForm'
 import { MODBUS_BECKHOFF_HINT } from './tagType'
@@ -64,6 +65,26 @@ function Field({ label, hint, error, unit, children }: {
   )
 }
 
+export interface ModbusToolkitLaunchOptions {
+  baseOffset?: string
+  wordByteOrder16?: ModbusByteOrder
+  wordByteOrder32?: ModbusByteOrder
+}
+
+export interface Tf6250DraftPref {
+  expanded: boolean
+  baseOffset: string
+  wordByteOrder16: ModbusByteOrder
+  wordByteOrder32: ModbusByteOrder
+}
+
+const DEFAULT_TF6250_PREF: Tf6250DraftPref = {
+  expanded: false,
+  baseOffset: '32768',
+  wordByteOrder16: 'ABCD',
+  wordByteOrder32: 'CDAB',
+}
+
 export interface TagDeviceViewProps {
   devices: readonly EditableDevice[]
   tags: readonly EditableTag[]
@@ -87,6 +108,11 @@ export interface TagDeviceViewProps {
   onTestAds?: (request: AdsTestRequest, signal: AbortSignal) => Promise<AdsTestResponse>
   /** 从已有数据源读取 ADS 变量的入口，仅在表单没有待应用修改时可用。 */
   onBrowseAds?: (deviceId: string) => void
+  /** 从已有 Modbus TCP 数据源跳转至地址规划与倍福 GVL/ST 代码生成工具。 */
+  onOpenModbusToolkit?: (deviceId: string, tab: 'plan' | 'codegen', options?: ModbusToolkitLaunchOptions) => void
+  /** 按数据源记住倍福 TF6250 辅助面板展开与偏移/字节序选项（不写盘，应用修改与返回数据源时不收起）。 */
+  tf6250Prefs?: Readonly<Record<string, Tf6250DraftPref>>
+  onTf6250PrefChange?: (deviceId: string, next: Tf6250DraftPref) => void
 }
 
 function DeviceTable({
@@ -159,9 +185,10 @@ function DeviceTable({
 
 function DeviceForm({
   device, devices, tags, isNew, busy, status, serviceStatus, onEdited, onCreate, onApply, onDelete, onCancel, onBack,
-  onTestAds, onBrowseAds, onOpenFile, onExport, onToggle, online, simulatorMode,
+  onTestAds, onBrowseAds, onOpenModbusToolkit, onOpenFile, onExport, onToggle, online, simulatorMode,
+  initialTf6250Pref, onTf6250PrefChange,
 }: Pick<TagDeviceViewProps, 'devices' | 'tags' | 'busy' | 'onCreate' | 'onApply' | 'onDelete' | 'onBack' |
-  'onTestAds' | 'onBrowseAds' | 'onOpenFile' | 'onExport' | 'onToggle' | 'online'> & {
+  'onTestAds' | 'onBrowseAds' | 'onOpenModbusToolkit' | 'onOpenFile' | 'onExport' | 'onToggle' | 'online'> & {
   device: EditableDevice
   isNew: boolean
   simulatorMode?: boolean
@@ -169,6 +196,8 @@ function DeviceForm({
   serviceStatus: ReactNode
   onEdited?: (edited: boolean) => void
   onCancel: () => void
+  initialTf6250Pref?: Tf6250DraftPref
+  onTf6250PrefChange?: (next: Tf6250DraftPref) => void
 }) {
   const [step, setStep] = useState<'connection' | 'variables' | 'confirm'>('connection')
   const [candidate, setCandidate] = useState<EditableDevice>()
@@ -179,7 +208,39 @@ function DeviceForm({
   const [form, setForm] = useState<DeviceFormState>(() => deviceFormFromDevice(device))
   const [errors, setErrors] = useState<ReturnType<typeof parseDeviceForm>['errors']>([])
   const [adsTest, setAdsTest] = useState<AdsTestState>({ kind: 'idle' })
+  const [tf6250Pref, setTf6250Pref] = useState<Tf6250DraftPref>(() => initialTf6250Pref ?? DEFAULT_TF6250_PREF)
+  const [tf6250Applied, setTf6250Applied] = useState(false)
+  const tf6250Expanded = tf6250Pref.expanded
+  const tf6250BaseOffset = tf6250Pref.baseOffset
+  const tf6250Order16 = tf6250Pref.wordByteOrder16
+  const tf6250Order32 = tf6250Pref.wordByteOrder32
+  function updateTf6250Pref(patchPref: Partial<Tf6250DraftPref>): void {
+    setTf6250Pref((current) => {
+      const next = { ...current, ...patchPref }
+      onTf6250PrefChange?.(next)
+      return next
+    })
+  }
+  const setTf6250Expanded = (value: boolean | ((current: boolean) => boolean)) => {
+    setTf6250Pref((current) => {
+      const expanded = typeof value === 'function' ? value(current.expanded) : value
+      const next = { ...current, expanded }
+      onTf6250PrefChange?.(next)
+      return next
+    })
+  }
+  const setTf6250BaseOffset = (baseOffset: string) => updateTf6250Pref({ baseOffset })
+  const setTf6250Order16 = (wordByteOrder16: ModbusByteOrder) => updateTf6250Pref({ wordByteOrder16 })
+  const setTf6250Order32 = (wordByteOrder32: ModbusByteOrder) => updateTf6250Pref({ wordByteOrder32 })
   const testAbortRef = useRef<AbortController | null>(null)
+  const tf6250SectionRef = useRef<HTMLElement | null>(null)
+  const prevTf6250ExpandedRef = useRef(tf6250Expanded)
+  useEffect(() => {
+    if (tf6250Expanded && !prevTf6250ExpandedRef.current) {
+      tf6250SectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+    }
+    prevTf6250ExpandedRef.current = tf6250Expanded
+  }, [tf6250Expanded])
   const usage = useMemo(() => tagsUsingDevice(tags, device.id), [tags, device.id])
   const heartbeatTags = useMemo(
     () => usage.filter((tag) => (tag.access === 'ro' || tag.access === 'rw') && !isBlankTagId(tag.id)),
@@ -268,6 +329,25 @@ function DeviceForm({
     })
   }
 
+  function applyBeckhoffTf6250Preset(): void {
+    if (form.protocol !== 'modbus-tcp') return
+    const next: DeviceFormState = {
+      ...form,
+      pollIntervalMs: '500',
+      modbusPort: '502',
+      modbusUnitId: '1',
+      ...(form.heartbeatTagId && !form.heartbeatTimeoutMs.trim() ? { heartbeatTimeoutMs: '3000' } : {}),
+    }
+    updateTf6250Pref({
+      expanded: true,
+      baseOffset: '32768',
+      wordByteOrder16: 'ABCD',
+      wordByteOrder32: 'CDAB',
+    })
+    updateForm(next)
+    setTf6250Applied(true)
+  }
+
   function submit(selectVariables = false): void {
     const { errors, device: next } = parseDeviceForm(form, isNew ? undefined : device.id)
     setErrors(errors)
@@ -285,6 +365,13 @@ function DeviceForm({
     setStep(selectVariables ? 'variables' : 'confirm')
   }
 
+  const tf6250BaseParsed = parseModbusOffset(tf6250BaseOffset)
+  const tf6250BaseError = tf6250BaseParsed.value === null
+    ? '偏移基址需为 0–65535（支持十进制或 0x8000）。'
+    : undefined
+  const tf6250BaseHint = tf6250BaseParsed.value !== null
+    ? `十进制 ${tf6250BaseParsed.value} · 0x${tf6250BaseParsed.value.toString(16).toUpperCase().padStart(4, '0')}`
+    : undefined
   const error = (field: string) => errors.find((issue) => issue.field === field)?.message
   const adsTestLoading = adsTest.kind === 'loading'
   const adsFormDirty = canonicalJson(form) !== canonicalJson(deviceFormFromDevice(device))
@@ -415,7 +502,7 @@ function DeviceForm({
               onChange={(event) => patch('id', event.target.value)}
             />
           </Field>
-          <Field label="协议" hint="切换协议会清空旧通信参数。">
+          <Field label="协议">
             <select
               className="hmi-input"
               aria-label="数据源协议"
@@ -423,6 +510,10 @@ function DeviceForm({
               onChange={(event) => {
                 const protocol = event.target.value as DeviceFormState['protocol']
                 if (protocol !== 'beckhoff-ads') stopAdsTest(true)
+                if (protocol !== 'modbus-tcp') {
+                  setTf6250Applied(false)
+                  setTf6250Expanded(false)
+                }
                 updateForm(deviceFormWithProtocol(form, protocol))
               }}
             >
@@ -662,46 +753,147 @@ function DeviceForm({
 
         {form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu'
           ? (
-            <section className="hmi-tagmanager__section hmi-tagmanager__heartbeat" aria-label="PLC 心跳监视">
-              <div className="hmi-tagmanager__section-head">
-                <span className="hmi-section-title">
-                  PLC 心跳监视（可选）
-                  <SectionHint label="PLC 心跳监视" content="选择本数据源中定期变化的可读变量。超时时间应长于变量的变化周期。" />
-                </span>
-              </div>
-              <div className="hmi-tagmanager__grid2">
-                <Field label="PLC 心跳变量" error={error('device.heartbeatTagId')}>
-                  <select
-                    className="hmi-input"
-                    aria-label="PLC 心跳变量"
-                    value={form.heartbeatTagId}
-                    onChange={(event) => changeHeartbeatTag(event.target.value)}
-                  >
-                    <option value="">不启用</option>
-                    {heartbeatTags.map((tag) => (
-                      <option key={tag.id} value={tag.id}>{tag.id} · {tag.name}</option>
-                    ))}
-                    {heartbeatTagInvalid
-                      ? <option value={form.heartbeatTagId}>{form.heartbeatTagId}（当前引用无效）</option>
-                      : null}
-                  </select>
-                </Field>
-                <Field label="心跳超时" unit="ms" error={error('device.heartbeatTimeoutMs')} hint="500–300000 ms">
-                  <input
-                    className="hmi-input hmi-input--num"
-                    aria-label="心跳超时（毫秒）"
-                    value={form.heartbeatTimeoutMs}
-                    placeholder="3000"
-                    onChange={(event) => patch('heartbeatTimeoutMs', event.target.value)}
-                  />
-                </Field>
-              </div>
-              {heartbeatTagInvalid
-                ? <p className="hmi-form__hint hmi-tagmanager__warn">当前心跳变量不在本数据源的可读变量中，请重新选择或改为“不启用”。</p>
-                : form.heartbeatTagId
-                  ? <p className="hmi-form__hint">心跳超时未变化时，上位机会将本数据源的读数标为无效。</p>
-                  : heartbeatTags.length === 0 && <p className="hmi-form__hint">请先在「全部变量」中添加可读变量。</p>}
-            </section>
+            <>
+              <section className="hmi-tagmanager__section hmi-tagmanager__heartbeat" aria-label="PLC 心跳监视">
+                <div className="hmi-tagmanager__section-head">
+                  <span className="hmi-section-title">
+                    PLC 心跳监视（可选）
+                    <SectionHint label="PLC 心跳监视" content="选择本数据源中定期变化的可读变量。超时时间应长于变量的变化周期。" />
+                  </span>
+                </div>
+                <div className="hmi-tagmanager__grid2">
+                  <Field label="PLC 心跳变量" error={error('device.heartbeatTagId')}>
+                    <select
+                      className="hmi-input"
+                      aria-label="PLC 心跳变量"
+                      value={form.heartbeatTagId}
+                      onChange={(event) => changeHeartbeatTag(event.target.value)}
+                    >
+                      <option value="">不启用</option>
+                      {heartbeatTags.map((tag) => (
+                        <option key={tag.id} value={tag.id}>{tag.id} · {tag.name}</option>
+                      ))}
+                      {heartbeatTagInvalid
+                        ? <option value={form.heartbeatTagId}>{form.heartbeatTagId}（当前引用无效）</option>
+                        : null}
+                    </select>
+                  </Field>
+                  <Field label="心跳超时" unit="ms" error={error('device.heartbeatTimeoutMs')} hint="500–300000 ms">
+                    <input
+                      className="hmi-input hmi-input--num"
+                      aria-label="心跳超时（毫秒）"
+                      value={form.heartbeatTimeoutMs}
+                      placeholder="3000"
+                      onChange={(event) => patch('heartbeatTimeoutMs', event.target.value)}
+                    />
+                  </Field>
+                </div>
+                {heartbeatTagInvalid
+                  ? <p className="hmi-form__hint hmi-tagmanager__warn">当前心跳变量不在本数据源的可读变量中，请重新选择或改为“不启用”。</p>
+                  : !form.heartbeatTagId && heartbeatTags.length === 0
+                    ? <p className="hmi-form__hint">请先在「全部变量」中添加可读变量。</p>
+                    : null}
+              </section>
+
+              {form.protocol === 'modbus-tcp' ? (
+                <section ref={tf6250SectionRef} className="hmi-tagmanager__section hmi-tagmanager__tf6250" aria-label="倍福 TF6250 辅助配置">
+                  <div className="hmi-tagmanager__section-head">
+                    <label className="hmi-tagmanager__check hmi-tagmanager__tf6250-toggle">
+                      <input
+                        type="checkbox"
+                        aria-label="使用倍福 TF6250 辅助配置"
+                        checked={tf6250Expanded}
+                        disabled={busy}
+                        onChange={(event) => setTf6250Expanded(event.target.checked)}
+                      />
+                      <span className="hmi-section-title">倍福 TF6250 辅助配置（可选）</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="hmi-btn hmi-btn--tiny"
+                      disabled={busy}
+                      aria-expanded={tf6250Expanded}
+                      onClick={() => setTf6250Expanded((current) => !current)}
+                    >
+                      {tf6250Expanded ? '收起' : '展开'}
+                    </button>
+                  </div>
+                  {tf6250Expanded ? (
+                    <div className="hmi-tagmanager__tf6250-body">
+                      <div className="hmi-tagmanager__grid3">
+                        <Field label="默认偏移基址" error={tf6250BaseError} hint={tf6250BaseHint}>
+                          <input
+                            className="hmi-input hmi-input--num"
+                            aria-label="TF6250 偏移基址"
+                            value={tf6250BaseOffset}
+                            placeholder="32768 或 0x8000"
+                            spellCheck={false}
+                            disabled={busy}
+                            onChange={(event) => setTf6250BaseOffset(event.target.value)}
+                          />
+                        </Field>
+                        <Field label="16 位字节序">
+                          <select
+                            className="hmi-input"
+                            aria-label="TF6250 16 位字节序"
+                            value={tf6250Order16}
+                            disabled={busy}
+                            onChange={(event) => setTf6250Order16(event.target.value as ModbusByteOrder)}
+                          >
+                            {MODBUS_BYTE_ORDERS.map((order) => <option key={order} value={order}>{order}</option>)}
+                          </select>
+                        </Field>
+                        <Field label="32 位字节序">
+                          <select
+                            className="hmi-input"
+                            aria-label="TF6250 32 位字节序"
+                            value={tf6250Order32}
+                            disabled={busy}
+                            onChange={(event) => setTf6250Order32(event.target.value as ModbusByteOrder)}
+                          >
+                            {MODBUS_BYTE_ORDERS.map((order) => <option key={order} value={order}>{order}</option>)}
+                          </select>
+                        </Field>
+                      </div>
+                      <div className="hmi-tagmanager__inline">
+                        <button
+                          type="button"
+                          className="hmi-btn"
+                          disabled={busy}
+                          onClick={applyBeckhoffTf6250Preset}
+                        >
+                          套用倍福 TF6250 建议参数
+                        </button>
+                        {!isNew && onOpenModbusToolkit ? (
+                          <button
+                            type="button"
+                            className="hmi-btn hmi-btn--primary"
+                            disabled={busy || adsFormDirty || Boolean(tf6250BaseError)}
+                            onClick={() => onOpenModbusToolkit(device.id, 'plan', {
+                              baseOffset: tf6250BaseOffset,
+                              wordByteOrder16: tf6250Order16,
+                              wordByteOrder32: tf6250Order32,
+                            })}
+                          >
+                            打开地址规划与 GVL/ST 代码工具 →
+                          </button>
+                        ) : null}
+                      </div>
+                      {tf6250Applied ? (
+                        <p className="hmi-form__hint" role="status">
+                          已套用：端口 502 · 站号 1 · 间隔 500 ms · 基址 0x8000 · 16 位 ABCD / 32 位 CDAB{isNew ? '。' : '，请点击「应用修改」写入草稿。'}
+                        </p>
+                      ) : null}
+                      {!isNew && onOpenModbusToolkit && adsFormDirty ? (
+                        <p className="hmi-form__hint hmi-tagmanager__warn" role="status">
+                          请先点击「应用修改」再打开地址规划与代码工具。
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+            </>
           )
           : null}
 
@@ -726,6 +918,7 @@ function DeviceForm({
             if (isNew) onCancel()
             else {
               stopAdsTest(true)
+              setTf6250Applied(false)
               updateForm(deviceFormFromDevice(device))
             }
           }}
@@ -744,6 +937,12 @@ export function TagDeviceView(props: TagDeviceViewProps) {
   const selected = props.devices.find((device) => device.id === props.selectedId)
   const formKey = selected ? `${selected.id}:${canonicalJson(selected)}` : null
   const [editedFormKey, setEditedFormKey] = useState<string | null>(null)
+  const [localTf6250Prefs, setLocalTf6250Prefs] = useState<Record<string, Tf6250DraftPref>>({})
+  const effectiveTf6250Prefs = props.tf6250Prefs ?? localTf6250Prefs
+  const setDeviceTf6250Pref = (deviceId: string, next: Tf6250DraftPref) => {
+    if (props.onTf6250PrefChange) props.onTf6250PrefChange(deviceId, next)
+    else setLocalTf6250Prefs((current) => ({ ...current, [deviceId]: next }))
+  }
   const { data, message } = useDeviceStatus(props.statusSource)
   const statusFor = (id: string): DeviceStatusView => {
     const unsaved = props.unsavedDeviceIds.includes(id) ||
@@ -817,6 +1016,9 @@ export function TagDeviceView(props: TagDeviceViewProps) {
               }}
               onTestAds={props.onTestAds}
               onBrowseAds={props.onBrowseAds}
+              onOpenModbusToolkit={props.onOpenModbusToolkit}
+              initialTf6250Pref={effectiveTf6250Prefs[selected.id]}
+              onTf6250PrefChange={(next) => setDeviceTf6250Pref(selected.id, next)}
             />
           )
           : (

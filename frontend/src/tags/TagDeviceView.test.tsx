@@ -140,7 +140,7 @@ describe('device view', () => {
     const html = renderToStaticMarkup(<TagDeviceView {...props} />)
     expect(html).toContain('PLC 心跳监视（可选）')
     expect(html).toContain('aria-label="PLC 心跳监视说明"')
-    expect(html).toContain('心跳超时未变化时，上位机会将本数据源的读数标为无效')
+    expect(html).not.toContain('心跳超时未变化时，上位机会将本数据源的读数标为无效')
     const options = /<select[^>]*aria-label="PLC 心跳变量"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? ''
     expect(options).toContain('<option value="MB.Heartbeat" selected="">MB.Heartbeat · PLC 心跳</option>')
     expect(options).not.toContain('MB.WriteOnly')

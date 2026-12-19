@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
 import type {
   AdsPreviewRequest, AdsPreviewResponse, AdsSymbolsRequest, AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
-  DataSourceMode, DeviceStatusResponse, ScreenJson, TagRefsResponse, TagRuntimeValue, TagsJson, TagsVersion,
+  DataSourceMode, DeviceStatusResponse, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest,
+  ModbusPlanResponse, ScreenJson, TagRefsResponse, TagRuntimeValue, TagsJson, TagsVersion,
   TwinCatSnapshot,
 } from '../contracts'
 import { IconClose, IconRefresh, IconSave, IconWarning } from '../app/icons'
@@ -28,13 +29,18 @@ import {
   isTagInUse, mergeTagReferences, screenReferencesForTag,
 } from './tagRefs'
 import { Tooltip } from '../components/Tooltip'
+import { renderConfirmModal } from '../components/ConfirmModal'
 import { useDeviceStatus } from './useDeviceStatus'
 import { TagDeviceView } from './TagDeviceView'
+import type { ModbusToolkitLaunchOptions, Tf6250DraftPref } from './TagDeviceView'
 import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
 import { TagSignalTable } from './TagSignalTable'
 import { ADS_READ_LABEL, AdsImportPanel, TagImportWizard } from './import'
 import type { TagImportWizardProps } from './import'
 import { TWINCAT_SYNC_LABEL, TwinCatSyncPanel } from './import/TwinCatSyncPanel'
+import { isModbusDevice } from './modbusMapping'
+import { ModbusToolkitPanel } from './ModbusToolkitPanel'
+import type { ModbusPlanApplyPayload, ModbusToolkitTab } from './ModbusToolkitPanel'
 import { TagTwinCatExport } from './TagTwinCatExport'
 import type { TagTwinCatExportProps } from './TagTwinCatExport'
 import './tagManager.css'
@@ -68,9 +74,13 @@ export interface TagManagerProps {
   readTwinCatFiles?: (files: readonly File[], signal: AbortSignal) => Promise<TwinCatSnapshot>
   /** 可选 ADS 在线完整快照读取回调，供「TwinCAT 工程」主动与 PLC 核对使用。 */
   readAdsSnapshot?: (body: AdsTestRequest, signal: AbortSignal) => Promise<TwinCatSnapshot>
+  /** 可选 Modbus 自动地址规划回调；仅返回预览，不自动保存。 */
+  planModbus?: (body: ModbusPlanRequest, signal: AbortSignal) => Promise<ModbusPlanResponse>
+  /** 可选倍福 TwinCAT GVL / ST 映射代码生成回调；无磁盘写入。 */
+  generateModbusCode?: (body: ModbusCodegenRequest, signal: AbortSignal) => Promise<ModbusCodegenResponse>
 }
 
-type View = 'signals' | 'devices' | 'import' | 'export'
+type View = 'signals' | 'devices' | 'import' | 'export' | 'modbus'
 type EditorState = { kind: 'new-tag' } | { kind: 'copy-tag'; sourceId: string } | { kind: 'new-device' } | null
 type Tone = 'info' | 'success' | 'warn' | 'error'
 interface Notice { tone: Tone; message: string }
@@ -125,6 +135,23 @@ function IssueList({ issues, tone }: { issues: readonly CatalogIssue[]; tone: 'e
   )
 }
 
+export function applyModbusPlanToDraft(current: CatalogDraft, payload: ModbusPlanApplyPayload): CatalogDraft {
+  const assignedById = new Map(payload.assigned.map((item) => [item.tagId, item.address]))
+  if (assignedById.size === 0) return current
+  let changed = false
+  const tags = current.tags.map((tag) => {
+    if (tag.deviceId !== payload.deviceId) return tag
+    const assignedAddress = assignedById.get(tag.id)
+    if (!assignedAddress) return tag
+    changed = true
+    return {
+      ...tag,
+      address: { ...tag.address, modbus: structuredClone(assignedAddress) },
+    }
+  })
+  return changed ? { ...current, tags } : current
+}
+
 export function TagManager(props: TagManagerProps) {
   const initial = useMemo(() => catalogFromVersion(props.initial), [props.initial])
   const [base, setBase] = useState<CatalogDraft>(() => cloneCatalog(initial))
@@ -153,6 +180,12 @@ export function TagManager(props: TagManagerProps) {
   const [importSource, setImportSource] = useState<'file' | 'ads' | 'twincat'>('file')
   const [fileDeviceId, setFileDeviceId] = useState<string | null>(null)
   const [fileOrigin, setFileOrigin] = useState<'signals' | 'devices'>('signals')
+  const [modbusDeviceId, setModbusDeviceId] = useState<string | null>(null)
+  const [modbusTab, setModbusTab] = useState<ModbusToolkitTab>('plan')
+  const [modbusLaunchOptions, setModbusLaunchOptions] = useState<ModbusToolkitLaunchOptions | undefined>(undefined)
+  const [tf6250Prefs, setTf6250Prefs] = useState<Record<string, Tf6250DraftPref>>({})
+  const [modbusOrigin, setModbusOrigin] = useState<'signals' | 'devices'>('devices')
+  const [modbusSession, setModbusSession] = useState(0)
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const signalsTabRef = useRef<HTMLButtonElement>(null)
@@ -217,6 +250,11 @@ export function TagManager(props: TagManagerProps) {
   const fileView = view === 'import' || view === 'export'
   const adsImportAvailable = Boolean(props.fetchAdsSymbols && props.previewAdsImport)
   const twinCatSyncAvailable = Boolean(props.readTwinCatFiles)
+  const modbusDevices = useMemo(
+    () => catalog.devices.filter((device) => isModbusDevice(device)),
+    [catalog.devices],
+  )
+  const modbusToolkitAvailable = Boolean(props.planModbus || props.generateModbusCode) && modbusDevices.length > 0
 
   const creating = editor?.kind === 'new-device'
   const filteredSource = catalog.devices.find(device => device.id === filters.deviceId)
@@ -646,6 +684,34 @@ export function TagManager(props: TagManagerProps) {
 
   const openAdsImport = (id: string) => openFiles('import', id, 'ads')
 
+  function openModbusToolkit(
+    deviceId: string | null = null,
+    tab: ModbusToolkitTab = 'plan',
+    options?: ModbusToolkitLaunchOptions,
+  ) {
+    if (busy || saveAbort.current || reloadAbort.current || creating || !modbusToolkitAvailable) return
+    if (view !== 'modbus') setModbusOrigin(view === 'devices' ? 'devices' : 'signals')
+    const resolvedId = deviceId ?? (filteredSource && isModbusDevice(filteredSource) ? filteredSource.id : null)
+    setModbusDeviceId(resolvedId)
+    setModbusTab(tab)
+    setModbusLaunchOptions(options)
+    setModbusSession((current) => current + 1)
+    changeView('modbus')
+  }
+
+  const closeModbusToolkit = () => {
+    changeView(modbusOrigin)
+    if (modbusOrigin === 'signals') signalsTabRef.current?.focus({ preventScroll: true })
+  }
+
+  function applyModbusPlan(payload: ModbusPlanApplyPayload, summary: string) {
+    if (props.signal.aborted || saveAbort.current || reloadAbort.current) return
+    updateCatalog((current) => applyModbusPlanToDraft(current, payload))
+    setSelectedTagId(null)
+    setModbusDeviceId(payload.deviceId)
+    notify(`${summary}，尚未保存。可继续生成倍福 GVL/ST 代码，或点击底部「保存…」写入工程。`, 'success')
+  }
+
   function applyImport(next: TagsJson, summary: string) {
     if (props.signal.aborted || saveAbort.current || reloadAbort.current) return
     setCatalog(current => cloneCatalog({ ...current, tags: next.tags as EditableTag[] }))
@@ -749,8 +815,8 @@ export function TagManager(props: TagManagerProps) {
             type="button"
             role="tab"
             className="hmi-tab"
-            aria-selected={view === 'devices'}
-            data-active={view === 'devices' ? 'true' : undefined}
+            aria-selected={view === 'devices' || view === 'modbus'}
+            data-active={view === 'devices' || view === 'modbus' ? 'true' : undefined}
             disabled={busy || creating}
             onClick={() => changeView('devices')}
           >
@@ -778,50 +844,6 @@ export function TagManager(props: TagManagerProps) {
             <span>{conflict}</span>
             <button type="button" className="hmi-btn hmi-btn--tiny" onClick={() => setReloadConfirm(true)}>重新加载磁盘版本</button>
             <button type="button" className="hmi-btn hmi-btn--tiny" onClick={() => setConflict(null)}>继续保留草稿</button>
-          </div>
-        )
-        : null}
-      {reloadConfirm
-        ? (
-          <div className="hmi-tagmanager__banner" data-tone="warn" role="alertdialog" aria-label="确认重新加载">
-            <IconWarning size={14} />
-            <span>重新加载会丢弃当前草稿中的 {diffTotal(diff)} 项修改，且无法恢复。</span>
-            <button type="button" className="hmi-btn hmi-btn--tiny" onClick={() => setReloadConfirm(false)}>取消</button>
-            <button type="button" className="hmi-btn hmi-btn--tiny hmi-btn--danger-outline" onClick={() => void doReload()}>确认重新加载</button>
-          </div>
-        )
-        : null}
-      {closeConfirm
-        ? (
-          <div className="hmi-tagmanager__banner" data-tone="warn" role="alertdialog" aria-label="确认关闭">
-            <IconWarning size={14} />
-            <span>还有未保存的点表修改。关闭会丢弃草稿，但不会影响已保存的画面和点表。</span>
-            <button type="button" className="hmi-btn hmi-btn--tiny" autoFocus onClick={() => setCloseConfirm(false)}>继续编辑</button>
-            <button type="button" className="hmi-btn hmi-btn--tiny hmi-btn--danger-outline" onClick={finishClose}>丢弃并关闭</button>
-          </div>
-        )
-        : null}
-      {deleteConfirm
-        ? (
-          <div className="hmi-tagmanager__banner" data-tone="warn" role="alertdialog" aria-label="确认删除">
-            <IconWarning size={14} />
-            <span>
-              {deleteConfirm.kind === 'tag'
-                ? `确认从草稿删除变量 ${deleteConfirm.id}？保存后才会影响工程。`
-                : `确认从草稿删除数据源 ${deleteConfirm.id}？保存后才会影响工程。`}
-            </span>
-            <button type="button" className="hmi-btn hmi-btn--tiny" autoFocus onClick={() => setDeleteConfirm(null)}>取消</button>
-            <button
-              type="button"
-              className="hmi-btn hmi-btn--tiny hmi-btn--danger-outline"
-              disabled={busy}
-              onClick={() => {
-                if (deleteConfirm.kind === 'tag') removeTagFromDraft(deleteConfirm.id)
-                else removeDeviceFromDraft(deleteConfirm.id)
-              }}
-            >
-              确认删除
-            </button>
           </div>
         )
         : null}
@@ -957,6 +979,9 @@ export function TagManager(props: TagManagerProps) {
               onCancelCreate={() => { setEditor(null); setNotice(null) }}
               onTestAds={props.testAds}
               onBrowseAds={adsImportAvailable ? openAdsImport : undefined}
+              onOpenModbusToolkit={modbusToolkitAvailable ? (id, tab, options) => openModbusToolkit(id, tab, options) : undefined}
+              tf6250Prefs={tf6250Prefs}
+              onTf6250PrefChange={(id, next) => setTf6250Prefs((current) => ({ ...current, [id]: next }))}
             />
           )
           : null}
@@ -1065,6 +1090,26 @@ export function TagManager(props: TagManagerProps) {
           </div>
         )}
 
+        {view === 'modbus' && (
+          <div className="hmi-tagmanager__import">
+            <ModbusToolkitPanel
+              key={modbusSession}
+              catalog={importCatalog}
+              initialDeviceId={modbusDeviceId}
+              initialTab={modbusTab}
+              initialBaseOffset={modbusLaunchOptions?.baseOffset}
+              initialWordByteOrder16={modbusLaunchOptions?.wordByteOrder16}
+              initialWordByteOrder32={modbusLaunchOptions?.wordByteOrder32}
+              busy={busy}
+              signal={props.signal}
+              planModbus={props.planModbus}
+              generateModbusCode={props.generateModbusCode}
+              onApplyPlan={applyModbusPlan}
+              onClose={closeModbusToolkit}
+            />
+          </div>
+        )}
+
         {view === 'signals' && editor?.kind === 'new-tag'
           ? (
             <TagCreateForm
@@ -1121,45 +1166,6 @@ export function TagManager(props: TagManagerProps) {
         {view === 'signals' && editor?.kind !== 'new-tag' && !visibleTagId ? emptyDetail() : null}
       </div>
 
-      {pendingSave
-        ? (
-          <section className="hmi-tagmanager__save-panel" aria-label="保存确认">
-            <div className="hmi-tagmanager__save-head">
-              <strong>保存确认</strong>
-              <span className="hmi-muted">{pendingSave.summary}</span>
-              <span className="hmi-tagmanager__save-version tabular-nums">原始版本 {etag}</span>
-            </div>
-            <div className="hmi-tagmanager__save-changes">
-              {pendingSave.diff.addedTags.length > 0 ? <span><b>新增</b> {pendingSave.diff.addedTags.slice(0, 12).join('、')}{pendingSave.diff.addedTags.length > 12 ? '…' : ''}</span> : null}
-              {pendingSave.diff.modifiedTags.length > 0 ? <span><b>修改</b> {pendingSave.diff.modifiedTags.slice(0, 12).join('、')}{pendingSave.diff.modifiedTags.length > 12 ? '…' : ''}</span> : null}
-              {pendingSave.diff.removedTags.length > 0 ? <span><b>删除</b> {pendingSave.diff.removedTags.slice(0, 12).join('、')}{pendingSave.diff.removedTags.length > 12 ? '…' : ''}</span> : null}
-              {pendingSave.diff.addedDevices.length + pendingSave.diff.modifiedDevices.length + pendingSave.diff.removedDevices.length > 0
-                ? <span><b>数据源变更</b> {[...pendingSave.diff.addedDevices, ...pendingSave.diff.modifiedDevices, ...pendingSave.diff.removedDevices].join('、')}</span>
-                : null}
-              {pendingSave.diff.addedTags.length + pendingSave.diff.modifiedTags.length + pendingSave.diff.removedTags.length === 0
-                ? <span className="hmi-muted">变量没有字段变化。</span>
-                : null}
-            </div>
-            <IssueList issues={pendingSave.issues} tone="error" />
-            <IssueList issues={pendingSave.issues} tone="warn" />
-            {pendingSave.issues.length === 0
-              ? <p className="hmi-muted">本地结构与服务端校验均未发现问题。保存仍会重新核对磁盘版本与画面绑定。</p>
-              : null}
-            <div className="hmi-tagmanager__save-actions">
-              <button type="button" className="hmi-btn" onClick={() => setPendingSave(null)}>返回修改</button>
-              <button
-                type="button"
-                className="hmi-btn hmi-btn--primary"
-                disabled={hasBlockingIssue(pendingSave.issues) || saving}
-                onClick={() => void confirmSave()}
-              >
-                {saving ? '正在保存…' : '确认保存完整点表'}
-              </button>
-            </div>
-          </section>
-        )
-        : null}
-
       <footer className="hmi-dialog__foot hmi-tagmanager__foot">
         <span className="hmi-muted tabular-nums">
           全表 {catalog.tags.length} 个变量 · {catalog.devices.length} 个数据源
@@ -1189,6 +1195,126 @@ export function TagManager(props: TagManagerProps) {
         </button>
         <button type="button" className="hmi-btn" disabled={saving || reloading} onClick={requestClose}>关闭</button>
       </footer>
+
+      {pendingSave
+        ? renderConfirmModal({
+            title: '保存确认',
+            subtitle: `原始版本 ${etag}`,
+            ariaLabel: '保存确认',
+            role: 'alertdialog',
+            size: 'medium',
+            tone: hasBlockingIssue(pendingSave.issues) ? 'danger' : 'primary',
+            icon: hasBlockingIssue(pendingSave.issues) ? 'warning' : 'save',
+            busy: saving,
+            splitFooter: true,
+            message: pendingSave.summary,
+            onCancel: () => { if (!saving) setPendingSave(null) },
+            children: (
+              <>
+                <div className="hmi-confirm-modal__detail hmi-tagmanager__save-changes">
+                  {pendingSave.diff.addedTags.length > 0 ? <span><b>新增</b> {pendingSave.diff.addedTags.slice(0, 12).join('、')}{pendingSave.diff.addedTags.length > 12 ? '…' : ''}</span> : null}
+                  {pendingSave.diff.modifiedTags.length > 0 ? <span><b>修改</b> {pendingSave.diff.modifiedTags.slice(0, 12).join('、')}{pendingSave.diff.modifiedTags.length > 12 ? '…' : ''}</span> : null}
+                  {pendingSave.diff.removedTags.length > 0 ? <span><b>删除</b> {pendingSave.diff.removedTags.slice(0, 12).join('、')}{pendingSave.diff.removedTags.length > 12 ? '…' : ''}</span> : null}
+                  {pendingSave.diff.addedDevices.length + pendingSave.diff.modifiedDevices.length + pendingSave.diff.removedDevices.length > 0
+                    ? <span><b>数据源变更</b> {[...pendingSave.diff.addedDevices, ...pendingSave.diff.modifiedDevices, ...pendingSave.diff.removedDevices].join('、')}</span>
+                    : null}
+                  {pendingSave.diff.addedTags.length + pendingSave.diff.modifiedTags.length + pendingSave.diff.removedTags.length === 0
+                    ? <span className="hmi-muted">变量没有字段变化。</span>
+                    : null}
+                </div>
+                <IssueList issues={pendingSave.issues} tone="error" />
+                <IssueList issues={pendingSave.issues} tone="warn" />
+                {pendingSave.issues.length === 0
+                  ? <p className="hmi-muted">本地结构与服务端校验均未发现问题。保存仍会重新核对磁盘版本与画面绑定。</p>
+                  : null}
+              </>
+            ),
+            footer: (
+              <>
+                <button type="button" className="hmi-btn" disabled={saving} autoFocus onClick={() => setPendingSave(null)}>返回修改</button>
+                <button
+                  type="button"
+                  className="hmi-btn hmi-btn--primary"
+                  disabled={hasBlockingIssue(pendingSave.issues) || saving}
+                  onClick={() => void confirmSave()}
+                >
+                  {saving ? '正在保存…' : '确认保存完整点表'}
+                </button>
+              </>
+            ),
+          })
+        : null}
+
+      {reloadConfirm
+        ? renderConfirmModal({
+            title: '确认重新加载磁盘版本',
+            ariaLabel: '确认重新加载',
+            role: 'alertdialog',
+            tone: 'warn',
+            icon: 'warning',
+            busy: reloading,
+            splitFooter: true,
+            message: `重新加载会丢弃当前草稿中的 ${diffTotal(diff)} 项修改，且无法恢复。`,
+            onCancel: () => { if (!reloading) setReloadConfirm(false) },
+            footer: (
+              <>
+                <button type="button" className="hmi-btn" disabled={reloading} autoFocus onClick={() => setReloadConfirm(false)}>取消</button>
+                <button type="button" className="hmi-btn hmi-btn--danger" disabled={reloading} onClick={() => void doReload()}>确认重新加载</button>
+              </>
+            ),
+          })
+        : null}
+
+      {closeConfirm
+        ? renderConfirmModal({
+            title: '确认关闭点表管理',
+            ariaLabel: '确认关闭',
+            role: 'alertdialog',
+            tone: 'warn',
+            icon: 'warning',
+            splitFooter: true,
+            message: '还有未保存的点表修改。关闭会丢弃草稿，但不会影响已保存的画面和点表。',
+            onCancel: () => setCloseConfirm(false),
+            footer: (
+              <>
+                <button type="button" className="hmi-btn" autoFocus onClick={() => setCloseConfirm(false)}>继续编辑</button>
+                <button type="button" className="hmi-btn hmi-btn--danger" onClick={finishClose}>丢弃并关闭</button>
+              </>
+            ),
+          })
+        : null}
+
+      {deleteConfirm
+        ? renderConfirmModal({
+            title: deleteConfirm.kind === 'tag' ? '确认删除变量' : '确认删除数据源',
+            ariaLabel: '确认删除',
+            role: 'alertdialog',
+            tone: 'danger',
+            icon: 'trash',
+            busy,
+            splitFooter: true,
+            message: deleteConfirm.kind === 'tag'
+              ? `确认从草稿删除变量 ${deleteConfirm.id}？保存后才会影响工程。`
+              : `确认从草稿删除数据源 ${deleteConfirm.id}？保存后才会影响工程。`,
+            onCancel: () => { if (!busy) setDeleteConfirm(null) },
+            footer: (
+              <>
+                <button type="button" className="hmi-btn" disabled={busy} autoFocus onClick={() => setDeleteConfirm(null)}>取消</button>
+                <button
+                  type="button"
+                  className="hmi-btn hmi-btn--danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (deleteConfirm.kind === 'tag') removeTagFromDraft(deleteConfirm.id)
+                    else removeDeviceFromDraft(deleteConfirm.id)
+                  }}
+                >
+                  确认删除
+                </button>
+              </>
+            ),
+          })
+        : null}
     </dialog>
   )
 }

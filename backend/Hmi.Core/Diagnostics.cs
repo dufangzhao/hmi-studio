@@ -232,6 +232,7 @@ public static partial class ProjectValidator
     public static bool HasLiveWritePolicy(DeviceDefinition device, TagDefinition tag)
     {
         if (tag.AllowWrite != true || tag.Access is not ("rw" or "wo")) return false;
+        if (tag.Address?.Modbus is { BitOffset: not null }) return false;
         if (tag.DataType is not ("bool" or "string") &&
             tag.WriteLimits is not { IsValid: true, Min: not null, Max: not null }) return false;
         if (device.Protocol != "modbus-tcp") return true;

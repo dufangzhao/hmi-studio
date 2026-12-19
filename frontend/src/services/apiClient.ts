@@ -6,7 +6,8 @@ import type {
   AiModelsRequest, AiModelsResponse,
   AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
   CommandWriteResponse, CreateUserRequest, DeviceStatusResponse, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
-  LoginResponse, PlcopenExportFile, PlcopenExportRequest, ProjectResponse, SavedTagCatalog, ScreenConflict,
+  LoginResponse, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest, ModbusPlanResponse,
+  PlcopenExportFile, PlcopenExportRequest, ProjectResponse, SavedTagCatalog, ScreenConflict,
   ScreenJson, ScreenVersion, SimulatorDriftResponse,
   SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsJson, TagsResponse, TagsVersion, UpdateUserRequest,
   TwinCatSnapshot, UserSummary, WidgetBundle,
@@ -490,6 +491,24 @@ export async function previewAdsImport(body: AdsPreviewRequest, signal: AbortSig
   return json(await request('/api/tags/import/ads-preview', { ...jsonBody('POST', projectAdsPreviewRequest(body)), signal }))
 }
 
+/* ---------- Phase 10 · Modbus 自动地址规划与 TwinCAT GVL/ST 代码生成 ---------- */
+
+/** 自动无冲突地址规划（仅返回预览，不落盘；应用草稿由前端确认后执行）。 */
+export async function planModbusAddresses(
+  body: ModbusPlanRequest,
+  signal?: AbortSignal,
+): Promise<ModbusPlanResponse> {
+  return json(await request('/api/modbus/plan', { ...jsonBody('POST', body), signal }))
+}
+
+/** 根据选定设备点表生成 TwinCAT 3 GVL / POU / ST 映射代码（无磁盘写入）。 */
+export async function generateModbusTwinCatCode(
+  body: ModbusCodegenRequest,
+  signal?: AbortSignal,
+): Promise<ModbusCodegenResponse> {
+  return json(await request('/api/modbus/codegen', { ...jsonBody('POST', body), signal }))
+}
+
 /**
  * `PUT /api/tags`：带 `If-Match` 乐观锁与 `.bak` 安全落盘。
  * 冲突以 `HmiApiError(409)` + `REVISION_CONFLICT` 结构化返回，由调用方决定是否重载。
@@ -568,5 +587,6 @@ export const apiClient = {
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
   getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,
   validateTagCatalog, testAdsConnection, fetchAdsSymbols, previewAdsImport, readTwinCatFiles, readAdsSnapshot,
+  planModbusAddresses, generateModbusTwinCatCode,
   getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,
 }

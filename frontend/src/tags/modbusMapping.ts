@@ -1,4 +1,4 @@
-import type { TagAddress, TagDataType } from '../contracts'
+import type { TagAccess, TagAddress, TagDataType } from '../contracts'
 import type { EditableDevice, EditableTag, ModbusArea, ModbusRawType } from './tagDraft'
 import { tagTypeLabel } from './tagType'
 
@@ -34,6 +34,10 @@ export function isRegisterArea(area: ModbusArea): boolean {
 
 export function isBitArea(area: ModbusArea): boolean {
   return area === 'coil' || area === 'discreteInput'
+}
+
+export function isWritableModbusArea(area: ModbusArea): boolean {
+  return area === 'coil' || area === 'holdingRegister'
 }
 
 export function isModbusDevice(device?: Pick<EditableDevice, 'protocol'> | null): boolean {
@@ -91,6 +95,10 @@ export interface ModbusOccupancy {
   /** 没有显式 rawType 的非 Modbus 数据源预留地址：只确认起点，跨度未确认。 */
   reservation: boolean
   rawType?: ModbusRawType
+  /** 寄存器按位解析时的位号（0..15）。 */
+  bitOffset?: number
+  /** 寄存器区按位解析的 bool 信号：合法共享同一寄存器的不同位。 */
+  isRegisterBit: boolean
   /** 实际参与解码的类型：显式 rawType 或画面数据类型；位区固定 bool。 */
   effectiveType: string
   unsupported: boolean
@@ -101,37 +109,48 @@ export interface ModbusOccupancy {
 }
 
 export function modbusOccupancy(
-  address: Pick<ModbusAddressValue, 'area' | 'offset' | 'rawType'>,
+  address: Pick<ModbusAddressValue, 'area' | 'offset' | 'rawType' | 'bitOffset'>,
   dataType: TagDataType,
   device?: Pick<EditableDevice, 'protocol'> | null,
 ): ModbusOccupancy {
   const functionCode = modbusFunctionCode(address.area)
   const bitArea = functionCode === 1 || functionCode === 2
+  const registerArea = functionCode === 3 || functionCode === 4
+  const bitOffset = registerArea && typeof address.bitOffset === 'number'
+    && Number.isInteger(address.bitOffset) && address.bitOffset >= 0 && address.bitOffset <= 15
+    ? address.bitOffset
+    : undefined
+  const isRegisterBit = bitOffset !== undefined
   const rawType = bitArea ? undefined : address.rawType
-  const reservation = !bitArea && rawType === undefined && !isModbusDevice(device)
+  const reservation = !bitArea && !isRegisterBit && rawType === undefined && !isModbusDevice(device)
   const effectiveType = bitArea ? 'bool' : rawType ?? dataType
-  const width = bitArea ? 1 : registerWidth(effectiveType)
+  const width = bitArea || isRegisterBit ? 1 : registerWidth(effectiveType)
   const unsupported = width === 0
   const start = address.offset
   const end = reservation ? start : start + Math.max(1, width) - 1
   const unit: ModbusOccupancy['unit'] = bitArea ? '位' : '寄存器'
-  const rangeText = reservation
-    ? `起点 ${start}（跨度未确认）`
-    : unsupported
-      ? `起点 ${start}（类型不支持，跨度未确认）`
-      : width === 1
-        ? `${start}（1 个${unit}）`
-        : `${start}–${end}（${width} 个${unit}）`
-  const compactText = reservation
-    ? `起点 ${start}`
-    : unsupported
-      ? `起点 ${start}（未支持）`
-      : width === 1
-        ? `${start}`
-        : `${start}–${end}`
+  const rangeText = isRegisterBit
+    ? `${start}.bit${bitOffset}（寄存器第 ${bitOffset} 位）`
+    : reservation
+      ? `起点 ${start}（跨度未确认）`
+      : unsupported
+        ? `起点 ${start}（类型不支持，跨度未确认）`
+        : width === 1
+          ? `${start}（1 个${unit}）`
+          : `${start}–${end}（${width} 个${unit}）`
+  const compactText = isRegisterBit
+    ? `${start}.bit${bitOffset}`
+    : reservation
+      ? `起点 ${start}`
+      : unsupported
+        ? `起点 ${start}（未支持）`
+        : width === 1
+          ? `${start}`
+          : `${start}–${end}`
   return {
     area: address.area, start, end, width, unit, reservation, rawType,
-    effectiveType, unsupported, rangeText, compactText,
+    effectiveType, unsupported, rangeText, compactText, isRegisterBit,
+    ...(bitOffset !== undefined ? { bitOffset } : {}),
   }
 }
 
@@ -143,6 +162,7 @@ export type ModbusProblemField =
   | 'scale'
   | 'bias'
   | 'writeFunc'
+  | 'bitOffset'
   | 'dataType'
 
 export interface ModbusAddressProblem {
@@ -154,16 +174,17 @@ export interface ModbusAddressProblem {
 export interface ModbusProblemInput {
   address: Pick<
     ModbusAddressValue,
-    'area' | 'offset' | 'rawType' | 'byteOrder' | 'scale' | 'bias' | 'writeFunc'
+    'area' | 'offset' | 'rawType' | 'byteOrder' | 'scale' | 'bias' | 'writeFunc' | 'bitOffset'
   >
   dataType: TagDataType
+  access?: TagAccess
   device?: Pick<EditableDevice, 'protocol'> | null
   /** 读取建议（未确认 rawType/字节序、寄存器里的 bool 等）只在新增或修改映射时提示。 */
   includeReadAdvice?: boolean
 }
 
 export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressProblem[] {
-  const { address, dataType, device } = input
+  const { address, dataType, access, device } = input
   const includeReadAdvice = input.includeReadAdvice ?? true
   const problems: ModbusAddressProblem[] = []
   const functionCode = modbusFunctionCode(address.area)
@@ -177,6 +198,8 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
 
   if (functionCode === 0) {
     error('area', `Modbus 区域「${String(address.area)}」无效；请选择线圈、离散输入、保持寄存器或输入寄存器。`)
+  } else if (isModbusDevice(device) && (functionCode === 2 || functionCode === 4) && (access === 'rw' || access === 'wo')) {
+    error('area', '离散输入和输入寄存器为 Modbus 只读区，读写或只写变量请改用线圈或保持寄存器，或将权限改为只读。')
   }
 
   if (!Number.isInteger(address.offset) || address.offset < 0 || address.offset > 0xffff) {
@@ -218,6 +241,42 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
     )
   }
 
+  const bitOffset = address.bitOffset
+  const hasBitOffset = bitOffset !== undefined
+  const isRegisterBit = occupancy.isRegisterBit
+  if (hasBitOffset) {
+    if (typeof bitOffset !== 'number' || !Number.isInteger(bitOffset) || bitOffset < 0 || bitOffset > 15) {
+      error('bitOffset', '寄存器位偏移必须是从 0 到 15 的整数（LSB=0）。')
+    } else if (!registerArea) {
+      error('bitOffset', '寄存器位偏移只能用于保持寄存器或输入寄存器；线圈和离散输入按位寻址，不需要位偏移。')
+    }
+  }
+  if (hasBitOffset && registerArea) {
+    if (dataType !== 'bool') {
+      error(
+        'dataType',
+        `寄存器按位解析只接受 bool，当前画面类型是 ${tagTypeLabel(dataType)}。请把画面类型改为 bool，或移除位偏移。`,
+      )
+    }
+    if (address.rawType === 'int32' || address.rawType === 'uint32' || address.rawType === 'float32') {
+      error(
+        'rawType',
+        '寄存器按位解析只支持 16 位寄存器原始类型 int16 或 uint16；不能使用 32 位类型。',
+      )
+    }
+    if (address.scale !== undefined && address.scale !== null
+      && Number.isFinite(address.scale) && address.scale !== 0 && address.scale !== 1) {
+      error('scale', '寄存器按位解析的比例必须为 1；需要缩放请使用整字读取。')
+    }
+    if (address.bias !== undefined && address.bias !== null
+      && Number.isFinite(address.bias) && address.bias !== 0) {
+      error('bias', '寄存器按位解析的偏置必须为 0；需要零点补偿请使用整字读取。')
+    }
+    if (address.writeFunc !== undefined) {
+      error('writeFunc', '寄存器按位解析点位保持只读，禁止配置写功能码 writeFunc，避免共享寄存器读-改-写竞争。')
+    }
+  }
+
   if (bitArea) {
     if (dataType !== 'bool') {
       error(
@@ -233,7 +292,7 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
     }
   }
 
-  if (registerArea && includeReadAdvice) {
+  if (registerArea && includeReadAdvice && !isRegisterBit) {
     if (occupancy.reservation) {
       warn('rawType', '预留地址只确定了起点，实际占用范围可能与相邻变量重叠。请核对数据源的寄存器原始类型。')
     } else if (occupancy.unsupported) {
@@ -244,10 +303,12 @@ export function modbusAddressProblems(input: ModbusProblemInput): ModbusAddressP
           : `寄存器原始类型 ${String(address.rawType)} 与画面类型 ${tagTypeLabel(dataType)} 无法确定读取宽度。实际采集会跳过此点。`,
       )
     }
-    if (dataType === 'bool' || dataType === 'string') {
+    if (dataType === 'string' || (dataType === 'bool' && !isRegisterBit)) {
       warn(
         'dataType',
-        `寄存器区不能直接把 ${dataType} 当作数值读取；实际采集会跳过此点。开关量请使用线圈/离散输入，文本请改用受支持的编码约定。`,
+        dataType === 'bool'
+          ? '寄存器区不能直接把 bool 当作数值读取；实际采集会跳过此点。开关量请使用线圈/离散输入，或为 16 位寄存器设置位偏移 bitOffset（0–15），文本请改用受支持的编码约定。'
+          : '寄存器区不能直接把 string 当作数值读取；实际采集会跳过此点。文本请改用受支持的编码约定。',
       )
     }
     if (!occupancy.reservation && occupancy.width === 2 && address.byteOrder === undefined) {
@@ -285,6 +346,8 @@ export interface ModbusOverlap {
   /** 两者实际交叠的区间。 */
   start: number
   end: number
+  /** 同一寄存器同一位重复占用时的位号（0..15）。 */
+  bitOffset?: number
 }
 
 interface MappedTag {
@@ -292,10 +355,36 @@ interface MappedTag {
   occupancy: ModbusOccupancy
 }
 
+function compareTagId(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function overlapOf(first: MappedTag, second: MappedTag, bitOffset?: number): ModbusOverlap {
+  return {
+    deviceId: first.tag.deviceId,
+    area: first.occupancy.area,
+    firstId: first.tag.id,
+    secondId: second.tag.id,
+    firstRange: first.occupancy.rangeText,
+    secondRange: second.occupancy.rangeText,
+    firstStart: first.occupancy.start,
+    firstEnd: first.occupancy.end,
+    secondStart: second.occupancy.start,
+    secondEnd: second.occupancy.end,
+    start: Math.max(first.occupancy.start, second.occupancy.start),
+    end: Math.min(first.occupancy.end, second.occupancy.end),
+    ...(bitOffset !== undefined ? { bitOffset } : {}),
+  }
+}
+
 /**
  * 同数据源、同区域的占用区间重叠。不同数据源或不同区域即使偏移相同也不算冲突。
- * 只报告“与当前最远占用者”的一次交叠，避免同一地址刷出成对重复警告；
- * 支持链式重叠，并覆盖“两个起点相邻但前一个占两个字”的情况。
+ *
+ * 与后端扫描线算法一致（O(N log N)）：
+ * - 同寄存器不同 bitOffset 的寄存器按位项合法共享，不报重叠；
+ * - 同寄存器相同 bitOffset 报重叠，并在结果中携带位号；
+ * - 字独占项（无 bitOffset）与任何覆盖到的寄存器位项均报重叠；
+ * - 同偏移的字独占项排在寄存器位项之前，保证字-位冲突覆盖该字上的全部位点。
  */
 export function findModbusOverlaps(
   tags: readonly EditableTag[],
@@ -320,28 +409,32 @@ export function findModbusOverlaps(
   const overlaps: ModbusOverlap[] = []
   for (const list of groups.values()) {
     list.sort((left, right) => left.occupancy.start - right.occupancy.start
-      || (left.tag.id < right.tag.id ? -1 : left.tag.id > right.tag.id ? 1 : 0))
-    let furthest: MappedTag | null = null
+      || (left.occupancy.isRegisterBit ? 1 : 0) - (right.occupancy.isRegisterBit ? 1 : 0)
+      || (left.occupancy.bitOffset ?? -1) - (right.occupancy.bitOffset ?? -1)
+      || compareTagId(left.tag.id, right.tag.id))
+    let furthestWord: MappedTag | null = null
+    const seenBits = new Map<string, MappedTag>()
     for (const current of list) {
-      if (furthest && furthest.occupancy.end >= current.occupancy.start) {
-        const first = furthest
-        const second = current
-        overlaps.push({
-          deviceId: first.tag.deviceId,
-          area: first.occupancy.area,
-          firstId: first.tag.id,
-          secondId: second.tag.id,
-          firstRange: first.occupancy.rangeText,
-          secondRange: second.occupancy.rangeText,
-          firstStart: first.occupancy.start,
-          firstEnd: first.occupancy.end,
-          secondStart: second.occupancy.start,
-          secondEnd: second.occupancy.end,
-          start: second.occupancy.start,
-          end: Math.min(first.occupancy.end, second.occupancy.end),
-        })
+      if (current.occupancy.isRegisterBit) {
+        const bitOffset = current.occupancy.bitOffset ?? -1
+        if (furthestWord && furthestWord.occupancy.end >= current.occupancy.start) {
+          overlaps.push(overlapOf(furthestWord, current))
+        }
+        const bitKey = `${current.occupancy.start}\u0000${bitOffset}`
+        const previousBit = seenBits.get(bitKey)
+        if (previousBit) {
+          overlaps.push(overlapOf(previousBit, current, bitOffset))
+        } else {
+          seenBits.set(bitKey, current)
+        }
+        continue
       }
-      if (!furthest || current.occupancy.end > furthest.occupancy.end) furthest = current
+      if (furthestWord && furthestWord.occupancy.end >= current.occupancy.start) {
+        overlaps.push(overlapOf(furthestWord, current))
+      }
+      if (!furthestWord || current.occupancy.end > furthestWord.occupancy.end) {
+        furthestWord = current
+      }
     }
   }
   return overlaps
@@ -354,8 +447,11 @@ export function describeModbusOverlap(
 ): string {
   const firstSource = sourceOf?.(overlap.firstId) ?? '现有变量'
   const secondSource = sourceOf?.(overlap.secondId) ?? '现有变量'
+  const conflict = overlap.bitOffset !== undefined
+    ? `在 ${overlap.start}.bit${overlap.bitOffset} 位重复`
+    : `在 ${overlap.start}–${overlap.end} 交叠`
   return `地址重叠：数据源「${overlap.deviceId}」的 ${MODBUS_AREA_NAMES[overlap.area]} 区，`
     + `变量「${overlap.firstId}」占用 ${overlap.firstRange}，与「${overlap.secondId}」占用 ${overlap.secondRange} `
-    + `在 ${overlap.start}–${overlap.end} 交叠（${firstSource}；${secondSource}）。`
+    + `${conflict}（${firstSource}；${secondSource}）。`
     + '重叠双方都不能用于本批采集，请核对数据源映射表；系统不会按顺序保留其中一项。'
 }

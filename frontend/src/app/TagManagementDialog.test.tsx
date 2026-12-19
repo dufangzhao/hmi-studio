@@ -66,6 +66,8 @@ describe('TagManagementDialog ADS callbacks and 403 guard', () => {
     expect(manager.previewAdsImport).toBeTypeOf('function')
     expect(manager.readTwinCatFiles).toBeTypeOf('function')
     expect(manager.readAdsSnapshot).toBeTypeOf('function')
+    expect(manager.planModbus).toBeTypeOf('function')
+    expect(manager.generateModbusCode).toBeTypeOf('function')
   })
 
   it.each([
@@ -178,5 +180,33 @@ describe('TagManagementDialog ADS callbacks and 403 guard', () => {
       .rejects.toMatchObject({ name: 'AbortError' })
     expect(fetchMock.mock.calls.length).toBe(callsBefore)
     expect(onAccessDenied).not.toHaveBeenCalled()
+  })
+
+  it('wires planModbus and generateModbusCode to /api/modbus/* with 403 guard and shared abort', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({
+      code: 'FORBIDDEN',
+      message: '权限不足',
+    }, { status: 403 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { manager, onAccessDenied } = await openManager()
+    const emptyCatalog = { schemaVersion: '1.0' as const, devices: [], tags: [] }
+
+    await expect(manager.planModbus!({ catalog: emptyCatalog, deviceId: 'mb-1' }, new AbortController().signal))
+      .rejects.toMatchObject({ status: 403 })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/modbus/plan')
+    expect(onAccessDenied).toHaveBeenCalledTimes(1)
+
+    await expect(manager.generateModbusCode!({ catalog: emptyCatalog, deviceId: 'mb-1' }, new AbortController().signal))
+      .rejects.toMatchObject({ status: 403 })
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/modbus/codegen')
+    expect(onAccessDenied).toHaveBeenCalledTimes(2)
+
+    const aborted = new AbortController()
+    aborted.abort()
+    await expect(manager.planModbus!({ catalog: emptyCatalog, deviceId: 'mb-1' }, aborted.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    await expect(manager.generateModbusCode!({ catalog: emptyCatalog, deviceId: 'mb-1' }, aborted.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(onAccessDenied).toHaveBeenCalledTimes(2)
   })
 })

@@ -1,0 +1,455 @@
+/* Modbus 工程工具面板：仅使用 --hmi-* 主题 Token，保证 engineering-light / control-dark 双主题高对比度。 */
+
+.hmi-tagmanager__body[data-view='modbus'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hmi-modbus-toolkit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  color: var(--hmi-text-primary);
+  font: 400 12px/1.45 var(--hmi-font-sans);
+}
+
+.hmi-modbus-toolkit__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-modbus-toolkit__title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hmi-modbus-toolkit__title {
+  margin: 0;
+  color: var(--hmi-text-primary);
+  font: 600 15px/1.25 var(--hmi-font-sans);
+}
+
+.hmi-modbus-toolkit__subtitle {
+  margin: 0;
+  color: var(--hmi-text-muted);
+  font-size: 11.5px;
+}
+
+.hmi-modbus-toolkit__head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hmi-modbus-toolkit__tablist {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+}
+
+.hmi-modbus-toolkit__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--hmi-radius-sm) - 1px);
+  background: transparent;
+  color: var(--hmi-text-muted);
+  font: 500 12px/1 var(--hmi-font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hmi-modbus-toolkit__tab:hover:not(:disabled) {
+  color: var(--hmi-text-primary);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-modbus-toolkit__tab[aria-selected='true'] {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  font-weight: 600;
+}
+
+.hmi-modbus-toolkit__card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+}
+
+.hmi-modbus-toolkit__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hmi-modbus-toolkit__card-title {
+  margin: 0;
+  color: var(--hmi-text-primary);
+  font: 600 13px/1.3 var(--hmi-font-sans);
+}
+
+.hmi-modbus-toolkit__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 12px;
+  align-items: start;
+}
+
+.hmi-modbus-toolkit__grid .hmi-form__row {
+  min-width: 0;
+}
+
+.hmi-modbus-toolkit__check-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-modbus-toolkit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hmi-border);
+}
+
+.hmi-modbus-toolkit__actions-note {
+  margin-left: auto;
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+}
+
+.hmi-modbus-toolkit__banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hmi-modbus-toolkit__banner[data-tone='success'] {
+  border-color: var(--hmi-good);
+  background: color-mix(in srgb, var(--hmi-good) 10%, var(--hmi-surface));
+  color: var(--hmi-good);
+}
+
+.hmi-modbus-toolkit__banner[data-tone='warn'] {
+  border-color: var(--hmi-alarm-warn);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-modbus-toolkit__banner[data-tone='error'] {
+  border-color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-modbus-toolkit__banner > span {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.hmi-modbus-toolkit__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 8px;
+}
+
+.hmi-modbus-toolkit__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-modbus-toolkit__stat-label {
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+}
+
+.hmi-modbus-toolkit__stat-value {
+  color: var(--hmi-text-primary);
+  font: 700 18px/1.2 var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-modbus-toolkit__stat[data-tone='good'] .hmi-modbus-toolkit__stat-value {
+  color: var(--hmi-good);
+}
+
+.hmi-modbus-toolkit__stat[data-tone='warn'] .hmi-modbus-toolkit__stat-value {
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-modbus-toolkit__stat[data-tone='accent'] .hmi-modbus-toolkit__stat-value {
+  color: var(--hmi-accent);
+}
+
+.hmi-modbus-toolkit__callout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  font-size: 11.5px;
+}
+
+.hmi-modbus-toolkit__callout[data-tone='error'] {
+  border-color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-modbus-toolkit__callout[data-tone='warn'] {
+  border-color: var(--hmi-alarm-warn);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 8%, var(--hmi-surface));
+  color: var(--hmi-text-primary);
+}
+
+.hmi-modbus-toolkit__callout[data-tone='warn'] > strong {
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-modbus-toolkit__callout ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.hmi-modbus-toolkit__callout li + li {
+  margin-top: 2px;
+}
+
+.hmi-modbus-toolkit__table-wrap {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  scrollbar-color: var(--hmi-scrollbar) transparent;
+}
+
+.hmi-modbus-toolkit__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.hmi-modbus-toolkit__table th,
+.hmi-modbus-toolkit__table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hmi-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.hmi-modbus-toolkit__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--hmi-border-strong);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hmi-modbus-toolkit__table tbody tr:hover {
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-modbus-toolkit__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.hmi-modbus-toolkit__mono {
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-modbus-toolkit__subtext {
+  display: block;
+  margin-top: 2px;
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-sans);
+  font-size: 10.5px;
+}
+
+.hmi-modbus-toolkit__status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-pill);
+  font: 600 10.5px/1 var(--hmi-font-sans);
+  white-space: nowrap;
+}
+
+.hmi-modbus-toolkit__status[data-status='assigned'],
+.hmi-modbus-toolkit__status[data-status='plcToModbus'] {
+  border-color: var(--hmi-good);
+  background: color-mix(in srgb, var(--hmi-good) 12%, var(--hmi-surface));
+  color: var(--hmi-good);
+}
+
+.hmi-modbus-toolkit__status[data-status='preserved'] {
+  border-color: var(--hmi-border-strong);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-modbus-toolkit__status[data-status='skipped'],
+.hmi-modbus-toolkit__status[data-status='hmiToPlc'] {
+  border-color: var(--hmi-alarm-warn);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 12%, var(--hmi-surface));
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-modbus-toolkit__heartbeat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  font-size: 11.5px;
+}
+
+.hmi-modbus-toolkit__heartbeat[data-configured='true'] {
+  border-color: var(--hmi-good);
+}
+
+.hmi-modbus-toolkit__heartbeat code {
+  padding: 1px 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-size: 11px;
+}
+
+.hmi-modbus-toolkit__bounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hmi-modbus-toolkit__bound-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+  font: 500 11px/1.3 var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-modbus-toolkit__bound-count {
+  color: var(--hmi-text-muted);
+  font-family: var(--hmi-font-sans);
+  font-size: 10.5px;
+}
+
+.hmi-modbus-toolkit__code-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hmi-modbus-toolkit__code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-modbus-toolkit__code {
+  margin: 0;
+  max-height: 400px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-primary);
+  font: 400 11.5px/1.55 var(--hmi-font-mono);
+  tab-size: 4;
+  white-space: pre;
+  scrollbar-color: var(--hmi-scrollbar) transparent;
+}
+
+.hmi-modbus-toolkit__empty {
+  margin: 12px 0;
+  color: var(--hmi-text-muted);
+  text-align: center;
+}
+
+@media (max-width: 1423px) {
+  .hmi-tagmanager__body[data-view='modbus'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .hmi-tagmanager__body[data-view='modbus'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hmi-modbus-toolkit__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hmi-modbus-toolkit__actions-note {
+    margin-left: 0;
+  }
+}

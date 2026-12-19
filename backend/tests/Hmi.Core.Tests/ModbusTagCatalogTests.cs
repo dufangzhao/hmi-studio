@@ -50,7 +50,7 @@ public sealed class ModbusTagCatalogTests
         Assert.False(JsonSerializer.SerializeToElement(settings, HmiJson.Options).TryGetProperty("heartbeat", out _));
         var heartbeat = new ModbusHeartbeat("pulse", timeout);
         var device = new DeviceDefinition("bench", protocol, true, Modbus: settings with { Heartbeat = heartbeat });
-        var pulse = new TagDefinition("pulse", "Pulse", "uint16", access, "bench", Address: new(Modbus: new("inputRegister", 0)));
+        var pulse = new TagDefinition("pulse", "Pulse", "uint16", access, "bench", Address: new(Modbus: new("holdingRegister", 0)));
         fixture.Save("tags.json", catalog with { Devices = [.. catalog.Devices, device], Tags = [.. catalog.Tags, pulse] });
         var original = fixture.Snapshot().Tags;
         Assert.Equal(heartbeat, original.Data.Devices[1].Modbus!.Heartbeat);

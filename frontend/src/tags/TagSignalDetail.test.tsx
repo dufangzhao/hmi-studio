@@ -138,8 +138,21 @@ describe('signal detail', () => {
     expect(html).toContain('<option value="" selected="">未设置，无法采集</option>')
     expect(html).toContain('留空不会被当作 ABCD')
     expect(detail()).not.toContain('未设置，无法采集')
-    expect(detail({ ...tempTag, address: { modbus: { area: 'inputRegister', offset: 7, rawType: 'uint16' } } }))
-      .not.toContain('未设置，无法采集')
+    const singleWordHtml = detail({ ...tempTag, address: { modbus: { area: 'inputRegister', offset: 7, rawType: 'uint16' } } })
+    expect(singleWordHtml).not.toContain('未设置，无法采集')
+    expect(singleWordHtml).toContain('<option value="" selected="">默认（ABCD）</option>')
+
+    // 16 位按位寄存器未显式选字节序时同样提示默认（ABCD）
+    const bitWordHtml = renderToStaticMarkup(
+      <TagSignalDetail
+        {...formProps({
+          ...boolTag,
+          deviceId: 'meter-mb-1',
+          address: { modbus: { area: 'inputRegister', offset: 32768, bitOffset: 0 } },
+        })}
+      />,
+    )
+    expect(bitWordHtml).toContain('<option value="" selected="">默认（ABCD）</option>')
   })
 
   it('keeps the offset overflow, suspicious reference and incompatible write function visible', () => {
@@ -458,8 +471,8 @@ describe('Phase 11 受控写入策略', () => {
       />,
     )
     expect(html).toContain('受控写入策略')
-    expect(html).toContain('允许真机控制写入（allowWrite）')
-    expect(html).toContain('HMI_ALLOW_LIVE_CONTROL')
+    expect(html).toContain('aria-label="受控写入策略说明"')
+    expect(html).toContain('允许真机控制写入')
     expect(html).toContain('最小写入值')
     expect(html).toContain('最大写入值')
     expect(html).toContain('步长')
@@ -468,6 +481,10 @@ describe('Phase 11 受控写入策略', () => {
     expect(html).toContain('value="250"')
     expect(html).toContain('value="0.5"')
     expect(html).toContain('aria-label="允许真机控制写入"')
+    expect(html).not.toContain('允许真机控制写入（allowWrite）')
+    expect(html).not.toContain('须同时开启服务端启动开关 HMI_ALLOW_LIVE_CONTROL 方可生效')
+    expect(html).not.toContain('从最小值起算；留空表示不限制步长。')
+    expect(html).not.toContain('写入前所有联锁均须为 false；仅可选用可读取的布尔点位，且不能引用自身。')
     expect(html).not.toMatch(/<option value="T02\.Temp1"/)
     expect(html).not.toContain('value="T02.WriteOnly"')
     expect(html).not.toContain('value="T02.Text"')
@@ -477,14 +494,15 @@ describe('Phase 11 受控写入策略', () => {
     expect(html).not.toContain('授权写入须具备写权限')
   })
 
-  it('shows a collapsed read-only hint without write controls for a clean ro tag', () => {
+  it('hides write policy section completely for a clean ro tag', () => {
     const html = detail()
-    expect(html).toContain('<summary>当前为只读测点</summary>')
-    expect(html).not.toContain('允许真机控制写入（allowWrite）')
+    expect(html).not.toContain('受控写入策略')
+    expect(html).not.toContain('当前为只读测点')
+    expect(html).not.toContain('允许真机控制写入')
     expect(html).not.toContain('清除写入策略')
   })
 
-  it('warns on legacy ro write policy and offers a one-click clear', () => {
+  it('warns on legacy ro write policy and hides section once cleared', () => {
     const legacy: EditableTag = {
       ...tempTag,
       access: 'ro',
@@ -497,18 +515,19 @@ describe('Phase 11 受控写入策略', () => {
     const draw = () => renderer.render(() => TagSignalDetail(props))
     try {
       let html = renderToStaticMarkup(draw())
+      expect(html).toContain('受控写入策略')
       expect(html).toContain('当前为只读测点')
       expect(html).toContain('遗留了受控写入配置')
       expect(html).toContain('allowWrite 已开启')
       expect(html).toContain('清除写入策略')
       expect(html).toContain('授权写入须具备写权限')
-      expect(html).not.toContain('允许真机控制写入（allowWrite）')
+      expect(html).not.toContain('aria-label="允许真机控制写入"')
 
       const clear = findElement<{ onClick: () => void }>(draw(), (element) =>
         element.type === 'button' && [element.props.children].flat().join('') === '清除写入策略')!
       clear.props.onClick()
       html = renderToStaticMarkup(draw())
-      expect(html).toContain('<summary>当前为只读测点</summary>')
+      expect(html).not.toContain('受控写入策略')
       expect(html).not.toContain('清除写入策略')
       expect(html).not.toContain('遗留了受控写入配置')
       expect(html).not.toContain('授权写入须具备写权限')
@@ -652,4 +671,190 @@ describe('Phase 11 受控写入策略', () => {
       }
     },
   )
+})
+
+describe('Phase 10 Modbus 寄存器按位解析编辑', () => {
+  const regBoolTag: EditableTag = {
+    ...boolTag,
+    id: 'MB.AlarmBit0',
+    name: '状态字位 0',
+    deviceId: 'meter-mb-1',
+    access: 'ro',
+    address: {
+      modbus: { area: 'inputRegister', offset: 32768, rawType: 'uint16', byteOrder: 'ABCD', bitOffset: 0 },
+    },
+  }
+
+  it('shows bitOffset field with LSB/read-only guidance only for Modbus register bool or non-empty bitOffset', () => {
+    const html = renderToStaticMarkup(<TagSignalDetail {...formProps(regBoolTag)} />)
+    expect(html).toContain('位偏移（0–15）')
+    expect(html).toContain('class="hmi-input hmi-input--num" aria-label="Modbus 位偏移"')
+    expect(html).toContain('placeholder="0–15，留空为整字"')
+    expect(html).toContain('LSB=0，对齐 WORD.0..15；仅限只读。')
+    expect(html).toContain('默认 16 位字（uint16）')
+    expect(html).toContain('占用地址 32768.bit0')
+
+    // 数值整字点且未设 bitOffset 时不显示位偏移输入
+    expect(detail(tempTag, 'meter-mb-1')).not.toContain('aria-label="Modbus 位偏移"')
+    // 线圈位区不显示位偏移输入
+    expect(detail(boolTag, 'meter-mb-1')).not.toContain('aria-label="Modbus 位偏移"')
+  })
+
+  it('validates bitOffset range, overlap matrix, read-only guard and applies edited bitOffset', () => {
+    const peerBit3: EditableTag = {
+      ...regBoolTag,
+      id: 'MB.AlarmBit3',
+      name: '状态字位 3',
+      address: {
+        modbus: { area: 'inputRegister', offset: 32768, rawType: 'uint16', byteOrder: 'ABCD', bitOffset: 3 },
+      },
+    }
+    const wordTag: EditableTag = {
+      ...tempTag,
+      id: 'MB.StatusWord',
+      name: '整字占用',
+      deviceId: 'meter-mb-1',
+      dataType: 'uint16',
+      address: {
+        modbus: { area: 'inputRegister', offset: 32769, rawType: 'uint16', byteOrder: 'ABCD' },
+      },
+    }
+    const renderer = createHookRenderer()
+    const applied: TagPatch[] = []
+    const props: TagSignalDetailProps = {
+      ...formProps(regBoolTag),
+      tags: [regBoolTag, peerBit3, wordTag],
+      onApply: (patch) => { applied.push(patch) },
+    }
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    const bitInput = () => findElement<{ value: string; onChange: (event: unknown) => void }>(
+      draw(),
+      (el) => el.type === 'input' && el.props['aria-label'] === 'Modbus 位偏移',
+    )!.props
+    try {
+      // 同字不同位合法共享，不报重叠
+      expect(renderToStaticMarkup(draw())).not.toContain('地址重叠')
+
+      // 越界位号实时报 modbusBitOffset 错误
+      bitInput().onChange({ target: { value: '16' } })
+      expect(renderToStaticMarkup(draw())).toContain('Modbus 位偏移需在 0–15 之间')
+
+      // 改为与 peerBit3 同位：实时报 32768.bit3 同位重叠（通信地址区内显眼告警 + 输入框冲突高亮）
+      bitInput().onChange({ target: { value: '3' } })
+      const overlapHtml = renderToStaticMarkup(draw())
+      expect(overlapHtml).toContain('占用地址 32768.bit3')
+      expect(overlapHtml).toContain('地址冲突（重叠双方均无法采集）')
+      expect(overlapHtml).toContain('data-conflict="true"')
+      expect(overlapHtml).toContain('地址重叠')
+      expect(overlapHtml).toContain('32768.bit3 位重复')
+
+      // 改为合法空闲位 7 并应用
+      bitInput().onChange({ target: { value: '7' } })
+      expect(renderToStaticMarkup(draw())).toContain('占用地址 32768.bit7')
+      expect(renderToStaticMarkup(draw())).not.toContain('地址重叠')
+      const applyBtn = findElement<{ onClick: () => void }>(
+        draw(),
+        (el) => el.type === 'button' && [el.props.children].flat().join('') === '应用修改',
+      )!.props
+      applyBtn.onClick()
+      expect(applied).toEqual([{ address: { modbus: { bitOffset: 7 } } }])
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('offers one-click clear for stale bitOffset when switched to coil area', () => {
+    const renderer = createHookRenderer()
+    const props = formProps(regBoolTag)
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      const areaSelect = findElement<{ onChange: (event: unknown) => void }>(
+        draw(),
+        (el) => el.type === 'select' && el.props.value === 'inputRegister',
+      )!.props
+      areaSelect.onChange({ target: { value: 'coil' } })
+      const html = renderToStaticMarkup(draw())
+      expect(html).toContain('寄存器位偏移只能用于保持寄存器或输入寄存器')
+      expect(html).toContain('清除位偏移')
+      const clearBtn = findElement<{ onClick: () => void }>(
+        draw(),
+        (el) => el.type === 'button' && [el.props.children].flat().join('') === '清除位偏移',
+      )!.props
+      clearBtn.onClick()
+      expect(renderToStaticMarkup(draw())).not.toContain('清除位偏移')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('hides initialQuality selector and hides modbus writeFunc when non-writable, offering one-click clear for stale writeFunc', () => {
+    const regBoolHtml = renderToStaticMarkup(<TagSignalDetail {...formProps(regBoolTag)} />)
+    // 初始质量已从界面移除
+    expect(regBoolHtml).not.toContain('初始质量')
+
+    // 只读点、输入寄存器、按位点均不显示写入功能码下拉框
+    expect(regBoolHtml).not.toContain('aria-label="写入功能码"')
+    const roHolding = detail({
+      ...tempTag, deviceId: 'meter-mb-1', access: 'ro',
+      address: { modbus: { area: 'holdingRegister', offset: 10, rawType: 'uint16', byteOrder: 'ABCD' } },
+    }, 'meter-mb-1')
+    expect(roHolding).not.toContain('aria-label="写入功能码"')
+    // 只读点仍可选全部 4 个 Modbus 区域
+    expect(roHolding).toContain('value="coil"')
+    expect(roHolding).toContain('value="discreteInput"')
+    expect(roHolding).toContain('value="holdingRegister"')
+    expect(roHolding).toContain('value="inputRegister"')
+
+    const rwInputReg = detail({
+      ...tempTag, deviceId: 'meter-mb-1', access: 'rw',
+      address: { modbus: { area: 'inputRegister', offset: 10, rawType: 'uint16', byteOrder: 'ABCD' } },
+    }, 'meter-mb-1')
+    expect(rwInputReg).not.toContain('aria-label="写入功能码"')
+    // 读写点遗留输入寄存器时，保留冲突标记选项并立即提示区域错误，且隐藏离散输入
+    expect(rwInputReg).toContain('（只读区，与当前权限冲突）')
+    expect(rwInputReg).toContain('离散输入和输入寄存器为 Modbus 只读区')
+    expect(rwInputReg).not.toContain('value="discreteInput"')
+
+    // 读写 + 保持寄存器仅显示 FC06/FC16，且 Modbus 区域隐藏只读区
+    const rwHolding = detail({
+      ...tempTag, deviceId: 'meter-mb-1', access: 'rw',
+      address: { modbus: { area: 'holdingRegister', offset: 10, rawType: 'uint16', byteOrder: 'ABCD' } },
+    }, 'meter-mb-1')
+    expect(rwHolding).toContain('aria-label="写入功能码"')
+    expect(rwHolding).toContain('value="fc06"')
+    expect(rwHolding).toContain('value="fc16"')
+    expect(rwHolding).not.toContain('value="fc05"')
+    expect(rwHolding).not.toContain('value="discreteInput"')
+    expect(rwHolding).not.toContain('value="inputRegister"')
+
+    const rwCoil = detail({
+      ...boolTag, deviceId: 'meter-mb-1', access: 'rw',
+      address: { modbus: { area: 'coil', offset: 10 } },
+    }, 'meter-mb-1')
+    expect(rwCoil).toContain('aria-label="写入功能码"')
+    expect(rwCoil).toContain('value="fc05"')
+    expect(rwCoil).not.toContain('value="fc06"')
+
+    // 遗留只读点带写入功能码时，隐藏下拉框并提供一键「清除写入功能码」
+    const staleWriteTag: EditableTag = {
+      ...tempTag, deviceId: 'meter-mb-1', access: 'ro',
+      address: { modbus: { area: 'holdingRegister', offset: 10, rawType: 'uint16', byteOrder: 'ABCD', writeFunc: 'fc06' } },
+    }
+    const renderer = createHookRenderer()
+    const props = formProps(staleWriteTag)
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      const staleHtml = renderToStaticMarkup(draw())
+      expect(staleHtml).not.toContain('aria-label="写入功能码"')
+      expect(staleHtml).toContain('清除写入功能码')
+      const clearBtn = findElement<{ onClick: () => void }>(
+        draw(),
+        (el) => el.type === 'button' && [el.props.children].flat().join('') === '清除写入功能码',
+      )!.props
+      clearBtn.onClick()
+      expect(renderToStaticMarkup(draw())).not.toContain('清除写入功能码')
+    } finally {
+      renderer.unmount()
+    }
+  })
 })

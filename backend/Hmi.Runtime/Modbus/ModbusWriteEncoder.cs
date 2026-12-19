@@ -13,6 +13,8 @@ internal static class ModbusWriteEncoder
     {
         var mappings = ModbusMapping.FromCatalog(catalog).Where(item => item.Tag.DeviceId == device.Id).ToArray();
         var mapping = mappings.SingleOrDefault(item => item.Tag.Id == tag.Id);
+        if (mapping?.IsRegisterBit == true)
+            throw new ArgumentException("寄存器按位解析的信号禁止写入。");
         if (!ProjectValidator.HasLiveWritePolicy(device, tag) || !HmiJson.IsCompatible(tag.DataType, value) ||
             mapping is null || mapping.AddressErrors(catalog.File).Any() || mapping.ReadAdvice(catalog.File) != null ||
             ModbusMapping.FindOverlaps(mappings, catalog.File).Any(pair => pair.First == mapping || pair.Second == mapping))

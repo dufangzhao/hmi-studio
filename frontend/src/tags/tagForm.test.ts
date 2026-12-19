@@ -992,3 +992,161 @@ describe('受控写入策略表单', () => {
     expect(blank.patch).toEqual({})
   })
 })
+
+describe('Modbus 寄存器按位解析表单', () => {
+  const bitTag: EditableTag = {
+    ...boolTag,
+    id: 'MB.Bit3',
+    name: '状态字 bit3',
+    deviceId: modbusDevice.id,
+    access: 'ro',
+    address: {
+      modbus: {
+        area: 'inputRegister', offset: 32768, rawType: 'uint16', byteOrder: 'ABCD',
+        scale: 1, bias: 0, bitOffset: 3,
+      },
+    },
+  }
+  const holdingBit: EditableTag = {
+    ...bitTag,
+    id: 'MB.HoldingBit3',
+    address: {
+      modbus: { ...bitTag.address!.modbus!, area: 'holdingRegister', offset: 100 },
+    },
+  }
+  const registerBool: EditableTag = {
+    ...bitTag,
+    id: 'MB.RegisterBool',
+    address: {
+      modbus: {
+        area: 'holdingRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD', scale: 1, bias: 0,
+      },
+    },
+  }
+
+  it('reads and patches bitOffset, including zero and explicit clear', () => {
+    const form = tagFormFromTag(bitTag)
+    expect(form.modbusBitOffset).toBe('3')
+    expect(patchFromForm(form, bitTag, modbusDevice)).toMatchObject({ patch: {}, errors: [], warnings: [] })
+
+    const zeroTag: EditableTag = {
+      ...bitTag,
+      address: { modbus: { ...bitTag.address!.modbus!, bitOffset: 0 } },
+    }
+    expect(tagFormFromTag(zeroTag).modbusBitOffset).toBe('0')
+    expect(patchFromForm(tagFormFromTag(zeroTag), zeroTag, modbusDevice)).toMatchObject({
+      patch: {}, errors: [], warnings: [],
+    })
+
+    const cleared = patchFromForm({ ...form, modbusBitOffset: '' }, bitTag, modbusDevice)
+    expect(cleared.errors).toEqual([])
+    expect(cleared.patch).toEqual({ address: { modbus: { bitOffset: null } } })
+    expect(applyTagPatch(bitTag, cleared.patch).address?.modbus?.bitOffset).toBeUndefined()
+    expect(applyTagPatch(bitTag, cleared.patch).address?.modbus?.offset).toBe(32768)
+  })
+
+  it('sets a new bitOffset on a register bool without triggering the old bool warning', () => {
+    const form = { ...tagFormFromTag(registerBool), modbusBitOffset: '7' }
+    const result = patchFromForm(form, registerBool, modbusDevice)
+    expect(result.errors).toEqual([])
+    expect(result.warnings).toEqual([])
+    expect(result.patch).toEqual({ address: { modbus: { bitOffset: 7 } } })
+    expect(applyTagPatch(registerBool, result.patch).address?.modbus).toMatchObject({
+      area: 'holdingRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+      scale: 1, bias: 0, bitOffset: 7,
+    })
+
+    const zero = patchFromForm({ ...tagFormFromTag(registerBool), modbusBitOffset: '0' }, registerBool, modbusDevice)
+    expect(zero.errors).toEqual([])
+    expect(zero.patch).toEqual({ address: { modbus: { bitOffset: 0 } } })
+  })
+
+  it.each(['16', '-1', '1.5', 'abc'])('rejects invalid bitOffset %j', (value) => {
+    const result = patchFromForm(
+      { ...tagFormFromTag(registerBool), modbusBitOffset: value },
+      registerBool,
+      modbusDevice,
+    )
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusBitOffset',
+      message: expect.stringContaining('Modbus 位偏移'),
+    }))
+    expect(result.patch.address?.modbus?.bitOffset).toBeUndefined()
+  })
+
+  it('blocks bitOffset on bit areas and non-bool types', () => {
+    const coil = patchFromForm({ ...tagFormFromTag(boolTag), modbusBitOffset: '3' }, boolTag, modbusDevice)
+    expect(coil.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusBitOffset',
+      message: expect.stringContaining('保持寄存器或输入寄存器'),
+    }))
+
+    const floatBit: EditableTag = {
+      ...tempTag,
+      id: 'MB.FloatBit',
+      deviceId: modbusDevice.id,
+      address: {
+        modbus: {
+          area: 'inputRegister', offset: 100, rawType: 'uint16', byteOrder: 'ABCD',
+          scale: 1, bias: 0, bitOffset: 3,
+        },
+      },
+    }
+    const nonBool = patchFromForm(tagFormFromTag(floatBit), floatBit, modbusDevice)
+    expect(nonBool.errors).toContainEqual(expect.objectContaining({
+      field: 'dataType',
+      message: expect.stringContaining('bool'),
+    }))
+  })
+
+  it('blocks 32-bit rawType, non-identity scale/bias and writeFunc on bit signals', () => {
+    const rawType = patchFromForm(
+      { ...tagFormFromTag(holdingBit), modbusRawType: 'int32' },
+      holdingBit,
+      modbusDevice,
+    )
+    expect(rawType.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusRawType',
+      message: expect.stringContaining('int16 或 uint16'),
+    }))
+
+    const scale = patchFromForm({ ...tagFormFromTag(bitTag), modbusScale: '2' }, bitTag, modbusDevice)
+    expect(scale.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusScale', message: expect.stringContaining('比例必须为 1'),
+    }))
+    const bias = patchFromForm({ ...tagFormFromTag(bitTag), modbusBias: '1' }, bitTag, modbusDevice)
+    expect(bias.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusBias', message: expect.stringContaining('偏置必须为 0'),
+    }))
+
+    const writeFunc = patchFromForm(
+      { ...tagFormFromTag(holdingBit), modbusWriteFunc: 'fc06' },
+      holdingBit,
+      modbusDevice,
+    )
+    expect(writeFunc.errors).toContainEqual(expect.objectContaining({
+      field: 'modbusWriteFunc',
+      message: expect.stringContaining('禁止配置写功能码'),
+    }))
+  })
+
+  it('rejects wo access and allowWrite on bit signals even without a device', () => {
+    const woTag: EditableTag = { ...bitTag, access: 'wo' }
+    const wo = patchFromForm(tagFormFromTag(woTag), woTag, modbusDevice)
+    expect(wo.errors).toContainEqual(expect.objectContaining({
+      field: 'access',
+      code: 'HMI011',
+      message: expect.stringContaining('只写'),
+    }))
+
+    const allowWriteTag: EditableTag = { ...bitTag, access: 'rw', allowWrite: true }
+    for (const device of [modbusDevice, undefined]) {
+      const result = patchFromForm(tagFormFromTag(allowWriteTag), allowWriteTag, device)
+      expect(result.errors).toContainEqual(expect.objectContaining({
+        field: 'allowWrite',
+        code: 'HMI_WRITE_POLICY',
+        message: expect.stringContaining('禁止授权真机写入'),
+      }))
+    }
+  })
+})

@@ -174,6 +174,7 @@ namespace Hmi.Server
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
             api.MapTagImport(session);
             api.MapAds(session);
+            api.MapModbusCodegen();
             reads.MapGet("/tags/refs", async (HttpRequest request) =>
             {
                 var ids = request.Query["tagId"];

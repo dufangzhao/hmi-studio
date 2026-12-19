@@ -1014,7 +1014,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if (isOpenSelectTarget(event.target)) return
       // 弹窗（设置、确认等）优先消费 Esc；拾取只处理没有弹窗的场景。
-      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], .hmi-ai-model__panel')) return
       event.preventDefault()
       setPicking(false)
     }
@@ -1034,7 +1034,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     const current = authStore.getState()
     if (!editing || pickingElements || current.sessionVersion !== auth.sessionVersion || !hasEditRole(current) ||
       !canvas.current || canvasBaseline.current !== screen || tagManagerLifetime.current || confirmRequest ||
-      document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel')) return
+      document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], .hmi-ai-model__panel')) return
     const warning = edit(canvas.current)
     if (warning) notify(warning, 'warn')
   }, [auth.sessionVersion, confirmRequest, editing, notify, pickingElements, screen])
@@ -1125,7 +1125,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         if (command === 'save') event.preventDefault()
         return
       }
-      if (confirmRequest || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .hmi-ai-model__panel, [role="menu"]')) return
+      if (confirmRequest || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], .hmi-ai-model__panel, [role="menu"]')) return
       event.preventDefault()
       if (command === 'save') {
         save()

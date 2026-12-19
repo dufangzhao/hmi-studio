@@ -13,6 +13,7 @@ import { apiClient, HmiApiError } from '../services/apiClient'
 import { useAuth } from '../services/authStore'
 import { useConnectionStatus, useTagValues } from '../services/realtimeStore'
 import type { ToastTone } from './toast'
+import { renderConfirmModal } from '../components/ConfirmModal'
 import { IconClose, IconLock, IconPulse, IconSliders, IconWarning } from './icons'
 import './quickActionBar.css'
 
@@ -473,6 +474,7 @@ export function RunQuickActionBar({
   const authKey = `${auth.user?.username ?? ''}:${auth.user?.role ?? ''}:${auth.ready}:${auth.sessionVersion}:${auth.sessionExpired}`
 
   const barRef = useRef<HTMLDivElement>(null)
+  const confirmRef = useRef<HTMLDivElement>(null)
   const submittingRef = useRef(false)
   const mountedRef = useRef(true)
   const activeKeyRef = useRef('')
@@ -797,7 +799,9 @@ export function RunQuickActionBar({
     if (!request || !node || typeof document === 'undefined' || typeof window === 'undefined') return
     const onPointerDown = (event: Event) => {
       if (submittingRef.current) return
-      if (barRef.current?.contains(event.target as Node | null)) return
+      const targetNode = event.target as Node | null
+      if (barRef.current?.contains(targetNode)) return
+      if (confirmRef.current?.contains(targetNode)) return
       onClose()
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1047,34 +1051,7 @@ export function RunQuickActionBar({
           </div>
         )}
 
-        {/* 1. 内联二次确认条：所有写动作必经此步，绝不直接下发 */}
-        {pending !== null ? (
-          <div className="hmi-quick-bar__confirm" role="region" aria-label="二次确认">
-            <p className="hmi-quick-bar__confirm-text">{pending.confirmPrompt}</p>
-            <p className="hmi-quick-bar__confirm-meta">
-              写点 <code>{pending.tagId}</code> · 值 <b className="tabular-nums">{String(pending.value)}</b>
-            </p>
-            <div className="hmi-quick-bar__confirm-actions">
-              <button
-                type="button"
-                className="hmi-quick-bar__btn hmi-quick-bar__btn--confirm"
-                data-tone={pending.tone}
-                disabled={busy || blocked || pendingStale || pendingTargetStale || pendingContextStale}
-                onClick={() => void confirmAndWrite(pending)}
-              >
-                {busy ? '下发中…' : '确认执行'}
-              </button>
-              <button
-                type="button"
-                className="hmi-quick-bar__btn"
-                disabled={busy}
-                onClick={() => setPending(null)}
-              >
-                取消
-              </button>
-            </div>
-          </div>
-        ) : mode === 'trend' ? (
+        {mode === 'trend' ? (
           <div className="hmi-quick-bar__trend">
             <div className="hmi-quick-bar__reading">
               <span className="hmi-quick-bar__reading-val tabular-nums">
@@ -1302,7 +1279,54 @@ export function RunQuickActionBar({
     </div>
   )
 
+  // 所有控制写动作必经居中二次确认弹窗，绝不直接下发。
+  const confirmModal = pending !== null
+    ? renderConfirmModal({
+        title: '控制指令二次确认',
+        subtitle: kindLabel ? `${nodeLabel} · ${kindLabel}` : nodeLabel,
+        ariaLabel: '二次确认',
+        role: 'alertdialog',
+        tone: pending.tone === 'close' ? 'danger' : 'warn',
+        icon: 'warning',
+        elevated: true,
+        busy,
+        splitFooter: true,
+        backdropRef: confirmRef,
+        message: pending.confirmPrompt,
+        onCancel: () => { if (!busy) setPending(null) },
+        children: (
+          <div className="hmi-confirm-modal__detail">
+            写点 <code>{pending.tagId}</code> · 值 <b className="tabular-nums">{String(pending.value)}</b>
+          </div>
+        ),
+        footer: (
+          <>
+            <button
+              type="button"
+              className="hmi-btn"
+              disabled={busy}
+              autoFocus
+              onClick={() => setPending(null)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className={pending.tone === 'close' ? 'hmi-btn hmi-btn--danger' : 'hmi-btn hmi-btn--primary'}
+              data-tone={pending.tone}
+              disabled={busy || blocked || pendingStale || pendingTargetStale || pendingContextStale}
+              onClick={() => void confirmAndWrite(pending)}
+            >
+              {busy ? '下发中…' : '确认执行'}
+            </button>
+          </>
+        ),
+      })
+    : null
+
+  const overlay = confirmModal ? <>{barContent}{confirmModal}</> : barContent
+
   return typeof document !== 'undefined' && document.body
-    ? createPortal(barContent, document.body)
-    : barContent
+    ? createPortal(overlay, document.body)
+    : overlay
 }

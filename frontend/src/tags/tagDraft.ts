@@ -72,6 +72,7 @@ export interface TagAddressPatch {
     scale?: number | null
     bias?: number | null
     writeFunc?: ModbusWriteFunc | null
+    bitOffset?: number | null
   } | null
   ads?: AdsAddress | null
 }
@@ -361,6 +362,10 @@ function mergeModbus(
   if ('rawType' in patch) {
     if (patch.rawType === null || patch.rawType === undefined) delete next.rawType
     else next.rawType = patch.rawType
+  }
+  if ('bitOffset' in patch) {
+    if (patch.bitOffset === null || patch.bitOffset === undefined) delete next.bitOffset
+    else next.bitOffset = patch.bitOffset
   }
   for (const key of ['byteOrder', 'scale', 'bias', 'writeFunc'] as const) {
     if (!(key in patch)) continue

@@ -41,6 +41,7 @@ export type ImportFieldKey =
   | 'modbusArea'
   | 'modbusAddress'
   | 'modbusOffset'
+  | 'modbusBitOffset'
   | 'modbusRawType'
   | 'modbusByteOrder'
   | 'modbusScale'

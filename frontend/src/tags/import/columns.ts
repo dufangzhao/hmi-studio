@@ -91,6 +91,11 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
     aliases: ['modbus偏移', '偏移', '偏移量', 'offset', 'registeroffset', 'modbusoffset', '从0开始的偏移'],
   },
   {
+    key: 'modbusBitOffset', label: '位偏移', group: '通信地址',
+    hint: '仅保持/输入寄存器区的 bool 按位解析使用：0–15（LSB=0）；空白保留旧值，明确填写才更新。',
+    aliases: ['位偏移', '寄存器位', '位号', 'bitoffset', 'modbusbitoffset', 'bit'],
+  },
+  {
     key: 'modbusRawType', label: '寄存器原始类型', group: '通信地址',
     hint: '仅寄存器区使用：int16、uint16、int32、uint32、float（也接受 TwinCAT 的 INT、UINT、DINT、UDINT、REAL）。留空保留旧值，写“随变量类型”才清除；不会补默认值。',
     aliases: [

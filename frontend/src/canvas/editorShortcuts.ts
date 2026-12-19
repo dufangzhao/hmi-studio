@@ -14,7 +14,7 @@ export function editorShortcut(event: KeyboardEvent): CanvasCommand | 'save' | '
     'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="listbox"]',
   )) return
   if (modified && (key === 'z' || key === 'y')) return key === 'y' || event.shiftKey ? 'redo' : 'undo'
-  if (target?.closest?.('aside, [role="dialog"], [role="menu"], .hmi-overlay-stack')) return
+  if (target?.closest?.('aside, [role="dialog"], [role="alertdialog"], [role="menu"], .hmi-overlay-stack')) return
   // Text selected by dragging across the chat or a read-only field may leave focus on the body.
   if (window.getSelection?.()?.isCollapsed === false) return
   if (modified && key === 'g') return event.shiftKey ? 'ungroup' : 'group'

@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { Tooltip } from '../components/Tooltip'
 import type { TagRuntimeValue } from '../contracts'
-import { IconChevron, IconPlus, IconSearch, IconTrash } from '../app/icons'
+import { IconChevron, IconPlus, IconSearch, IconTrash, IconWarning } from '../app/icons'
 import { formatTagValue, isQualityReliable } from '../core/quality'
 import { describeAddress, formatModbusOffset, MODBUS_AREA_LABELS } from './tagAddress'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { accessLabel, runtimeFor } from './tagDraft'
-import { modbusOccupancy, rawTypeLabel } from './modbusMapping'
+import { describeModbusOverlap, findModbusOverlaps, modbusOccupancy, rawTypeLabel } from './modbusMapping'
 import type { PageSize, PageSlice, TagFilterState, TagSort, TagSortKey } from './tagFilters'
 import { EMPTY_TAG_FILTERS, hasActiveFilters, PAGE_SIZES } from './tagFilters'
 import { formatAdsTypeDisplay, tagTypeHint } from './tagType'
@@ -59,7 +59,18 @@ export interface TagSignalTableProps {
   onDelete: () => void
 }
 
-function tableRows(props: TagSignalTableProps, columns: readonly TagTableColumn[]) {
+function formatModbusBitDisplay(offset: number, bitOffset: number): string {
+  if (!Number.isInteger(offset) || offset < 0) return `${offset}.${bitOffset}`
+  return offset >= 0x1000
+    ? `${offset}.${bitOffset}（0x${offset.toString(16).toUpperCase()}）`
+    : `${offset}.${bitOffset}`
+}
+
+function tableRows(
+  props: TagSignalTableProps,
+  columns: readonly TagTableColumn[],
+  conflictByTagId: ReadonlyMap<string, string>,
+) {
   const { page, devices, values, selectedId, changedIds, draftCount } = props
   const deviceMap = new Map(devices.map((device) => [device.id, device]))
 
@@ -120,22 +131,32 @@ function tableRows(props: TagSignalTableProps, columns: readonly TagTableColumn[
         const address = describeAddress(tag.address)
         const modbus = tag.address?.modbus
         const occupancy = modbus && modbusOccupancy(modbus, tag.dataType, deviceMap.get(tag.deviceId))
+        const conflict = conflictByTagId.get(tag.id)
         return (
-          <td key={key} className="hmi-tagmanager__address" title={address || undefined}>
+          <td key={key} className="hmi-tagmanager__address" title={conflict ? `${conflict}\n${address}` : (address || undefined)}>
             {modbus ? (
               <>
-                {MODBUS_AREA_LABELS[modbus.area]}<br />偏移 {formatModbusOffset(modbus.offset)}
+                {MODBUS_AREA_LABELS[modbus.area]}<br />{occupancy?.isRegisterBit
+                  ? `偏移 ${formatModbusBitDisplay(modbus.offset, modbus.bitOffset!)}`
+                  : `偏移 ${formatModbusOffset(modbus.offset)}`}
                 {occupancy && (
                   <span className="hmi-tagmanager__range">
-                    {occupancy.unit === '位'
-                      ? '按位 · 占 1 位'
-                      : occupancy.reservation
-                        ? `原始未确认 · 起点 ${occupancy.start}`
-                        : modbus.rawType
-                          ? `原始 ${rawTypeLabel(modbus.rawType)} · 占 ${occupancy.compactText}`
-                          : `原始随类型 · 占 ${occupancy.compactText}`}
+                    {occupancy.isRegisterBit
+                      ? `寄存器按位 · bit ${modbus.bitOffset}`
+                      : occupancy.unit === '位'
+                        ? '按位 · 占 1 位'
+                        : occupancy.reservation
+                          ? `原始未确认 · 起点 ${occupancy.start}`
+                          : modbus.rawType
+                            ? `原始 ${rawTypeLabel(modbus.rawType)} · 占 ${occupancy.compactText}`
+                            : `原始随类型 · 占 ${occupancy.compactText}`}
                   </span>
                 )}
+                {conflict ? (
+                  <span className="hmi-tagmanager__conflict-badge" role="status">
+                    <IconWarning size={11} /> 地址冲突
+                  </span>
+                ) : null}
               </>
             ) : address}
           </td>
@@ -169,12 +190,14 @@ function tableRows(props: TagSignalTableProps, columns: readonly TagTableColumn[
   return page.items.map((tag, index) => {
     const selected = tag.id === selectedId
     const changed = changedIds.has(tag.id)
+    const hasConflict = conflictByTagId.has(tag.id)
     return (
       <tr
         key={tag.id}
         data-tag-row="true"
         data-changed={changed ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}
+        data-conflict={hasConflict ? 'true' : undefined}
         aria-selected={selected}
         tabIndex={selected || index === 0 ? 0 : -1}
         onClick={() => props.onSelect(tag.id)}
@@ -195,8 +218,17 @@ export function TagSignalTable(props: TagSignalTableProps) {
   const [preview, setPreview] = useState<{ key: TagTableKey; width: number } | null>(null)
   const { hidden, widths } = preferences
   const columns = useMemo(() => TAG_TABLE_COLUMNS.filter(column => !hidden.includes(column.key)), [hidden])
+  const conflictByTagId = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const overlap of findModbusOverlaps(props.tags, props.devices)) {
+      const detail = describeModbusOverlap(overlap)
+      if (!map.has(overlap.firstId)) map.set(overlap.firstId, detail)
+      if (!map.has(overlap.secondId)) map.set(overlap.secondId, detail)
+    }
+    return map
+  }, [props.tags, props.devices])
   // 拖动时只改变表头和 colgroup 的尺寸，不反复生成整页实时值与地址。
-  const rows = useMemo(() => tableRows(props, columns), [props, columns])
+  const rows = useMemo(() => tableRows(props, columns, conflictByTagId), [props, columns, conflictByTagId])
   const sizes = columns.map(column => columnSize(column, available,
     preview?.key === column.key ? preview.width : widths[column.key]))
   const tableWidth = sizes.reduce((sum, size) => sum + size.width, 0)

@@ -94,6 +94,8 @@ export function TagManagementDialog({
       previewAdsImport={(body, local) => run((active) => apiClient.previewAdsImport(body, active), local)}
       readTwinCatFiles={(files, local) => run((active) => apiClient.readTwinCatFiles(files, active), local)}
       readAdsSnapshot={(body, local) => run((active) => apiClient.readAdsSnapshot(body, active), local)}
+      planModbus={(body, local) => run((active) => apiClient.planModbusAddresses(body, active), local)}
+      generateModbusCode={(body, local) => run((active) => apiClient.generateModbusTwinCatCode(body, active), local)}
       onClose={onClose}
     />
   )

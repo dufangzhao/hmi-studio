@@ -201,7 +201,8 @@ public static class ProjectLoader
                        path.EndsWith("/address/modbus/scale", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/byteOrder", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/rawType", StringComparison.Ordinal) ||
-                       path.EndsWith("/address/modbus/writeFunc", StringComparison.Ordinal) ? "HMI011" : "HMI001";
+                       path.EndsWith("/address/modbus/writeFunc", StringComparison.Ordinal) ||
+                       path.EndsWith("/address/modbus/bitOffset", StringComparison.Ordinal) ? "HMI011" : "HMI001";
             return Diagnostic.Error(code, file, prefix + path, message);
         }
     }
@@ -262,6 +263,8 @@ public static class ProjectLoader
             var prefix = $"/tags/{index}/address/modbus";
             CheckDecimalInteger(modbus, "offset", prefix, file, errors,
                 "Modbus offset must be an integer between 0 and 65535.");
+            CheckDecimalInteger(modbus, "bitOffset", prefix, file, errors,
+                "Modbus bitOffset must be an integer between 0 and 15.");
             if (TryGetJsonNumber(modbus, "scale", out var scale))
             {
                 if (!scale.TryGetDouble(out var number) || !double.IsFinite(number) || number == 0)

@@ -134,6 +134,9 @@ public sealed record ModbusAddress(string Area, int Offset, string ByteOrder = "
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RawType { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BitOffset { get; init; }
 }
 public sealed record AdsAddress(string SymbolPath, string RawType, int? StringLength = null,
     uint? SourceIndexGroup = null, uint? SourceIndexOffset = null);

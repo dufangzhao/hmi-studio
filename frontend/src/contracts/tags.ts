@@ -94,6 +94,8 @@ export interface TagAddress {
     scale?: number
     bias?: number
     writeFunc?: 'fc05' | 'fc06' | 'fc16'
+    /** 可选的寄存器位偏移（0..15，LSB=0），仅用于保持/输入寄存器按位解析 bool 信号。 */
+    bitOffset?: number
   }
   ads?: AdsAddress
 }
@@ -332,4 +334,150 @@ export interface AdsPreviewResponse {
   summary: AdsPreviewSummary
   items: AdsPreviewItem[]
   candidateTags: TagDefinition[]
+}
+
+/* ---------- Phase 10 · Modbus 自动地址规划与 TwinCAT GVL/ST 代码生成 DTO ---------- */
+
+export type ModbusPlanPreset = 'beckhoff-tf6250' | 'generic-zero'
+export type ModbusPlanMode = 'compact' | 'grouped'
+export type ModbusPlanBoolMode = 'packBits' | 'bitArea'
+export type ModbusPlanScope = 'unmappedOnly' | 'repackAll'
+
+export interface ModbusPlanRequest {
+  catalog: TagsJson
+  deviceId: string
+  preset?: ModbusPlanPreset
+  baseOffset?: number
+  mode?: ModbusPlanMode
+  boolMode?: ModbusPlanBoolMode
+  scope?: ModbusPlanScope
+  groupGap?: number
+  wordByteOrder16?: 'ABCD' | 'BADC' | 'CDAB' | 'DCBA'
+  wordByteOrder32?: 'ABCD' | 'BADC' | 'CDAB' | 'DCBA'
+}
+
+export interface ModbusPlanItem {
+  tagId: string
+  name?: string | null
+  group?: string | null
+  dataType: TagDataType
+  access: TagAccess
+  allowWrite: boolean
+  status: 'assigned' | 'preserved' | 'skipped'
+  /** 后端与 `status` 等值的兼容别名。 */
+  action: 'assigned' | 'preserved' | 'skipped'
+  reason?: string | null
+  address?: NonNullable<TagAddress['modbus']> | null
+  previousAddress?: NonNullable<TagAddress['modbus']> | null
+  width?: number | null
+  area?: string | null
+  offset?: number | null
+  bitOffset?: number | null
+  rawType?: string | null
+  writeFunc?: string | null
+  byteOrder?: string | null
+  direction?: string | null
+}
+
+export interface ModbusPlanResponse {
+  deviceId: string
+  preset: ModbusPlanPreset
+  baseOffset: number
+  mode: ModbusPlanMode
+  boolMode: ModbusPlanBoolMode
+  scope: ModbusPlanScope
+  assignedCount: number
+  preservedCount: number
+  skippedCount: number
+  blockCountEstimate: number
+  items: ModbusPlanItem[]
+  warnings: string[]
+  errors: string[]
+  tags: TagDefinition[]
+}
+
+export interface ModbusCodegenRequest {
+  catalog: TagsJson
+  deviceId: string
+  baseOffset?: number
+  gvlName?: string
+  pouName?: string
+  sourcePrefix?: string
+  includeHeartbeat?: boolean
+}
+
+export interface ModbusCodegenEntry {
+  tagId: string
+  name?: string | null
+  plcSymbol: string
+  arrayName: string
+  /** 与 `arrayName` 等值的兼容别名。 */
+  array: string
+  area: string
+  functionCode: number
+  readFunctionCode?: number | null
+  writeFunctionCode?: number | null
+  offset: number
+  index: number
+  width: number
+  bitOffset?: number | null
+  byteOrder?: string | null
+  rawType?: string | null
+  dataType: string
+  plcType: string
+  scale: number
+  bias: number
+  direction: string
+  directionKind: 'hmiToPlc' | 'plcToModbus'
+  isRegisterBit: boolean
+  formula?: string | null
+}
+
+export interface ModbusCodegenHeartbeatInfo {
+  tagId: string
+  timeoutMs: number
+  plcSymbol: string
+  included: boolean
+  statement?: string | null
+  comment?: string | null
+}
+
+export interface ModbusCodegenArrayBound {
+  arrayName: string
+  start: number
+  end: number
+  count: number
+  declaration: string
+  maxIndex: number
+}
+
+export interface ModbusCodegenArrayBounds {
+  inputCoils?: ModbusCodegenArrayBound | null
+  outputCoils?: ModbusCodegenArrayBound | null
+  inputRegisters?: ModbusCodegenArrayBound | null
+  outputRegisters?: ModbusCodegenArrayBound | null
+}
+
+export interface ModbusCodegenSkipped {
+  tagId: string
+  name?: string | null
+  reason: string
+}
+
+export interface ModbusCodegenResponse {
+  deviceId: string
+  baseOffset: number
+  gvlName: string
+  pouName: string
+  gvlFileName: string
+  pouFileName: string
+  gvlXml: string
+  gvlDeclaration: string
+  pouXml: string
+  stProgram: string
+  heartbeat?: ModbusCodegenHeartbeatInfo | null
+  arrayBounds: ModbusCodegenArrayBounds
+  entries: ModbusCodegenEntry[]
+  skipped: ModbusCodegenSkipped[]
+  warnings: string[]
 }

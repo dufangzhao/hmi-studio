@@ -2,17 +2,18 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   AdsPreviewRequest, AdsPreviewResponse, AdsSymbolsRequest, AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
-  DeviceDefinition, TagRefsResponse, TagsJson, TagsVersion,
+  DeviceDefinition, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest, ModbusPlanResponse,
+  TagRefsResponse, TagsJson, TagsVersion,
 } from '../contracts'
 import { HmiApiError } from '../services/apiClient'
 import { Tooltip } from '../components/Tooltip'
 import * as selectInteraction from '../components/selectInteraction'
 import { createHookRenderer, findElement } from '../test/renderHooks'
-import { TagManager } from './TagManager'
+import { applyModbusPlanToDraft, TagManager } from './TagManager'
 import { TagDeviceView, type TagDeviceViewProps } from './TagDeviceView'
 import { TagCreateForm, TagSignalDetail, type TagCreateFormProps, type TagSignalDetailProps } from './TagSignalDetail'
 import { TagSignalTable, type TagSignalTableProps } from './TagSignalTable'
-import { catalogFromVersion, toTagsJson } from './tagDraft'
+import { catalogFromVersion, diffCatalog, toTagsJson } from './tagDraft'
 import { EMPTY_TAG_FILTERS } from './tagFilters'
 import { managerProps } from './tagFixtures'
 import { screenReferencesForTag } from './tagRefs'
@@ -20,6 +21,7 @@ import {
   AdsImportPanel, TagImportWizard, type AdsImportPanelProps, type TagImportWizardProps,
 } from './import'
 import { TwinCatSyncPanel, type TwinCatSyncPanelProps } from './import/TwinCatSyncPanel'
+import { ModbusToolkitPanel, type ModbusPlanApplyPayload, type ModbusToolkitPanelProps } from './ModbusToolkitPanel'
 import { TagTwinCatExport, type TagTwinCatExportProps } from './TagTwinCatExport'
 
 vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
@@ -915,6 +917,152 @@ describe('数据源独立保存和文件范围', () => {
       expect(mbHtml).not.toContain('aria-label="导入来源"')
       expect(mbHtml).not.toContain('>TwinCAT 工程<')
       expect(mbHtml).not.toContain('从PLC读取变量（ADS）')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('launches Modbus toolkit exclusively from Modbus TCP device view (no top-bar tab) and merges planned tags into draft without auto-save', () => {
+    const renderer = createHookRenderer()
+    const base = managerProps()
+    base.initial.tags.tags.push({
+      id: 'MB.Temp', name: 'Modbus 温度', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1',
+    })
+    const onSave = vi.fn(base.onSave)
+    const planModbus = vi.fn<(body: ModbusPlanRequest, signal: AbortSignal) => Promise<ModbusPlanResponse>>()
+    const generateModbusCode = vi.fn<(body: ModbusCodegenRequest, signal: AbortSignal) => Promise<ModbusCodegenResponse>>()
+
+    // 顶栏不再出现「Modbus 规划与代码」页签，避免常驻打扰非 Modbus 用户
+    expect(renderToStaticMarkup(<TagManager {...base} />)).not.toContain('Modbus 规划与代码')
+
+    const props = { ...base, onSave, planModbus, generateModbusCode }
+    const draw = () => renderer.render(() => TagManager(props))
+    const toolkit = () => findElement<ModbusToolkitPanelProps>(draw(), el => el.type === ModbusToolkitPanel)?.props
+    const deviceView = () => findElement<TagDeviceViewProps>(draw(), el => el.type === TagDeviceView)!.props
+    try {
+      expect(renderToStaticMarkup(draw())).not.toContain('Modbus 规划与代码')
+
+      // 从数据源页带着 deviceId 与 TF6250 预设参数跳入工具面板
+      managerButton(draw(), '数据源').onClick()
+      expect(deviceView().onOpenModbusToolkit).toBeTypeOf('function')
+      deviceView().onOpenModbusToolkit!('meter-mb-1', 'plan', {
+        baseOffset: '0x8000',
+        wordByteOrder16: 'ABCD',
+        wordByteOrder32: 'CDAB',
+      })
+      const openedFromDevice = toolkit()
+      expect(openedFromDevice).toBeDefined()
+      expect(openedFromDevice!.initialDeviceId).toBe('meter-mb-1')
+      expect(openedFromDevice!.initialTab).toBe('plan')
+      expect(openedFromDevice!.initialBaseOffset).toBe('0x8000')
+      expect(openedFromDevice!.initialWordByteOrder16).toBe('ABCD')
+      expect(openedFromDevice!.initialWordByteOrder32).toBe('CDAB')
+      expect(openedFromDevice!.planModbus).toBe(planModbus)
+      expect(openedFromDevice!.generateModbusCode).toBe(generateModbusCode)
+
+      // 应用规划结果只合并目标设备已分配项进草稿，绝不自动保存，且保留其他设备变量
+      const beforeTags = openedFromDevice!.catalog.tags
+      openedFromDevice!.onApplyPlan({
+        deviceId: 'meter-mb-1',
+        assignedCount: 1,
+        assigned: [{
+          tagId: 'MB.Temp',
+          address: { area: 'inputRegister', offset: 32768, rawType: 'float32', byteOrder: 'CDAB' },
+        }],
+      }, '数据源 meter-mb-1 的 Modbus 地址规划已应用到草稿（新分配 1 条）')
+      expect(onSave).not.toHaveBeenCalled()
+      const afterApply = renderToStaticMarkup(draw())
+      expect(afterApply).toContain('未保存 · 1 项')
+      expect(afterApply).toContain('尚未保存')
+      const updated = toolkit()!.catalog.tags.find((tag) => tag.id === 'MB.Temp')
+      expect(updated?.address?.modbus?.offset).toBe(32768)
+      expect(toolkit()!.catalog.tags).toHaveLength(4)
+      for (const id of ['T02.Temp1', 'T02.PressureOk', 'GEN.Speed']) {
+        expect(toolkit()!.catalog.tags.find((tag) => tag.id === id))
+          .toEqual(beforeTags.find((tag) => tag.id === id))
+      }
+
+      // 关闭返回原来源视图（数据源）
+      toolkit()!.onClose()
+      expect(findElement(draw(), el => el.type === TagDeviceView)).toBeDefined()
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('applies only assigned Modbus plan items and preserves other devices, preserved tags and sibling fields', () => {
+    const initial = managerProps().initial
+    initial.tags.tags = [
+      {
+        id: 'SIM.Keep', name: '仿真保留', dataType: 'uint16', access: 'ro', deviceId: 'sim-1',
+        alarm: { enabled: false, hh: null, h: null, l: null, ll: null },
+      },
+      {
+        id: 'MB.Reserved32', name: '保留32位', dataType: 'uint32', access: 'ro', deviceId: 'meter-mb-1',
+        address: { modbus: { area: 'inputRegister', offset: 400, rawType: 'uint32' } },
+      },
+      {
+        id: 'MB.Assigned', name: '已分配', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1',
+        address: { s7: { spec: 'DB1.DBD0' } },
+        alarm: { enabled: true, hh: 90, h: 80, l: null, ll: null },
+      },
+    ]
+    const payload: ModbusPlanApplyPayload = {
+      deviceId: 'meter-mb-1',
+      assignedCount: 1,
+      assigned: [{
+        tagId: 'MB.Assigned',
+        address: { area: 'inputRegister', offset: 32768, rawType: 'float32', byteOrder: 'CDAB' },
+      }],
+    }
+
+    const before = catalogFromVersion(initial)
+    const after = applyModbusPlanToDraft(before, payload)
+    const diff = diffCatalog(before, after)
+    expect(diff.modifiedTags).toEqual(['MB.Assigned'])
+    expect(diff.addedTags).toEqual([])
+    expect(diff.removedTags).toEqual([])
+    expect(after.tags[0]).toBe(before.tags[0])
+    expect(after.tags[1]).toBe(before.tags[1])
+    expect(after.tags[0].alarm).toEqual({ enabled: false, hh: null, h: null, l: null, ll: null })
+    expect(after.tags[1].address?.modbus).toEqual({ area: 'inputRegister', offset: 400, rawType: 'uint32' })
+    expect(after.tags[1].address?.modbus).not.toHaveProperty('byteOrder')
+    expect(after.tags[2].address).toEqual({
+      s7: { spec: 'DB1.DBD0' },
+      modbus: { area: 'inputRegister', offset: 32768, rawType: 'float32', byteOrder: 'CDAB' },
+    })
+    expect(after.tags[2].alarm).toEqual({ enabled: true, hh: 90, h: 80, l: null, ll: null })
+
+    const renderer = createHookRenderer()
+    const base = managerProps()
+    const onSave = vi.fn(base.onSave)
+    const planModbus = vi.fn<(body: ModbusPlanRequest, signal: AbortSignal) => Promise<ModbusPlanResponse>>()
+    const props = { ...base, initial, onSave, planModbus }
+    const draw = () => renderer.render(() => TagManager(props))
+    const deviceView = () => findElement<TagDeviceViewProps>(draw(), el => el.type === TagDeviceView)!.props
+    const toolkit = () => findElement<ModbusToolkitPanelProps>(draw(), el => el.type === ModbusToolkitPanel)!.props
+    try {
+      managerButton(draw(), '数据源').onClick()
+      deviceView().onOpenModbusToolkit!('meter-mb-1', 'plan')
+      toolkit().onApplyPlan(payload, '数据源 meter-mb-1 的 Modbus 地址规划已应用到草稿（新分配 1 条）')
+      expect(onSave).not.toHaveBeenCalled()
+      const html = renderToStaticMarkup(draw())
+      expect(html).toContain('未保存 · 1 项')
+      const catalog = toolkit().catalog
+      expect(catalog.tags).toHaveLength(3)
+      const sim = catalog.tags.find((tag) => tag.id === 'SIM.Keep')
+      expect(sim).toMatchObject({ alarm: { enabled: false, hh: null, h: null, l: null, ll: null } })
+      const reserved = catalog.tags.find((tag) => tag.id === 'MB.Reserved32')
+      expect(reserved?.address?.modbus).toEqual({ area: 'inputRegister', offset: 400, rawType: 'uint32' })
+      expect(reserved?.address?.modbus).not.toHaveProperty('byteOrder')
+      const assigned = catalog.tags.find((tag) => tag.id === 'MB.Assigned')
+      expect(assigned).toMatchObject({
+        address: {
+          s7: { spec: 'DB1.DBD0' },
+          modbus: { area: 'inputRegister', offset: 32768, rawType: 'float32', byteOrder: 'CDAB' },
+        },
+        alarm: { enabled: true, hh: 90, h: 80, l: null, ll: null },
+      })
     } finally {
       renderer.unmount()
     }

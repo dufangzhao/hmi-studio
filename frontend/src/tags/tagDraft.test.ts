@@ -69,6 +69,28 @@ describe('draft clone and patch boundaries', () => {
     expect(next.address?.s7).toEqual({ spec: 'DB1.DBW6' })
   })
 
+  it('sets, updates and clears Modbus bitOffset without touching sibling address fields', () => {
+    const withBit = applyTagPatch(tempTag, { address: { modbus: { bitOffset: 3 } } })
+    expect(withBit.address?.modbus).toEqual({
+      area: 'inputRegister', offset: 410, byteOrder: 'ABCD', scale: 0.1, bias: 0, bitOffset: 3,
+    })
+    expect(withBit.address?.s7).toEqual({ spec: 'DB1.DBW6' })
+
+    const updated = applyTagPatch(withBit, { address: { modbus: { bitOffset: 15 } } })
+    expect(updated.address?.modbus?.bitOffset).toBe(15)
+    expect(updated.address?.modbus?.scale).toBe(0.1)
+
+    const zero = applyTagPatch(withBit, { address: { modbus: { bitOffset: 0 } } })
+    expect(zero.address?.modbus?.bitOffset).toBe(0)
+    expect(Object.hasOwn(zero.address!.modbus!, 'bitOffset')).toBe(true)
+
+    const cleared = applyTagPatch(zero, { address: { modbus: { bitOffset: null } } })
+    expect(cleared.address?.modbus?.bitOffset).toBeUndefined()
+    expect(Object.hasOwn(cleared.address!.modbus!, 'bitOffset')).toBe(false)
+    expect(cleared.address?.modbus?.offset).toBe(410)
+    expect(cleared.address?.modbus?.byteOrder).toBe('ABCD')
+  })
+
   it('can remove one address family while keeping the other', () => {
     const withoutS7 = applyTagPatch(tempTag, { address: { s7: null } })
     expect(withoutS7.address?.s7).toBeUndefined()

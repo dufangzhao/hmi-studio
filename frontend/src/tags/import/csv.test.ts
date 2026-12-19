@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib'
 import { buildTagCatalogXlsx } from './xlsx'
 import { describe, expect, it } from 'vitest'
 import type { TagDefinition, TagsJson } from '../../contracts'
-import { buildAutoMapping } from './columns'
+import { buildAutoMapping, resolveImportField } from './columns'
 import {
   buildTagCatalogCsv,
   buildTagTemplateCsv,
@@ -117,6 +117,16 @@ function extendedCatalog(): TagsJson {
         modbus: { area: 'inputRegister', offset: 110, rawType: 'float32', byteOrder: 'CDAB', scale: 1, bias: 0 },
       },
     },
+    {
+      id: 'BIT.3', name: '状态字第 3 位', dataType: 'bool', access: 'ro', deviceId: 'mb-1',
+      initialValue: false,
+      address: {
+        modbus: {
+          area: 'holdingRegister', offset: 400, rawType: 'uint16', byteOrder: 'ABCD',
+          scale: 1, bias: 0, bitOffset: 3,
+        },
+      },
+    },
   ]
   catalog.tags = [...catalog.tags, ...extra]
   return catalog
@@ -143,8 +153,9 @@ describe('中文 CSV 模板', () => {
     expect(csv).not.toContain('float32')
     expect(csv).not.toContain('float64')
     expect(header).toContain('寄存器原始类型')
+    expect(header.indexOf('位偏移')).toBe(header.indexOf('Modbus 偏移') + 1)
     expect(csv).toContain(',uint16,')
-    expect(csv).toContain(',40001,,float,ABCD,1,0,')
+    expect(csv).toContain(',40001,,,float,ABCD,1,0,')
   })
 
   it('下载函数返回模板内容且不依赖 DOM', () => {
@@ -355,6 +366,47 @@ describe('当前点表全量导出', () => {
     expect(preview.catalog.tags.find((tag) => tag.id === 'RAW.2')?.address?.modbus?.rawType).toBe('float32')
   })
 
+  it('位偏移表头别名与 0/15 往返保持一致', () => {
+    for (const alias of ['位偏移', '寄存器位', '位号', 'bitOffset', 'Modbus Bit Offset', 'BIT']) {
+      expect(resolveImportField(alias, { siemensPlcTags: false })).toBe('modbusBitOffset')
+    }
+    const catalog = clone(demoCatalog)
+    catalog.tags.push(
+      {
+        id: 'BIT.0', name: '位 0', dataType: 'bool', access: 'ro', deviceId: 'mb-1', initialValue: false,
+        address: {
+          modbus: {
+            area: 'inputRegister', offset: 500, rawType: 'uint16', byteOrder: 'ABCD',
+            scale: 1, bias: 0, bitOffset: 0,
+          },
+        },
+      },
+      {
+        id: 'BIT.15', name: '位 15', dataType: 'bool', access: 'ro', deviceId: 'mb-1', initialValue: true,
+        address: {
+          modbus: {
+            area: 'inputRegister', offset: 500, rawType: 'uint16', byteOrder: 'ABCD',
+            scale: 1, bias: 0, bitOffset: 15,
+          },
+        },
+      },
+    )
+    const { csv, preview } = roundTrip(catalog)
+    expect(preview.applicable).toBe(true)
+    expect(preview.errors).toEqual([])
+    expect(preview.warnings.filter((item) => item.code === 'MODBUS_OVERLAP')).toEqual([])
+    expect(preview.counts).toMatchObject({
+      added: 0, modified: 0, unchanged: catalog.tags.length, errors: 0,
+    })
+    expect(preview.catalog.tags).toEqual(catalog.tags)
+    const rows = parseCsv(csv)
+    const bitColumn = rows[0].indexOf('位偏移')
+    expect(bitColumn).toBeGreaterThan(0)
+    expect(rows.find((row) => row[0].endsWith('BIT.0'))?.[bitColumn]).toBe('0')
+    expect(rows.find((row) => row[0].endsWith('BIT.15'))?.[bitColumn]).toBe('15')
+    expect(buildTagCatalogCsv(preview.catalog)).toBe(csv)
+  })
+
   it('导出只引用设备编号，不写入设备清单', () => {
     const { csv, preview } = roundTrip(demoCatalog)
     const [header] = parseCsv(csv)
@@ -412,6 +464,14 @@ it.each(['CSV', 'Excel'])('%s 两台 PLC 同表导出后回读，保留归属、
       } },
       { ...demoCatalog.tags[0], id: 'cooling.Temp', name: '冷却温度', deviceId: 'cooling',
         address: { modbus: { area: 'inputRegister', offset: 8, rawType: 'float32', byteOrder: 'ABCD' } } },
+      { ...demoCatalog.tags[0], id: 'cooling.Bit3', name: '冷却状态位3', deviceId: 'cooling',
+        dataType: 'bool', access: 'ro', initialValue: false,
+        address: {
+          modbus: {
+            area: 'inputRegister', offset: 12, rawType: 'uint16', byteOrder: 'ABCD',
+            scale: 1, bias: 0, bitOffset: 3,
+          },
+        } },
     ],
   }
   const rows = kind === 'CSV' ? restoreTagCsvText(asSheet(buildTagCatalogCsv(catalog))).rows
@@ -419,10 +479,10 @@ it.each(['CSV', 'Excel'])('%s 两台 PLC 同表导出后回读，保留归属、
   const mapping = buildAutoMapping(rows, 0)
   const column = rows[0].cells.indexOf('数据源编号')
   expect(mapping[column]).toBe('deviceId')
-  expect(rows.slice(1).map(row => row.cells[column])).toEqual(['001', 'cooling'])
+  expect(rows.slice(1).map(row => row.cells[column])).toEqual(['001', 'cooling', 'cooling'])
   const preview = buildTagImportPreview({ catalog, rows, headerRowIndex: 0, mapping })
   expect(preview.errors).toEqual([])
-  expect(preview.counts.unchanged).toBe(2)
+  expect(preview.counts.unchanged).toBe(3)
   expect(preview.catalog).toEqual(catalog)
   const fresh = buildTagImportPreview({ catalog: { ...catalog, tags: [] }, rows, headerRowIndex: 0, mapping })
   expect(fresh.errors).toEqual([])

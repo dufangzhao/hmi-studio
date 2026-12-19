@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { ConfirmModal } from '../components/ConfirmModal'
 import type { DiagnosticItem } from '../contracts'
 import { IconClose, IconError, IconWarning } from './icons'
 import type { ReloadHint } from './screenSync'
@@ -136,19 +138,49 @@ export function ConflictBar({ conflict, saving, onReload, onForce }: {
       </div>
       <div className="hmi-alert__actions">
         <button type="button" className="hmi-btn hmi-btn--primary" disabled={saving} onClick={onReload}>重新加载磁盘版本</button>
-        {confirming
-          ? (
-            <>
-              <button type="button" className="hmi-btn hmi-btn--danger" disabled={saving} onClick={onForce}>确认强制覆盖</button>
-              <button type="button" className="hmi-btn" onClick={() => setConfirming(false)}>取消</button>
-            </>
-          )
-          : (
-            <button type="button" className="hmi-btn hmi-btn--danger-outline" disabled={saving} onClick={() => setConfirming(true)}>
-              强制覆盖保存
-            </button>
-          )}
+        <button type="button" className="hmi-btn hmi-btn--danger-outline" disabled={saving} onClick={() => setConfirming(true)}>
+          强制覆盖保存
+        </button>
       </div>
+      {confirming
+        ? (() => {
+            const modal = (
+              <ConfirmModal
+                title="确认强制覆盖保存"
+                ariaLabel="确认强制覆盖保存"
+                role="alertdialog"
+                tone="danger"
+                icon="warning"
+                busy={saving}
+                splitFooter
+                message="强制覆盖会直接用当前本地草稿替换磁盘上的最新版本，可能导致其他协作者或外部修改丢失。"
+                onCancel={() => { if (!saving) setConfirming(false) }}
+                footer={(
+                  <>
+                    <button type="button" className="hmi-btn" disabled={saving} autoFocus onClick={() => setConfirming(false)}>取消</button>
+                    <button
+                      type="button"
+                      className="hmi-btn hmi-btn--danger"
+                      disabled={saving}
+                      onClick={() => {
+                        setConfirming(false)
+                        onForce()
+                      }}
+                    >
+                      确认强制覆盖
+                    </button>
+                  </>
+                )}
+              >
+                <div className="hmi-confirm-modal__detail tabular-nums">
+                  <div>本地草稿：rev {numbers.local}</div>
+                  <div>磁盘版本：rev {numbers.disk}</div>
+                </div>
+              </ConfirmModal>
+            )
+            return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal
+          })()
+        : null}
     </div>
   )
 }

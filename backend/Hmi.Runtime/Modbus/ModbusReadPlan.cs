@@ -14,7 +14,7 @@ public sealed class ModbusReadBlock
         Area = mappings[0].Address.Area;
         FunctionCode = mappings[0].FunctionCode;
         Start = (ushort)mappings[0].Address.Offset;
-        Quantity = (ushort)(mappings[^1].Address.Offset + mappings[^1].Width - Start);
+        Quantity = (ushort)(mappings.Max(mapping => mapping.Address.Offset + mapping.Width) - Start);
     }
 
     public DeviceDefinition Device { get; }
@@ -114,16 +114,28 @@ public sealed class ModbusReadPlan
             var limit = area.Key.FunctionCode is 1 or 2 ? 2000 : 125;
             var pending = new List<ModbusMapping>();
             var nextOffset = 0;
-            foreach (var mapping in area.OrderBy(item => item.Address.Offset))
+            foreach (var mapping in area
+                .OrderBy(item => item.Address.Offset)
+                .ThenBy(item => item.Address.BitOffset ?? -1))
             {
                 var end = mapping.Address.Offset + mapping.Width;
-                if (pending.Count != 0 && (mapping.Address.Offset != nextOffset || end - pending[0].Address.Offset > limit))
+                if (pending.Count != 0 &&
+                    (mapping.Address.Offset > nextOffset ||
+                     Math.Max(nextOffset, end) - pending[0].Address.Offset > limit))
                 {
                     blocks.Add(new(device, pending.AsReadOnly(), file));
                     pending = [];
+                    nextOffset = end;
+                }
+                else if (pending.Count == 0)
+                {
+                    nextOffset = end;
+                }
+                else
+                {
+                    nextOffset = Math.Max(nextOffset, end);
                 }
                 pending.Add(mapping);
-                nextOffset = end;
             }
             blocks.Add(new(device, pending.AsReadOnly(), file));
         }

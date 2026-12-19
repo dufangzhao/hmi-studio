@@ -1043,3 +1043,56 @@
     display: none;
   }
 }
+
+.hmi-tagmanager__grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hmi-tagmanager__tf6250-toggle {
+  color: var(--hmi-text-primary);
+  cursor: pointer;
+}
+
+.hmi-tagmanager__tf6250-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.hmi-tagmanager__overlap-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 60%, var(--hmi-border));
+  border-left: 3px solid var(--hmi-alarm-warn);
+  border-radius: var(--hmi-radius-sm);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 14%, var(--hmi-surface));
+  color: var(--hmi-text-primary);
+  font: 400 11.5px/17px var(--hmi-font-sans);
+}
+
+.hmi-tagmanager__overlap-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--hmi-alarm-warn);
+  font-weight: 600;
+}
+
+.hmi-tagmanager__overlap-alert ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hmi-tagmanager__detail .hmi-input[data-conflict='true'] {
+  border-color: var(--hmi-alarm-warn);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hmi-alarm-warn) 45%, transparent);
+}
