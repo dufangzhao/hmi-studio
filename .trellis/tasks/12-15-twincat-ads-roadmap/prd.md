@@ -1,8 +1,8 @@
 # TwinCAT ADS 原生通信、工程协同与受控控制路线图
 
-## 2026 年 12 月 18 日进度
+## 2026 年 12 月 19 日进度
 
-**前九阶段、连接与画布全面交互升级已完成并归档；第十一阶段（受控实时写入）已完成核心代码、独立门禁与隔离环回验收，待现场 PLC 窗口实测。** 目前平台默认保持 `HMI_ALLOW_LIVE_CONTROL=false` 只读闭锁态；日常操作可查阅[倍福快速入门](../../../docs/twincat-quickstart-guide.md)、[离线同步说明](../../../docs/twincat-offline-sync.md)、[画布指南](../../../docs/canvas-editing.md)和[点表指南](../../../docs/tag-table-guide.md)。
+**前十阶段、连接与画布全面交互升级已完成并归档；第十一阶段（受控实时写入）已完成核心代码、独立门禁与隔离环回验收，现正推进本机真实 TwinCAT 851 / TF6250 受控写入实机联调与收尾。** 目前平台默认保持 `HMI_ALLOW_LIVE_CONTROL=false` 只读闭锁态；日常操作可查阅[倍福快速入门](../../../docs/twincat-quickstart-guide.md)、[离线同步说明](../../../docs/twincat-offline-sync.md)、[Modbus 规划与倍福代码生成指南](../../../docs/modbus-codegen-guide.md)、[画布指南](../../../docs/canvas-editing.md)和[点表指南](../../../docs/tag-table-guide.md)。
 
 | 已经验证的工作 | 实际范围 |
 | --- | --- |
@@ -11,13 +11,13 @@
 | [连接与编辑体验](../archive/2026-12/12-16-hmi-connection-ux-notes/implement.md) | 用户可在同一流程添加数据源并选择变量。点表支持整表和单数据源导入导出、草稿核对及组合筛选。编辑器支持明确指定多个元素给 AI，保存失败时保留草稿。 |
 | [第九阶段 · 离线工程变量同步](../archive/2026-12/12-15-phase9-twincat-offline-sync/implement.md) | 支持 `.tmc`/`.tpy`/`.plcproj`/`.TcGVL`/`.TcPOU`/`.TcDUT`/PLCopen XML 离线解析、2,926 业务变量核对、点表溯源与在线变更非破坏性 Diff 同步。 |
 | [画布基础编辑与变量拖放](../archive/2026-12/12-17-canvas-basic-editing/implement.md) | 支持多选、复制粘贴、单层组合、对齐等距、批量编辑、同层顺序保持，以及变量库直接拖放新建/绑定已有控件。 |
-| [画布体验升级与 Phase 11 受控写入](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md) | 补齐右键菜单、智能辅助线、组内单成员聚焦、文字绑定、指针表色区/量程、迷你趋势修复、运行态单击聚焦+双击弹窗+右键快捷控制条；交付 ADS/Modbus TCP 受控实时写入闭环（独立审查 `APPROVE`，隔离全栈浏览器 26/26 + Modbus 环回与 SQLite 审计 13/13 全通过；真实 TwinCAT 851 / 物理现场 PLC 实写待现场窗口验收）。 |
+| [画布体验升级与 Phase 11 受控写入](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md) | 补齐右键菜单、智能辅助线、组内单成员聚焦、文字绑定、指针表色区/量程、迷你趋势修复、运行态单击聚焦+双击弹窗+右键快捷控制条；交付 ADS/Modbus TCP 受控实时写入闭环（独立审查 `APPROVE`，隔离全栈浏览器 26/26 + Modbus 环回与 SQLite 审计 13/13 全通过；真实 TwinCAT 851 / TF6250 实写正在推进联调验收）。 |
+| [第十阶段 · Modbus 按位解析、自动地址规划与倍福代码生成](../archive/2026-12/12-15-phase10-modbus-codegen/implement.md) | 完成 16 位寄存器按位解析（`bitOffset: 0..15`）、扫描线重叠校验、无冲突自动地址规划与 TwinCAT `.TcGVL`/`.TcPOU` 代码生成；完成本机真实 TwinCAT 3.1.4026.27 + TF6250 2.0.28 无改直编与 9/9 实机联调，并完成全站统一弹窗确认及点表属性精简。 |
 
 ### 后续开发顺序
 
-1. **第十阶段（当前主要待开发功能）**：补齐 Modbus 寄存器按位解析（`bitOffset: 0..15`）、倍福 TF6250 推荐参数模板、自动无冲突地址规划器，以及从单一点表一键生成 TwinCAT `GVL` / ST 映射代码与心跳看门狗片段。
-2. **第十一阶段现场收尾**：在可控测试窗口完成真实 TwinCAT 851 虚拟/现场 PLC 的受控写入联调验收与归档。
-3. **长期只读与现场高负载验证**：跨机网络、长时稳定性及现场实体 PLC 压测。
+1. **第十一阶段实机联调与收尾（当前推进）**：在可控隔离测试窗口，基于本机真实 TwinCAT 3 (`UmRT_Default` ADS 851) 与 TF6250 2.0.28 验证受控写入、权限/限幅/联锁拦截、反向缩放、超时未知态与回读核验、只增 SQLite 审计及体验收口，完成后归档。
+2. **长期只读与现场高负载验证**：跨机网络、长时稳定性及现场实体 PLC 压测。
 
 ## Goal
 
@@ -53,8 +53,8 @@ Phase 9 · 离线工程(.tmc等)        自动地址规划与倍福 ST/GVL
 |---|---|---|---|
 | Phase 8（已归档） | [`12-15-phase8-ads-readonly`](../archive/2026-12/12-15-phase8-ads-readonly/prd.md) | P1 | ADS 只读采集与连接许可、变量树、点表导入、多协议同屏、本机 9 变量与隔离副本测试 |
 | Phase 9（已归档） | [`12-15-phase9-twincat-offline-sync`](../archive/2026-12/12-15-phase9-twincat-offline-sync/prd.md) | P2 | 以 `.tmc` 为核心、兼容 `.tpy` / `.plcproj` / `.TcGVL` / `.TcPOU` / `.TcDUT` / PLCopen XML 的离线工程解析；点表溯源信息记录；PLC 变量改名/增删/改型时的非破坏性 Diff 同步预览 |
-| Phase 10（待开发） | [`12-15-phase10-modbus-codegen`](../12-15-phase10-modbus-codegen/prd.md) | P2 | `WORD` 寄存器按位解析（`bitOffset: 0..15`）；无冲突连续/分组地址自动规划器；基于单一点表一键导出倍福 `GVL` 声明 + ST `MEMCPY`/Coil 映射程序与 TwinCAT `ABCD`/`CDAB` 模板 |
-| Phase 11（核心已交付，待现场窗口验收） | [`12-15-phase11-controlled-write`](../12-15-phase11-controlled-write/prd.md) | P3 | 核心代码、独立审查（`Gate-2-R4 APPROVE`）与隔离 Modbus TCP 环回 + SQLite 审计 E2E 已随 [`12-18-canvas-ux-and-live-write`](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md) 交付归档；剩余真实 TwinCAT 851 / 物理现场 PLC 窗口验收 |
+| Phase 10（已归档） | [`12-15-phase10-modbus-codegen`](../archive/2026-12/12-15-phase10-modbus-codegen/prd.md) | P2 | `WORD` 寄存器按位解析（`bitOffset: 0..15`）；无冲突连续/分组地址自动规划器；单一点表一键导出倍福 `.TcGVL`/`.TcPOU` 映射与心跳看门狗；真实 TwinCAT 3 + TF6250 实机闭环验收与点表/弹窗体验统一 |
+| Phase 11（实机联调推进中） | [`12-15-phase11-controlled-write`](../12-15-phase11-controlled-write/prd.md) | P3 | 核心代码、独立审查（`Gate-2-R4 APPROVE`）与隔离 Modbus TCP 环回 + SQLite 审计 E2E 已随 [`12-18-canvas-ux-and-live-write`](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md) 交付；当前推进本机真实 TwinCAT 851 / TF6250 受控写入实机验收与收尾 |
 
 ## Cross-Phase Acceptance Criteria
 

@@ -8,7 +8,7 @@
 
 第八阶段的 ADS 只读、变量选择和混合采集已通过验收。后续[界面改进](../archive/2026-12/12-16-hmi-connection-ux-notes/implement.md)保留了同一套点表和权限规则。
 
-[第九阶段](../archive/2026-12/12-15-phase9-twincat-offline-sync/implement.md)、[画布基础编辑](../archive/2026-12/12-17-canvas-basic-editing/implement.md)与[画布体验升级及受控写入](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md)均已完成本机/隔离全栈验收并提交归档。第十阶段待实施，第十一阶段剩余真实 TwinCAT 851 / 物理现场 PLC 窗口实测验收。
+[第九阶段](../archive/2026-12/12-15-phase9-twincat-offline-sync/implement.md)、[画布基础编辑](../archive/2026-12/12-17-canvas-basic-editing/implement.md)、[画布体验升级及受控写入](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md)与[第十阶段](../archive/2026-12/12-15-phase10-modbus-codegen/implement.md)均已完成本机/隔离全栈验收并提交归档。当前推进第十一阶段真实 TwinCAT 851 / TF6250 受控写入实机联调与收尾。
 
 ## 2. 分阶段开发安排
 
@@ -19,8 +19,8 @@
 | [第八阶段](../archive/2026-12/12-15-phase8-ads-readonly/implement.md) | 已验收并归档 | 详见归档记录 | 详见归档记录 |
 | [第九阶段](../archive/2026-12/12-15-phase9-twincat-offline-sync/implement.md) | 已验收并归档 | 详见归档记录 | 详见归档记录 |
 | [画布基础编辑](../archive/2026-12/12-17-canvas-basic-editing/implement.md) | 已验收并归档 | 详见归档记录 | 详见归档记录 |
-| [第十阶段](../12-15-phase10-modbus-codegen/prd.md) | 位解析、地址分配、PLC 代码生成 | 地址预览、手册与用户引导 | 模板、已知字节与双端结果核对 |
-| [第十一阶段](../12-15-phase11-controlled-write/prd.md) | 核心代码与环回门禁已随 [`12-18-canvas-ux-and-live-write`](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md) 归档；待现场窗口验收 | 已交付确认条与写策略 UI | 已交付离线/环回回归用例 |
+| [第十阶段](../archive/2026-12/12-15-phase10-modbus-codegen/implement.md) | 已验收并归档 | 详见归档记录 | 详见归档记录 |
+| [第十一阶段](../12-15-phase11-controlled-write/prd.md) | 核心代码与环回门禁已随 [`12-18-canvas-ux-and-live-write`](../archive/2026-12/12-18-canvas-ux-and-live-write/implement.md) 交付；当前推进本机真实 TwinCAT 851 / TF6250 受控写入实机验收 | 已交付统一确认弹窗与精简写策略 UI | 已交付离线/环回回归用例 |
 
 按[协作规范](../../spec/shared/multi-agent-workflow.md)显式设置派单档位。Neon 默认 Extra High（xhigh），DeepSeek 默认 max，Astra 按风险使用 xhigh 或 max。界面中的复杂判断由 GPT 定义并实现，再由 Gemini 调用。实现者与独立复核者分开。通过减少无关派单和重复工作节省 GPT 额度。
 
