@@ -427,3 +427,37 @@ Restored demo main-power.json baseline, updated AGENTS.md and TwinCAT ADS roadma
 ### Next Steps
 
 - None - task complete
+
+
+## Session 12: Phase 11 Controlled Write Verification, UX Polish & Archive
+
+**Date**: 2026-12-19
+**Task**: Phase 11 Controlled Write Verification, UX Polish & Archive
+**Branch**: `main`
+
+### Summary
+
+Completed Phase 11 real TwinCAT 3 / TF6250 controlled-write verification (25/25), audit localization, single-coil open/close control, unified access-based live write policy (removing allowWrite UI switch), left-table interlock picker with rule hint, boolean initial/alarm label cleanup, G-P11-Opt-R2 APPROVE, side-by-side TwinCAT live sync check, and archived 12-15-phase11-controlled-write.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `541826e` | (see git log) |
+| `6f1701b` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
