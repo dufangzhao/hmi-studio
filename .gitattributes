@@ -1,0 +1,4 @@
+# Enforce LF on generated schema/reference files and shell scripts so Windows checkouts do not drift.
+docs/widget-reference.md text eol=lf
+schemas/*.json text eol=lf
+*.sh text eol=lf

@@ -192,7 +192,8 @@ async function main() {
   ]
   for (const [path, content] of outputs) {
     if (values.check) {
-      if (await readOptional(path) !== content) {
+      const existing = await readOptional(path)
+      if (existing?.replaceAll('\r\n', '\n') !== content) {
         console.error(`生成物与控件清单不一致 ${path}`)
         process.exitCode = 1
       }

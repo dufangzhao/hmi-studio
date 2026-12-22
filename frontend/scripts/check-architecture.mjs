@@ -91,11 +91,17 @@ for (const entry of readdirSync(widgetsRoot, { withFileTypes: true })) {
   const indexPath = resolve(dir, 'index.tsx')
   if (!existsSync(manifestPath)) violations.push(`${rel(dir)}: missing manifest.json`)
   if (!existsSync(indexPath)) violations.push(`${rel(dir)}: missing index.tsx`)
+  const manifestCategory = existsSync(manifestPath)
+    ? JSON.parse(readFileSync(manifestPath, 'utf8')).category
+    : undefined
   for (const codeFile of walk(dir, (p) => (p.endsWith('.ts') || p.endsWith('.tsx')) && !p.endsWith('.test.ts') && !p.endsWith('.test.tsx'))) {
     const code = readFileSync(codeFile, 'utf8')
     const writeHit = code.match(/\b(writeCommand|setSimulator|saveScreen|saveTags|saveProject)\b|\/api\/commands\/write|\bfetch\s*\(/)
     if (writeHit) {
       violations.push(`${rel(codeFile)}: widget must not perform write/mutation/fetch directly ("${writeHit[0]}")`)
+    }
+    if (manifestCategory === 'display' && /\buseConnectionStatus\b/.test(code)) {
+      violations.push(`${rel(codeFile)}: pure display widget must derive state from props.values, not global useConnectionStatus()`)
     }
   }
 }

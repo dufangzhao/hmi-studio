@@ -1,3 +1,7 @@
+param(
+  [switch]$FullBackend
+)
+
 $ErrorActionPreference = "Stop"
 
 Write-Host "==> [1/6] Backend build (Release)"
@@ -6,7 +10,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> [2/6] Backend architecture & core tests"
 $env:HMI_TEST_CLI_DLL = (Resolve-Path "backend/Hmi.Cli/bin/Release/net10.0/hmi.dll").Path
-& "backend/tests/Hmi.Core.Tests/bin/Release/net10.0/Hmi.Core.Tests.exe" -class "Hmi.Core.Tests.ArchitectureGuardTests"
+if ($FullBackend) {
+  & "backend/tests/Hmi.Core.Tests/bin/Release/net10.0/Hmi.Core.Tests.exe"
+} else {
+  & "backend/tests/Hmi.Core.Tests/bin/Release/net10.0/Hmi.Core.Tests.exe" -class "Hmi.Core.Tests.ArchitectureGuardTests"
+}
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> [3/6] Default blank project CLI check"

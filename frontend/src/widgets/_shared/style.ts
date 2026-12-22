@@ -97,6 +97,11 @@ export function toneColor(tone: WidgetStyleTone): string | undefined {
   return tone === 'auto' ? undefined : TONE_TOKEN[tone]
 }
 
+/** 仅在正常态允许应用装饰色调；报警、故障、带电或数据未知时必须让位给安全语义色。 */
+export function normalToneColor(tone: WidgetStyleTone, isNormal: boolean): string | undefined {
+  return isNormal ? toneColor(tone) : undefined
+}
+
 const RADIUS_TOKEN: Record<WidgetStyleRadius, string> = {
   none: '0',
   sm: 'var(--hmi-radius-sm)',
