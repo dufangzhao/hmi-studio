@@ -13,7 +13,7 @@
   flex-basis: 160px;
   min-width: min(160px, 100%);
   height: 32px;
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
 }
 
 .hmi-tag-table .hmi-tagmanager__check {
@@ -34,12 +34,13 @@
 
 .hmi-tag-table .hmi-tagmanager__table-wrap {
   min-height: 130px;
-  scroll-padding-top: 32px;
+  scroll-padding-top: 34px;
 }
 
 .hmi-tag-table .hmi-tagmanager__table {
   min-width: 0;
   table-layout: fixed;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-table .hmi-tagmanager__table tbody td {
@@ -50,6 +51,7 @@
 .hmi-tag-table .hmi-tagmanager__reading {
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-table .hmi-tagmanager__table td[colspan] {
@@ -90,7 +92,7 @@
 
 .hmi-tag-table [data-pinned] :is(th, td):nth-child(2) {
   left: var(--tag-id-width);
-  box-shadow: 1px 0 0 var(--hmi-border-strong);
+  box-shadow: 1px 0 0 var(--hmi-border);
 }
 
 .hmi-tag-table[data-picking='true'] [data-pinned] tr[data-tag-row] td:nth-child(-n + 3) {
@@ -114,17 +116,17 @@
 
 .hmi-tag-table[data-picking='true'] [data-pinned] :is(th, td):nth-child(3) {
   left: calc(var(--tag-pick-width, 36px) + var(--tag-id-width));
-  box-shadow: 1px 0 0 var(--hmi-border-strong);
+  box-shadow: 1px 0 0 var(--hmi-border);
 }
 
 .hmi-tag-table__pick-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--hmi-accent) 40%, var(--hmi-border));
-  background: color-mix(in srgb, var(--hmi-accent) 12%, var(--hmi-surface));
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  background: var(--hmi-accent-soft);
   color: var(--hmi-text-primary);
   font: 500 12px/18px var(--hmi-font-sans);
 }
@@ -175,11 +177,11 @@
 .hmi-tagmanager__conflict-badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-top: 3px;
+  gap: 4px;
+  margin-top: 4px;
   padding: 1px 6px;
   border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 55%, var(--hmi-border));
-  border-radius: 999px;
+  border-radius: var(--hmi-radius-sm);
   background: color-mix(in srgb, var(--hmi-alarm-warn) 16%, var(--hmi-surface));
   color: var(--hmi-alarm-warn);
   font: 600 10.5px/15px var(--hmi-font-sans);
@@ -240,37 +242,38 @@
   visibility: hidden;
   z-index: 4;
   width: min(286px, calc(100vw - 48px));
-  padding: 12px;
+  padding: 16px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--hmi-border-strong);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   box-shadow: var(--hmi-shadow-md);
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
   font: 400 12px/1.5 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-table__panel fieldset {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
-  margin: 10px 0;
+  margin: 12px 0;
   padding: 0;
   border: 0;
 }
 
 .hmi-tag-table__panel legend {
   padding: 0;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   font-weight: 600;
 }
 
 .hmi-tag-table__panel label {
   display: flex;
   align-items: center;
-  gap: 5px;
-  min-height: 28px;
+  gap: 8px;
+  min-height: 32px;
   border-radius: var(--hmi-radius-sm);
   cursor: pointer;
 }

@@ -24,21 +24,22 @@
 .hmi-shortcuts__body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-shortcuts__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 .hmi-shortcuts__group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
 }
@@ -57,7 +58,7 @@
 .hmi-shortcuts__list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -79,14 +80,14 @@
 .hmi-shortcuts__keys {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex: none;
 }
 
 .hmi-shortcuts__key-part {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .hmi-shortcuts__plus {
@@ -99,14 +100,15 @@
   align-items: center;
   justify-content: center;
   min-width: 22px;
-  height: 21px;
-  padding: 0 6px;
-  border: 1px solid var(--hmi-border-strong);
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--hmi-border);
   border-bottom-width: 2px;
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
   font: 600 10.5px/1 var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-shortcuts__foot {

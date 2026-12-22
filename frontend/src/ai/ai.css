@@ -43,10 +43,10 @@
 .hmi-ai__head {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex: 0 0 52px;
   height: 52px;
-  padding: 0 10px 0 12px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--hmi-border);
   background: var(--hmi-surface);
 }
@@ -55,9 +55,9 @@
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--hmi-radius-sm);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: var(--hmi-accent-soft);
   color: var(--hmi-accent);
 }
@@ -73,15 +73,15 @@
 .hmi-ai__status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 128px;
   height: 24px;
   margin-left: auto;
-  padding: 0 9px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-muted);
   font: 600 9.5px/1 var(--hmi-font-sans);
@@ -111,7 +111,6 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
 }
 
 .hmi-ai__status-text {
@@ -122,8 +121,8 @@
 
 .hmi-ai__head .hmi-icon-btn {
   flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
 /* AI 引用保持在输入框上方，长列表在内部滚动。 */
@@ -138,7 +137,7 @@
 .hmi-ai__context-summary {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
 .hmi-ai__context-head {
@@ -155,10 +154,10 @@
 
 .hmi-ai__context-chip {
   position: relative;
-  margin-bottom: 3px;
-  border: 1px solid var(--hmi-border);
+  margin-bottom: 4px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
-  background: var(--hmi-accent-soft);
+  background: var(--hmi-surface-elevated);
 }
 
 .hmi-ai__context-chip > .hmi-ai__context-remove {
@@ -170,15 +169,15 @@
 }
 
 .hmi-ai__context-summary {
-  min-height: 26px;
-  padding: 0 30px 0 7px;
+  min-height: 28px;
+  padding: 0 32px 0 8px;
   cursor: pointer;
   list-style: none;
 }
 
 .hmi-ai__context-index {
   color: var(--hmi-accent);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai__context-name,
@@ -222,6 +221,7 @@
   margin-left: auto;
   font-size: 9.5px;
   color: var(--hmi-text-muted);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai__context-grid {
@@ -271,7 +271,7 @@
 .hmi-ai__context-slot {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -299,9 +299,9 @@
 .hmi-ai__notice {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
-  padding: 7px 12px;
+  padding: 8px 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 24%, var(--hmi-border));
   background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
   color: var(--hmi-text-primary);
@@ -326,10 +326,10 @@
   gap: 12px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px;
+  padding: 16px;
   overflow-y: auto;
   overflow-x: hidden;
-  background: var(--hmi-bg-canvas);
+  background: var(--hmi-surface-elevated);
   scrollbar-width: thin;
   scrollbar-color: var(--hmi-scrollbar) transparent;
 }
@@ -337,7 +337,7 @@
 .hmi-ai__turn {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -363,17 +363,12 @@
 .hmi-ai__avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--hmi-accent) 55%, var(--hmi-surface)),
-    var(--hmi-accent)
-  );
-  color: var(--hmi-text-inverse);
-  box-shadow: var(--hmi-shadow-sm);
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
 }
 
 .hmi-ai__avatar--alert {
@@ -384,20 +379,21 @@
 
 .hmi-ai__bubble {
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-lg);
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: var(--hmi-radius-md);
   font: 400 12px/1.65 var(--hmi-font-sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai__bubble--user {
   flex: 0 1 auto;
   max-width: 88%;
-  border-color: color-mix(in srgb, var(--hmi-accent) 34%, var(--hmi-border));
-  border-radius: var(--hmi-radius-lg) var(--hmi-radius-lg) var(--hmi-radius-sm) var(--hmi-radius-lg);
+  border-color: transparent;
+  border-radius: var(--hmi-radius-md) var(--hmi-radius-md) var(--hmi-radius-sm) var(--hmi-radius-md);
   background: var(--hmi-accent-soft);
   color: var(--hmi-text-primary);
   box-shadow: none;
@@ -407,7 +403,6 @@
   flex: 1 1 auto;
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
-  box-shadow: var(--hmi-shadow-sm);
 }
 
 .hmi-ai__bubble--error {
@@ -420,7 +415,7 @@
 .hmi-ai__pending {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--hmi-text-muted);
   font: 400 11px/16px var(--hmi-font-sans);
 }
@@ -441,10 +436,9 @@
 /* ---------- 工具调用轨迹（表面层级 + 原生 details 折叠） ---------- */
 
 .hmi-ai-tools {
-  margin-top: 2px;
-  border: 1px solid var(--hmi-border);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
-  background: var(--hmi-surface-elevated);
+  background: var(--hmi-surface);
   overflow: hidden;
 }
 
@@ -452,10 +446,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 28px;
-  padding: 5px 8px;
+  min-height: 32px;
+  padding: 4px 8px;
   color: var(--hmi-text-primary);
   font: 500 10px/15px var(--hmi-font-sans);
   cursor: pointer;
@@ -488,7 +482,7 @@
 .hmi-ai-tools__count {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -509,7 +503,7 @@
   padding: 0 0 4px;
   list-style: none;
   border-top: 1px solid var(--hmi-border);
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
 }
 
 .hmi-ai-tools__row {
@@ -559,26 +553,26 @@
 .hmi-ai-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-lg);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
-  box-shadow: var(--hmi-shadow-sm);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai-card[data-kind='screen'] {
-  border-left: 3px solid var(--hmi-accent);
+  border-left: 2px solid var(--hmi-accent);
 }
 
 .hmi-ai-card[data-kind='tags'] {
-  border-left: 3px solid var(--hmi-good);
+  border-left: 2px solid var(--hmi-good);
 }
 
 .hmi-ai-card__head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -610,30 +604,30 @@
 .hmi-ai-diff__pill {
   display: inline-flex;
   align-items: center;
-  height: 17px;
+  height: 20px;
   padding: 0 6px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
+  border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-muted);
   color: var(--hmi-text-muted);
   font: 600 9.5px/1 var(--hmi-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai-diff__pill[data-kind='added'] {
-  border-color: color-mix(in srgb, var(--hmi-good) 42%, var(--hmi-border));
+  border-color: transparent;
   background: color-mix(in srgb, var(--hmi-good) 8%, var(--hmi-surface));
   color: var(--hmi-good);
 }
 
 .hmi-ai-diff__pill[data-kind='modified'] {
-  border-color: color-mix(in srgb, var(--hmi-accent) 42%, var(--hmi-border));
+  border-color: transparent;
   background: var(--hmi-accent-soft);
   color: var(--hmi-accent);
 }
 
 .hmi-ai-diff__pill[data-kind='removed'] {
-  border-color: color-mix(in srgb, var(--hmi-alarm-high) 42%, var(--hmi-border));
+  border-color: transparent;
   background: color-mix(in srgb, var(--hmi-alarm-high) 8%, var(--hmi-surface));
   color: var(--hmi-alarm-high);
 }
@@ -677,8 +671,8 @@
 .hmi-ai-ids__list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 5px 0 0;
+  gap: 8px;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -702,7 +696,7 @@
 .hmi-ai-diff__lines {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   max-height: 196px;
   margin: 0;
   padding: 0;
@@ -710,6 +704,7 @@
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--hmi-scrollbar) transparent;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai-diff__line {
@@ -824,9 +819,9 @@
 .hmi-ai-card__foot {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-top: 7px;
-  border-top: 1px dashed var(--hmi-border);
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
 }
 
 .hmi-ai-card__foot > .hmi-btn {
@@ -856,7 +851,7 @@
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
-  padding: 8px 10px 10px;
+  padding: 12px 16px 16px;
   background: var(--hmi-surface);
 }
 
@@ -865,19 +860,18 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px 9px 8px;
+  padding: 8px;
   border: 1px solid var(--hmi-border-strong);
-  border-radius: var(--hmi-radius-xl);
+  border-radius: var(--hmi-radius-lg);
   background: var(--hmi-surface-elevated);
-  box-shadow: var(--hmi-shadow-md);
   transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
 
 .hmi-ai__composer-card:focus-within {
   border-color: var(--hmi-accent);
-  box-shadow: 0 0 0 3px var(--hmi-focus-ring), var(--hmi-shadow-md);
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
 }
 
 .hmi-ai__composer-card[data-dragging='true'] {
@@ -926,7 +920,7 @@
 .hmi-ai__attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   max-height: 116px;
   margin: 0;
   padding: 0 0 1px;
@@ -938,12 +932,12 @@
 .hmi-ai__attachment {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
   padding: 2px 2px 2px 3px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
+  border-radius: 8px;
   background: var(--hmi-surface);
 }
 
@@ -986,7 +980,7 @@
   flex: 0 0 auto;
   color: var(--hmi-text-muted);
   font: 400 9px/1 var(--hmi-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai__attachment-remove {
@@ -1022,7 +1016,7 @@
   height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 50%;
+  border-radius: 8px;
   background: transparent;
   color: var(--hmi-text-muted);
   cursor: pointer;
@@ -1040,9 +1034,9 @@
   gap: 4px;
   flex: 0 0 auto;
   height: 26px;
-  padding: 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
+  border-radius: 8px;
   color: var(--hmi-text-primary);
   background: var(--hmi-surface);
   font: 600 11px/1 var(--hmi-font-sans);
@@ -1059,6 +1053,10 @@
   color: var(--hmi-text-inverse);
 }
 
+[data-hmi-theme='control-dark'] .hmi-ai__pick[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-bg-shell));
+}
+
 .hmi-ai__pick:focus-visible,
 .hmi-ai__tool:focus-visible,
 .hmi-ai__model-trigger:focus-visible,
@@ -1072,7 +1070,7 @@
   cursor: not-allowed;
 }
 
-/* 圆形发送：请求中替换为方块停止。 */
+/* 发送按钮在请求中显示停止图标。 */
 .hmi-ai__send {
   display: grid;
   place-items: center;
@@ -1081,17 +1079,25 @@
   height: 32px;
   padding: 0;
   border: 1px solid var(--hmi-accent);
-  border-radius: 50%;
+  border-radius: var(--hmi-radius-md);
   background: var(--hmi-accent);
   color: var(--hmi-text-inverse);
   cursor: pointer;
-  box-shadow: 0 5px 14px color-mix(in srgb, var(--hmi-accent) 26%, transparent);
   transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
 }
 
 .hmi-ai__send:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--hmi-accent) 84%, var(--hmi-text-primary));
   background: color-mix(in srgb, var(--hmi-accent) 84%, var(--hmi-text-primary));
+}
+
+[data-hmi-theme='control-dark'] .hmi-ai__send:not(.hmi-ai__send--stop) {
+  background: color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-bg-shell));
+}
+
+[data-hmi-theme='control-dark'] .hmi-ai__send:not(.hmi-ai__send--stop):hover:not(:disabled) {
+  border-color: var(--hmi-accent);
+  background: color-mix(in srgb, var(--hmi-accent) 76%, var(--hmi-bg-shell));
 }
 
 .hmi-ai__send:active:not(:disabled) {
@@ -1118,7 +1124,7 @@
 
 .hmi-ai__send--stop:hover:not(:disabled) {
   border-color: var(--hmi-alarm-high);
-  background: color-mix(in srgb, var(--hmi-alarm-high) 20%, var(--hmi-surface-elevated));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 14%, var(--hmi-surface-elevated));
 }
 
 /* ---------- 已发送附件与消息气泡 ---------- */
@@ -1127,7 +1133,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 5px;
+  gap: 8px;
   max-width: 88%;
   min-width: 0;
 }
@@ -1154,7 +1160,7 @@
   max-width: 100%;
   padding: 2px 6px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
+  border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
   color: var(--hmi-text-muted);
   font: 400 9.5px/12px var(--hmi-font-sans);
@@ -1197,9 +1203,9 @@
   gap: 2px;
   max-width: 100%;
   height: 26px;
-  padding: 0 5px 0 6px;
+  padding: 0 4px;
   border: 1px solid transparent;
-  border-radius: var(--hmi-radius-pill);
+  border-radius: 8px;
   background: transparent;
   color: var(--hmi-text-muted);
   font: 600 10.5px/1 var(--hmi-font-sans);
@@ -1239,17 +1245,17 @@
   width: min(300px, 100%);
   max-height: min(310px, 100cqh - 65px);
   padding: 8px;
-  border: 1px solid var(--hmi-border-strong);
-  border-radius: var(--hmi-radius-lg);
-  background: var(--hmi-surface-elevated);
-  box-shadow: var(--hmi-shadow-lg);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  box-shadow: var(--hmi-shadow-md);
 }
 
 .hmi-ai-model__search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 2px 6px;
+  gap: 8px;
+  padding: 0 0 8px;
   border-bottom: 1px solid var(--hmi-border);
 }
 
@@ -1261,7 +1267,7 @@
 .hmi-ai-model__search .hmi-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
+  height: 32px;
   background: var(--hmi-surface);
   font-size: 11px;
 }
@@ -1273,7 +1279,7 @@
   flex: 1 1 auto;
   min-height: 0;
   max-height: 200px;
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
   overflow-y: auto;
@@ -1283,10 +1289,10 @@
 .hmi-ai-model__option {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 30px;
-  padding: 4px 6px;
+  min-height: 32px;
+  padding: 4px 8px;
   border: none;
   border-radius: var(--hmi-radius-sm);
   background: transparent;
@@ -1296,7 +1302,7 @@
 }
 
 .hmi-ai-model__option:hover {
-  background: var(--hmi-surface);
+  background: var(--hmi-surface-elevated);
 }
 
 .hmi-ai-model__option[aria-selected='true'] {
@@ -1336,7 +1342,7 @@
 .hmi-ai-model__error {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
   margin: 6px 2px;
   color: var(--hmi-alarm-warn);
   font: 400 10.5px/15px var(--hmi-font-sans);
@@ -1383,7 +1389,12 @@ dialog.hmi-ai-settings {
 
 dialog.hmi-ai-settings::backdrop {
   background: var(--hmi-backdrop);
-  backdrop-filter: blur(3px);
+}
+
+.hmi-ai-settings .hmi-dialog__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .hmi-ai-settings .hmi-dialog__head > .hmi-icon-btn {
@@ -1399,7 +1410,7 @@ dialog.hmi-ai-settings::backdrop {
 
 .hmi-ai-settings__range {
   font-family: var(--hmi-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai-settings__masked {
@@ -1430,7 +1441,7 @@ dialog.hmi-ai-settings::backdrop {
 .hmi-ai-settings__model-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -1444,10 +1455,10 @@ dialog.hmi-ai-settings::backdrop {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 6px;
-  min-height: 30px;
-  padding: 3px 5px 3px 8px;
-  border: 1px solid var(--hmi-border);
+  gap: 4px 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
 }
@@ -1502,8 +1513,7 @@ dialog.hmi-ai-settings::backdrop {
 /* ---------- 模型选择列表 ---------- */
 
 .hmi-ai-settings__models {
-  margin: -2px 0 8px;
-  border: 1px solid var(--hmi-border);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
   overflow: hidden;
@@ -1512,8 +1522,8 @@ dialog.hmi-ai-settings::backdrop {
 .hmi-ai-settings__models-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 4px 3px 8px;
+  gap: 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--hmi-border);
   color: var(--hmi-text-muted);
   font: 500 10px/16px var(--hmi-font-sans);
@@ -1527,20 +1537,20 @@ dialog.hmi-ai-settings::backdrop {
   position: relative;
   display: flex;
   align-items: center;
-  padding: 5px 6px;
+  padding: 8px;
   border-bottom: 1px solid var(--hmi-border);
   color: var(--hmi-text-muted);
 }
 
 .hmi-ai-settings__search > svg {
   position: absolute;
-  left: 13px;
+  left: 16px;
   pointer-events: none;
 }
 
 .hmi-ai-settings__search .hmi-input {
   width: 100%;
-  padding-left: 23px;
+  padding-left: 28px;
 }
 
 .hmi-ai-settings__models-status {
@@ -1553,7 +1563,7 @@ dialog.hmi-ai-settings::backdrop {
 .hmi-ai-settings__models-error {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 7px 8px;
   color: var(--hmi-alarm-high);
   font: 400 11px/16px var(--hmi-font-sans);
@@ -1588,10 +1598,10 @@ dialog.hmi-ai-settings::backdrop {
 .hmi-ai-settings__model-option {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 26px;
-  padding: 4px 7px;
+  min-height: 32px;
+  padding: 4px 8px;
   border: none;
   border-radius: var(--hmi-radius-sm);
   background: none;
@@ -1625,17 +1635,16 @@ dialog.hmi-ai-settings::backdrop {
 /* ---------- 高级设置（默认收起） ---------- */
 
 .hmi-ai-settings__advanced {
-  margin: 2px 0 8px;
-  padding-top: 7px;
+  padding-top: 8px;
   border-top: 1px solid var(--hmi-border);
 }
 
 .hmi-ai-settings__advanced-toggle {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   width: 100%;
-  padding: 2px 0;
+  padding: 4px 0;
   border: none;
   background: none;
   color: var(--hmi-text-muted);
@@ -1675,7 +1684,7 @@ dialog.hmi-ai-settings::backdrop {
 .hmi-ai-settings__advanced-panel {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding-top: 8px;
 }
 
@@ -1683,14 +1692,14 @@ dialog.hmi-ai-settings::backdrop {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   margin: 0;
 }
 
 .hmi-ai-settings__advanced-panel .hmi-form__label {
   flex: 1 1 auto;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-ai-settings__advanced-panel .hmi-input {
@@ -1703,12 +1712,13 @@ dialog.hmi-ai-settings::backdrop {
 .hmi-ai-settings__result {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin-top: 8px;
-  padding: 7px 8px;
+  padding: 8px 12px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   background: var(--hmi-surface-elevated);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai-settings__result[data-ok='true'] {
@@ -1738,6 +1748,7 @@ dialog.hmi-ai-settings::backdrop {
   color: var(--hmi-text-muted);
   font-family: var(--hmi-font-mono);
   font-size: 10px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ai-settings__result-text {
@@ -1761,17 +1772,10 @@ dialog.hmi-ai-settings::backdrop {
   }
 }
 
-
-
 @media (max-width: 1200px) {
-  .hmi-ai__head {
-    gap: 5px;
-    padding: 0 8px 0 10px;
-  }
-
   .hmi-ai__status {
     max-width: 104px;
-    padding: 0 7px;
+    padding: 0 8px;
   }
 }
 

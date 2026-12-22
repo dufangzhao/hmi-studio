@@ -5,9 +5,9 @@
   gap: 4px;
   width: 100%;
   height: 100%;
-  padding: 5px 8px;
+  padding: 4px 8px;
   background: var(--hmi-surface);
-  border: 1px solid var(--hmi-border);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-sans);
@@ -27,7 +27,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   flex-shrink: 0;
 }
@@ -44,7 +44,7 @@
   font-family: var(--hmi-font-mono);
   font-size: 12px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 
@@ -58,8 +58,8 @@
   width: 100%;
   height: 14px;
   background: var(--hmi-surface-elevated);
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: 4px;
   overflow: hidden;
 }
 
@@ -82,6 +82,7 @@
   bottom: 0;
   background: var(--hmi-good);
   transition: width 160ms ease, height 160ms ease;
+  border-radius: 4px;
 }
 
 .hmi-bar-gauge[data-orientation='vertical'] .hmi-bar-gauge-fill {
@@ -102,5 +103,5 @@
   font-family: var(--hmi-font-mono);
   font-size: 9px;
   color: var(--hmi-text-muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }

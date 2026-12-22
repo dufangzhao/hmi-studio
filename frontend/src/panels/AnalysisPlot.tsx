@@ -37,6 +37,7 @@ function Lane({ rows, indices, unit, fromMs, toMs, height }: Omit<PlotProps, 'cu
       const token = (key: string) => style.getPropertyValue('--hmi-' + key).trim()
       const muted = token('text-muted')
       const border = token('border')
+      const axisLabel = { color: muted, fontSize: 11, fontFamily: token('font-mono'), hideOverlap: true }
       const span = toMs - fromMs
       plot.setOption({
         animation: false,
@@ -44,8 +45,8 @@ function Lane({ rows, indices, unit, fromMs, toMs, height }: Omit<PlotProps, 'cu
         xAxis: {
           type: 'time', min: fromMs, max: toMs, splitNumber: 6,
           axisTick: { show: false }, axisLine: { lineStyle: { color: border } },
-          splitLine: { show: true, lineStyle: { color: border, type: 'dashed' } },
-          axisLabel: { color: muted, fontSize: 11, hideOverlap: true, formatter: (ts: number) => {
+          splitLine: { show: false },
+          axisLabel: { ...axisLabel, formatter: (ts: number) => {
             const local = localTime(ts, true)
             if (span >= 86400000) return local.slice(5, 16).replace('T', ' ')
             return local.slice(11, span <= 6000 ? 23 : 19)
@@ -53,16 +54,16 @@ function Lane({ rows, indices, unit, fromMs, toMs, height }: Omit<PlotProps, 'cu
         },
         yAxis: {
           type: 'value', scale: true, splitNumber: 4,
-          axisLabel: { color: muted, fontSize: 11, hideOverlap: true,
+          axisLabel: { ...axisLabel,
             formatter: (n: number) => String(n).length > 10 ? n.toExponential(2) : String(n) },
-          splitLine: { lineStyle: { color: border } },
+          splitLine: { lineStyle: { color: border, type: 'dashed', opacity: 0.45 } },
         },
         series: indices.map(index => {
           const data = rows[index].points.map(p => [p.tsMs, validSample(p)])
           return {
             type: 'line', data, connectNulls: false, silent: true, name: rows[index].tagId,
             itemStyle: { color: token(palette[index]) },
-            lineStyle: { width: 2, type: index < 5 ? 'solid' : 'dashed' },
+            lineStyle: { width: 1.8, type: index < 5 ? 'solid' : 'dashed' },
             showSymbol: true, symbolSize: data.length <= 60 ? 5 : 6,
             symbol: (_: unknown, { dataIndex: i }: { dataIndex: number }) =>
               data[i]?.[1] != null && (data.length <= 60 || (data[i-1]?.[1] == null && data[i+1]?.[1] == null)) ? 'circle' : 'none',

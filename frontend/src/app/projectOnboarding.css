@@ -9,8 +9,8 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-accent-soft);
   color: var(--hmi-accent);
@@ -29,27 +29,33 @@
   margin-left: auto;
 }
 
-.hmi-onboarding__body {
+.hmi-onboarding-modal .hmi-onboarding__body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: 16px;
+  padding: 20px;
   background: var(--hmi-surface);
 }
 
+.hmi-onboarding__body .hmi-form {
+  gap: 16px;
+}
+
+.hmi-onboarding-modal :is(.hmi-input, .hmi-btn, .hmi-onboarding__file) {
+  height: 36px;
+  border-radius: 8px;
+}
+
 .hmi-onboarding__body .hmi-input {
-  height: 34px;
   font-size: 13px;
 }
 
 .hmi-onboarding__primary-actions {
   display: flex;
   justify-content: flex-end;
-  padding-top: 2px;
 }
 
 .hmi-onboarding__primary-actions .hmi-btn {
-  height: 34px;
   padding: 0 16px;
   font-size: 12.5px;
   font-weight: 600;
@@ -58,7 +64,7 @@
 .hmi-onboarding__divider {
   display: flex;
   align-items: center;
-  padding-top: 10px;
+  padding-top: 16px;
   border-top: 1px solid var(--hmi-border);
 }
 
@@ -70,9 +76,9 @@
 .hmi-onboarding__import-box {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--hmi-border);
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
 }
@@ -80,9 +86,8 @@
 .hmi-onboarding__file {
   width: 100%;
   min-width: 0;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
   font: 400 12px var(--hmi-font-sans);

@@ -3,30 +3,31 @@
   display: flex;
   flex-direction: column;
   z-index: 250;
-  padding: 5px;
+  padding: 8px;
   box-sizing: border-box;
   background: var(--hmi-surface);
-  border: 1px solid var(--hmi-border-strong);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
-  box-shadow: var(--hmi-shadow-lg);
+  box-shadow: var(--hmi-shadow-md);
   font: 13px var(--hmi-font-sans);
   color: var(--hmi-text-primary);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .hmi-var-picker label, .hmi-var-picker [role=option] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 9px;
-  gap: 6px;
+  padding: 8px;
+  gap: 8px;
   border-radius: var(--hmi-radius-sm);
 }
-.hmi-var-picker label { border: 1px solid var(--hmi-accent); margin-bottom: 4px; color: var(--hmi-text-muted); }
+.hmi-var-picker label { border: 1px solid var(--hmi-accent); margin-bottom: 8px; color: var(--hmi-text-muted); border-radius: 8px; }
 .hmi-var-picker input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--hmi-text-primary); font: inherit; }
 .hmi-var-picker [role=listbox] { overflow: auto; overscroll-behavior: contain; }
 .hmi-var-picker [role=option] { cursor: pointer; overflow-wrap: anywhere; }
 .hmi-var-picker [role=option]:hover, .hmi-var-picker [data-cursor=true] { background: var(--hmi-accent-soft); }
 .hmi-var-picker [aria-selected=true] { color: var(--hmi-accent); }
-.hmi-var-picker small { display: block; white-space: pre-wrap; font: 11px/1.45 var(--hmi-font-sans); color: var(--hmi-text-muted); }
-.hmi-var-picker p { margin: 10px; color: var(--hmi-text-muted); }
-.hmi-binding-policy { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--hmi-text-muted); font-size: 11px; }
+.hmi-var-picker small { display: block; white-space: pre-wrap; font: 11px/1.45 var(--hmi-font-sans); color: var(--hmi-text-muted); font-variant-numeric: tabular-nums lining-nums; }
+.hmi-var-picker p { margin: 12px; color: var(--hmi-text-muted); }
+.hmi-binding-policy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--hmi-text-muted); font-size: 11px; }
 .hmi-binding-policy button { margin-left: auto; }

@@ -14,7 +14,7 @@
   flex: 0 0 56px;
   height: 56px;
   gap: 12px;
-  padding: 0 14px;
+  padding: 0 20px;
 }
 
 .hmi-tagmanager__brand {
@@ -30,29 +30,35 @@
   white-space: nowrap;
 }
 
-.hmi-tagmanager__tabs {
+.hmi-tagmanager .hmi-tagmanager__tabs {
   display: flex;
-  align-items: stretch;
-  gap: 2px;
-  height: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  height: auto;
+  border-radius: var(--hmi-radius-md);
   margin-left: 8px;
 }
 
 .hmi-tagmanager__tabs .hmi-tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 10px;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
   border: none;
+  border-radius: 8px;
   background: none;
   color: var(--hmi-text-muted);
   font: 500 12px/1 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   cursor: pointer;
 }
 
 .hmi-tagmanager__tabs .hmi-tab[data-active='true'] {
   color: var(--hmi-accent);
-  box-shadow: inset 0 -2px 0 var(--hmi-accent);
+  background: var(--hmi-surface);
+  box-shadow: var(--hmi-shadow-sm);
 }
 
 .hmi-tagmanager__dirty {
@@ -72,11 +78,13 @@
 }
 
 .hmi-tagmanager__notice {
+  overflow-wrap: anywhere;
   flex: 0 0 auto;
-  padding: 7px 14px;
+  padding: 8px 20px;
   border-bottom: 1px solid var(--hmi-border);
   font: 500 11.5px/16px var(--hmi-font-sans);
   background: var(--hmi-surface-elevated);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__notice[data-tone='success'] { color: var(--hmi-good); }
@@ -88,10 +96,11 @@
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  padding: 8px 14px;
+  padding: 8px 20px;
   border-bottom: 1px solid var(--hmi-border);
   font: 500 11.5px/16px var(--hmi-font-sans);
   background: var(--hmi-surface-elevated);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__banner[data-tone='warn'] { color: var(--hmi-unknown); }
@@ -162,7 +171,7 @@
 .hmi-source-wizard {
   display: flex;
   flex-direction: column;
-  padding: 12px;
+  padding: 12px 16px;
   overflow: auto;
 }
 
@@ -171,18 +180,18 @@
   box-sizing: border-box;
   height: 32px;
   min-height: 32px;
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager .hmi-input {
   min-width: 0;
   text-align: left;
   text-align-last: left;
-  padding-inline: 9px;
+  padding-inline: 8px;
 }
 
-.hmi-tagmanager .hmi-input--num { font-variant-numeric: tabular-nums; }
 .hmi-tagmanager select.hmi-input { padding-right: 24px; }
 .hmi-tagmanager .hmi-form__row { min-width: 0; gap: 4px; }
 .hmi-tagmanager .hmi-form__label { text-align: left; }
@@ -198,7 +207,7 @@
   border: 0;
 }
 .hmi-tagmanager .hmi-btn { white-space: nowrap; }
-.hmi-tagmanager .hmi-tagmanager__tabs .hmi-btn { align-self: center; margin-left: 6px; }
+.hmi-tagmanager .hmi-tagmanager__tabs .hmi-btn { align-self: center; margin-left: 8px; }
 .hmi-tagmanager input[type='checkbox'] { accent-color: var(--hmi-accent); }
 .hmi-tagmanager .hmi-input:focus-visible {
   border-color: var(--hmi-accent);
@@ -208,15 +217,14 @@
 .hmi-tagmanager__number {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
   color: var(--hmi-text-muted);
   font-size: 12px;
 }
 
-.hmi-tagmanager .hmi-alert--inline,
-.hmi-tagmanager .hmi-tagmanager__notice {
-  padding: 8px 10px;
+.hmi-tagmanager .hmi-alert--inline {
+  padding: 8px 12px;
   border-radius: var(--hmi-radius-sm);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -231,7 +239,7 @@
   width: min(100%, 780px);
   margin-inline: auto;
   box-sizing: border-box;
-  padding: 20px;
+  padding: 16px 20px;
 }
 
 .hmi-source-review {
@@ -239,7 +247,7 @@
   justify-items: start;
   gap: 16px;
   margin-top: 24px;
-  border: 1px solid var(--hmi-border);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
   overflow-wrap: anywhere;
@@ -254,14 +262,14 @@
 .hmi-tagmanager__import {
   min-width: 0;
   min-height: 0;
-  padding: 10px;
+  padding: 12px 16px;
   overflow-y: auto;
 }
 
 .hmi-tagmanager__filters {
   min-width: 0;
   min-height: 0;
-  padding: 10px 8px;
+  padding: 12px;
   border-right: 1px solid var(--hmi-border);
   background: var(--hmi-surface);
   overflow-y: auto;
@@ -269,11 +277,11 @@
 }
 
 .hmi-tagmanager__filter-section {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .hmi-tagmanager__filter-title {
-  margin: 0 6px 5px;
+  margin: 0 8px 4px;
   color: var(--hmi-text-muted);
   font: 600 10.5px/14px var(--hmi-font-sans);
   letter-spacing: 0.04em;
@@ -283,18 +291,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 26px;
-  padding: 0 6px;
+  min-height: 32px;
+  padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   background: transparent;
   color: var(--hmi-text-primary);
   font: 400 11.5px/16px var(--hmi-font-sans);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__filter-item > span:first-child {
@@ -308,10 +317,11 @@
 }
 
 .hmi-tagmanager__filter-item[data-active='true'] {
-  border-color: var(--hmi-accent);
+  border-color: transparent;
   color: var(--hmi-accent);
-  background: color-mix(in srgb, var(--hmi-accent) 12%, var(--hmi-surface));
+  background: var(--hmi-accent-soft);
   font-weight: 600;
+  box-shadow: inset 3px 0 var(--hmi-accent);
 }
 
 .hmi-tagmanager__main {
@@ -320,14 +330,14 @@
   gap: 8px;
   min-width: 0;
   min-height: 0;
-  padding: 10px;
+  padding: 12px 16px;
 }
 
 .hmi-tagmanager__toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
 }
 
@@ -339,18 +349,18 @@
 .hmi-tagmanager__toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   margin-left: auto;
 }
 
 .hmi-tagmanager__batch {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding-left: 6px;
-  margin-left: 2px;
+  gap: 8px;
+  padding-left: 8px;
   border-left: 1px solid var(--hmi-border);
   white-space: nowrap;
+  flex-wrap: wrap;
 }
 
 .hmi-tagmanager__batch-count {
@@ -359,21 +369,19 @@
 }
 
 .hmi-tagmanager .hmi-tagmanager__batch .hmi-btn {
-  height: 26px;
-  min-height: 26px;
-  padding-inline: 7px;
+  padding-inline: 8px;
   font-size: 11px;
 }
 
 .hmi-tagmanager__batch-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   max-height: 180px;
-  margin: 6px 0 0;
-  padding: 6px 8px 6px 22px;
+  margin: 8px 0 0;
+  padding: 8px 12px 8px 24px;
   overflow-y: auto;
-  border: 1px solid var(--hmi-border);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
@@ -390,7 +398,7 @@
 .hmi-tagmanager__check {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   color: var(--hmi-text-muted);
   font: 400 11px/16px var(--hmi-font-sans);
   white-space: nowrap;
@@ -400,7 +408,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--hmi-border);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -411,6 +419,7 @@
   border-collapse: separate;
   border-spacing: 0;
   font: 400 11.5px/16px var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__table thead th {
@@ -418,7 +427,7 @@
   top: 0;
   z-index: 1;
   padding: 0;
-  border-bottom: 1px solid var(--hmi-border-strong);
+  border-bottom: 1px solid var(--hmi-border);
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-muted);
   font-weight: 600;
@@ -436,15 +445,15 @@
 }
 
 .hmi-tagmanager__table thead th:not([aria-sort]) {
-  padding: 7px 5px;
+  padding: 8px 5px;
 }
 
 .hmi-tagmanager__sort {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
-  padding: 7px 5px;
+  padding: 8px 5px;
   border: none;
   background: none;
   color: inherit;
@@ -464,8 +473,8 @@
 
 .hmi-tagmanager__table tbody td {
   max-width: 180px;
-  padding: 6px 5px;
-  border-bottom: 1px solid var(--hmi-border);
+  padding: 8px 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -515,7 +524,7 @@
 
 .hmi-tag-table[data-check-column='true'] [data-pinned] :is(th, td):nth-child(3) {
   left: calc(var(--tag-pick-width, 36px) + var(--tag-id-width));
-  box-shadow: 1px 0 0 var(--hmi-border-strong);
+  box-shadow: 1px 0 0 var(--hmi-border);
 }
 
 .hmi-tag-table tr[data-batch-selected='true']:not([data-selected='true']):not([data-picked='true']) {
@@ -548,6 +557,7 @@
   color: var(--hmi-text-muted);
   font-size: 10px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__dot {
@@ -567,6 +577,7 @@
 .hmi-tagmanager__reading {
   display: block;
   font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__reading[data-quality='bad'],
@@ -602,6 +613,7 @@
   gap: 8px;
   flex: 0 0 auto;
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__pager .hmi-muted:nth-child(2) {
@@ -647,11 +659,12 @@
 .hmi-tagmanager__detail-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
-  padding: 8px 10px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--hmi-border);
   background: var(--hmi-surface);
+  flex-wrap: wrap;
 }
 
 .hmi-tagmanager__detail-title {
@@ -686,17 +699,17 @@
 .hmi-tagmanager__detail-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px;
+  padding: 16px 20px;
   overflow-y: auto;
 }
 
 .hmi-tagmanager__lock {
   display: flex;
   align-items: flex-start;
-  gap: 5px;
+  gap: 8px;
   margin-bottom: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-muted);
   color: var(--hmi-text-muted);
@@ -704,9 +717,9 @@
 }
 
 .hmi-tagmanager__live {
-  margin-bottom: 10px;
-  padding: 9px 10px;
-  border: 1px solid var(--hmi-border);
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -719,10 +732,11 @@
 }
 
 .hmi-tagmanager__live-value {
+  overflow-wrap: anywhere;
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-mono);
   font-size: 18px;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__live-value[data-quality='bad'],
@@ -734,9 +748,10 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--hmi-text-muted);
   font-size: 10px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__live-meta [data-quality='good'],
@@ -750,9 +765,9 @@
 }
 
 .hmi-tagmanager__section {
-  margin-bottom: 10px;
-  padding: 9px 10px;
-  border: 1px solid var(--hmi-border);
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -762,7 +777,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .hmi-tagmanager__section-head .hmi-muted {
@@ -788,7 +803,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-tagmanager__inline > .hmi-input {
@@ -817,7 +832,7 @@
 .hmi-tagmanager__dual-type {
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-sans);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 
@@ -828,14 +843,14 @@
 }
 
 .hmi-tagmanager__ads {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .hmi-tagmanager__ads-test-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
 }
 
@@ -865,14 +880,14 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .hmi-tagmanager__warn-list,
 .hmi-tagmanager__error-list {
-  margin: 6px 0;
-  padding-left: 18px;
+  margin: 8px 0;
+  padding-left: 16px;
   font: 400 10.5px/16px var(--hmi-font-sans);
 }
 
@@ -885,9 +900,9 @@
 }
 
 .hmi-tagmanager__ref-group {
-  margin-top: 6px;
-  padding: 6px 7px;
-  border: 1px solid var(--hmi-border);
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
 }
@@ -895,7 +910,7 @@
 .hmi-tagmanager__ref-head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   font-size: 11px;
 }
 
@@ -910,14 +925,14 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .hmi-tagmanager__ref-list li {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 4px 8px;
   font-size: 10px;
 }
 
@@ -934,10 +949,10 @@
 .hmi-tagmanager__usage {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin-top: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-muted);
   color: var(--hmi-text-muted);
@@ -948,11 +963,12 @@
 .hmi-tagmanager__detail-foot {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
-  padding: 8px 10px;
+  padding: 12px 20px;
   border-top: 1px solid var(--hmi-border);
   background: var(--hmi-surface);
+  flex-wrap: wrap;
 }
 
 .hmi-tagmanager__detail-foot > .hmi-muted {
@@ -965,7 +981,7 @@
 .hmi-tagmanager__save-panel {
   flex: 0 0 auto;
   max-height: 220px;
-  padding: 10px 14px;
+  padding: 12px 20px;
   border-top: 1px solid var(--hmi-border);
   background: var(--hmi-surface-elevated);
   overflow-y: auto;
@@ -983,6 +999,7 @@
   margin-left: auto;
   color: var(--hmi-text-muted);
   font-size: 10px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__save-changes {
@@ -1005,13 +1022,11 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
-.hmi-tagmanager__foot {
-  flex: 0 0 52px;
-  gap: 8px;
-  padding: 0 14px;
+.hmi-tagmanager__foot > .hmi-muted {
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tagmanager__foot > .hmi-muted[data-tone='error'] {
@@ -1080,11 +1095,11 @@
     flex-wrap: wrap;
     flex-basis: auto;
     height: auto;
-    padding: 6px 10px;
-    gap: 6px;
+    padding: 8px 12px;
+    gap: 8px;
   }
 
-  .hmi-tagmanager__tabs {
+  .hmi-tagmanager .hmi-tagmanager__tabs {
     order: 1;
     width: 100%;
     height: 40px;
@@ -1121,13 +1136,29 @@
   }
 
   .hmi-tagmanager__filter-item {
-    gap: 3px;
-    padding-inline: 3px;
+    gap: 4px;
+    padding-inline: 4px;
     font-size: 11px;
   }
 
   .hmi-tagmanager__foot > .hmi-muted:first-child {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .hmi-tagmanager__detail-scroll,
+  .hmi-tagmanager__detail-head,
+  .hmi-tagmanager__detail-foot {
+    padding: 12px;
+  }
+
+  .hmi-tagmanager__live > div:first-child {
+    flex-wrap: wrap;
+  }
+
+  .hmi-tagmanager__foot > .hmi-muted {
+    flex-basis: 100%;
   }
 }
 
@@ -1153,8 +1184,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 6px;
-  padding: 8px 10px;
+  margin-top: 8px;
+  padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 60%, var(--hmi-border));
   border-left: 3px solid var(--hmi-alarm-warn);
   border-radius: var(--hmi-radius-sm);
@@ -1166,7 +1197,7 @@
 .hmi-tagmanager__overlap-head {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   color: var(--hmi-alarm-warn);
   font-weight: 600;
 }
@@ -1187,9 +1218,9 @@
 .hmi-tagmanager__interlock-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
-  padding: 8px 9px;
+  padding: 8px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-muted);
@@ -1215,7 +1246,7 @@
 
 .hmi-tagmanager__interlock-active {
   margin: 0;
-  padding: 5px 7px;
+  padding: 4px 8px;
   border-radius: var(--hmi-radius-sm);
   background: color-mix(in srgb, var(--hmi-accent) 14%, var(--hmi-surface));
   color: var(--hmi-accent);
@@ -1233,7 +1264,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
 }
 
 .hmi-tagmanager__interlock-item {
@@ -1241,8 +1272,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 7px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
 }

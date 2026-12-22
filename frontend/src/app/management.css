@@ -6,8 +6,8 @@
 }
 
 :is(.hmi-p12-modal, .hmi-ws-modal) .hmi-dialog__body {
-  padding: 18px 20px 22px;
-  gap: 18px;
+  padding: 20px;
+  gap: 16px;
   background: var(--hmi-surface);
 }
 
@@ -22,23 +22,23 @@
 .hmi-p12-modal .hmi-p12-tabs { padding-inline: 20px; gap: 12px; }
 .hmi-p12-tabs .hmi-p12-tab {
   height: 40px;
-  padding: 0 6px;
+  padding: 0 8px;
   font-size: 13px;
 }
 .hmi-p12-tabs .hmi-p12-tab[data-active='true'] { font-weight: 650; }
 
 .hmi-p12-modal .hmi-p12-create-bar, .hmi-ws-modal .hmi-ws-create-bar {
   background: var(--hmi-surface-elevated);
-  border: 1px solid var(--hmi-border);
-  padding: 14px 16px;
-  border-radius: var(--hmi-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  padding: 16px;
+  border-radius: var(--hmi-radius-md);
   align-items: end;
   gap: 12px;
 }
 .hmi-p12-modal .hmi-p12-create-bar { grid-template-columns: minmax(0,1fr) 100px 100px auto; }
 .hmi-ws-modal .hmi-ws-import-row { align-items: end; }
 .hmi-p12-create-bar small, .hmi-p12-dup-box small { grid-column: 1/-1; color: var(--hmi-alarm-high); }
-.hmi-manage-field { display: grid; gap: 6px; min-width: 0; }
+.hmi-manage-field { display: grid; gap: 8px; min-width: 0; }
 .hmi-manage-field > span {
   font: 600 12px/1.4 var(--hmi-font-sans);
   color: var(--hmi-text-muted);
@@ -46,21 +46,21 @@
 .hmi-manage-field :is(.hmi-input, .hmi-ws-file-input),
 .hmi-p12-modal .hmi-form .hmi-input, .hmi-rename .hmi-input {
   width: 100%;
-  height: 36px;
+  height: 32px;
   min-width: 0;
-  font-size: 14px;
+  font-size: 13px;
   background: var(--hmi-surface);
   border: 1px solid var(--hmi-border-strong);
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   padding-inline: 10px;
 }
 .hmi-manage-field .hmi-input:focus, .hmi-rename .hmi-input:focus {
   border-color: var(--hmi-accent);
   box-shadow: 0 0 0 3px var(--hmi-focus-ring);
 }
-:is(.hmi-p12-create-bar, .hmi-ws-create-bar, .hmi-ws-import-row) .hmi-btn { height: 36px; }
+:is(.hmi-p12-create-bar, .hmi-ws-create-bar, .hmi-ws-import-row) .hmi-btn { height: 32px; border-radius: 8px; }
 .hmi-p12-modal .hmi-p12-list__row, .hmi-ws-modal .hmi-ws-card {
-  padding: 12px 14px;
+  padding: 12px 16px;
   gap: 12px;
   border-radius: var(--hmi-radius-md);
 }
@@ -86,9 +86,9 @@
 .hmi-screen-name:hover, .hmi-screen-name:hover svg { color: var(--hmi-accent); }
 .hmi-screen-name .hmi-p12-list__title { font-size: 13px; }
 .hmi-p12-list__info .hmi-badge, .hmi-rename .hmi-btn { flex: none; white-space: nowrap; }
-.hmi-p12-modal .hmi-p12-list__ops, .hmi-ws-modal .hmi-ws-card__ops { gap: 6px; flex-wrap: wrap; }
-.hmi-p12-modal .hmi-p12-row-icon, .hmi-ws-modal .hmi-ws-icon-op { width: 30px; height: 30px; }
-:is(.hmi-p12-list__ops, .hmi-ws-card__ops) .hmi-btn { height: 30px; font-size: 12px; padding-inline: 12px; }
+.hmi-p12-modal .hmi-p12-list__ops, .hmi-ws-modal .hmi-ws-card__ops { gap: 8px; flex-wrap: wrap; }
+.hmi-p12-modal .hmi-p12-row-icon, .hmi-ws-modal .hmi-ws-icon-op { width: 32px; height: 32px; border-radius: 8px; }
+:is(.hmi-p12-list__ops, .hmi-ws-card__ops) .hmi-btn { height: 32px; font-size: 12px; padding-inline: 12px; border-radius: 8px; }
 .hmi-p12-dup-box .hmi-form__row:first-child { grid-column: 1/-1; }
 .hmi-ws-modal .hmi-ws-card__meta { flex-basis: 175px; }
 .hmi-ws-card__meta > :first-child { min-width: 0; }
@@ -99,12 +99,12 @@
   .hmi-p12-modal .hmi-p12-list__row, .hmi-ws-modal .hmi-ws-card__head {
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
+    gap: 8px;
   }
   .hmi-ws-modal .hmi-ws-card__meta { flex-basis: auto; }
-  .hmi-ws-modal .hmi-dialog__head { flex-wrap: wrap; height: auto; flex-basis: auto; padding-block: 10px; }
+  .hmi-ws-modal .hmi-dialog__head { flex-wrap: wrap; height: auto; flex-basis: auto; padding-block: 12px; }
   .hmi-ws-modal .hmi-ws-modal__head-title { flex-basis: 100%; }
   .hmi-ws-modal .hmi-ws-import-row, .hmi-ws-modal .hmi-ws-create-bar { grid-template-columns: minmax(0,1fr); }
-  .hmi-p12-modal .hmi-p12-tabs { padding-inline: 10px; gap: 5px; flex-wrap: wrap; }
+  .hmi-p12-modal .hmi-p12-tabs { padding-inline: 16px; gap: 8px; flex-wrap: wrap; }
   .hmi-p12-modal .hmi-p12-tab { font-size: 12px; }
 }

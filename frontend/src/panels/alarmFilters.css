@@ -7,27 +7,26 @@
 .hmi-alarm-filters {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 2px;
+  gap: 8px;
 }
 
 .hmi-alarm-filters__row {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-alarm-filters__label {
   flex: 0 0 auto;
   color: var(--hmi-text-muted);
-  font: 500 10px/20px var(--hmi-font-sans);
+  font: 500 11px/24px var(--hmi-font-sans);
   white-space: nowrap;
 }
 
 .hmi-alarm-filters__times {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
 .hmi-alarm-filters__time {
@@ -41,20 +40,20 @@
 .hmi-alarm-filters__time input {
   width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 4px;
+  height: 32px;
+  padding: 0 8px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   background: var(--hmi-surface);
   color: var(--hmi-text-primary);
   font: 400 11px/1 var(--hmi-font-sans);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-alarm-filters__time input:focus {
   outline: none;
   border-color: var(--hmi-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hmi-accent) 18%, transparent);
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
 }
 
 .hmi-alarm-filters__clear {
@@ -62,7 +61,7 @@
 }
 
 .hmi-alarm-filters .hmi-chip-row {
-  gap: 3px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
@@ -74,7 +73,8 @@
 }
 
 .hmi-alarm-filters .hmi-chip {
-  height: 20px;
-  padding: 0 6px;
+  height: 24px;
+  padding: 0 8px;
   font-size: 10px;
+  font-variant-numeric: tabular-nums lining-nums;
 }

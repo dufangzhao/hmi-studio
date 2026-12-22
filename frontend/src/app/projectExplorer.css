@@ -20,17 +20,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
-  height: 36px;
-  padding: 0 10px 0 12px;
+  height: 40px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--hmi-border);
 }
 
 .hmi-explorer[data-variant='embedded'] .hmi-explorer__head {
-  height: 32px;
-  padding: 0 10px 0 12px;
-  border-top: 1px solid var(--hmi-border);
+  height: 36px;
 }
 
 .hmi-explorer__title {
@@ -69,8 +67,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--hmi-border);
+  padding: 12px;
+  border: 1px solid transparent;
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
 }
@@ -84,7 +82,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   font: 600 12px/16px var(--hmi-font-sans);
   color: var(--hmi-text-primary);
   overflow-wrap: anywhere;
@@ -94,7 +92,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -122,12 +120,11 @@
 .hmi-explorer__inline-create {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 4px 2px 6px 14px;
+  gap: 8px;
+  margin: 4px 8px 8px;
   padding: 8px;
-  border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-elevated);
+  background: var(--hmi-surface);
 }
 
 .hmi-explorer__empty-cta {
@@ -135,7 +132,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px;
+  padding: 12px;
   border: 1px dashed var(--hmi-border-strong);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
@@ -148,21 +145,19 @@
 .hmi-tree {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
 .hmi-tree__project {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  border: 1px solid transparent;
+  gap: 4px;
   border-radius: var(--hmi-radius-md);
+  padding: 4px;
 }
 
 .hmi-tree__project[data-active='true'] {
-  border-color: var(--hmi-border);
-  background: var(--hmi-surface);
-  padding: 3px 2px 5px;
+  background: var(--hmi-surface-elevated);
 }
 
 .hmi-tree__row {
@@ -175,12 +170,12 @@
 }
 
 .hmi-tree__row--project {
-  min-height: 30px;
-  padding: 0 2px;
+  min-height: 32px;
+  padding: 0;
 }
 
 .hmi-tree__row--project:hover {
-  background: var(--hmi-surface-elevated);
+  background: var(--hmi-surface-muted);
 }
 
 .hmi-tree__row--project[data-active='true'] .hmi-tree__label {
@@ -211,7 +206,7 @@
 }
 
 .hmi-tree__row--folder .hmi-tree__toggle {
-  height: 25px;
+  height: 28px;
   padding-left: 4px;
   color: var(--hmi-text-muted);
   font: 600 11px/16px var(--hmi-font-sans);
@@ -265,9 +260,8 @@
 .hmi-tree__tag {
   flex: none;
   padding: 1px 5px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
-  background: var(--hmi-surface);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
   color: var(--hmi-text-muted);
   font: 500 10px/14px var(--hmi-font-sans);
 }
@@ -281,9 +275,9 @@
 .hmi-tree__children {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  margin-left: 10px;
-  padding-left: 6px;
+  gap: 4px;
+  margin-left: 8px;
+  padding-left: 4px;
   border-left: 1px solid var(--hmi-border);
 }
 
@@ -296,8 +290,8 @@
 .hmi-tree__folder-add,
 .hmi-tree__more {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .hmi-tree__leaves {
@@ -314,17 +308,21 @@
 }
 
 .hmi-tree__row--leaf:hover {
-  background: var(--hmi-surface-elevated);
+  background: var(--hmi-surface-muted);
 }
 
 .hmi-tree__row--leaf[data-active='true'] {
   background: var(--hmi-accent-soft);
+  box-shadow: inset 2px 0 var(--hmi-accent);
 }
 
-.hmi-tree__row--leaf[data-active='true'] .hmi-tree__leaf-btn,
+.hmi-tree__row--leaf[data-active='true'] .hmi-tree__leaf-btn {
+  color: var(--hmi-text-primary);
+  font-weight: 600;
+}
+
 .hmi-tree__row--leaf[data-active='true'] .hmi-tree__icon {
   color: var(--hmi-accent);
-  font-weight: 600;
 }
 
 .hmi-tree__row--leaf .hmi-tree__more {
@@ -356,10 +354,10 @@
 /* ---------- 行内更多操作浮层菜单 ---------- */
 
 .hmi-tree__menu-wrap {
-  position: relative;
   flex: none;
 }
 
+/* 以整行作为菜单的可用宽度，长名称可换行。 */
 .hmi-tree__menu {
   position: absolute;
   top: calc(100% + 2px);
@@ -368,8 +366,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 128px;
-  padding: 4px;
+  width: max-content;
+  min-width: min(128px, 100%);
+  max-width: 100%;
+  padding: 6px;
   border: 1px solid var(--hmi-border-strong);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
@@ -379,40 +379,21 @@
 .hmi-tree__menu-item {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: 100%;
-  height: 26px;
+  min-height: 28px;
   padding: 0 8px;
   border: none;
   border-radius: var(--hmi-radius-sm);
   background: transparent;
   color: var(--hmi-text-primary);
-  font: 500 11.5px/1 var(--hmi-font-sans);
+  font: 500 11.5px/1.4 var(--hmi-font-sans);
   text-align: left;
   cursor: pointer;
-  white-space: nowrap;
-}
-
-/* 工程菜单以整行为定位范围，窄侧栏也能完整显示主题名称。 */
-.hmi-tree__row--project .hmi-tree__menu-wrap {
-  position: static;
-}
-
-.hmi-tree__row--project .hmi-tree__menu {
-  min-width: 0;
-  width: max-content;
-  max-width: 100%;
-}
-
-.hmi-tree__row--project .hmi-tree__menu-item {
-  min-height: 26px;
-  height: auto;
-  white-space: normal;
-  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
-.hmi-tree__row--project .hmi-tree__menu-item svg {
+.hmi-tree__menu-item svg {
   flex: none;
 }
 
@@ -462,13 +443,79 @@
 }
 
 @media (max-width: 700px) {
-  .hmi-library__project .hmi-tree__row--project .hmi-tree__rename {
+  .hmi-library__project .hmi-explorer__head {
+    flex-wrap: wrap;
+    padding: 4px 8px;
+    height: auto;
+    gap: 4px;
+  }
+
+  .hmi-library__project .hmi-explorer__body {
+    padding: 4px;
+  }
+
+  .hmi-library__project .hmi-tree__children {
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .hmi-library__project .hmi-tree__leaves {
+    padding-left: 4px;
+  }
+
+  .hmi-library__project :is(.hmi-tree__toggle, .hmi-tree__leaf-btn) {
+    gap: 2px;
+    padding-inline: 2px;
+  }
+
+  .hmi-library__project .hmi-tree__icon {
+    display: none;
+  }
+
+  .hmi-library__project .hmi-tree__leaf-btn:has(.hmi-tree__tag, .hmi-tree__time) {
+    flex-direction: column;
+    align-items: flex-start;
+    height: auto;
+    padding: 4px;
+  }
+
+  .hmi-library__project .hmi-tree__label {
+    max-width: 100%;
+  }
+
+  .hmi-library__project .hmi-tree__count {
+    padding: 0;
+  }
+
+  .hmi-library__project .hmi-tree__menu-item {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .hmi-library__project .hmi-tree__rename {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
 
-  .hmi-library__project .hmi-tree__row--project .hmi-tree__rename .hmi-input {
+  .hmi-library__project .hmi-tree__rename .hmi-input {
     flex-basis: 100%;
+  }
+
+  .hmi-library__project .hmi-grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hmi-library__project :is(.hmi-explorer__card, .hmi-explorer__inline-create, .hmi-explorer__empty-cta) {
+    padding: 4px;
+    margin-inline: 0;
+  }
+
+  .hmi-library__project .hmi-btn--tiny {
+    min-height: 24px;
+    height: auto;
+    line-height: 1.4;
+    white-space: normal;
   }
 }
 

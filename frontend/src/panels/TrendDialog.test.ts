@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { TagQuality } from '../contracts'
-import { buildCsv, computeTrendYBounds, downloadCsv, formatTrendTooltip } from './TrendDialog'
+import { buildCsv, computeTrendYBounds, downloadCsv, formatTrendTooltip, trendArea } from './TrendDialog'
 
 const series = {
   name: '断路器状态',
@@ -104,4 +104,42 @@ it('downloads through a Blob URL with a sanitized filename and revokes it', () =
   vi.advanceTimersByTime(1_000)
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:trend')
   vi.useRealTimers()
+})
+
+it('builds safe trend area gradients for valid colors, malformed/NaN overrides, oklch/percent rgba, and partial mocks', () => {
+  const valid = trendArea('#2563EB')
+  expect(valid.opacity).toBe(1)
+  const validStops = (valid.color as { colorStops?: Array<{ offset: number; color: string }> }).colorStops
+  expect(validStops).toHaveLength(2)
+  expect(validStops?.[0].color).toMatch(/^rgba\(/)
+  expect(validStops?.[1].color).toMatch(/^rgba\(/)
+
+  // 异常色值、缺分量 rgb、百分比 rgba 及 oklch() 均回落到内置有效主题色，绝不产生 undefined 或 NaN stop。
+  for (const override of ['bad', 'oklch(60% 0.15 250)', '', 'rgb(37, 99, )', 'rgb(foo,0,0)', 'rgba(0%, 50%, 100%)']) {
+    const res = trendArea(override, '#2563EB')
+    expect(res.opacity).toBe(1)
+    const stops = (res.color as { colorStops?: Array<{ offset: number; color: string }> }).colorStops
+    expect(stops).toHaveLength(2)
+    expect(stops?.[0].color).toMatch(/^rgba\(37,\s*99,\s*235,/)
+    expect(stops?.[1].color).toMatch(/^rgba\(37,\s*99,\s*235,/)
+    expect(stops?.[0].color).not.toMatch(/NaN/i)
+    expect(stops?.[1].color).not.toMatch(/NaN/i)
+  }
+
+  // 测试替身缺少 echarts.color 时：有效色保留，异常色必须回落到内置有效主题色。
+  const partialValid = trendArea('#2563EB', '#3B82F6', {
+    graphic: { LinearGradient: class FakeGrad {} as never },
+  })
+  expect(partialValid).toEqual({ color: '#2563EB', opacity: 0.08 })
+  const partialInvalid = trendArea('bad', '#3B82F6', {
+    graphic: { LinearGradient: class FakeGrad {} as never },
+  })
+  expect(partialInvalid).toEqual({ color: '#3B82F6', opacity: 0.08 })
+
+  // modifyAlpha 返回含 NaN 的非法渐变色时，不生成坏渐变并安全回退内置色。
+  const nanMock = trendArea('#2563EB', '#3B82F6', {
+    graphic: { LinearGradient: class FakeGrad {} as never },
+    color: { modifyAlpha: () => 'rgba(NaN,NaN,NaN,0.16)' },
+  })
+  expect(nanMock).toEqual({ color: '#3B82F6', opacity: 0.08 })
 })

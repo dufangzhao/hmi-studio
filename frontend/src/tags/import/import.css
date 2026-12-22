@@ -3,10 +3,11 @@
 .hmi-tag-import {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   min-width: 0;
   color: var(--hmi-text-primary);
   font: 400 12px/1.45 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-import__head {
@@ -14,15 +15,15 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px 18px;
-  padding: 10px 12px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
 }
 
 .hmi-tag-import__title {
-  margin: 0 0 3px;
+  margin: 0 0 4px;
   font: 600 15px/1.2 var(--hmi-font-sans);
 }
 
@@ -37,7 +38,7 @@
 .hmi-tag-import__steps {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -46,10 +47,12 @@
 .hmi-tag-import__steps li {
   padding: 4px 8px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
+  border-radius: var(--hmi-radius-sm);
   color: var(--hmi-text-muted);
   font: 600 11px/1 var(--hmi-font-mono);
   white-space: nowrap;
+  border-color: transparent;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-import__steps li[data-active='true'] {
@@ -66,17 +69,17 @@
 .hmi-tag-import__body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   min-height: 0;
 }
 
 .hmi-tag-import__panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--hmi-border);
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -99,7 +102,7 @@
 }
 
 .hmi-tag-import__heading > .hmi-muted {
-  margin-left: 6px;
+  margin-left: 8px;
 }
 
 .hmi-tag-import__heading :is(.hmi-section-title, .hmi-tag-import__title) {
@@ -111,7 +114,7 @@
   flex: 1 1 280px;
   align-items: center;
   min-width: 0;
-  gap: 10px;
+  gap: 8px;
 }
 
 .hmi-tag-import__file {
@@ -155,7 +158,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-tag-import__foot {
@@ -164,8 +167,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--hmi-border);
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
 }
@@ -186,8 +189,8 @@
 .hmi-tag-import__preview-scroll {
   max-height: 360px;
   overflow: auto;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: 8px;
   scrollbar-color: var(--hmi-scrollbar) transparent;
 }
 
@@ -195,12 +198,13 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-import__table th,
 .hmi-tag-import__table td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--hmi-border);
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   text-align: left;
   vertical-align: top;
 }
@@ -214,6 +218,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+.hmi-tag-import__table tbody tr:where(:hover) { background: var(--hmi-surface-elevated); }
 
 .hmi-tag-import__table tbody tr:last-child td {
   border-bottom: none;
@@ -239,8 +245,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--hmi-border);
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
 }
 
 .hmi-tag-import__defaults .hmi-section-title {
@@ -251,10 +257,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px 12px;
   border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
 }
 
 .hmi-tag-import__rule .hmi-form__hint {
@@ -264,13 +269,13 @@
 .hmi-tag-import__existing {
   min-width: 0;
   margin: 0;
-  padding: 6px 9px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
 }
 
 .hmi-tag-import__existing .hmi-tag-import__actions {
-  gap: 6px 16px;
+  gap: 8px 16px;
 }
 
 .hmi-tag-import__description {
@@ -332,18 +337,19 @@
 .hmi-tag-import__counts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-import__summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  padding: 7px 10px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px 16px;
+  padding: 8px 12px;
   border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
   font: 600 11.5px/1.4 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-tag-import__summary span {
@@ -398,7 +404,7 @@
 .hmi-tag-import__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
 }
 
 .hmi-tag-import__filters .hmi-btn[data-active='true'] {
@@ -410,7 +416,7 @@
 .hmi-tag-import__status {
   display: inline-flex;
   align-items: center;
-  height: 19px;
+  height: 20px;
   padding: 0 6px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
@@ -450,7 +456,7 @@
 }
 
 .hmi-tag-import__warnings {
-  padding: 6px 9px;
+  padding: 8px 12px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
   color: var(--hmi-unknown);
@@ -483,7 +489,7 @@
 
   .hmi-tag-import__table th,
   .hmi-tag-import__table td {
-    padding: 5px 6px;
+    padding: 6px 8px;
   }
 }
 
@@ -492,19 +498,20 @@
 .hmi-ads-import {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   min-width: 0;
   color: var(--hmi-text-primary);
   font: 400 12px/1.45 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ads-import__source-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
-  padding: 6px 8px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
 }
@@ -523,9 +530,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  padding: 8px 10px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -551,9 +558,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 14px;
-  padding: 8px 10px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -563,7 +570,7 @@
   flex: 1 1 320px;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -576,7 +583,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 14px;
+  gap: 4px 16px;
 }
 
 .hmi-ads-import__error {
@@ -594,10 +601,10 @@
 .hmi-ads-import__panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--hmi-border);
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
@@ -606,22 +613,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-ads-import__tree-scroll {
   min-height: 160px;
   overflow-y: auto;
   overflow-x: hidden;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: 8px;
   background: var(--hmi-surface);
   scrollbar-color: var(--hmi-scrollbar) transparent;
 }
 
 .hmi-ads-import__tree-empty {
   margin: 0;
-  padding: 18px 12px;
+  padding: 16px;
 }
 
 .hmi-ads-import__tree-viewport {
@@ -639,9 +646,10 @@
   box-sizing: border-box;
   overflow: hidden;
   padding-right: 8px;
-  border-bottom: 1px solid var(--hmi-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   white-space: nowrap;
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ads-import__row:hover {
@@ -738,7 +746,7 @@
   height: 18px;
   padding: 0 5px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-pill);
+  border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-muted);
   font: 600 10px/1 var(--hmi-font-sans);
@@ -798,7 +806,7 @@
 .hmi-ads-import__side-head {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-ads-import__side-head .hmi-section-title {
@@ -825,9 +833,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 6px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
 }
@@ -854,7 +862,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-ads-import__preview {
@@ -874,11 +882,12 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
   font-size: 11px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-ads-import__summary-cards strong {
@@ -902,7 +911,7 @@
 .hmi-ads-import__preview-items {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   max-height: 280px;
   margin: 0;
   padding: 0;
@@ -914,9 +923,9 @@
 .hmi-ads-import__preview-item {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
-  border: 1px solid var(--hmi-border);
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
 }

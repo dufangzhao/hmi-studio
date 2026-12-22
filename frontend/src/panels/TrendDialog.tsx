@@ -6,6 +6,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { ECharts } from 'echarts/core'
 import type { ReactNode } from 'react'
 import type { AlarmEvent, HistoryPoint, TagAlarm } from '../contracts'
+import { themes, type HmiThemeToken } from '../core/themes'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
 import { formatTagValue, isQualityReliable } from '../core/quality'
@@ -263,20 +264,99 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
   )
 }
 
-function cssToken(name: string, fallback: string): string {
+function activeThemeFallback(name: HmiThemeToken): string {
+  const id = typeof document !== 'undefined' && document.documentElement?.dataset?.hmiTheme === 'control-dark'
+    ? 'control-dark'
+    : 'engineering-light'
+  return themes[id][name]
+}
+
+function cssToken(name: HmiThemeToken): string {
+  const fallback = activeThemeFallback(name)
   if (typeof getComputedStyle !== 'function') return fallback
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return value || fallback
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+}
+
+const SAFE_HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const SAFE_FUNC_COLOR = /^(?:rgba?|hsla?)\(\s*[-+]?(?:\d+\.?\d*|\.\d+)%?(?:\s*,\s*[-+]?(?:\d+\.?\d*|\.\d+)%?){2,3}\s*\)$/i
+const NON_FINITE_COLOR_TOKEN = /\b(?:nan|infinity)\b/i
+
+function isSafeCanvasColor(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (!trimmed || NON_FINITE_COLOR_TOKEN.test(trimmed)) return false
+  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+    return CSS.supports('color', trimmed)
+  }
+  return SAFE_HEX_COLOR.test(trimmed) || SAFE_FUNC_COLOR.test(trimmed)
+}
+
+function resolveGradientStops(
+  colorValue: string,
+  colorApi: Partial<typeof echarts.color>,
+): readonly [string, string] | null {
+  const modifyAlpha = colorApi.modifyAlpha
+  if (typeof modifyAlpha !== 'function' || !isSafeCanvasColor(colorValue)) return null
+  if (typeof colorApi.parse === 'function') {
+    try {
+      const parsed = colorApi.parse(colorValue)
+      if (!Array.isArray(parsed) || parsed.length < 3 || !parsed.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+        return null
+      }
+    } catch {
+      return null
+    }
+  }
+  try {
+    const top = modifyAlpha(colorValue, 0.16)
+    const bottom = modifyAlpha(colorValue, 0)
+    if (isSafeCanvasColor(top) && isSafeCanvasColor(bottom)) {
+      return [top, bottom]
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export function trendArea(
+  accent: string,
+  fallbackAccent = activeThemeFallback('--hmi-accent'),
+  engine: { graphic?: Partial<typeof echarts.graphic>; color?: Partial<typeof echarts.color> } = echarts,
+) {
+  const safeFallback = isSafeCanvasColor(fallbackAccent) ? fallbackAccent.trim() : themes['engineering-light']['--hmi-accent']
+  const safeAccent = isSafeCanvasColor(accent) ? accent.trim() : safeFallback
+  // Vitest 部分 mock 命名空间代理在直接访问未导出字段时会抛错，须先用 `in` 检查。
+  const LinearGradient = 'graphic' in engine ? engine.graphic?.LinearGradient : undefined
+  const colorApi = 'color' in engine ? engine.color : undefined
+  if (typeof LinearGradient !== 'function' || !colorApi || typeof colorApi.modifyAlpha !== 'function') {
+    return { color: safeAccent, opacity: 0.08 }
+  }
+  const stops = resolveGradientStops(safeAccent, colorApi) ?? resolveGradientStops(safeFallback, colorApi)
+  if (!stops) {
+    return { color: safeFallback, opacity: 0.08 }
+  }
+  return {
+    color: new LinearGradient(0, 0, 0, 1, [
+      { offset: 0, color: stops[0] },
+      { offset: 1, color: stops[1] },
+    ]),
+    opacity: 1,
+  }
 }
 
 function buildOption(series: Series): echarts.EChartsCoreOption {
-  const text = cssToken('--hmi-text-primary', '#0F172A')
-  const muted = cssToken('--hmi-text-muted', '#475569')
-  const border = cssToken('--hmi-border', '#C6D4E1')
-  const surface = cssToken('--hmi-surface', '#FFFFFF')
-  const accent = cssToken('--hmi-accent', '#1D6FA5')
-  const alarmHigh = cssToken('--hmi-alarm-high', '#B91C1C')
-  const alarmWarn = cssToken('--hmi-alarm-warn', '#C2410C')
+  const text = cssToken('--hmi-text-primary')
+  const muted = cssToken('--hmi-text-muted')
+  const border = cssToken('--hmi-border')
+  const surface = cssToken('--hmi-surface-elevated')
+  const rawAccent = cssToken('--hmi-accent')
+  const accent = isSafeCanvasColor(rawAccent) ? rawAccent.trim() : activeThemeFallback('--hmi-accent')
+  const alarmHigh = cssToken('--hmi-alarm-high')
+  const alarmWarn = cssToken('--hmi-alarm-warn')
+  // Canvas 轴标签不继承 CSS 数字排版，使用主题等宽字体。
+  const axisLabel = { color: muted, fontSize: 11, fontFamily: cssToken('--hmi-font-mono') }
+  const pointerLine = { color: muted, type: 'dashed', width: 1, opacity: 0.65 }
   const bounds = computeTrendYBounds(series.points, series.alarm)
   const data = series.points.map((point) => [point.tsMs, trendValue(point)] as const)
   const trace = series.trace
@@ -284,7 +364,7 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
   const markers = trace ? traceSteps(trace.event).filter(s => s.at != null && s.at >= trace.fromMs && s.at <= trace.toMs)
     .map(step => ({
       name: step.label, xAxis: step.at,
-      lineStyle: { color: step.kind === 'raised' ? alarmHigh : step.kind === 'ack' ? accent : cssToken('--hmi-good', accent),
+      lineStyle: { color: step.kind === 'raised' ? alarmHigh : step.kind === 'ack' ? accent : cssToken('--hmi-good'),
         type: step.kind === 'raised' ? 'solid' : 'dashed', width: 1.5 },
       label: { show: step.kind === 'raised', formatter: step.label, position: 'insideEndTop', color: alarmHigh },
     })) : []
@@ -297,8 +377,11 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
       trigger: 'axis',
       backgroundColor: surface,
       borderColor: border,
-      textStyle: { color: text, fontSize: 11 },
-      axisPointer: { type: 'line', lineStyle: { color: accent, width: 1 } },
+      className: 'hmi-trend-tooltip',
+      padding: [8, 12],
+      extraCssText: 'border-radius: 8px; box-shadow: var(--hmi-shadow-md); font-variant-numeric: tabular-nums;',
+      textStyle: { color: text, fontSize: 12, fontFamily: cssToken('--hmi-font-sans') },
+      axisPointer: { type: 'cross', lineStyle: pointerLine, crossStyle: pointerLine, label: { show: false } },
       formatter: (params: unknown) => {
         const list = Array.isArray(params) ? params : [params]
         const first = list[0] as { dataIndex?: number } | undefined
@@ -313,7 +396,7 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
       type: 'time',
       ...(trace ? { min: trace.fromMs, max: trace.toMs } : {}),
       axisLine: { lineStyle: { color: border } },
-      axisLabel: { color: muted, fontSize: 10, hideOverlap: true },
+      axisLabel: { ...axisLabel, hideOverlap: true },
       splitLine: { show: false },
     },
     yAxis: {
@@ -323,8 +406,8 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
       name: series.unit ?? '',
       nameTextStyle: { color: muted, fontSize: 10 },
       axisLine: { show: false },
-      axisLabel: { color: muted, fontSize: 10 },
-      splitLine: { lineStyle: { color: border, type: 'dashed', opacity: 0.6 } },
+      axisLabel,
+      splitLine: { lineStyle: { color: border, type: 'dashed', opacity: 0.45 } },
     },
     dataZoom: [
       { type: 'inside', throttle: 60 },
@@ -341,9 +424,9 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
         symbol: (_value: unknown, { dataIndex: i }: { dataIndex: number }) =>
           data[i]?.[1] != null && data[i - 1]?.[1] == null && data[i + 1]?.[1] == null ? 'circle' : 'none',
         connectNulls: false,
-        lineStyle: { width: 1.6, color: accent },
+        lineStyle: { width: 1.8, color: accent },
         itemStyle: { color: accent },
-        areaStyle: { color: accent, opacity: 0.06 },
+        areaStyle: trendArea(accent),
         markLine: trace ? { silent: true, symbol: 'none', data: [...(limits?.data ?? []), ...markers] } : limits,
         data,
       },

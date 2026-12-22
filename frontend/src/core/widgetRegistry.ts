@@ -35,7 +35,7 @@ export function getWidgetComponent(widgetId: string): ComponentType<WidgetRender
   const cached = missingComponents.get(widgetId)
   if (cached) return cached
 
-  const fallback = () => createElement('div', { className: 'hmi-missing-widget' }, `⚠ 缺失控件: ${widgetId}`)
+  const fallback = () => createElement('div', { className: 'hmi-missing-widget' }, `缺失控件: ${widgetId}`)
   missingComponents.set(widgetId, fallback)
   return fallback
 }

@@ -9,6 +9,9 @@
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-sans);
   font-size: 12px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-command-panel:focus {
@@ -19,8 +22,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
-  padding: 0 12px 0 16px;
+  min-height: 56px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--hmi-border);
 }
 
@@ -51,16 +54,17 @@
   margin-left: auto;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   background: transparent;
   color: var(--hmi-text-muted);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
+  flex: none;
 }
 
 .hmi-command-panel__close:hover {
@@ -72,8 +76,8 @@
 .hmi-command-panel__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 16px;
+  gap: 8px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--hmi-border);
   background: var(--hmi-surface-elevated);
 }
@@ -90,24 +94,28 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .hmi-command-panel__body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px 16px;
+  gap: 12px;
+  padding: 16px;
 }
 
 .hmi-command-panel__warning {
   margin: 0;
-  padding: 8px 10px;
+  padding: 12px;
   border: 1px solid var(--hmi-alarm-high);
-  border-radius: var(--hmi-radius-sm);
+  border-radius: var(--hmi-radius-md);
   background: color-mix(in srgb, var(--hmi-alarm-high) 12%, var(--hmi-surface));
   color: var(--hmi-alarm-high);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
 .hmi-command-panel__note {
@@ -120,7 +128,12 @@
 .hmi-command-panel__confirm {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  padding: 12px;
+  border: 1.5px solid var(--hmi-alarm-warn);
+  border-radius: var(--hmi-radius-md);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+  overflow-wrap: anywhere;
 }
 
 .hmi-command-panel__confirm p {
@@ -135,6 +148,7 @@
   background: var(--hmi-surface-elevated);
   font-family: var(--hmi-font-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-command-panel__options {
@@ -146,7 +160,7 @@
 .hmi-command-panel__option {
   flex: 1;
   min-width: 88px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
@@ -155,6 +169,7 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  min-height: 36px;
 }
 
 .hmi-command-panel__option:hover:not(:disabled) {
@@ -170,12 +185,11 @@
 .hmi-command-panel__actions {
   display: flex;
   gap: 8px;
-  margin-top: 2px;
 }
 
 .hmi-command-panel__button {
   flex: 1;
-  padding: 7px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface-elevated);
@@ -184,6 +198,7 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  min-height: 40px;
 }
 
 .hmi-command-panel__button--primary {
@@ -192,18 +207,27 @@
   color: var(--hmi-text-inverse);
 }
 
+[data-hmi-theme='control-dark'] .hmi-command-panel__button--primary {
+  background: color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-bg-shell));
+}
+
+[data-hmi-theme='control-dark'] .hmi-command-panel__button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--hmi-accent) 76%, var(--hmi-bg-shell));
+}
+
 .hmi-command-panel__button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
 .hmi-command-panel__result {
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
   font-size: 11px;
   line-height: 16px;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .hmi-command-panel__result[data-kind='success'] {
@@ -234,20 +258,21 @@
 .hmi-command-panel__number-row {
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-command-panel__number-input {
   flex: 1;
   min-width: 0;
-  padding: 7px 9px;
+  padding: 8px 12px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
+  border-radius: 8px;
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-mono);
   font-size: 13px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-command-panel__number-input:focus-visible {
@@ -257,9 +282,9 @@
 
 .hmi-command-panel__step {
   flex: none;
-  width: 34px;
+  width: 36px;
   border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
+  border-radius: 8px;
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-mono);

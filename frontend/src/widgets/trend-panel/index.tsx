@@ -21,6 +21,11 @@ const WINDOW_PRESETS = [
   { minutes: 360, label: '6小时' },
 ] as const
 
+const PREVIEW_CURVES = [
+  { stroke: 'var(--hmi-accent)', d: 'M24 84 C50 84 54 62 80 62 S114 70 140 70 S174 38 200 38 S234 48 260 48 S286 30 304 30' },
+  { stroke: 'var(--hmi-good)', d: 'M24 90 C50 90 54 82 80 82 S114 76 140 76 S174 66 200 66 S234 72 260 72 S286 58 304 58' },
+]
+
 const TONE_TOKEN: Record<string, readonly string[]> = {
   accent: ['--hmi-accent'],
   good: ['--hmi-good'],
@@ -202,14 +207,18 @@ export default function TrendPanel({ props, values, tagBindings, mode }: WidgetR
 
     const labels = series.map(s => s.unit ? `${s.label} (${s.unit})` : s.label)
     const wide = chart.getWidth() >= 650
+    const axisLabel = { color: textMuted, fontSize: wide ? 13 : 10, fontFamily: readToken('--hmi-font-mono', 'monospace') }
     chart.setOption({
       animation: false,
       grid: { top: showLegend ? 28 : 12, right: 14, bottom: 24, left: 42 },
       tooltip: { trigger: 'axis', renderMode: 'richText' },
-      legend: showLegend ? { top: 2, textStyle: { color: textMuted, fontSize: wide ? 14 : 10 } } : undefined,
+      legend: showLegend ? {
+        top: 2, icon: 'circle', itemWidth: 7, itemHeight: 7, itemGap: 16,
+        textStyle: { color: textMuted, fontSize: wide ? 13 : 10, fontFamily: readToken('--hmi-font-sans', 'sans-serif') },
+      } : undefined,
       xAxis: {
         type: 'time',
-        axisLabel: { color: textMuted, fontSize: wide ? 13 : 10, hideOverlap: true },
+        axisLabel: { ...axisLabel, hideOverlap: true },
         axisLine: { lineStyle: { color: border } },
         splitLine: { show: false },
       },
@@ -218,8 +227,8 @@ export default function TrendPanel({ props, values, tagBindings, mode }: WidgetR
         scale: true,
         min: yMin,
         max: yMax,
-        axisLabel: { color: textMuted, fontSize: wide ? 13 : 10 },
-        splitLine: { lineStyle: { color: border, type: 'dashed' } },
+        axisLabel,
+        splitLine: { lineStyle: { color: border, type: 'dashed', opacity: 0.45 } },
       },
       series: series.map((s, idx) => ({
         name: labels.indexOf(labels[idx]) === labels.lastIndexOf(labels[idx]) ? labels[idx]
@@ -272,14 +281,12 @@ export default function TrendPanel({ props, values, tagBindings, mode }: WidgetR
               <line x1="24" y1="20" x2="304" y2="20" stroke="var(--hmi-border)" strokeDasharray="3 3" />
               <line x1="24" y1="60" x2="304" y2="60" stroke="var(--hmi-border)" strokeDasharray="3 3" />
               <line x1="24" y1="100" x2="304" y2="100" stroke="var(--hmi-border)" />
-              <polyline
-                fill="none" stroke="var(--hmi-accent)" strokeWidth="2"
-                points="24,84 80,62 140,70 200,38 260,48 304,30"
-              />
-              <polyline
-                fill="none" stroke="var(--hmi-good)" strokeWidth="2"
-                points="24,90 80,82 140,76 200,66 260,72 304,58"
-              />
+              {PREVIEW_CURVES.map(({ stroke, d }) => (
+                <g key={stroke}>
+                  <path d={`${d} V100 H24 Z`} fill={stroke} fillOpacity="0.07" />
+                  <path d={d} fill="none" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
+                </g>
+              ))}
             </svg>
           </div>
         ) : (

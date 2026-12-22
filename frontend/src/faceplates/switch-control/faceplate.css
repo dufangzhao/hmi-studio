@@ -19,15 +19,18 @@
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-sans);
   font-size: 12px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-faceplate-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 48px;
-  padding: 0 12px 0 16px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--hmi-border);
+  min-height: 56px;
 }
 
 .hmi-faceplate-title {
@@ -45,6 +48,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-faceplate-kind {
@@ -57,16 +61,17 @@
   margin-left: auto;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--hmi-radius-sm);
+  border-radius: 8px;
   background: transparent;
   color: var(--hmi-text-muted);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
+  flex: none;
 }
 
 .hmi-faceplate-close:hover {
@@ -82,6 +87,7 @@
   padding: 12px 16px;
   background: var(--hmi-surface-elevated);
   border-bottom: 1px solid var(--hmi-border);
+  flex-wrap: wrap;
 }
 
 .hmi-faceplate-pill {
@@ -136,7 +142,7 @@
   color: var(--hmi-text-muted);
   font-family: var(--hmi-font-mono);
   font-size: 10px;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -145,18 +151,19 @@
 .hmi-faceplate-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px 16px;
+  gap: 12px;
+  padding: 16px;
 }
 
 .hmi-faceplate-warning {
   display: flex;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid var(--hmi-alarm-high);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-interlock-bg);
   color: var(--hmi-alarm-high);
+  overflow-wrap: anywhere;
 }
 
 .hmi-faceplate-warning strong {
@@ -169,9 +176,8 @@
 .hmi-faceplate-warning span {
   display: block;
   font-family: var(--hmi-font-mono);
-  font-size: 10px;
-  line-height: 14px;
-  opacity: 0.85;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 /* 未登录 / 角色不足：用琥珀色警示区分于红色联锁告警，并给出「立即登录」入口。 */
@@ -186,7 +192,7 @@
 }
 
 .hmi-faceplate-login {
-  margin-top: 6px;
+  margin-top: 8px;
   border-color: var(--hmi-accent);
   color: var(--hmi-accent);
 }
@@ -227,8 +233,8 @@
 .hmi-faceplate-confirm {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 12px;
+  padding: 12px;
   border: 1.5px solid var(--hmi-alarm-warn);
   border-radius: var(--hmi-radius-md);
   background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
@@ -245,6 +251,7 @@
   font-family: var(--hmi-font-mono);
   font-weight: 700;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-faceplate-button.hmi-faceplate-submit {
@@ -265,6 +272,14 @@
   color: var(--hmi-text-inverse);
 }
 
+[data-hmi-theme='control-dark'] .hmi-faceplate-button.hmi-faceplate-submit:not([data-tone='close']) {
+  background: color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-bg-shell));
+}
+
+[data-hmi-theme='control-dark'] .hmi-faceplate-button.hmi-faceplate-submit:not([data-tone='close']):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--hmi-accent) 76%, var(--hmi-bg-shell));
+}
+
 .hmi-faceplate-note {
   margin: 0;
   color: var(--hmi-text-muted);
@@ -273,10 +288,11 @@
 }
 
 .hmi-faceplate-result {
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: var(--hmi-radius-sm);
   font-size: 11px;
   line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
 .hmi-faceplate-result[data-kind='success'] {
@@ -294,5 +310,5 @@
 
 .hmi-faceplate-result code {
   font-family: var(--hmi-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }

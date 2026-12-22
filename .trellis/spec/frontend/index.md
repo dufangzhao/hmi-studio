@@ -173,12 +173,14 @@ Phase 3 expanded the widget library from 9 to 32 and delivered the two themes, A
 
 ### Theme contract
 
-- `engineering-light` and `control-dark` share all `--hmi-*` token names. `applyTheme()` writes `data-hmi-theme` and the complete token set to `<html>`, then applies the supplied overrides.
-- `engineering-light` uses pure white primary surfaces (`#ffffff` canvas, cards and chrome panels) with crisp neutral borders (`#cbd5e1` / `#94a3b8`) and subtle secondary surfaces (`#f8fafc`), keeping dark theme (`control-dark`) intact.
-- `--hmi-font-mono` must include clean CJK sans-serif fallbacks (`'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC'`) after monospace families so Chinese characters never fall back to NSimSun; UI section labels, badges and Chinese tags use `--hmi-font-sans`, reserving `--hmi-font-mono` + `tabular-nums` for numeric inputs, telemetry values and technical IDs.
+- `engineering-light` and `control-dark` share all 35 `--hmi-*` token names. `applyTheme()` writes `data-hmi-theme` and the complete token set to `<html>`, then applies the supplied overrides.
+- Both polarities use strict pure-neutral grayscale surfaces (`R === G === B`, zero blue/purple tint) with a single restrained engineering-blue accent (`#2563EB` light / `#3B82F6` dark): `engineering-light` uses `#FFFFFF` primary panels/canvas, `#F7F7F7` elevated surfaces, `#F5F5F5` shell, `#EFEFEF` muted tracks and neutral `rgba(17, 17, 17, 0.09)` / `0.17` hairline borders; `control-dark` uses `#0A0A0A` canvas, `#101010` shell, `#161616` panels, `#1F1F1F` elevated surfaces and neutral `rgba(255, 255, 255, 0.08)` / `0.16` hairline borders.
+- Visual de-noising rules: zero CSS `backdrop-filter`, `linear-gradient` or `radial-gradient` chrome decorations, zero decorative emoji in chrome/widgets, concentric corner radii (`8px` standard buttons/inputs, `var(--hmi-radius-sm)` 6px icon/tiny controls, `var(--hmi-radius-lg)`/`xl` modals), and dark-mode accent-filled white-text controls use `color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-bg-shell))` (≥ 4.77:1 WCAG AA; stop-button hover uses `14%` red mix ≥ 4.78:1 in both themes).
+- `--hmi-font-sans` leads with clean modern Latin + CJK sans families (`'Inter', 'Plus Jakarta Sans', 'MiSans', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Noto Sans SC'`); `--hmi-font-mono` includes clean CJK sans-serif fallbacks after monospace families so Chinese characters never fall back to NSimSun. Numeric inputs, telemetry values, table columns, faceplates and chart axes enforce `font-variant-numeric: tabular-nums lining-nums`.
+- In `TrendDialog.tsx`, `trendArea()` must guard ECharts module access with `'graphic' in engine` / `'color' in engine`, reject `NaN`/`Infinity` and unparseable colors (including ECharts 6 `rgba(0%, 50%, 100%)` parsing quirks) via `isSafeCanvasColor()` and finite channel checks, and fall back cleanly to built-in theme accents without throwing on `CanvasGradient.addColorStop`.
 - The toolbar choice takes priority over `?theme=`, followed by the current screen's `themeOverride`, the project’s `defaultTheme` and finally `engineering-light`. In edit mode the screen override comes from the draft when present.
-- Both themes use `sm` 6px, `md` 10px, `lg` 14px, `xl` 18px and `pill` 999px.
-- `--hmi-accent` is decorative only. Energized / de-energized / unknown / good / alarm / interlock tokens keep their fixed industrial semantics and must never be reused as accent values.
+- Both themes keep `sm` 6px, `md` 10px, `lg` 14px, `xl` 18px and `pill` 999px.
+- `--hmi-accent` is decorative only. All 7 industrial safety semantic tokens (`--hmi-energized`, `--hmi-deenergized`, `--hmi-unknown`, `--hmi-good`, `--hmi-alarm-high`, `--hmi-alarm-warn`, `--hmi-interlock-bg`) keep their fixed industrial semantics in both themes and must never be reused as accent values.
 
 ### TopBar, left explorer sidebar and onboarding
 

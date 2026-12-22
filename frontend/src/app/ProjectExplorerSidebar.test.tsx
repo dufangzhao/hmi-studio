@@ -158,9 +158,9 @@ describe('Visual & typography polish contracts', () => {
     const light = themes['engineering-light']
     expect(light['--hmi-bg-canvas']).toBe('#FFFFFF')
     expect(light['--hmi-surface']).toBe('#FFFFFF')
-    expect(light['--hmi-surface-elevated']).toBe('#FAFBFD')
-    expect(light['--hmi-border']).toBe('#CBD5E1')
-    expect(light['--hmi-border-strong']).toBe('#94A3B8')
+    expect(light['--hmi-surface-elevated']).toBe('#F7F7F7')
+    expect(light['--hmi-border']).toBe('rgba(17, 17, 17, 0.09)')
+    expect(light['--hmi-border-strong']).toBe('rgba(17, 17, 17, 0.17)')
 
     for (const file of ['./projectExplorer.css', './projectOnboarding.css']) {
       const css = readFileSync(new URL(file, import.meta.url), 'utf8')
@@ -209,7 +209,7 @@ describe('Visual & typography polish contracts', () => {
     const sectionRule = appCss.match(/\.hmi-inspector__section\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(sectionRule).toContain('display: flex')
     expect(sectionRule).toContain('flex-direction: column')
-    expect(sectionRule).toContain('gap: 10px')
+    expect(sectionRule).toContain('gap: 12px')
 
     const html = renderSettings('main')
     expect(html).toContain('hmi-inspector__screen-name')

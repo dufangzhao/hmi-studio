@@ -5,12 +5,13 @@
   width: 100%;
   height: 100%;
   background: var(--hmi-surface);
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-md);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: var(--hmi-radius-sm);
   color: var(--hmi-text-primary);
   font-family: var(--hmi-font-sans);
   overflow: hidden;
   box-sizing: border-box;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-alarm-panel-bar {
@@ -18,9 +19,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   background: var(--hmi-surface-elevated);
-  border-bottom: 1px solid var(--hmi-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   flex-shrink: 0;
 }
 
@@ -34,7 +35,7 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-alarm-panel-btn {
@@ -45,12 +46,17 @@
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
   cursor: pointer;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-alarm-panel-btn[data-active='true'] {
   background: var(--hmi-accent);
   color: var(--hmi-text-inverse);
   border-color: var(--hmi-accent);
+}
+
+[data-hmi-theme='control-dark'] .hmi-alarm-panel-btn[data-active='true'] {
+  background: color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-bg-shell));
 }
 
 .hmi-alarm-panel-btn:disabled {
@@ -68,12 +74,13 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 11px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-alarm-panel th,
 .hmi-alarm-panel td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--hmi-border);
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   text-align: left;
   white-space: nowrap;
 }
@@ -93,7 +100,7 @@
 
 .hmi-alarm-panel-mono {
   font-family: var(--hmi-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-alarm-panel-badge {
@@ -126,7 +133,7 @@
 }
 
 .hmi-alarm-panel-error {
-  padding: 6px 10px;
+  padding: 8px 12px;
   font-size: 11px;
   color: var(--hmi-alarm-high);
   background: color-mix(in srgb, var(--hmi-alarm-high) 10%, var(--hmi-surface));
@@ -153,23 +160,23 @@
 
 @container (min-width: 1000px) {
   .hmi-alarm-panel-bar {
-    padding: 11px 15px;
+    padding: 12px 16px;
     gap: 12px;
   }
   .hmi-alarm-panel-title { font-size: 18px; }
   .hmi-alarm-panel-tools { gap: 8px; }
   .hmi-alarm-panel-tools .hmi-alarm-panel-btn:nth-child(2) { margin-right: 12px; }
   .hmi-alarm-panel-btn {
-    padding: 5px 11px;
+    padding: 4px 12px;
     font-size: 14px;
   }
-  .hmi-alarm-panel-actions { gap: 10px; }
+  .hmi-alarm-panel-actions { gap: 8px; }
   .hmi-alarm-panel-actions button:last-child {
     color: var(--hmi-accent);
     background: var(--hmi-accent-soft);
   }
   .hmi-alarm-panel table { font-size: clamp(13px, 1cqw, 16px); }
-  .hmi-alarm-panel th, .hmi-alarm-panel td { padding: 8px 14px; }
+  .hmi-alarm-panel th, .hmi-alarm-panel td { padding: 8px 16px; }
   .hmi-alarm-panel tbody tr:hover { background: var(--hmi-surface-muted); }
   .hmi-alarm-panel-badge, .hmi-alarm-panel-status { font-size: 14px; }
 }

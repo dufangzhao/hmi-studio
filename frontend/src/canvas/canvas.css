@@ -470,20 +470,6 @@
   opacity: 0.9;
 }
 
-/* 暗色画布加一层极低强度的顶部柔光，增加表面层次；不拦截指针，
-   也不改变网格点阵、连线与控件状态色。 */
-[data-hmi-theme='control-dark'] .hmi-canvas .hmi-x6-surface::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    620px 320px at 26% 0%,
-    color-mix(in srgb, var(--hmi-accent) 7%, transparent),
-    transparent 66%
-  );
-}
-
 /* 选择元素期间隐藏编辑手柄，保留 X6 的原有选区。 */
 .hmi-canvas[data-picking] .hmi-x6-surface,
 .hmi-canvas[data-picking] .hmi-x6-surface * {

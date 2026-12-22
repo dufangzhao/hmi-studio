@@ -30,15 +30,16 @@
 .hmi-bclone__body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   overflow-y: auto;
   min-height: 260px;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-bclone__primary {
   display: grid;
   grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.28fr);
-  gap: 12px;
+  gap: 16px;
   align-items: stretch;
 }
 
@@ -46,9 +47,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-lg);
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: var(--hmi-radius-md);
   background: var(--hmi-surface);
 }
 
@@ -66,7 +67,7 @@
 .hmi-bclone__fields2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 8px;
+  gap: 8px;
 }
 
 .hmi-bclone__fields2 .hmi-form__row {
@@ -94,10 +95,10 @@
 .hmi-bclone__chip {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   font: 400 11.5px/1.45 var(--hmi-font-sans);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--hmi-text-muted);
 }
 
@@ -113,7 +114,7 @@
 
 .hmi-bclone__toggle {
   flex: none;
-  gap: 3px;
+  gap: 4px;
 }
 
 /* ---------- 动态阵列缩略图 ---------- */
@@ -169,8 +170,8 @@
   display: grid;
   place-items: center;
   height: 186px;
-  padding: 6px;
-  border: 1px solid var(--hmi-border);
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   background: var(--hmi-bg-canvas);
   overflow: hidden;
@@ -259,13 +260,14 @@
   color: var(--hmi-text-muted);
   font: 500 10px/1.4 var(--hmi-font-mono);
   pointer-events: none;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-bclone__map-inspect {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   min-height: 24px;
   padding: 4px 8px;
   border-radius: var(--hmi-radius-sm);
@@ -295,15 +297,15 @@
 .hmi-bclone__notices {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-bclone__notice {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
-  padding: 7px 10px;
-  border: 1px solid var(--hmi-border);
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   border-radius: var(--hmi-radius-md);
   font: 400 12px/1.45 var(--hmi-font-sans);
   color: var(--hmi-text-primary);
@@ -321,15 +323,15 @@
 }
 
 .hmi-bclone__notice--info {
-  border-color: color-mix(in srgb, var(--hmi-accent) 36%, var(--hmi-border));
-  background: color-mix(in srgb, var(--hmi-accent) 8%, var(--hmi-surface));
+  border-color: color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  background: var(--hmi-accent-soft);
 }
 
 .hmi-bclone__popup-guard {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 16px;
   border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 60%, var(--hmi-border));
   border-radius: var(--hmi-radius-md);
   background: color-mix(in srgb, var(--hmi-alarm-warn) 11%, var(--hmi-surface));
@@ -340,7 +342,7 @@
 .hmi-bclone__popup-guard-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-bclone__popup-guard-head svg {
@@ -351,7 +353,7 @@
 .hmi-bclone__popup-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hmi-bclone__popup-id {
@@ -378,14 +380,14 @@
 .hmi-bclone__check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font: 500 12px/1.4 var(--hmi-font-sans);
   color: var(--hmi-text-primary);
   cursor: pointer;
 }
 
 .hmi-bclone__status-card {
-  padding: 10px 12px;
+  padding: 12px 16px;
 }
 
 .hmi-bclone__summary-head {
@@ -399,7 +401,7 @@
 .hmi-bclone__pills {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -408,11 +410,12 @@
   align-items: center;
   height: 20px;
   padding: 0 8px;
-  border-radius: var(--hmi-radius-pill);
+  border-radius: var(--hmi-radius-sm);
   font: 600 11px/1 var(--hmi-font-sans);
   border: 1px solid var(--hmi-border);
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-primary);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-bclone__pill[data-tone='good'] {
@@ -436,8 +439,8 @@
 .hmi-bclone__issues {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: var(--hmi-radius-md);
   font: 400 11.5px/1.45 var(--hmi-font-sans);
 }
@@ -477,21 +480,22 @@
 .hmi-bclone__table-wrap {
   max-height: 180px;
   overflow: auto;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
+  border-radius: 8px;
 }
 
 .hmi-bclone__table {
   width: 100%;
   border-collapse: collapse;
   font: 400 11.5px/1.4 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .hmi-bclone__table th,
 .hmi-bclone__table td {
-  padding: 5px 8px;
+  padding: 8px 12px;
   text-align: left;
-  border-bottom: 1px solid var(--hmi-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
   white-space: nowrap;
 }
 
@@ -520,7 +524,7 @@
 }
 
 .hmi-bclone__more {
-  margin: 6px 8px;
+  margin: 8px;
   font-size: 11px;
 }
 
@@ -528,7 +532,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
