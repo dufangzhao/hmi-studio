@@ -31,9 +31,11 @@
 2. **Command write security & audit integrity (`CommandGateway`)**:
    - `POST /api/commands/write` is the sole control write path. Require `operator` or higher and use the authenticated server principal for audit. Validate tag existence, write access, confirmation and value compatibility.
    - When `screenId` or `nodeId` is provided, verify both are present, node exists on that screen, `tagId` is currently bound to a `write` slot on that node, and any explicit `interlockTag` matches the node's current `interlock` binding (including rejecting explicit stale `interlockTag` when the node no longer has an `interlock` binding) → reject with `409 STALE_NODE_BINDING` (`result: "rejected_stale_binding"`).
-   - Interlock tag value `!= false` or unreliable quality (`bad`/`uncertain`) → reject with `409 BLOCKED_INTERLOCK`.
+   - Enforce [per-command roles, permissives and inhibits](../shared/control-policy.md). All read-only permissives must be true. All tag and screen inhibits must be false. Reject unavailable or unreliable conditions with `409 BLOCKED_INTERLOCK`. Check again after live device preparation.
+   - For a command referencing a saved `push-button`, verify that the action is write (default), the target is its `cmd` binding, and the submitted boolean matches `writeValue` (default true). Navigation, popup links and opposite values return `409 STALE_NODE_BINDING`. Audit accepted and rejected requests. See [AuthoringRegressionTests](../../../backend/tests/Hmi.Core.Tests/AuthoringRegressionTests.cs).
    - Every attempt (allowed or rejected) must append to `IAuditSink`. If `audit.AppendAsync` throws after `SimulatorDriver.Write`, roll back affected simulated tags inside the session lock and return `500 AUDIT_WRITE_FAILED` (`result: "audit_error"`) carrying the same `requestId`.
 3. **Production vs Dev startup & runtime gates (`ProjectSession`)**:
+   - [Personal simulation workspaces](../shared/authoring-workspaces.md) use separate per-owner sessions. Only an explicitly enabled simulation host in production may serve scoped drafts. Keep the production root and every published version immutable.
    - `production` mode: fail fast on startup on **any** `error` diagnostic (including `HMI004`/`HMI009`); forbid `PUT /api/screens/{id}` and `POST /api/simulator/set` (`403`).
    - `dev` mode: allow startup if a valid `ProjectSnapshot` loaded while surfacing semantic diagnostics via `/api/diagnostics`; corrupt JSON reloads preserve the last valid snapshot and broadcast `project_reload_error` with 1-based `line` and UTF-8 byte `column`.
 4. **Windows-safe screen persistence & path security**:
@@ -67,8 +69,9 @@ The server runs history sampling and alarm evaluation independently of browser c
 | Entry point | Contract |
 |---|---|
 | `GET /api/history/{tagId}` or `GET /api/history?tagId=…` | `from` and `to` use Unix milliseconds. `maxPoints` accepts 4–10,000. Returns chronological points and the alarm configuration. Use the query form for dot-segment IDs. |
+| `GET /api/trend-analysis?tagId=…&tagId=…&from=…&to=…` | Read 1–8 numeric tags in one snapshot. Reject more than 100,000 samples in total. See [raw historical samples](../shared/trend-analysis.md). |
 | `GET /api/devices/status` | Read the current device status snapshot in dev as engineer or admin. This endpoint never initiates a connection. Use `Cache-Control: no-store`. |
-| `GET /api/audit`, `GET /api/alarms`, `POST /api/alarms/{id}/ack`, `POST /api/alarms/ack-all` | Audit reads and alarm acknowledgement require `operator` or higher. Alarm read access follows the project read policy. |
+| `GET /api/audit`, `GET /api/alarms`, `POST /api/alarms/{id}/ack`, `POST /api/alarms/ack-selected`, `POST /api/alarms/ack-all` | Audit reads and alarm acknowledgement require `operator` or higher. Alarm read access follows the project read policy. See [event queries and scoped acknowledgement](../shared/alarm-trace.md). |
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `/api/users` | Browser sessions use the `HttpOnly` `hmi_session` cookie. User management requires `admin`. |
 | `PUT /api/screens/{id}`, `PUT /api/tags`, simulator and `/api/ai/*` endpoints | Require `dev` and `engineer` or higher. Authoring saves use `If-Match`. An accepted save with `X-Hmi-Action: ai.apply` records that action under the authenticated principal. |
 
@@ -125,6 +128,8 @@ Engineers and administrators in development mode can list models before they sel
 - A valid tag proposal commits under its original ETag. A newer disk version causes the older proposal to be rejected.
 
 ### Regression checks
+
+`GET /api/alarms` accepts optional `groupFilter` for a literal substring of the variable ID or message. Check the fields separately so a search cannot span the end of an ID and the beginning of a message. Apply this and `priority` before ordering and limiting the results. A history query with limit 1 must still return an older matching event when the most recent event does not match. Treat a percent sign literally.
 
 Use [persistence tests](../../../backend/tests/Hmi.Core.Tests/PersistenceTests.cs) for WAL and append-only audit, [telemetry runtime tests](../../../backend/tests/Hmi.Core.Tests/TelemetryRuntimeTests.cs) for sampling and alarm states, [API tests](../../../backend/tests/Hmi.Core.Tests/Phase2ApiTests.cs) for roles and conflicts, and [AI tests](../../../backend/tests/Hmi.Core.Tests/AiTests.cs) for proposal versions and provider behavior. Browser acceptance uses a disposable project, SQLite data and a loopback model stub.
 

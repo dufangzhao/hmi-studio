@@ -26,10 +26,12 @@ const BLADE = 2.4
  */
 export function SwitchSymbol({ contact, closed, topState, bottomState, nodeState, run }: SwitchSymbolProps) {
   const unknown = closed === undefined
-  const topColor = colorOf(topState)
-  const bottomColor = colorOf(bottomState)
-  const ringColor = unknown ? colorOf('unknown') : closed ? colorOf(nodeState) : colorOf('deenergized')
-  const bladeColor = unknown ? colorOf('unknown') : closed ? colorOf(nodeState) : bottomColor
+  const preview = !run && !unknown
+  const lead = (state: ElectricalState) => preview && state === 'unknown' ? 'var(--hmi-text-muted)' : colorOf(state)
+  const topColor = lead(topState)
+  const bottomColor = lead(bottomState)
+  const ringColor = unknown ? colorOf('unknown') : closed ? lead(nodeState) : colorOf('deenergized')
+  const bladeColor = unknown ? colorOf('unknown') : closed ? lead(nodeState) : bottomColor
   const blade = unknown
     ? { d: 'M28 46 L23 28', dash: '3 2.5' }
     : closed
@@ -46,14 +48,14 @@ export function SwitchSymbol({ contact, closed, topState, bottomState, nodeState
         strokeDasharray={unknown ? '4 3' : undefined}
       />
 
-      <line x1={28} y1={0} x2={28} y2={26} stroke={topColor} strokeWidth={LEAD} strokeDasharray={dashOf(topState)} />
+      <line x1={28} y1={0} x2={28} y2={26} stroke={topColor} strokeWidth={LEAD} strokeDasharray={preview ? undefined : dashOf(topState)} />
       <line
         x1={28} y1={46} x2={28} y2={72} stroke={bottomColor} strokeWidth={LEAD}
-        strokeDasharray={dashOf(bottomState)}
+        strokeDasharray={preview ? undefined : dashOf(bottomState)}
       />
       <circle cx={28} cy={46} r={2.2} fill={bottomColor} />
 
-      <StaticContact contact={contact} color={topColor} dash={dashOf(topState)} />
+      <StaticContact contact={contact} color={topColor} dash={preview ? undefined : dashOf(topState)} />
 
       <path
         d={blade.d} fill="none" stroke={bladeColor} strokeWidth={BLADE} strokeLinecap="round"

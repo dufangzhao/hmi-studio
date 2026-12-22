@@ -67,17 +67,33 @@ const WIDGET_SHORT_NAME: Readonly<Record<string, string>> = {
   'trend-sparkline': '迷你趋势',
   'clock-display': '时钟',
   'synchroscope': '同期表',
+  'telemetry-card': '遥测卡片',
+  'telemetry-table': '遥测表格',
+  'led-matrix': '灯阵面板',
+  'bar-gauge': '条形柱状',
+  'multi-state-text': '多态文本',
+  'alarm-panel': '嵌入式报警',
+  'trend-panel': '嵌入式趋势',
+  'transformer-3w': '三绕组变',
+  'instrument-transformer': '互感器',
+  'vfd-converter': '变频器',
+  'bus-junction': '母线节点',
 }
 
 export function widgetShortName(manifest: { id: string; name: string }): string {
   return Object.hasOwn(WIDGET_SHORT_NAME, manifest.id) ? WIDGET_SHORT_NAME[manifest.id] : manifest.name
 }
 
-export type LibraryTab = 'widgets' | 'variables'
+export type LibraryTab = 'project' | 'widgets' | 'variables'
 
 export interface WidgetLibraryProps {
   disabled?: boolean
   tags?: readonly TagDefinition[]
+  /** 可选受控标签；缺省时由组件内部维护，兼容独立调用。 */
+  tab?: LibraryTab
+  onTabChange?: (tab: LibraryTab) => void
+  /** 工程目录树内容；传入时展示「工程 / 控件 / 变量」三段切换。 */
+  projectPanel?: ReactNode
   onAdd: (widgetId: string) => void
   onAddVariable?: (tagId: string) => void
   onVariableDrag?: (id: string | null) => void
@@ -85,8 +101,16 @@ export interface WidgetLibraryProps {
 
 export function WidgetLibrary({
   onAdd, onAddVariable, onVariableDrag, tags = [], disabled = false,
+  tab: controlledTab, onTabChange, projectPanel,
 }: WidgetLibraryProps) {
-  const [tab, setTab] = useState<LibraryTab>('widgets')
+  const [internalTab, setInternalTab] = useState<LibraryTab>('widgets')
+  const rawTab = controlledTab ?? internalTab
+  const tab: LibraryTab = rawTab === 'project' && !projectPanel ? 'widgets' : rawTab
+  const setTab = (next: LibraryTab) => {
+    if (controlledTab === undefined) setInternalTab(next)
+    onTabChange?.(next)
+  }
+  const hasProjectTab = Boolean(projectPanel)
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 
@@ -117,10 +141,23 @@ export function WidgetLibrary({
     })
   }
 
+  const ariaLabel = tab === 'project' ? '工程目录' : tab === 'variables' ? '变量库' : '控件库'
+
   return (
-    <aside className="hmi-library" aria-label={tab === 'variables' ? '变量库' : '控件库'}>
+    <aside className="hmi-library" aria-label={ariaLabel}>
       <div className="hmi-library__head">
-        <div className="hmi-library__switch" role="group" aria-label="左侧面板切换">
+        <div className="hmi-library__switch" data-cols={hasProjectTab ? '3' : '2'} role="group" aria-label="左侧面板切换">
+          {hasProjectTab && (
+            <button
+              type="button"
+              className="hmi-library__tab"
+              data-active={tab === 'project'}
+              aria-pressed={tab === 'project'}
+              onClick={() => setTab('project')}
+            >
+              <span>工程</span>
+            </button>
+          )}
           <button
             type="button"
             className="hmi-library__tab"
@@ -144,7 +181,9 @@ export function WidgetLibrary({
         </div>
       </div>
 
-      {tab === 'variables' ? (
+      {tab === 'project' && projectPanel ? (
+        <div className="hmi-library__project">{projectPanel}</div>
+      ) : tab === 'variables' ? (
         <VariableLibrary
           tags={tags}
           disabled={disabled}
@@ -235,6 +274,9 @@ export type WidgetGlyphKind =
   | 'fuse' | 'earth-switch' | 'surge-arrester' | 'cable-head' | 'motor' | 'generator' | 'flow-arrow'
   | 'numeric-input' | 'switch-pair' | 'toggle-switch' | 'trend-sparkline' | 'clock-display'
   | 'synchroscope' | 'group-frame' | 'image'
+  | 'telemetry-card' | 'telemetry-table' | 'led-matrix' | 'bar-gauge' | 'multi-state-text'
+  | 'alarm-panel' | 'trend-panel' | 'transformer-3w' | 'instrument-transformer'
+  | 'vfd-converter' | 'bus-junction'
   | 'control' | 'electrical' | 'display' | 'equipment' | 'annotation' | 'generic'
 
 const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
@@ -270,6 +312,17 @@ const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
   'synchroscope': 'synchroscope',
   'group-frame': 'group-frame',
   'image': 'image',
+  'telemetry-card': 'telemetry-card',
+  'telemetry-table': 'telemetry-table',
+  'led-matrix': 'led-matrix',
+  'bar-gauge': 'bar-gauge',
+  'multi-state-text': 'multi-state-text',
+  'alarm-panel': 'alarm-panel',
+  'trend-panel': 'trend-panel',
+  'transformer-3w': 'transformer-3w',
+  'instrument-transformer': 'instrument-transformer',
+  'vfd-converter': 'vfd-converter',
+  'bus-junction': 'bus-junction',
 }
 
 const CATEGORY_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
@@ -563,6 +616,95 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
       <circle cx="8" cy="8.4" r="1.4" />
       <path d="M3.6 16.4l5-5 3.2 3.2 3.8-4.6 5 5.6" />
       <path d="M6 20h12" />
+    </>
+  ),
+  // 遥测卡片：卡片框 + 标题条 + 多行键值。
+  'telemetry-card': (
+    <>
+      <rect x="3" y="3.6" width="18" height="16.8" rx="2" />
+      <path d="M3 8.2h18M6 12h5M14.5 12h3.5M6 16h5M14.5 16h3.5" />
+    </>
+  ),
+  // 遥测表格：外框 + 行列网格线。
+  'telemetry-table': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1.8" />
+      <path d="M3 9h18M3 14.5h18M9.5 4v16M15.5 4v16" />
+    </>
+  ),
+  // 灯阵面板：外框 + 2×2 指示灯圆点。
+  'led-matrix': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8" cy="9" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="16" cy="9" r="1.4" />
+      <circle cx="8" cy="15" r="1.4" />
+      <circle cx="16" cy="15" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 条形柱状：坐标轴 + 三根不等高柱条。
+  'bar-gauge': (
+    <>
+      <path d="M3 19.5h18" />
+      <rect x="4.6" y="12.5" width="3.6" height="7" rx="0.8" />
+      <rect x="10.2" y="7.5" width="3.6" height="12" rx="0.8" fill="currentColor" stroke="none" />
+      <rect x="15.8" y="10" width="3.6" height="9.5" rx="0.8" />
+    </>
+  ),
+  // 多态文本：圆角标签框 + 状态点 + 文字线。
+  'multi-state-text': (
+    <>
+      <rect x="2.6" y="6.2" width="18.8" height="11.6" rx="2.4" />
+      <circle cx="7" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <path d="M10.8 10.2h7.6M10.8 13.8h5.2" />
+    </>
+  ),
+  // 嵌入式报警：列表框 + 顶部三角告警符号。
+  'alarm-panel': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M12 7.2l3.4 5.8H8.6z" />
+      <path d="M6.5 16.4h11" />
+    </>
+  ),
+  // 嵌入式趋势：画框 + 双通道折线。
+  'trend-panel': (
+    <>
+      <rect x="2.8" y="4" width="18.4" height="16" rx="2" />
+      <path d="M5.2 15.6l3.4-4.2 3.2 2.4 3.4-5.4 3.6 3.2" />
+      <path d="M5.2 17.6l4.6-1.8 4 1.2 5-3.4" />
+    </>
+  ),
+  // 三绕组变压器：三圆呈品字交叠 + 三向引线。
+  'transformer-3w': (
+    <>
+      <circle cx="12" cy="8.4" r="4.2" />
+      <circle cx="8.6" cy="14.6" r="4.2" />
+      <circle cx="15.4" cy="14.6" r="4.2" />
+      <path d="M12 2.2v2M5.2 17.6l-1.8 1.6M18.8 17.6l1.8 1.6" />
+    </>
+  ),
+  // 互感器：穿心母线 + 二次铁芯线圈圆。
+  'instrument-transformer': (
+    <>
+      <path d="M12 2.6v18.8" />
+      <circle cx="12" cy="12" r="5.2" />
+      <path d="M17.2 12h4.2" />
+    </>
+  ),
+  // 变频器：矩形机箱 + 斜分线 + AC/DC 符号。
+  'vfd-converter': (
+    <>
+      <rect x="3.4" y="4.4" width="17.2" height="15.2" rx="2" />
+      <path d="M4.4 18.6L19.6 5.4" />
+      <path d="M6.4 9.2q1.2-1.8 2.4 0t2.4 0M13.2 15.6h4.2" />
+    </>
+  ),
+  // 母线节点：十字交汇母线 + 中心实心节点圆。
+  'bus-junction': (
+    <>
+      <path d="M3 12h18M12 3v18" />
+      <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none" />
     </>
   ),
   // 以下为按 category 的兜底图标，供后续自定义控件复用。

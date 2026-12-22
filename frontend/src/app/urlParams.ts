@@ -7,6 +7,8 @@ export interface AppUrlParams {
   screenId: string | null
   /** `?theme=<themeId>` 强制主题，供宿主 C# 软件同步皮肤。 */
   theme: string | null
+  /** `?edit=1` 加载完成后进入画面编辑态（仅在具备编辑权限且非只读/发布版时生效）。 */
+  edit: boolean
 }
 
 const TRUE_FLAGS = new Set(['1', 'true', 'yes', 'on'])
@@ -17,10 +19,12 @@ export function parseAppUrlParams(search: string): AppUrlParams {
     const value = params.get(name)?.trim()
     return value ? value : null
   }
+  const rawScreen = params.get('screen')
   return {
     embed: params.get('mode')?.trim() === 'embed',
     readonly: TRUE_FLAGS.has((params.get('readonly') ?? '').trim().toLowerCase()),
-    screenId: text('screen'),
+    screenId: rawScreen && rawScreen.trim() ? rawScreen : null,
     theme: text('theme'),
+    edit: TRUE_FLAGS.has((params.get('edit') ?? '').trim().toLowerCase()),
   }
 }

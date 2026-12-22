@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "1.0",
+  "id": "main",
+  "title": "主画面",
+  "revision": 1,
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "gridSize": 10,
+    "backgroundToken": "--hmi-bg-canvas"
+  },
+  "nodes": [],
+  "edges": []
+}

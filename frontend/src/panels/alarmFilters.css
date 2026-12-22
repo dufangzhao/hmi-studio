@@ -1,0 +1,80 @@
+/* 报警抽屉历史筛选：状态与发生时间。颜色仅使用 core/themes.ts 注入的 --hmi-* Token。 */
+
+.hmi-drawer.hmi-alarm-drawer {
+  width: min(480px, 100vw);
+}
+
+.hmi-alarm-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.hmi-alarm-filters__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.hmi-alarm-filters__label {
+  flex: 0 0 auto;
+  color: var(--hmi-text-muted);
+  font: 500 10px/20px var(--hmi-font-sans);
+  white-space: nowrap;
+}
+
+.hmi-alarm-filters__times {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hmi-alarm-filters__time {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.hmi-alarm-filters__time input {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 400 11px/1 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-alarm-filters__time input:focus {
+  outline: none;
+  border-color: var(--hmi-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hmi-accent) 18%, transparent);
+}
+
+.hmi-alarm-filters__clear {
+  flex: 0 0 auto;
+}
+
+.hmi-alarm-filters .hmi-chip-row {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 475px) {
+  .hmi-alarm-filters__times {
+    flex-wrap: wrap;
+  }
+  .hmi-alarm-filters__time { flex-basis: 70%; }
+}
+
+.hmi-alarm-filters .hmi-chip {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 10px;
+}

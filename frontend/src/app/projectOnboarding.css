@@ -1,0 +1,94 @@
+/* 首次登录建工程引导弹窗样式：仅使用 --hmi-* 主题 Token，零硬编码颜色。 */
+
+.hmi-dialog.hmi-onboarding-modal {
+  width: min(468px, calc(100vw - 32px));
+  max-width: none;
+}
+
+.hmi-onboarding__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-onboarding__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-onboarding__close {
+  flex: none;
+  margin-left: auto;
+}
+
+.hmi-onboarding__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  background: var(--hmi-surface);
+}
+
+.hmi-onboarding__body .hmi-input {
+  height: 34px;
+  font-size: 13px;
+}
+
+.hmi-onboarding__primary-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.hmi-onboarding__primary-actions .hmi-btn {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.hmi-onboarding__divider {
+  display: flex;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--hmi-border);
+}
+
+.hmi-onboarding__import-toggle {
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.hmi-onboarding__import-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-onboarding__file {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 400 12px var(--hmi-font-sans);
+}
+
+.hmi-onboarding__import-actions {
+  display: flex;
+  justify-content: flex-end;
+}

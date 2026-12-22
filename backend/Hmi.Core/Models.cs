@@ -88,8 +88,15 @@ public static class HmiJson
 }
 
 public sealed record ProjectDefinition(string SchemaVersion, string Id, string Name, string DefaultScreen,
-    string DefaultTheme, string DataSourceMode, IReadOnlyList<ScreenIndex> Screens);
-public sealed record ScreenIndex(string Id, string Title, string File);
+    string DefaultTheme, string DataSourceMode, IReadOnlyList<ScreenIndex> Screens,
+    IReadOnlyList<EquipmentDefinition>? Equipment = null);
+public sealed record EquipmentDefinition(string Id, string Name, string Kind, IReadOnlyDictionary<string, string> Bindings);
+public sealed record PopupConfig(double? Width = null, double? Height = null, bool? CloseOnBackdrop = null);
+public sealed record ScreenIndex(string Id, string Title, string File, string? Kind = null, PopupConfig? Popup = null)
+{
+    [JsonIgnore]
+    public bool IsPopup => string.Equals(Kind, "popup", StringComparison.Ordinal);
+}
 public sealed record TagCatalog(string SchemaVersion, IReadOnlyList<DeviceDefinition> Devices,
     IReadOnlyList<TagDefinition> Tags);
 public sealed record DeviceDefinition(string Id, string Protocol, bool Enabled, int? PollIntervalMs = null,
@@ -106,7 +113,7 @@ public sealed record TagDefinition(string Id, string Name, string DataType, stri
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement InitialValue = default,
     string? InitialQuality = null, TagAddress? Address = null, AlarmConfig? Alarm = null, HistoryConfig? History = null,
     TagSourceMeta? SourceMeta = null, WriteLimits? WriteLimits = null, IReadOnlyList<string>? Interlocks = null,
-    bool? AllowWrite = null);
+    bool? AllowWrite = null, IReadOnlyList<string>? Permissives = null, string? MinWriteRole = null);
 
 public sealed record WriteLimits(decimal? Min = null, decimal? Max = null, decimal? Step = null)
 {
@@ -151,9 +158,10 @@ public sealed record ScreenDefinition(string SchemaVersion, string Id, string Ti
 public sealed record CanvasDefinition(double Width, double Height, double GridSize, string BackgroundToken);
 public sealed record ScreenNode(string Id, string WidgetId, double X, double Y, double Width, double Height,
     IReadOnlyDictionary<string, JsonElement> Props, IReadOnlyDictionary<string, string> TagBindings,
-    double Rotation = 0, int ZIndex = 0, bool Locked = false, string? FaceplateOverride = null, string? GroupId = null);
+    double Rotation = 0, int ZIndex = 0, bool Locked = false, string? FaceplateOverride = null, string? GroupId = null,
+    string? EquipmentId = null, string? OperationMode = null);
 public sealed record ScreenEdge(string Id, Endpoint Source, Endpoint Target, string Kind,
-    string? VoltageLevel = null, IReadOnlyList<Vertex>? Vertices = null, string? Label = null);
+    string? VoltageLevel = null, IReadOnlyList<Vertex>? Vertices = null, string? Label = null, string? Arrow = null);
 public readonly record struct Endpoint(string NodeId, string PortId);
 public readonly record struct Vertex(double X, double Y);
 

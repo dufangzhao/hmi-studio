@@ -11,7 +11,23 @@ public static partial class ProjectValidator
         ct.ThrowIfCancellationRequested();
         var previous = TagsById(disk.Tags);
         var next = TagsById(candidate);
-        var results = ValidateTagCatalog(candidate, next);
+        var results = ValidateTagCatalog(candidate, next, disk.LocalAmsNetId);
+        var proposed = disk with { Tags = candidate };
+        // Recheck the whole catalog even if a link was already broken on disk or the draft omits it.
+        results.AddRange(EquipmentCatalog.For(proposed).Errors);
+        results.AddRange(ValidateEntryConditions(proposed));
+        if (draft is not null)
+        {
+            var edited = proposed.WithScreen(draft);
+            results.AddRange(EquipmentCatalog.For(edited).Errors.Except(results));
+            results.AddRange(ValidateEntryConditions(edited).Except(results));
+        }
+        results.AddRange(SimulatedDrives.For(proposed).Errors);
+        foreach (var page in disk.Screens.Values.Where(s => s.Data.Nodes.Any(n => n.WidgetId == "led-matrix")))
+            results.AddRange(ValidateScreen(proposed, page).Where(d => d.Code == "HMI_LED_BIT"));
+        if (draft is not null)
+            results.AddRange(ValidateScreen(proposed, draft).Where(d => d.Code is "HMI_LED_BIT" or "HMI_VFD_SIM")
+                .Except(results));
         CheckCandidateAddresses(candidate, previous, results, includeAddressAdvice, ct);
         if (includeAddressAdvice) AddModbusAdvice(disk.Tags, candidate, results, ct);
         var widgets = disk.Widgets.Data.Widgets.DistinctBy(widget => widget.Id)
@@ -22,12 +38,19 @@ public static partial class ProjectValidator
 
         foreach (var screen in screens)
         {
+            // Adding a permit must not turn automatic position feedback into a control condition.
+            foreach (var node in screen.Data.Nodes.Where(n => SimulatedSwitch.Mode(n) != "legacy"))
+                if (SimulatedSwitch.Validate(proposed, screen.Data, node) is { } error &&
+                    (node.EquipmentId is not null || node.OperationMode is not null ||
+                     SimulatedSwitch.Validate(disk, screen.Data, node) is null))
+                    results.Add(Diagnostic.Error("HMI008", screen.File, "/nodes", $"「{node.Id}」{error}"));
             for (var index = 0; index < screen.Data.Nodes.Count; index++)
             {
                 ct.ThrowIfCancellationRequested();
                 var node = screen.Data.Nodes[index];
                 foreach (var (slotKey, id) in node.TagBindings)
                 {
+                    if (CommandConditions.IsEntryKey(slotKey)) continue;
                     previous.TryGetValue(id, out var oldTag);
                     next.TryGetValue(id, out var tag);
                     if (tag is null)

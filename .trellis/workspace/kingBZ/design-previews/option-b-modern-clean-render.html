@@ -1,0 +1,362 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案 B · 现代极简圆润</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--line:#eceef4;--ink:#171b2b;--muted:#7b8299;--brand:#4f46e5;--brand-soft:#eef0ff;--cyan:#06b6d4;--live:#ef4444;--off:#9ca3af;--warn:#f59e0b;--ok:#10b981;--r:16px;--sh:0 8px 24px rgba(20,30,60,.06)}
+*{box-sizing:border-box}html,body{margin:0}
+body{font-family:"Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}svg{display:block}
+.app{display:grid;grid-template-rows:60px 1fr;height:900px;min-width:1200px}
+.topbar{display:flex;align-items:center;gap:14px;padding:0 20px;background:rgba(255,255,255,.92);border-bottom:1px solid var(--line);position:relative;z-index:5}
+.brand{display:flex;align-items:center;gap:10px;flex:none}
+.brand-mark{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#6366f1,#4f46e5);box-shadow:0 8px 18px rgba(79,70,229,.28)}.brand-mark svg{width:19px;height:19px}
+.brand-text{display:flex;flex-direction:column;line-height:1.15}.brand-text b{font-size:14px;letter-spacing:.05em}.brand-text span{font-size:10.5px;color:var(--muted);margin-top:3px}
+.eng{font-size:11px;color:#5b6478;background:#f4f5fa;border-radius:999px;padding:7px 13px;white-space:nowrap}
+.seg{display:flex;gap:3px;padding:4px;background:#f1f2f8;border-radius:999px}.seg button{height:30px;padding:0 15px;border-radius:999px;font-size:12px;color:var(--muted)}.seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 2px 8px rgba(20,30,60,.09)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.pill{height:30px;display:inline-flex;align-items:center;gap:7px;padding:0 13px;background:#fff;border:1px solid var(--line);border-radius:999px;font-size:11px;color:#4b5468;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--off);display:inline-block;flex:none}.dot.live{background:var(--ok);box-shadow:0 0 0 3px rgba(16,185,129,.14)}
+.icon-btn{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}.icon-btn:hover{background:#f4f5fa;color:var(--ink)}
+.bell{position:relative}.bell b{position:absolute;right:-1px;top:-1px;min-width:16px;height:16px;padding:0 3px;border-radius:999px;background:var(--live);color:#fff;font-size:9px;line-height:16px;text-align:center;border:2px solid #fff}
+.user{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#3d465c;white-space:nowrap}.avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#818cf8,#4f46e5);font-size:11px;font-weight:650}
+.body{display:grid;grid-template-columns:264px 1fr 384px;min-height:0}
+.library{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;position:relative;z-index:3}
+.lib-head{padding:18px 18px 12px;display:flex;align-items:center;gap:8px}.lib-title{font-size:15px;font-weight:650;letter-spacing:.01em}.lib-count{height:20px;min-width:26px;padding:0 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:10.5px;font-weight:650;display:inline-flex;align-items:center;justify-content:center}
+.search{margin:0 16px 10px;height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#f6f7fb;border:1px solid transparent;border-radius:14px;color:var(--muted)}.search:focus-within{border-color:#c7c9f8;background:#fff}
+.search svg{width:15px;height:15px;flex:none}.search input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:12px;color:var(--ink)}.search input::placeholder{color:#a8afc0}.search kbd{font:9.5px "Consolas",monospace;color:#9aa1b4;background:#fff;border-radius:6px;padding:3px 5px}
+.lib-body{flex:1;min-height:0;overflow:auto;padding:4px 12px 20px}
+.gtitle{height:30px;display:flex;align-items:center;gap:7px;margin-top:6px;padding:0 10px;font-size:10.5px;font-weight:650;letter-spacing:.06em;color:#9aa1b4}.gtitle span{margin-left:auto;font-size:10px;font-weight:500;color:#b6bcce;letter-spacing:0}
+.wrow{width:100%;height:44px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:14px;color:#3b4459;text-align:left}.wrow:hover{background:#f3f4ff;color:var(--brand)}
+.wico{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:#f5f6fb;color:#5b6b8c;flex:none}.wrow:hover .wico{background:#fff;color:var(--brand)}.wico svg{width:20px;height:20px}
+.wname{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wcode{margin-left:auto;font:9.5px "Consolas",monospace;color:#a8afc0}
+.workspace{position:relative;min-width:0;min-height:0;overflow:hidden}
+.canvas{position:absolute;inset:0;background-color:var(--bg);background-image:linear-gradient(#e9ebf3 1px,transparent 1px),linear-gradient(90deg,#e9ebf3 1px,transparent 1px);background-size:24px 24px;overflow:hidden}
+.stage{position:relative;width:740px;height:540px;margin:72px auto 0}
+.wires{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.w{stroke:var(--live);stroke-width:1.8;fill:none;stroke-linecap:round}.w-bus{stroke-width:4}.w-off{stroke:var(--off);stroke-dasharray:5 5}
+.sym{stroke:#2b3448;stroke-width:1.5;fill:#fff}.sym.off{stroke:var(--off)}.symlbl{fill:#8b93a8;font:9px "Inter","Segoe UI",sans-serif}
+.bus-pill{position:absolute;left:50%;top:8px;transform:translateX(-50%);height:38px;display:flex;align-items:center;gap:9px;padding:0 16px;background:#fff;border-radius:999px;box-shadow:var(--sh);font-size:12px;white-space:nowrap;z-index:2}.bus-pill strong{font-weight:650}.bus-pill small{color:var(--muted);font-size:10px}
+.ftag{position:absolute;top:214px;width:104px;margin-left:-52px;text-align:center;padding:6px 3px;background:#fff;border-radius:12px;box-shadow:0 4px 14px rgba(20,30,60,.05);z-index:2}.ftag b{display:block;font-size:10.5px;font-weight:600}.ftag i{display:block;font-style:normal;font-size:9px;color:var(--muted);margin-top:2px}
+.card{position:absolute;width:166px;padding:14px;background:#fff;border-radius:var(--r);box-shadow:var(--sh);z-index:2}
+.dev-head{display:flex;align-items:flex-start;gap:8px}.dev-ico{width:32px;height:32px;border-radius:11px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand);flex:none}.dev-ico svg{width:19px;height:19px}
+.dev-name{font-size:12px;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dev-sub{font-size:10px;color:var(--muted);margin-top:3px;line-height:1.3}
+.dev-rows{margin-top:11px;display:grid;gap:5px}.drow{display:flex;justify-content:space-between;gap:6px;font-size:10.5px;color:var(--muted);line-height:1.3}.drow b{font-weight:600;color:#2f384d;white-space:nowrap}
+.stat{display:inline-flex;align-items:center;gap:4px;font-size:10px;white-space:nowrap}.stat i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}.stat.ok{color:var(--ok)}.stat.off{color:var(--off)}.stat.warn{color:var(--warn)}.dev-head .stat{margin-left:auto}
+.val{position:absolute;display:flex;align-items:baseline;gap:6px;padding:8px 14px;background:#fff;border-radius:999px;box-shadow:var(--sh);z-index:2}.val b{font-size:14px;font-weight:700;letter-spacing:-.01em}.val span{font-size:10px;color:var(--muted)}
+.nogrid{position:absolute;right:20px;top:18px;display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border:1px solid #fee2e2;border-radius:14px;box-shadow:0 12px 30px rgba(239,68,68,.16);color:#b91c1c;z-index:5}.nogrid svg{width:20px;height:20px;color:var(--live);flex:none}.nogrid b{display:block;font-size:11.5px;font-weight:700}.nogrid small{display:block;font-size:9.5px;color:#c86a6a;margin-top:1px}
+.sel-box{position:absolute;border:2px solid var(--brand);border-radius:18px;box-shadow:0 0 0 4px rgba(79,70,229,.08);pointer-events:none;z-index:4}.hd{position:absolute;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--brand)}
+.zoom{position:absolute;right:22px;bottom:22px;height:42px;display:flex;align-items:center;gap:2px;padding:5px;background:#fff;border-radius:999px;box-shadow:var(--sh);z-index:6}.zoom button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}.zoom button:hover{background:#f4f5fa;color:var(--ink)}.zoom b{min-width:46px;text-align:center;font-size:11.5px;font-weight:600}
+.hint{position:absolute;left:22px;bottom:30px;display:flex;gap:14px;font-size:10px;color:#9aa1b4;z-index:5}
+.ai{background:#fafbfe;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;position:relative;z-index:3}
+.ai-head{height:64px;flex:none;display:flex;align-items:center;gap:9px;padding:0 18px;background:#fff;border-bottom:1px solid var(--line)}
+.ai-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650}.spark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,#818cf8,#4f46e5);color:#fff}.spark svg{width:15px;height:15px}
+.model{margin-left:auto;height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 11px;border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:9.5px;font-weight:600;white-space:nowrap}
+.ai-scroll{flex:1;min-height:0;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.msg{display:flex;align-items:flex-start;gap:9px}.who{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:#eef0f6;color:#5b6478;font-size:10px;font-weight:650}.msg.bot .who{background:linear-gradient(135deg,#818cf8,#4f46e5);color:#fff}
+.bubble{padding:12px 14px;background:#fff;border-radius:16px;box-shadow:0 4px 16px rgba(20,30,60,.05);font-size:12px;line-height:1.7;color:#333c52;min-width:0}.bubble p{margin:0}
+.msg.user{justify-content:flex-end}.msg.user .bubble{background:var(--brand-soft);color:#3a35a8;border-radius:16px 16px 6px 16px;box-shadow:none;max-width:88%}.msg.bot .bubble{border-radius:6px 16px 16px 16px;flex:1}
+.trace{margin-top:10px;padding:9px 12px;background:#f2f3f8;border-radius:14px}.trace summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:7px;font-size:10.5px;color:#5f6982}.trace summary::-webkit-details-marker{display:none}.trace summary::after{content:"收起";margin-left:auto;font-size:9.5px;color:#9aa1b4}.trace:not([open]) summary::after{content:"展开"}
+.step{display:flex;align-items:center;gap:7px;margin-top:7px;font-size:10px;color:#7b8299}.step svg{width:13px;height:13px;color:var(--ok);flex:none}.step b{color:#46506a;font-weight:600}
+.diff{margin-top:10px;padding:12px 12px 8px;background:#fff;border:1px solid #f1f2f8;border-radius:16px;box-shadow:0 6px 20px rgba(20,30,60,.06)}
+.diff-head{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:650;color:#333c52}.diff-head svg{width:14px;height:14px;color:var(--brand)}
+.dstats{margin-left:auto;display:flex;gap:4px}.s-add,.s-mod,.s-del{height:18px;padding:0 7px;border-radius:999px;font-size:9px;font-weight:650;display:inline-flex;align-items:center}.s-add{background:#e9f9f1;color:#0f9b6c}.s-mod{background:#fff7e6;color:#b45309}.s-del{background:#fdecec;color:#c02626}
+.dlist{margin-top:8px}.dline{position:relative;display:flex;justify-content:space-between;gap:8px;padding:6px 0 6px 10px;font-size:10px;color:#4d5770;border-bottom:1px solid #f5f6fa}.dline:last-child{border-bottom:0}.dline::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:2px;background:var(--ok)}.dline.mod::before{background:var(--warn)}.dline.del::before{background:var(--live)}.dline code{font:9px "Consolas",monospace;color:#9aa1b4;white-space:nowrap}
+.actions{display:flex;gap:8px;margin-top:10px}.btn{height:32px;padding:0 14px;border-radius:999px;font-size:11px;font-weight:550;display:inline-flex;align-items:center;gap:5px;background:#fff;color:#5b6478;box-shadow:inset 0 0 0 1px var(--line)}.btn.primary{background:var(--brand);color:#fff;box-shadow:0 6px 16px rgba(79,70,229,.28)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 10px}.chip{height:28px;padding:0 12px;border-radius:999px;background:#fff;font-size:10.5px;color:#5b6478;box-shadow:inset 0 0 0 1px var(--line)}.chip:hover{color:var(--brand);box-shadow:inset 0 0 0 1px #c7c9f8}
+.composer{margin:0 16px 10px;padding:8px 8px 8px 12px;display:flex;align-items:flex-end;gap:8px;background:#fff;border-radius:18px;box-shadow:0 12px 32px rgba(20,30,60,.10)}.attach{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#8b93a8;flex:none}.attach:hover{background:#f4f5fa;color:var(--ink)}.composer input{flex:1;min-width:0;height:32px;border:0;outline:0;background:none;font-size:12px;color:var(--ink)}.composer input::placeholder{color:#a8afc0}.send{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--brand);color:#fff;flex:none;box-shadow:0 6px 16px rgba(79,70,229,.32)}
+.lib-body,.ai-scroll{scrollbar-width:thin;scrollbar-color:#d6d9e6 transparent}
+@media(max-width:1340px){.body{grid-template-columns:246px 1fr 360px}.stage{width:700px;transform:scale(.96);transform-origin:top center}}
+.ai-scroll{overflow-x:hidden}.ai-scroll *{min-width:0}.bubble,.step,.ctx,.trace{overflow-wrap:anywhere}.step{white-space:normal}</style>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 5.5 14H11l-1 7.5L18 10h-5.5l.5-7.5Z"/></svg>
+      </div>
+      <div class="brand-text"><b>东方电气</b><span>12MW 海上风电机组型式试验站</span></div>
+    </div>
+    <span class="eng">DEC-12MW · 主接线单线图</span>
+    <div class="seg" role="tablist" aria-label="工作模式">
+      <button class="on" role="tab" aria-selected="true">运行监视</button>
+      <button role="tab" aria-selected="false">组态设计</button>
+      <button role="tab" aria-selected="false">趋势回放</button>
+    </div>
+    <div class="top-right">
+      <span class="pill"><i class="dot live"></i>已连接 · 仿真回路</span>
+      <button class="icon-btn bell" title="报警 3 条" aria-label="报警 3 条">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.5 8-2.5 8h17S18 15 18 8.5M13.7 20.5a2 2 0 0 1-3.4 0"/></svg>
+        <b>3</b>
+      </button>
+      <div class="user"><span class="avatar">王</span><span>王工 · 试验工程师</span></div>
+      <span class="pill">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M11 8v6M8 11h6M20 20l-4-4"/></svg>
+        100%
+      </span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="library" aria-label="控件库">
+      <div class="lib-head">
+        <div class="lib-title">控件库</div>
+        <span class="lib-count">17</span>
+        <button class="icon-btn" title="收起控件库" aria-label="收起控件库" style="margin-left:auto">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16M15 9.5 12.5 12 15 14.5"/></svg>
+        </button>
+      </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16.5 16.5 4 4"/></svg>
+        <input type="search" placeholder="搜索控件或型号…" aria-label="搜索控件">
+        <kbd>⌘K</kbd>
+      </label>
+      <div class="lib-body">
+        <section>
+          <div class="gtitle">电气一次 <span>5</span></div>
+          <button class="wrow" draggable="true" title="断路器 QF">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="4"/><path d="M12 2v3M12 19v3M8.5 12h7"/></svg></span>
+            <span class="wname">断路器</span><span class="wcode">QF</span>
+          </button>
+          <button class="wrow" draggable="true" title="隔离开关 QS">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="17.5" r="2.2"/><circle cx="18" cy="6.5" r="2.2"/><path d="m7.6 15.9 8.8-7.8M2 21.5h4M18 2.5h4"/></svg></span>
+            <span class="wname">隔离开关</span><span class="wcode">QS</span>
+          </button>
+          <button class="wrow" draggable="true" title="母线">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18"/></svg></span>
+            <span class="wname">母线</span><span class="wcode">BUS</span>
+          </button>
+          <button class="wrow" draggable="true" title="变压器">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M10 4.5c-2.4 1.2-2.4 3.3 0 4.5s2.4 3.3 0 4.5-2.4 3.3 0 4.5M14 4.5c2.4 1.2 2.4 3.3 0 4.5s-2.4 3.3 0 4.5 2.4 3.3 0 4.5"/></svg></span>
+            <span class="wname">变压器</span><span class="wcode">TR</span>
+          </button>
+          <button class="wrow" draggable="true" title="电源点">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M8.5 12c1.2-2.2 2.3-2.2 3.5 0s2.3 2.2 3.5 0"/></svg></span>
+            <span class="wname">电源点</span><span class="wcode">SRC</span>
+          </button>
+        </section>
+        <section>
+          <div class="gtitle">操作控制 <span>2</span></div>
+          <button class="wrow" draggable="true" title="命令按钮">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="4" width="13" height="16" rx="4"/><circle cx="12" cy="10.5" r="3.2"/><path d="M12 13.7V18"/></svg></span>
+            <span class="wname">命令按钮</span><span class="wcode">PB</span>
+          </button>
+          <button class="wrow" draggable="true" title="档位选择">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v3M12 16.5v3M4.5 12h3M16.5 12h3M12 12l3.4-2.2"/></svg></span>
+            <span class="wname">档位选择</span><span class="wcode">SEL</span>
+          </button>
+        </section>
+        <section>
+          <div class="gtitle">监测显示 <span>3</span></div>
+          <button class="wrow" draggable="true" title="数值框">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="4"/><path d="M7 12h2M11 12h2M15 12h2"/></svg></span>
+            <span class="wname">数值框</span><span class="wcode">NUM</span>
+          </button>
+          <button class="wrow" draggable="true" title="状态灯">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2.1 2.1M17 17l1.9 1.9M19 5l-2.1 2.1M7 17l-2 2"/></svg></span>
+            <span class="wname">状态灯</span><span class="wcode">LMP</span>
+          </button>
+          <button class="wrow" draggable="true" title="指针仪表">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 4-5"/><circle cx="12" cy="17" r="1.5"/></svg></span>
+            <span class="wname">指针仪表</span><span class="wcode">GAU</span>
+          </button>
+        </section>
+        <section>
+          <div class="gtitle">实物与标注 <span>3</span></div>
+          <button class="wrow" draggable="true" title="配电房">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 20.5V9l8-5.5 8 5.5v11.5M9 20.5V14h6v6.5M4 20.5h16"/></svg></span>
+            <span class="wname">配电房</span><span class="wcode">RM</span>
+          </button>
+          <button class="wrow" draggable="true" title="变频器">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M6 14c1.6-4 3.1-4 4.5 0s3.1 4 4.5 0 3-4 4.5 0"/></svg></span>
+            <span class="wname">变频器</span><span class="wcode">VFD</span>
+          </button>
+          <button class="wrow" draggable="true" title="文本标注">
+            <span class="wico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M12 6v13M8 19h8M4 3v3M20 3v3"/></svg></span>
+            <span class="wname">文本标注</span><span class="wcode">TXT</span>
+          </button>
+        </section>
+      </div>
+    </aside>
+    <main class="workspace" aria-label="12MW 单线图画布">
+      <div class="canvas">
+        <div class="nogrid">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v6c0 4.5 3.1 7.9 7.5 9 4.4-1.1 7.5-4.5 7.5-9V6L12 3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+          <div><b>禁止并网</b><small>并网联锁生效 · 安全主管锁定</small></div>
+        </div>
+        <div class="stage">
+          <svg class="wires" viewBox="0 0 740 540" aria-hidden="true">
+            <path class="w w-bus" d="M46 88H694"/>
+            <path class="w" d="M90 44V88M90 44l-4 6M90 44l4 6"/>
+            <text class="symlbl" x="102" y="50">市电 10 kV 进线</text>
+            <path class="w" d="M90 88V124M90 142V166M90 182V241M90 259V300"/>
+            <rect class="sym" x="81" y="124" width="18" height="18" rx="3"/><path class="w" d="M85 133h10"/><text class="symlbl" x="104" y="136">QF1</text>
+            <circle class="sym" cx="90" cy="166" r="2.3"/><circle class="sym" cx="90" cy="182" r="2.3"/><path class="w" d="m90 166 7 13"/>
+            <circle class="sym" cx="86" cy="250" r="9"/><circle class="sym" cx="94" cy="250" r="9"/><text class="symlbl" x="110" y="253">T1</text>
+            <path class="w" d="M235 88V124M235 142V166M235 182V432"/>
+            <rect class="sym" x="226" y="124" width="18" height="18" rx="3"/><path class="w" d="M230 133h10"/><text class="symlbl" x="249" y="136">QF2</text>
+            <circle class="sym" cx="235" cy="166" r="2.3"/><circle class="sym" cx="235" cy="182" r="2.3"/><path class="w" d="m235 166 7 13"/>
+            <path class="w" d="M375 88V124M375 142V166M375 182V300"/>
+            <rect class="sym" x="366" y="124" width="18" height="18" rx="3"/><path class="w" d="M370 133h10"/><text class="symlbl" x="389" y="136">QF3</text>
+            <circle class="sym" cx="375" cy="166" r="2.3"/><circle class="sym" cx="375" cy="182" r="2.3"/><path class="w" d="m375 166 7 13"/>
+            <path class="w" d="M520 88V124M520 142V166M520 182V432"/>
+            <rect class="sym" x="511" y="124" width="18" height="18" rx="3"/><path class="w" d="M515 133h10"/><text class="symlbl" x="534" y="136">QF4</text>
+            <circle class="sym" cx="520" cy="166" r="2.3"/><circle class="sym" cx="520" cy="182" r="2.3"/><path class="w" d="m520 166 7 13"/>
+            <path class="w w-off" d="M660 88V124M660 142V166M660 182V300"/>
+            <rect class="sym off" x="651" y="124" width="18" height="18" rx="3"/><path class="w w-off" d="M655 133h10"/><text class="symlbl" x="674" y="136">QF5</text>
+            <circle class="sym off" cx="660" cy="166" r="2.3"/><circle class="sym off" cx="660" cy="182" r="2.3"/><path class="w w-off" d="m660 166 7 13"/>
+            <circle cx="90" cy="88" r="3.2" fill="#ef4444"/><circle cx="235" cy="88" r="3.2" fill="#ef4444"/><circle cx="375" cy="88" r="3.2" fill="#ef4444"/><circle cx="520" cy="88" r="3.2" fill="#ef4444"/><circle cx="660" cy="88" r="3.2" fill="#9ca3af"/>
+          </svg>
+          <div class="bus-pill">
+            <i class="dot live"></i><strong>10 kV 母线 I 段</strong>
+            <small>市电进线 · 12MW 试验回路 · 50.00 Hz</small>
+          </div>
+          <div class="ftag" style="left:90px"><b>F1 主变</b><i>QF1 · QS1 合位</i></div>
+          <div class="ftag" style="left:235px"><b>F2 配电房</b><i>QF2 · QS2 合位</i></div>
+          <div class="ftag" style="left:375px"><b>F3 变频试验</b><i>QF3 · QS3 合位</i></div>
+          <div class="ftag" style="left:520px"><b>F4 试验变</b><i>QF4 · QS4 合位</i></div>
+          <div class="ftag" style="left:660px"><b>F5 备用</b><i>QF5 分位 · 检修</i></div>
+          <div class="val" style="left:8px;top:462px"><b>10.02</b><span>kV 母线电压</span></div>
+          <div class="val" style="left:8px;top:504px"><b>12.04</b><span>MW 试验有功</span></div>
+          <div class="card" style="left:7px;top:300px">
+            <div class="dev-head">
+              <span class="dev-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M10 4.5c-2.4 1.2-2.4 3.3 0 4.5s2.4 3.3 0 4.5-2.4 3.3 0 4.5M14 4.5c2.4 1.2 2.4 3.3 0 4.5s-2.4 3.3 0 4.5 2.4 3.3 0 4.5"/></svg></span>
+              <div><div class="dev-name">主变 T1</div><div class="dev-sub">110/10 kV · 油浸式</div></div>
+              <span class="stat ok"><i></i>运行</span>
+            </div>
+            <div class="dev-rows">
+              <div class="drow"><span>容量</span><b>50 MVA</b></div>
+              <div class="drow"><span>油温</span><b>62.4 ℃</b></div>
+              <div class="drow"><span>分接</span><b>9B</b></div>
+            </div>
+          </div>
+          <div class="card" style="left:152px;top:432px">
+            <div class="dev-head">
+              <span class="dev-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 20.5V9l8-5.5 8 5.5v11.5M9 20.5V14h6v6.5M4 20.5h16"/></svg></span>
+              <div><div class="dev-name">配电房 LV1</div><div class="dev-sub">400 V · 3 面柜</div></div>
+              <span class="stat ok"><i></i>运行</span>
+            </div>
+            <div class="dev-rows">
+              <div class="drow"><span>进线</span><b>386.4 A</b></div>
+              <div class="drow"><span>母线</span><b>398.2 V</b></div>
+            </div>
+          </div>
+          <div class="card" style="left:292px;top:300px">
+            <div class="dev-head">
+              <span class="dev-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M6 14c1.6-4 3.1-4 4.5 0s3.1 4 4.5 0 3-4 4.5 0"/></svg></span>
+              <div><div class="dev-name">变频试验台</div><div class="dev-sub">VFD-01 · 12 MW</div></div>
+              <span class="stat warn"><i></i>告警</span>
+            </div>
+            <div class="dev-rows">
+              <div class="drow"><span>输出</span><b>11.92 MW</b></div>
+              <div class="drow"><span>频率</span><b>50.00 Hz</b></div>
+              <div class="drow"><span>效率</span><b>97.6 %</b></div>
+            </div>
+          </div>
+          <div class="card" style="left:437px;top:432px">
+            <div class="dev-head">
+              <span class="dev-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M10 4.5c-2.4 1.2-2.4 3.3 0 4.5s2.4 3.3 0 4.5-2.4 3.3 0 4.5M14 4.5c2.4 1.2 2.4 3.3 0 4.5s-2.4 3.3 0 4.5 2.4 3.3 0 4.5"/></svg></span>
+              <div><div class="dev-name">试验变 T2</div><div class="dev-sub">T2 · 10/0.69 kV</div></div>
+              <span class="stat ok"><i></i>运行</span>
+            </div>
+            <div class="dev-rows">
+              <div class="drow"><span>低压电流</span><b>8.42 kA</b></div>
+              <div class="drow"><span>绕组温度</span><b>78.1 ℃</b></div>
+            </div>
+          </div>
+          <div class="card" style="left:577px;top:300px">
+            <div class="dev-head">
+              <span class="dev-ico" style="background:#f4f5f8;color:#9ca3af"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 17h18M6 17V9l6-4 6 4v8M9.5 17v-4h5v4"/></svg></span>
+              <div><div class="dev-name">备用 F5</div><div class="dev-sub">检修 · 开关分位</div></div>
+              <span class="stat off"><i></i>失电</span>
+            </div>
+            <div class="dev-rows">
+              <div class="drow"><span>回路</span><b>—</b></div>
+              <div class="drow"><span>上次检修</span><b>11-28</b></div>
+            </div>
+          </div>
+          <div class="sel-box" style="left:284px;top:292px;width:182px;height:132px">
+            <i class="hd" style="left:-6px;top:-6px"></i><i class="hd" style="left:calc(50% - 5px);top:-6px"></i><i class="hd" style="right:-6px;top:-6px"></i>
+            <i class="hd" style="left:-6px;top:calc(50% - 5px)"></i><i class="hd" style="right:-6px;top:calc(50% - 5px)"></i>
+            <i class="hd" style="left:-6px;bottom:-6px"></i><i class="hd" style="left:calc(50% - 5px);bottom:-6px"></i><i class="hd" style="right:-6px;bottom:-6px"></i>
+          </div>
+        </div>
+        <div class="zoom">
+          <button title="缩小" aria-label="缩小"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <b>100%</b>
+          <button title="放大" aria-label="放大"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button title="适应画布" aria-label="适应画布"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        <div class="hint"><span>拖拽移动</span><span>双击编辑</span><span>⇧ 框选多个</span></div>
+      </div>
+    </main>
+    <aside class="ai" aria-label="AI 助手">
+      <div class="ai-head">
+        <div class="ai-title">
+          <span class="spark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.4"/></svg></span>
+          AI 助手
+        </div>
+        <span class="model"><i class="dot live"></i>试验站助手 v2 · 在线</span>
+        <button class="icon-btn" title="助手设置" aria-label="助手设置">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a1.9 1.9 0 1 1-2.7 2.7l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a1.9 1.9 0 1 1-3.8 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a1.9 1.9 0 1 1-2.7-2.7l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a1.9 1.9 0 1 1 0-3.8h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a1.9 1.9 0 1 1 2.7-2.7l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a1.9 1.9 0 1 1 3.8 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a1.9 1.9 0 1 1 2.7 2.7l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1h.2a1.9 1.9 0 1 1 0 3.8h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>
+        </button>
+      </div>
+      <div class="ai-scroll">
+        <div class="msg user">
+          <div class="bubble">把 F3 变频试验台的额定功率改成 12 MW，<br>并检查并网联锁是否需要一起调整。</div>
+        </div>
+        <div class="msg bot">
+          <span class="who">AI</span>
+          <div class="bubble">
+            <p>已定位 <b>F3 变频试验台（VFD-01）</b>，当前额定 10.0 MW。核对联锁规则后生成 5 处变更：功率上限提升至 12.0 MW，“禁止并网”保持强制生效。</p>
+            <details class="trace" open>
+              <summary>工具轨迹 · 3 步</summary>
+              <div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>读取单线图拓扑 · <b>F3 支路</b>已定位</div>
+              <div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>校验并网联锁规则 · <b>ILK-03</b> 命中</div>
+              <div class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>生成变更集 · <b>5 处</b>待确认</div>
+            </details>
+            <div class="diff">
+              <div class="diff-head">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 3v12a3 3 0 0 0 3 3h9"/><path d="m15 15 3 3-3 3M18 9V3"/></svg>
+                变更预览 · F3 支路
+                <span class="dstats"><span class="s-add">+2</span><span class="s-mod">~2</span><span class="s-del">-1</span></span>
+              </div>
+              <div class="dlist">
+                <div class="dline mod"><span>额定功率 10.0 → 12.0 MW</span><code>Pnom</code></div>
+                <div class="dline mod"><span>并网联锁 投用 → 强制禁止</span><code>ILK-03</code></div>
+                <div class="dline"><span>新增预警阈值 11.4 MW</span><code>+Warn</code></div>
+                <div class="dline"><span>同步趋势点位 3 个</span><code>+Trend</code></div>
+                <div class="dline del"><span>移除旧限值 9.6 MW</span><code>-Limit</code></div>
+              </div>
+              <div class="actions">
+                <button class="btn primary">应用变更</button>
+                <button class="btn">完整 diff</button>
+                <button class="btn">撤销</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg user">
+          <div class="bubble">确认应用，并按本次试验编号记录生成变更单。</div>
+        </div>
+      </div>
+      <div class="composer">
+        <button class="attach" title="添加附件" aria-label="添加附件">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 11.5 12 19.5a4.6 4.6 0 0 1-6.5-6.5l8-8a3 3 0 0 1 4.3 4.3l-8 8a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/></svg>
+        </button>
+        <input type="text" placeholder="描述修改意图，或 @ 指定设备…" aria-label="给 AI 助手发消息">
+        <button class="send" title="发送" aria-label="发送">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+      <div class="chips">
+        <button class="chip">解释 ILK-03 联锁</button>
+        <button class="chip">导出本次 diff</button>
+        <button class="chip">对比方案 A</button>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

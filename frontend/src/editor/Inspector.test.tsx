@@ -1,3 +1,5 @@
+import breaker from '../widgets/breaker-qf/manifest.json'
+import numberBox from '../widgets/numeric-box/manifest.json'
 import { readFileSync } from 'node:fs'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -439,5 +441,77 @@ describe('InspectorGaugeZones', () => {
     back!.props.onClick!()
     tree = draw(zones, 0, 10)
     expect(findElement(tree, (el) => el.type === JsonField)).toBeUndefined()
+  })
+})
+
+describe('configuration from a blank project', () => {
+  it('uses names and only offers the correct target kind', () => {
+    const screenEntries = [
+      {id:'main',title:'低压柜',file:'main.json'},
+      {id:'other',title:'风机详情',file:'other.json',kind:'popup' as const},
+    ]
+    const inspect = (action: string) => markup(nodeFor('push-button', {action}), pushManifest, {screenEntries})
+    const popup = inspect('open-popup')
+    expect(popup).toContain('<option value="other">风机详情</option>')
+    expect(popup).not.toContain('prop-targetScreen')
+    expect(popup).not.toContain('prop-writeValue')
+    expect(inspect('navigate')).toContain('<option value="main">低压柜</option>')
+    expect(inspect('write')).not.toContain('prop-targetPopup')
+  })
+  it('clears a main screen on popup mode change but retains legacy popup bindings', () => {
+    for (const [targetScreen, popup] of [['alarm',false],[' alarm ',true]] as const) {
+      const renderer = createHookRenderer()
+      const update = vi.fn()
+      const props = inspectorProps(nodeFor('push-button', { action:'navigate', targetScreen }), pushManifest, {
+        screenEntries: [{id:'alarm',title:'主画面',file:'a.json'}, {id:' alarm ',title:'详情',file:'b.json',kind:'popup'}],
+        onUpdateNode: update,
+      })
+      const tree = renderNodeInspector(renderer, props)
+      const form = findElement<ComponentProps<typeof PropsForm>>(tree, el => el.type === PropsForm)
+      form!.props.onChange('action','open-popup')
+      const next = update.mock.calls[0][0].props
+      expect(next.targetScreen).toBeUndefined()
+      expect(next.targetPopup).toBe(popup ? ' alarm ' : undefined)
+      renderer.unmount()
+    }
+  })
+
+  it('labels devices with the same name by type and ID', () => {
+    const html = markup(nodeFor('breaker-qf',{}), breaker as unknown as WidgetManifest, {
+      equipment:{screens:[],uses:[],open:noop,items:[
+        {kind:'breaker-qf',id:'e-1',name:'进线',bindings:{status:'s1'}},
+        {kind:'earth-switch',id:'e-2',name:'进线',bindings:{status:'s2'}},
+      ]},
+      tags:['s1','s2'].map(id=>({id,name:id,access:'ro',dataType:'bool',deviceId:'sim'})),
+    })
+    expect(html).toContain('进线 · 断路器 (QF) · e-1')
+    expect(html).toContain('进线 · 接地开关 (QE) · e-2')
+  })
+
+  it('hides decimals when the number is formatted as an integer or hexadecimal', () => {
+    for (const format of ['decimal','integer','hex']) {
+      const html = markup(nodeFor('numeric-box',{format, decimals: 3}), numberBox as WidgetManifest)
+      expect(html.includes('prop-decimals')).toBe(format === 'decimal')
+    }
+  })
+  it('keeps legacy rules visible, and limits local conditions to read-only booleans', () => {
+    const node = nodeFor('breaker-qf', { simulationFeedback: 'bound' }, { tagBindings: {interlock: 'legacy'} })
+    const html = markup(node, breaker as unknown as WidgetManifest, { simulator:true, tags:[
+      { id:'permit', name:'准备', dataType:'bool', access:'ro', deviceId:'sim' },
+      { id:'command', name:'操作', dataType:'bool', access:'rw', deviceId:'sim' },
+    ] })
+    expect(html).toContain('全局联锁（原配置）')
+    expect(html).toContain('自动模拟分合闸')
+    expect(html).not.toContain('prop-simulationFeedback')
+    expect(html).toContain('操作方式')
+    expect(html).not.toContain('仅限本控件')
+    const conditional = markup({ ...node, operationMode: 'conditional' }, breaker as unknown as WidgetManifest, {
+      tags: [{id:'permit', name:'准备', dataType:'bool', access:'ro', deviceId:'sim'},
+        {id:'command', name:'操作', dataType:'bool', access:'rw', deviceId:'sim'}],
+    })
+    const local = conditional.split('仅限本控件')[1]
+    expect(local).toContain('准备 · permit')
+    expect(local).not.toContain('操作 · command')
+    expect(markup(node, breaker as unknown as WidgetManifest, {simulator:false})).not.toContain('自动模拟分合闸')
   })
 })

@@ -76,7 +76,7 @@ public static class ModbusValueDecoder
     // These four permutations are their own inverses. Use the same mapping for writes.
     internal static void Reorder(ReadOnlySpan<byte> source, Span<byte> destination, string byteOrder)
     {
-        var swapBytes = byteOrder is "BADC" or "DCBA" ? 1 : 0;
+        var swapBytes = ModbusMapping.SwapsRegisterBytes(byteOrder) ? 1 : 0;
         var swapWords = source.Length == 4 && byteOrder is ("CDAB" or "DCBA") ? 2 : 0;
         for (var index = 0; index < source.Length; index++)
             destination[index] = source[index ^ swapBytes ^ swapWords];

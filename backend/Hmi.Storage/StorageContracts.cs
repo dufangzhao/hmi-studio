@@ -7,10 +7,14 @@ public interface IHistorianStore
 {
     public const int MinPoints = 4;
     public const int MaxPoints = 10_000;
+    public const int MaxAnalysisSamples = 100_000;
 
     ValueTask AppendBatchAsync(IReadOnlyList<TagRuntimeValue> samples, CancellationToken cancellationToken = default);
     ValueTask<IReadOnlyList<HistoryPoint>> QueryAsync(string tagId, long fromMs, long toMs, int maxPoints,
         CancellationToken cancellationToken = default);
+    // One SQLite snapshot. Return null on overflow, never a partial or downsampled data set.
+    IReadOnlyList<IReadOnlyList<HistoryPoint>>? ReadSamples(IReadOnlyList<string> ids, long fromMs, long toMs,
+        CancellationToken cancellationToken);
     ValueTask<int> PruneOlderThanAsync(string tagId, long cutoffUtcMs, CancellationToken cancellationToken = default);
 }
 
@@ -44,7 +48,9 @@ public sealed record AlarmEvent(long Id, string TagId, string RuleType, string P
     long? ReturnedAtMs = null, string? Message = null);
 
 public sealed record AlarmAcknowledgement(AlarmEvent Alarm, AuditEntry Audit);
-public sealed record AlarmQuery(string Scope = "active", string? Priority = null, string? TagId = null, int Limit = 100);
+public sealed record AlarmQuery(string Scope = "active", string? Priority = null, string? TagId = null,
+    int Limit = 100, string? GroupFilter = null, long? FromMs = null, long? ToMs = null,
+    string? State = null, long? Id = null);
 
 public sealed record AuditEntry(long TsMs, string Actor, string Role, string ClientIp, string Action, string TagId,
     string RequestId, string Result, JsonElement OldValue, JsonElement NewValue, string? ScreenId = null, string? NodeId = null,

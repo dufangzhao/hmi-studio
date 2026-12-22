@@ -76,8 +76,10 @@ export function createHookRenderer() {
 }
 
 export function mockReactHooks(react: typeof import('react')) {
+  let generatedIds = 0
   return {
     ...react,
+    useId: () => active ? active.useMemo(() => 'test-id-' + ++generatedIds, []) : react.useId(),
     useState: <T>(initial: T | (() => T)) => active ? active.useState(initial) : react.useState(initial),
     useRef: <T>(initial?: T) => active ? active.useRef(initial) : react.useRef(initial),
     useMemo: <T>(fn: () => T, deps: DependencyList) => active ? active.useMemo(fn, deps) : react.useMemo(fn, deps),

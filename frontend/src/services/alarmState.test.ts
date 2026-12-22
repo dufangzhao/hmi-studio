@@ -49,6 +49,15 @@ it('replaces the whole active alarm table on alarm_snapshot and drops cleared ro
   expect(listener).toHaveBeenCalledTimes(2)
 })
 
+it('keeps newly raised rows ahead of older rows even when a panel limits its row count', () => {
+  const store = new RealtimeStore()
+  store.applyFrame({ type: 'alarm_snapshot', tsMs: 1, payload: { alarms: [alarm()] } })
+  for (const [id, raisedAtMs] of [[2, 1250], [3, 1200], [4, 1250]]) {
+    store.applyFrame({ type: 'alarm_event', tsMs: 2, payload: { event: 'raised', alarm: alarm({ id, raisedAtMs }) } })
+  }
+  expect(store.getAlarms().map(a => a.id)).toEqual([4, 2, 3, 1])
+})
+
 it('upserts alarm_event by id and removes on cleared', () => {
   const store = new RealtimeStore()
   const listener = vi.fn()
@@ -67,6 +76,17 @@ it('upserts alarm_event by id and removes on cleared', () => {
   store.applyFrame({ type: 'alarm_event', tsMs: 3, payload: { event: 'cleared', alarm: alarm({ state: 'cleared' }) } })
   expect(store.getAlarms()).toEqual([])
   expect(listener).toHaveBeenCalledTimes(3)
+})
+
+it('replaces an identical-looking occurrence on reconnect and never resurrects the old ID', () => {
+  const store = new RealtimeStore()
+  for (const id of [41, 42]) {
+    store.applyFrame({ type: 'alarm_snapshot', tsMs: id, payload: { alarms: [alarm({ id, raisedAtMs: id * 1000 })] } })
+    expect(store.getAlarms().map(row => row.id)).toEqual([id])
+  }
+  store.applyFrame({ type: 'alarm_event', tsMs: 43, payload: { event: 'updated', alarm: alarm({ id: 42, state: 'active_ack' }) } })
+  store.applyFrame({ type: 'alarm_event', tsMs: 44, payload: { event: 'cleared', alarm: alarm({ id: 42, state: 'cleared' }) } })
+  expect(store.getAlarms()).toHaveLength(0)
 })
 
 it('keeps the alarm table stable across frames that change nothing', () => {

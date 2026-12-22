@@ -140,6 +140,9 @@ export function catalogRows(catalog: TagsJson): CsvCellValue[][] {
       tag.address?.ads?.stringLength,
       tag.address?.ads?.sourceIndexGroup,
       tag.address?.ads?.sourceIndexOffset,
+      tag.minWriteRole,
+      tag.permissives?.length ? JSON.stringify(tag.permissives) : '',
+      tag.interlocks?.length ? JSON.stringify(tag.interlocks) : '',
     ])
   }
   return rows

@@ -247,14 +247,6 @@ node frontend/scripts/gen-widget-ref.mjs --check; if ($LASTEXITCODE -ne 0) { exi
 
 ---
 
-## 8. 参考实现
+## 8. 空白工程
 
-`projects/dec-12mw-demo/` 是完整范例，可直接对照：
-
-| 文件 | 规模 | 演示要点 |
-| :--- | :--- | :--- |
-| `project.json` | 2 画面 | `main-power`（默认）、`lv-switchgear` |
-| `tags.json` | 3 设备 / 210 点位 | `sim-1` 启用；`plc-s7-1`、`meter-mb-1` 预留禁用；`T02.I1` 为 `bad` 质量断线演示；`4AH.1QF.interlock` 默认 `true` |
-| `screens/main-power.json` | 47 节点 / 22 连线 | 1AH–4AH 主母线、QF+QS、环网柜、T01/T02 实物图叠加、绕组温度 1–6、联锁徽标 |
-| `screens/lv-switchgear.json` | 88 节点 / 52 连线 | 1DB/2DB/3DB、20 路风机馈线 `3D.1QF..20QF` + `3D.1KM..20KM` |
-| `assets/*.svg` | 4 张 | 变压器、环网柜、变频柜、风电机组（零外链矢量） |
+默认工程位于 `projects/blank/`。它仅包含模拟数据源 `sim-1` 和空白主画面 `main`。先查看当前工程实际保存的设备和变量。不要假定存在演示点位、旧画面编号或设备图片。

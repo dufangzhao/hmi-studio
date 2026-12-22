@@ -10,7 +10,9 @@
   "rotatable": false,
   "propsSchema": {
     "label": { "type": "string", "title": "按钮文字", "default": "画面导航" },
-    "targetScreen": { "type": "string", "title": "目标画面 ID", "default": "" },
+    "openMode": { "type": "enum", "title": "打开方式", "options": ["screen", "popup"], "default": "screen" },
+    "targetScreen": { "type": "string", "title": "目标画面", "default": "" },
+    "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
     "variant": {
       "type": "enum",
       "title": "样式",

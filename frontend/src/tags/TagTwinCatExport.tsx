@@ -12,6 +12,7 @@ import { tagTypeInfo } from './tagType'
 import './import/import.css'
 
 export interface TagTwinCatExportProps {
+  rulesPending?: boolean
   catalog: TagsJson
   lockedDeviceId?: string
   signal: AbortSignal
@@ -53,7 +54,7 @@ function exportDescription(tag: TagDefinition): string {
   return `${tag.name} [${unit}]`
 }
 
-export function TagTwinCatExport({ catalog, lockedDeviceId, signal, exportFile, onCancel }: TagTwinCatExportProps) {
+export function TagTwinCatExport({ catalog, lockedDeviceId, signal, exportFile, onCancel, rulesPending }: TagTwinCatExportProps) {
   const [group, setGroup] = useState<string | null>(null)
   const [groupName, setGroupName] = useState('')
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map())
@@ -174,14 +175,15 @@ export function TagTwinCatExport({ catalog, lockedDeviceId, signal, exportFile, 
       <header className="hmi-tag-import__head">
         <div>
           <h3 className="hmi-tag-import__title" id="hmi-twincat-export-title">导出上位机点表</h3>
+          {rulesPending && <p role="status">正在核对画面联锁，请稍后再导出。</p>}
           <p className="hmi-tag-import__intro">{source ? sourceLabel(source) : '全部变量'} · 共 {catalog.tags.length} 个变量，保留数据源编号</p>
         </div>
         <div className="hmi-tag-import__actions">
           <Tooltip content="下载含数据源编号、通信地址、报警和历史配置的表格">
-            <button type="button" className="hmi-btn" disabled={loading || signal.aborted}
+            <button type="button" className="hmi-btn" disabled={loading || signal.aborted || rulesPending}
               onClick={() => downloadTagCatalog(catalog, filename + '.csv')}>导出 CSV</button>
           </Tooltip>
-          <button type="button" className="hmi-btn hmi-btn--primary" disabled={loading || signal.aborted}
+          <button type="button" className="hmi-btn hmi-btn--primary" disabled={loading || signal.aborted || rulesPending}
             onClick={() => void downloadExcel()}>导出 Excel</button>
         </div>
       </header>

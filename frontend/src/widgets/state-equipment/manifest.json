@@ -9,16 +9,19 @@
   "resizable": true,
   "rotatable": false,
   "propsSchema": {
-    "src0": { "type": "asset", "title": "状态 0 图片", "default": "fameview/devices/变频(0).png" },
-    "src1": { "type": "asset", "title": "状态 1 图片", "default": "fameview/devices/变频(1).png" },
-    "src2": { "type": "asset", "title": "状态 2 图片", "default": "fameview/devices/变频(2).png" },
-    "src3": { "type": "asset", "title": "状态 3 图片", "default": "" },
-    "label": { "type": "string", "title": "设备名称", "default": "变频器" },
+    "src0": { "type": "asset", "title": "状态 0 图片" },
+    "src1": { "type": "asset", "title": "状态 1 图片" },
+    "src2": { "type": "asset", "title": "状态 2 图片" },
+    "src3": { "type": "asset", "title": "状态 3 图片" },
+    "label": { "type": "string", "title": "设备名称", "default": "设备" },
     "subtitle": { "type": "string", "title": "副标题", "default": "" },
     "connectionPoints": { "type": "array", "title": "连接点（id、side、offset）" },
     "spin": { "type": "boolean", "title": "运行旋转", "default": false },
     "spinSpeed": { "type": "number", "title": "旋转基准系数", "default": 1.2 },
-    "fallbackText": { "type": "string", "title": "缺图占位", "default": "设备图缺失" }
+    "fallbackText": { "type": "string", "title": "缺图占位", "default": "设备图缺失" },
+    "clickAction": { "type": "enum", "title": "点击动作", "options": ["none", "open-popup", "navigate"], "default": "none" },
+    "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
+    "targetScreen": { "type": "string", "title": "目标画面", "default": "" }
   },
   "tagSlots": {
     "state": {

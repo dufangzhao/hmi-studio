@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.0",
+  "id": "bar-gauge",
+  "version": "1.0.0",
+  "name": "棒图/液位条",
+  "category": "display",
+  "renderKind": "svg",
+  "defaultSize": { "width": 160, "height": 48 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "标签", "default": "液位" },
+    "unit": { "type": "string", "title": "单位", "default": "%" },
+    "min": { "type": "number", "title": "量程下限", "default": 0 },
+    "max": { "type": "number", "title": "量程上限", "default": 100 },
+    "decimals": { "type": "number", "title": "小数位", "default": 1 },
+    "orientation": { "type": "enum", "title": "方向", "options": ["horizontal", "vertical"], "default": "horizontal" },
+    "showTicks": { "type": "boolean", "title": "显示刻度", "default": true },
+    "showPercent": { "type": "boolean", "title": "显示百分比", "default": false },
+    "warnHigh": { "type": "number", "title": "高预警值" },
+    "alarmHigh": { "type": "number", "title": "高报警值" },
+    "warnLow": { "type": "number", "title": "低预警值" },
+    "alarmLow": { "type": "number", "title": "低报警值" }
+  },
+  "tagSlots": {
+    "value": {
+      "label": "数值测点",
+      "dataTypes": ["int16", "uint16", "int32", "uint32", "float32", "float64"],
+      "direction": "read",
+      "required": true
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-medium",
+    "--hmi-alarm-high",
+    "--hmi-accent",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

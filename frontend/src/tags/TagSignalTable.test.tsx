@@ -145,6 +145,66 @@ describe('signal table', () => {
   })
 })
 
+describe('signal table batch selection', () => {
+  function batchMarkup(selected: ReadonlySet<string>, interlockPick?: Parameters<typeof TagSignalTable>[0]['interlockPick']): string {
+    const tags = editableTags()
+    return renderToStaticMarkup(
+      <TagSignalTable
+        tags={tags}
+        page={paginate(tags, 1, 50)}
+        pageSize={50}
+        filters={EMPTY_TAG_FILTERS}
+        sort={DEFAULT_TAG_SORT}
+        devices={editableDevices()}
+        values={runtimeValues()}
+        selectedId="T02.Temp1"
+        changedIds={new Set()}
+        draftCount={3}
+        busy={false}
+        batchSelectedIds={selected}
+        onBatchToggle={() => {}}
+        onBatchTogglePage={() => {}}
+        onBatchClear={() => {}}
+        onBatchDelete={() => {}}
+        interlockPick={interlockPick}
+        onSelect={() => {}}
+        onSort={() => {}}
+        onFilters={() => {}}
+        onPage={() => {}}
+        onPageSize={() => {}}
+        onAdd={() => {}}
+        onCopy={() => {}}
+        onDelete={() => {}}
+      />,
+    )
+  }
+
+  it('renders row checkboxes, select-all for the current page, count and compact batch actions', () => {
+    const html = batchMarkup(new Set(['T02.Temp1', 'GEN.Speed']))
+    expect(html).toContain('aria-label="全选本页"')
+    expect(html).toContain('aria-label="选择 T02.Temp1"')
+    expect(html).toContain('aria-label="选择 T02.PressureOk"')
+    expect(html).toContain('已选 2')
+    expect(html).toContain('清空选择')
+    expect(html).toContain('批量删除')
+    expect(html).toContain('data-check-column="true"')
+    expect(html).toContain('data-batch-selected="true"')
+    expect(html.match(/type="checkbox"/g)).toHaveLength(5)
+  })
+
+  it('replaces batch checkboxes with interlock pick checkboxes and hides batch actions while picking', () => {
+    const html = batchMarkup(new Set(['T02.Temp1']), {
+      targetTagId: 'GEN.Speed', targetTagName: '机组转速', selectedIds: [], onToggle: () => {}, onDone: () => {},
+    })
+    expect(html).toContain('aria-label="选择联锁 T02.Temp1"')
+    expect(html).not.toContain('aria-label="全选本页"')
+    expect(html).not.toContain('aria-label="选择 T02.Temp1"')
+    expect(html).not.toContain('批量删除')
+    expect(html).not.toContain('hmi-tagmanager__batch')
+    expect(html).not.toContain('清空选择')
+  })
+})
+
 describe('Beckhoff ADS double display in the signal table', () => {
   const adsDevice: EditableDevice = {
     id: 'ads-plc-1',

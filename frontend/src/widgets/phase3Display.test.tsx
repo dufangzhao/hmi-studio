@@ -95,8 +95,8 @@ const NEW_WIDGETS = [
 ] as const
 
 describe('phase 3 control/display/annotation manifests', () => {
-  it('registers exactly thirty-two widgets', () => {
-    expect(widgetManifests.size).toBe(32)
+  it('registers all forty-three built-in widgets', () => {
+    expect(widgetManifests.size).toBe(43)
   })
 
   it.each(NEW_WIDGETS)('%s 声明完整样式能力且属性面板只暴露已声明选项', (id) => {
@@ -579,7 +579,9 @@ describe('synchroscope', () => {
     })} />)
     expect(markup).toContain('data-sync="in-sync"')
     expect(markup).toContain('data-sync-dot="true"')
-    expect(markup).toContain('可同期')
+    expect(markup).toContain('差值达标')
+    expect(markup).toContain('未接入')
+    expect(markup).not.toContain('可同期')
     expect(markup).toContain('+1.20 V')
     expect(markup).toContain('+0.05 Hz')
     expect(markup).toContain('+3.0 °')
@@ -650,8 +652,9 @@ describe('synchroscope', () => {
     expect(markup).toContain('不同期')
     expect(markup).not.toContain('data-sync-dot="true"')
     expect(markup).toContain('data-phase-marker="true"')
-    // 展示层仍四舍五入到 1 位（+10.0 °），但判定用的是未舍入的 10.004°。
-    expect(markup).toContain('+10.0 °')
+    // 显示额外小数以解释为什么 10° 的限值被超过。
+    expect(markup).toContain('+10.004 °')
+    expect(markup).toContain('相差超限')
   })
 
   it.each([

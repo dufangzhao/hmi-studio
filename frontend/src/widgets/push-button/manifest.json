@@ -17,12 +17,21 @@
       "default": "primary"
     },
     "confirm": { "type": "boolean", "title": "上报前二次确认", "default": true },
-    "confirmText": { "type": "string", "title": "确认文案", "default": "确认执行该操作？" }
+    "confirmText": { "type": "string", "title": "确认文案", "default": "确认执行该操作？" },
+    "action": { "type": "enum", "title": "点击动作", "options": ["write", "navigate", "open-popup"], "default": "write" },
+    "targetScreen": { "type": "string", "title": "目标画面", "default": "" },
+    "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
+    "writeValue": { "type": "boolean", "title": "写入布尔值", "default": true },
+    "directConfirm": { "type": "boolean", "title": "点击直弹二次确认", "default": false }
   },
   "tagSlots": {
-    "cmd": { "label": "操作指令", "dataTypes": ["bool"], "direction": "write", "required": true },
+    "cmd": { "label": "操作指令", "dataTypes": ["bool"], "direction": "write", "required": false },
     "feedback": { "label": "动作反馈", "dataTypes": ["bool"], "direction": "read", "required": false },
     "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "dynamicSlots": {
+    "^entryPermit[1-8]$": { "label": "本控件许可", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "^entryBlock[1-8]$": { "label": "本控件联锁", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
   "ports": [],
   "topology": { "role": "none" },

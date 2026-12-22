@@ -1,3 +1,4 @@
+import { operationRestriction } from '../core/operationMode'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -11,7 +12,11 @@ import { TREND_FACEPLATE_ID } from '../canvas/trendActivation'
 import { auditCodeLabel, auditResultLabel, roleLabel } from '../panels/format'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { useAuth } from '../services/authStore'
+import { positionReceipt, switchContext, SwitchPositionNotice, type PositionReceipt } from '../faceplates/SwitchPositionNotice'
 import { useConnectionStatus, useTagValues } from '../services/realtimeStore'
+import { ControlConditions, useControlChecks } from '../faceplates/ControlConditions'
+import type { ControlCatalog } from '../contracts'
+import { isPublishedWorkspaceScope, readCurrentWorkspaceLocation } from '../services/workspaceScope'
 import type { ToastTone } from './toast'
 import { renderConfirmModal } from '../components/ConfirmModal'
 import { IconClose, IconLock, IconPulse, IconSliders, IconWarning } from './icons'
@@ -25,6 +30,7 @@ export interface RunQuickActionRequest {
 }
 
 export interface RunQuickActionBarProps {
+  controlCatalog?: ControlCatalog
   request: RunQuickActionRequest | null
   screen: ScreenJson | null
   tagTypes?: ReadonlyMap<string, TagDataType>
@@ -69,6 +75,7 @@ interface PendingAction {
 }
 
 export interface QuickActionFeedback {
+  position?: PositionReceipt
   kind: 'success' | 'blocked' | 'error' | 'state_unknown'
   toast: ToastTone
   message: string
@@ -216,7 +223,9 @@ function resolveFullFaceplateId(
   node: ScreenNode,
   manifest: WidgetManifest | undefined,
   mode: QuickMode,
+  pushWriteAllowed: boolean,
 ): string | null {
+  if (mode === 'push' && !pushWriteAllowed) return null
   if (requestFaceplateId) return requestFaceplateId
   if (node.faceplateOverride) return node.faceplateOverride
   if (manifest?.faceplate) return manifest.faceplate
@@ -285,7 +294,7 @@ export function describeQuickWriteResponse(
       toast: 'warn',
       message: response.code === 'AUTH_REQUIRED'
         ? `未登录：请先登录操作员及以上账号后再下发控制指令（${diagnostic}）${detail}`
-        : `无权下发控制指令：当前账号角色不足，需要操作员及以上（${diagnostic}）${detail}`,
+        : `无权下发控制指令：当前账号角色不足（${diagnostic}）${detail}`,
       requestId: response.requestId,
       clearPending: true,
     }
@@ -462,7 +471,7 @@ function valueBadgeText(runtime: TagRuntimeValue | undefined): string {
  * - 显式处理 `state_unknown`（禁止盲目重发）、401/403、409、503，底部保留一键切换完整控制面板。
  */
 export function RunQuickActionBar({
-  request, screen, tagTypes, readonly, reloading = false,
+  request, screen, tagTypes, controlCatalog, readonly, reloading = false,
   expectedTagsEtag, expectedScreenRevision, requireVersionContext = false,
   onClose, onOpenFullPanel, onNotify, writeCommand = apiClient.writeCommand,
 }: RunQuickActionBarProps) {
@@ -505,9 +514,18 @@ export function RunQuickActionBar({
   const mergedProps = node
     ? { ...(manifest ? widgetDefaults(manifest) : {}), ...node.props }
     : {}
+  const pushAction = node?.widgetId === 'push-button'
+    ? (mergedProps.action === undefined ? 'write' : mergedProps.action)
+    : 'write'
+  const pushWriteAllowed = mode !== 'push' || pushAction === 'write'
+  const pushWriteValue = mergedProps.writeValue !== false
   const nodeLabel = node
     ? textProp(mergedProps, 'label', textProp(mergedProps, 'text', node.id))
     : ''
+  const pushConfirmPrompt = (node ? textProp(node.props, 'confirmText') : '') || `确认触发「${nodeLabel}」指令？`
+  const workspaceScope = readCurrentWorkspaceLocation()
+  const restriction = node && operationRestriction(node)
+  const effectiveReadonly = readonly || !!restriction || workspaceScope.kind === 'invalid' || isPublishedWorkspaceScope(workspaceScope)
   const kindLabel = node ? (SWITCH_KIND_LABEL[node.widgetId] ?? manifest?.name ?? node.widgetId) : ''
   const closeText = textProp(mergedProps, 'closeText', '合闸')
   const openText = textProp(mergedProps, 'openText', '分闸')
@@ -525,7 +543,7 @@ export function RunQuickActionBar({
   } = bindings
 
   const authPending = !auth.ready
-  const canControl = roleAllows(auth.user?.role, 'operator')
+  const canControl = auth.authenticated && !auth.sessionExpired && roleAllows(auth.user?.role, 'operator')
   const authBlocked = authPending || !canControl
   const authHint = auth.user
     ? `当前账号「${auth.user.username}」为${roleLabel(auth.user.role)}，无权下发控制指令；请使用操作员及以上账号。`
@@ -646,9 +664,13 @@ export function RunQuickActionBar({
             ? positionIssue
             : undefined
 
-  const isControlMode = mode !== 'trend' && mode !== 'inspect'
-  const blocked = reloading || readonly || disconnected || interlockActive || authBlocked ||
-    modeIssue !== undefined || (isControlMode && versionContextMissing)
+  const isControlMode = mode !== 'trend' && mode !== 'inspect' && !(mode === 'push' && !pushWriteAllowed)
+  const policy = useControlChecks(bindings, controlCatalog, auth.user?.role)
+  const policyIssue = mode === 'switch' || mode === 'switch-pair'
+    ? pending?.actionSlot === 'cmdClose' ? policy.cmdClose?.reason : pending?.actionSlot === 'cmdOpen' ? policy.cmdOpen?.reason : undefined
+    : policy.cmd?.reason
+  const blocked = reloading || effectiveReadonly || disconnected || interlockActive || authBlocked || !!policyIssue ||
+    modeIssue !== undefined || (mode === 'push' && !pushWriteAllowed) || (isControlMode && versionContextMissing)
   const warning = !isControlMode
     ? undefined
     : reloading
@@ -659,7 +681,7 @@ export function RunQuickActionBar({
           ? '实时通讯已断开，禁止远程操作'
           : interlockActive
             ? interlockReason
-            : readonly
+            : effectiveReadonly
               ? undefined
               : authPending
                 ? '正在校验账号权限，暂不可下发'
@@ -675,7 +697,9 @@ export function RunQuickActionBar({
     ? numericConfig.signature
     : mode === 'selector'
       ? JSON.stringify(options)
-      : ''
+      : mode === 'push'
+        ? JSON.stringify({ action: pushAction, writeValue: pushWriteValue })
+        : ''
 
   const [configEpoch, setConfigEpoch] = useState(0)
   const [seenConfigSignature, setSeenConfigSignature] = useState(configSignature)
@@ -723,14 +747,15 @@ export function RunQuickActionBar({
       item.interlockTag !== node.tagBindings.interlock ||
       item.bindingSignature !== bindingSignature ||
       item.configSignature !== configSignature ||
-      item.configEpoch !== configEpoch
+      item.configEpoch !== configEpoch ||
+      (item.mode === 'push' && (!pushWriteAllowed || item.value !== pushWriteValue))
   }
 
   function pendingContextChanged(item: PendingAction): boolean {
     return (expectedTagsEtag ?? null) !== item.frozenTagsEtag ||
       (expectedScreenRevision ?? null) !== item.frozenScreenRevision ||
       authKey !== item.frozenAuthKey ||
-      authPending || reloading || readonly || disconnected
+      authPending || reloading || effectiveReadonly || disconnected
   }
 
   function targetStillOpposite(item: PendingAction): boolean {
@@ -749,12 +774,14 @@ export function RunQuickActionBar({
   const pendingContextStale = pending !== null && pendingContextChanged(pending)
 
   const latest = useRef({
+    pending,
     blocked, warning, pendingChanged, targetStillOpposite, numericIssueOf,
-    pendingContextChanged, versionContextMissing,
+    pendingContextChanged, versionContextMissing, pushWriteAllowed,
   })
   latest.current = {
+    pending,
     blocked, warning, pendingChanged, targetStillOpposite, numericIssueOf,
-    pendingContextChanged, versionContextMissing,
+    pendingContextChanged, versionContextMissing, pushWriteAllowed,
   }
 
   // 版本/画面修订/会话变化、通讯中断、联锁动作、热重载或目标状态已翻转时，立即撤回待确认条。
@@ -765,13 +792,13 @@ export function RunQuickActionBar({
       setFeedback({ kind: 'blocked', toast: 'warn', message: CONFIRM_CONTEXT_CHANGED_MSG, clearPending: true })
       return
     }
-    if (blocked) {
-      setPending(null)
-      return
-    }
     if (pendingStale) {
       setPending(null)
       setFeedback({ kind: 'blocked', toast: 'warn', message: STALE_PENDING_MSG, clearPending: true })
+      return
+    }
+    if (blocked) {
+      setPending(null)
       return
     }
     if (pendingTargetStale) {
@@ -826,8 +853,9 @@ export function RunQuickActionBar({
   }, [request, node, pending, onClose])
 
   if (!request || !screen || !node) return null
+  const context = switchContext(screen.id, node, authKey, expectedTagsEtag, expectedScreenRevision)
 
-  const fullPanelId = resolveFullFaceplateId(request.faceplateId, node, manifest, mode)
+  const fullPanelId = resolveFullFaceplateId(request.faceplateId, node, manifest, mode, pushWriteAllowed)
 
   function enterConfirm(
     actionSlot: string,
@@ -837,6 +865,8 @@ export function RunQuickActionBar({
     tone: PendingAction['tone'] = 'primary',
   ) {
     if (blocked || busy || submittingRef.current || !screen || !node) return
+    if (actionSlot === 'cmdClose' && policy.cmdClose?.reason || actionSlot === 'cmdOpen' && policy.cmdOpen?.reason) return
+    if (mode === 'push' && !pushWriteAllowed) return
     const tagId = node.tagBindings[actionSlot]
     if (!tagId) return
     setFeedback(null)
@@ -889,6 +919,7 @@ export function RunQuickActionBar({
   async function confirmAndWrite(item: PendingAction) {
     if (submittingRef.current) return
     const current = latest.current
+    if (current.pending !== item) return
     if (current.pendingContextChanged(item)) {
       setPending(null)
       setFeedback({ kind: 'blocked', toast: 'warn', message: CONFIRM_CONTEXT_CHANGED_MSG, clearPending: true })
@@ -901,17 +932,17 @@ export function RunQuickActionBar({
       onNotify?.('warn', CONFIG_NOT_READY_MSG)
       return
     }
+    if (current.pendingChanged(item) || (item.mode === 'push' && !current.pushWriteAllowed)) {
+      setPending(null)
+      setFeedback({ kind: 'blocked', toast: 'warn', message: STALE_PENDING_MSG, clearPending: true })
+      onNotify?.('warn', STALE_PENDING_MSG)
+      return
+    }
     if (current.blocked) {
       setPending(null)
       const message = current.warning ?? '当前状态不允许下发控制指令'
       setFeedback({ kind: 'blocked', toast: 'warn', message, clearPending: true })
       onNotify?.('warn', message)
-      return
-    }
-    if (current.pendingChanged(item)) {
-      setPending(null)
-      setFeedback({ kind: 'blocked', toast: 'warn', message: STALE_PENDING_MSG, clearPending: true })
-      onNotify?.('warn', STALE_PENDING_MSG)
       return
     }
     if (!current.targetStillOpposite(item)) {
@@ -948,6 +979,9 @@ export function RunQuickActionBar({
         ...(item.frozenScreenRevision !== null ? { expectedScreenRevision: item.frozenScreenRevision } : {}),
       })
       const outcome = describeQuickWriteResponse(response, item.actionLabel)
+      if (response.ok && node && (item.mode === 'switch' || item.mode === 'switch-pair')) {
+        outcome.position = positionReceipt(context, node, item.actionSlot === 'cmdClose', values.status, response)
+      }
       if (mountedRef.current && activeKeyRef.current === sentKey) {
         setFeedback(outcome)
         if (outcome.clearPending) setPending(null)
@@ -976,7 +1010,7 @@ export function RunQuickActionBar({
     ? { left: `${coords.left}px`, top: `${coords.top}px` }
     : { left: `${request.clientX + 10}px`, top: `${request.clientY + 10}px` }
 
-  const showAuthBanner = isControlMode && !readonly && auth.ready && !canControl
+  const showAuthBanner = isControlMode && !effectiveReadonly && auth.ready && !canControl
 
   const barContent = (
     <div
@@ -991,7 +1025,7 @@ export function RunQuickActionBar({
       <header className="hmi-quick-bar__head">
         <div className="hmi-quick-bar__title">
           <span className="hmi-quick-bar__tag" id={titleId}>{nodeLabel}</span>
-          <span className="hmi-quick-bar__kind">{kindLabel}</span>
+          <span className="hmi-quick-bar__kind">{(node.equipmentId && controlCatalog?.equipmentNames?.get(node.equipmentId)) || (kindLabel)}</span>
         </div>
         {(mode === 'switch' || mode === 'switch-pair') && (
           <span
@@ -1021,6 +1055,7 @@ export function RunQuickActionBar({
       </header>
 
       <div className="hmi-quick-bar__body">
+        {isControlMode && !restriction && <ControlConditions policy={policy} close={closeText} open={openText} />}
         {showAuthBanner && (
           <div className="hmi-quick-bar__alert hmi-quick-bar__alert--auth" role="alert">
             <IconLock size={14} />
@@ -1092,8 +1127,24 @@ export function RunQuickActionBar({
               </dl>
             )}
           </div>
-        ) : readonly ? (
-          <p className="hmi-quick-bar__note">当前为只读模式，仅可查看状态。</p>
+        ) : mode === 'push' && !pushWriteAllowed ? (
+          <p className="hmi-quick-bar__note">
+            该按钮当前配置为{pushAction === 'open-popup' ? '打开弹窗' : pushAction === 'navigate' ? '切换画面' : '非写入'}动作，不支持经快捷栏或完整控制面板执行写指令。
+          </p>
+        ) : effectiveReadonly ? (
+          <>
+            {mode === 'numeric' && <span className="hmi-quick-bar__note">当前值　<b>
+              {numericCurrent === undefined ? '—' : `${numericCurrent} ${unit}`}
+            </b></span>}
+            {mode === 'selector' && <span className="hmi-quick-bar__note">当前档位　<b>
+              {positionIndex === undefined ? '未知' : options[positionIndex]}
+            </b></span>}
+            {mode === 'push' && <span className="hmi-quick-bar__note">动作反馈　<b>
+              {!feedbackTag ? '未绑定' : values.feedback?.id === feedbackTag && typeof values.feedback.value === 'boolean'
+                ? valueBadgeText(values.feedback) : '未知'}
+            </b></span>}
+            <p className="hmi-quick-bar__note">{restriction ?? '当前为只读模式，仅可查看状态。'}</p>
+          </>
         ) : mode === 'switch' || mode === 'switch-pair' ? (
           cmdCloseTag === undefined && cmdOpenTag === undefined ? (
             <p className="hmi-quick-bar__note">未绑定合闸 / 分闸写点位，仅可查看状态。</p>
@@ -1104,7 +1155,7 @@ export function RunQuickActionBar({
                 className="hmi-quick-bar__btn"
                 data-tone="close"
                 disabled={
-                  blocked || busy || cmdCloseTag === undefined ||
+                  blocked || busy || !!policy.cmdClose?.reason || cmdCloseTag === undefined ||
                   (mode === 'switch-pair' && statusClosed === true)
                 }
                 onClick={() => enterConfirm('cmdClose', true, closeText, `确认${closeText} ${nodeLabel}？`, 'close')}
@@ -1116,7 +1167,7 @@ export function RunQuickActionBar({
                 className="hmi-quick-bar__btn"
                 data-tone="open"
                 disabled={
-                  blocked || busy || cmdOpenTag === undefined ||
+                  blocked || busy || !!policy.cmdOpen?.reason || cmdOpenTag === undefined ||
                   (mode === 'switch-pair' && statusClosed === false)
                 }
                 onClick={() => enterConfirm(
@@ -1164,7 +1215,7 @@ export function RunQuickActionBar({
               type="button"
               className="hmi-quick-bar__btn hmi-quick-bar__btn--primary"
               disabled={blocked || busy}
-              onClick={() => enterConfirm('cmd', true, nodeLabel, `确认触发「${nodeLabel}」指令？`, 'primary')}
+              onClick={() => enterConfirm('cmd', pushWriteValue, nodeLabel, pushConfirmPrompt, 'primary')}
             >
               执行「{nodeLabel}」
             </button>
@@ -1254,15 +1305,16 @@ export function RunQuickActionBar({
           )
         ) : null}
 
-        {feedback && (
+        {feedback && (!feedback.position || (feedback.position.context === context && !disconnected && !reloading && !effectiveReadonly)) && (
           <div
             className="hmi-quick-bar__result"
-            data-kind={feedback.kind}
+            data-kind={feedback.position ? 'position' : feedback.kind}
             role={feedback.kind === 'state_unknown' ? 'alert' : 'status'}
           >
             {feedback.kind === 'state_unknown' && <IconWarning size={15} className="hmi-quick-bar__result-icon" />}
             <div className="hmi-quick-bar__result-body">
               <span>{feedback.message}</span>
+              {feedback.position && <SwitchPositionNotice key={feedback.requestId} receipt={feedback.position} sample={values.status} />}
               {feedback.requestId && <code className="hmi-quick-bar__mono">{feedback.requestId}</code>}
             </div>
           </div>

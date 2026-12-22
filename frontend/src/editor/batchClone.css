@@ -1,0 +1,549 @@
+/* 批量复制设备模板弹窗样式：仅消费 --hmi-* 主题 Token，零硬编码颜色。 */
+
+.hmi-dialog.hmi-bclone-modal {
+  width: min(860px, 94vw);
+  max-width: calc(100vw - 32px);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.hmi-bclone__head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-bclone__head-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  flex: none;
+}
+
+.hmi-bclone__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 260px;
+}
+
+.hmi-bclone__primary {
+  display: grid;
+  grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.28fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.hmi-bclone__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface);
+}
+
+.hmi-bclone__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hmi-bclone__section-head > h3 {
+  margin: 0;
+}
+
+.hmi-bclone__fields2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.hmi-bclone__fields2 .hmi-form__row {
+  margin-bottom: 0;
+}
+
+.hmi-bclone__detected {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--hmi-border);
+}
+
+.hmi-bclone__detected-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-bclone__chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font: 400 11.5px/1.45 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-bclone__chip strong {
+  flex: none;
+  font: 600 11px/1.4 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-bclone__chip span {
+  overflow-wrap: anywhere;
+}
+
+.hmi-bclone__toggle {
+  flex: none;
+  gap: 3px;
+}
+
+/* ---------- 动态阵列缩略图 ---------- */
+
+.hmi-bclone__preview-card {
+  justify-content: space-between;
+}
+
+.hmi-bclone__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 11px/1 var(--hmi-font-sans);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-bclone__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hmi-bclone__legend-item i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid var(--hmi-border-strong);
+}
+
+.hmi-bclone__legend-item[data-kind='source'] i {
+  background: var(--hmi-accent);
+  border-color: var(--hmi-accent);
+}
+
+.hmi-bclone__legend-item[data-kind='good'] i {
+  background: color-mix(in srgb, var(--hmi-accent) 20%, var(--hmi-surface));
+  border-color: var(--hmi-accent);
+}
+
+.hmi-bclone__legend-item[data-kind='warn'] i {
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 22%, var(--hmi-surface));
+  border-color: var(--hmi-alarm-warn);
+}
+
+.hmi-bclone__legend-item[data-kind='error'] i {
+  background: var(--hmi-interlock-bg);
+  border-color: var(--hmi-alarm-high);
+}
+
+.hmi-bclone__minimap-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 186px;
+  padding: 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-bg-canvas);
+  overflow: hidden;
+}
+
+.hmi-bclone__minimap {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hmi-bclone__map-canvas {
+  fill: var(--hmi-surface);
+  stroke: var(--hmi-border-strong);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 4 3;
+}
+
+.hmi-bclone__map-source rect {
+  fill: color-mix(in srgb, var(--hmi-accent) 85%, var(--hmi-surface));
+  stroke: var(--hmi-accent);
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.hmi-bclone__map-source text {
+  fill: var(--hmi-text-inverse);
+  font-family: var(--hmi-font-sans);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.hmi-bclone__map-copy {
+  cursor: pointer;
+  outline: none;
+}
+
+.hmi-bclone__map-copy rect {
+  fill: color-mix(in srgb, var(--hmi-accent) 16%, var(--hmi-surface));
+  stroke: color-mix(in srgb, var(--hmi-accent) 72%, var(--hmi-border));
+  stroke-width: 1.3;
+  vector-effect: non-scaling-stroke;
+  transition: fill 120ms ease, stroke-width 120ms ease;
+}
+
+.hmi-bclone__map-copy text {
+  fill: var(--hmi-text-primary);
+  font-family: var(--hmi-font-mono);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.hmi-bclone__map-copy[data-tone='warn'] rect {
+  fill: color-mix(in srgb, var(--hmi-alarm-warn) 18%, var(--hmi-surface));
+  stroke: var(--hmi-alarm-warn);
+  stroke-dasharray: 3 2;
+}
+
+.hmi-bclone__map-copy[data-tone='warn'] text {
+  fill: var(--hmi-alarm-warn);
+}
+
+.hmi-bclone__map-copy[data-tone='error'] rect {
+  fill: var(--hmi-interlock-bg);
+  stroke: var(--hmi-alarm-high);
+}
+
+.hmi-bclone__map-copy[data-tone='error'] text {
+  fill: var(--hmi-alarm-high);
+}
+
+.hmi-bclone__map-copy:hover rect,
+.hmi-bclone__map-copy:focus-visible rect,
+.hmi-bclone__map-copy[data-selected='true'] rect {
+  stroke-width: 2.4;
+}
+
+.hmi-bclone__map-size {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-alpha);
+  color: var(--hmi-text-muted);
+  font: 500 10px/1.4 var(--hmi-font-mono);
+  pointer-events: none;
+}
+
+.hmi-bclone__map-inspect {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  font: 400 11.5px/1.4 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-bclone__inspect-title {
+  font-weight: 600;
+}
+
+.hmi-bclone__inspect-issue {
+  flex: 1 1 100%;
+  color: var(--hmi-alarm-high);
+  font-size: 11px;
+}
+
+.hmi-bclone__inspect-warn {
+  flex: 1 1 100%;
+  color: var(--hmi-alarm-warn);
+  font-size: 11px;
+}
+
+/* ---------- 规则与提示 ---------- */
+
+.hmi-bclone__notices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hmi-bclone__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  font: 400 12px/1.45 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-bclone__notice--warn {
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 50%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 11%, var(--hmi-surface));
+}
+
+.hmi-bclone__notice--warn svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-bclone__notice--info {
+  border-color: color-mix(in srgb, var(--hmi-accent) 36%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 8%, var(--hmi-surface));
+}
+
+.hmi-bclone__popup-guard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 60%, var(--hmi-border));
+  border-radius: var(--hmi-radius-md);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 11%, var(--hmi-surface));
+  color: var(--hmi-text-primary);
+  font: 400 12px/1.45 var(--hmi-font-sans);
+}
+
+.hmi-bclone__popup-guard-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-bclone__popup-guard-head svg {
+  flex: none;
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-bclone__popup-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hmi-bclone__popup-id {
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 55%, var(--hmi-border));
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font-size: 11px;
+}
+
+.hmi-bclone__popup-check {
+  font-weight: 600;
+}
+
+.hmi-bclone__rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 96px;
+  gap: 8px;
+}
+
+.hmi-bclone__rule-row .hmi-form__row {
+  margin-bottom: 0;
+}
+
+.hmi-bclone__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 12px/1.4 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+  cursor: pointer;
+}
+
+.hmi-bclone__status-card {
+  padding: 10px 12px;
+}
+
+.hmi-bclone__summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hmi-bclone__pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hmi-bclone__pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--hmi-radius-pill);
+  font: 600 11px/1 var(--hmi-font-sans);
+  border: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-bclone__pill[data-tone='good'] {
+  border-color: color-mix(in srgb, var(--hmi-good) 50%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-good) 12%, var(--hmi-surface));
+  color: var(--hmi-good);
+}
+
+.hmi-bclone__pill[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 50%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 12%, var(--hmi-surface));
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-bclone__pill[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--hmi-alarm-high) 55%, var(--hmi-border));
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-bclone__issues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--hmi-radius-md);
+  font: 400 11.5px/1.45 var(--hmi-font-sans);
+}
+
+.hmi-bclone__issues-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hmi-bclone__issues-summary {
+  font-weight: 600;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-bclone__issues ul {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.hmi-bclone__issues--error {
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-high) 50%, var(--hmi-border));
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-bclone__issues--warn {
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 50%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+  color: var(--hmi-text-primary);
+}
+
+.hmi-bclone__table-wrap {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+}
+
+.hmi-bclone__table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 11.5px/1.4 var(--hmi-font-sans);
+}
+
+.hmi-bclone__table th,
+.hmi-bclone__table td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--hmi-border);
+  white-space: nowrap;
+}
+
+.hmi-bclone__table th {
+  position: sticky;
+  top: 0;
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+  font-weight: 600;
+}
+
+.hmi-bclone__table tbody tr {
+  cursor: pointer;
+}
+
+.hmi-bclone__table tr[data-selected='true'] {
+  background: color-mix(in srgb, var(--hmi-accent) 8%, var(--hmi-surface));
+}
+
+.hmi-bclone__table tr[data-invalid='true'] {
+  background: color-mix(in srgb, var(--hmi-alarm-high) 6%, var(--hmi-surface));
+}
+
+.hmi-bclone__mono {
+  font-family: var(--hmi-font-mono);
+}
+
+.hmi-bclone__more {
+  margin: 6px 8px;
+  font-size: 11px;
+}
+
+.hmi-bclone__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hmi-bclone__foot-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .hmi-bclone__primary {
+    grid-template-columns: 1fr;
+  }
+
+  .hmi-bclone__rule-row {
+    grid-template-columns: 1fr;
+  }
+}

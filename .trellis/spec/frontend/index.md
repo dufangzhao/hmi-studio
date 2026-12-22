@@ -45,6 +45,8 @@
 6. **Embed resize & pointer activation**:
    - Observe the outer CSS-flex wrapper (`host.current`), never the inner X6 container mutated by `graph.resize()`.
    - Run-mode widgets should rely on `.hmi-widget-host[data-faceplate]` or the shared `faceplateActivation` guard so fast pan drags (`> 5px`) never trigger Faceplate modals and normal clicks fire once.
+   - Use the same standalone run view for the default project and [personal workspaces](../shared/authoring-workspaces.md). `fitPage` uses the saved dimensions on load, resize and Fit. Keep the original editor and embed behavior. Project IDs, screen IDs and node IDs must never select custom chrome, styles or device behavior.
+   - Check popup links on the mounted canvas. A click on a navigation button in popup mode or on the configured converter must reach the widget after the drag check. Commands and switches retain their existing activation checks. See [faceplateActivation.test.ts](../../../frontend/src/canvas/faceplateActivation.test.ts).
 7. **Widget manifest sync**: After adding or editing any `src/widgets/*/manifest.json`, run `node frontend/scripts/gen-widget-ref.mjs` and verify `node frontend/scripts/gen-widget-ref.mjs --check` exits `0`.
 8. **Login sessions and transport events**:
    - A successful login publishes a new `AuthStore.sessionVersion` before the follow-up `GET /api/auth/me`, including a fresh login as the same user. The app closes the prior AI scope and replaces the authenticated WebSocket for a loaded project at that point.
@@ -67,6 +69,13 @@
 - When several nodes have the same `zIndex`, keep their original order in the active editor, including nodes created since the last save. The order of clicks and the order of X6 restore events may differ from the order on screen. Start with three overlapping nodes A, B, C. Group A and B, clear selection, then click B. A copy must appear as A, B, C, A′, B′ from back to front. Cutting or deleting and then undoing must restore A, B, C. Check the displayed order and the saved node array, with and without an initial save.
 - Exercise group, ungroup, duplicate and undo from both the toolbar and keyboard. Compare group IDs, cell IDs, port references and bend positions in the saved screen. A move must translate internal bends exactly once. The [shared screen contract](../shared/index.md#画面组合与变量显示) defines how to handle legacy files.
 - For a variable dropped on an existing node follow [the binding rules](#dragging-a-variable-to-a-widget). For blank space and the add button use the [variable-to-widget mapping](../../../frontend/src/editor/variableWidget.ts). Use the canvas coordinate transform for drops. Verify a scaled drop and an add from the button.
+
+### Grouped readings and device numbering
+
+- [Telemetry card group fill](../../../frontend/src/editor/telemetryCardGroups.ts) takes numeric readable tags in catalog order, grouped by the exact pair of device ID and nonblank group. Reject duplicate IDs within the selection and groups over 32 rows. Commit rows and `row1` through `row32` bindings together in one edit. Keep other keys and the original tag identifiers. A single undo must restore both rows and bindings.
+- When cloning one bound monitoring card, [detectBatchCloneDefaults](../../../frontend/src/editor/batchClone.ts) considers the numbered parts of the IDs, caption and catalog siblings. Preserve the cabinet prefix in `3D_3KM_IA` when both `4D_3KM_IA` and `3D_4KM_IA` exist. Show the inferred rule for user review. Offer a contiguous count only as a shortcut. Validate the entire plan again on apply. Keep this inference separate from command and interlock rules.
+- Independent readings are the default for a bound single card. Reject accidental reuse of a tag across the new rows and other monitoring cards. Allow explicitly shared inputs with a warning. Always check units, data type compatibility and read access. Report shared inputs separately from placement overflow. Verify the [20-card example](../../../docs/personal-projects.md#第七项练习--20-台风机遥测与批量组态) including undo and redo, an incomplete second cabinet and a missing row.
+- A bad, uncertain, absent, null or mismatched sample on a bound row must not appear as a healthy value. Show the count of affected rows on that card. Test an isolated outage and recovery including a valid zero. Preserve the exact identifier in `hmi:open-trend` and the history query, including whitespace around imported IDs.
 
 ### Dragging a variable to a widget
 
@@ -127,7 +136,17 @@ Phase 3 expanded the widget library from 9 to 32 and delivered the two themes, A
 - The manifest schema and `contracts/widget.ts` share the five categories listed above.
 - The library panel uses a compact three-column grid with 24 px icons, short names, collapsible groups and search. Click and drag both use the manifest ID.
 - Each widget folder contains a `manifest.json` and a default export in `index.tsx`. The generator reads these manifests to produce `docs/widget-reference.md` and `schemas/widget-manifests.bundle.json`.
-- Command widgets (`push-button`, `selector-switch`, `numeric-input`, `switch-pair`, `toggle-switch`) declare `faceplate: "command-panel"` and open it via `data-faceplate`. `nav-button` only navigates screens. Confirmation, interlock validation and the actual write stay in the faceplate and the backend gateway.
+- Command widgets (`push-button`, `selector-switch`, `numeric-input`, `switch-pair`, `toggle-switch`) declare `faceplate: "command-panel"` and open it via `data-faceplate`. A `nav-button` can navigate to a screen or open a popup. Confirmation, interlock validation and the actual write stay in the faceplate and the backend gateway.
+
+### Browser authoring checks
+
+- Start with a blank screen. Bind `cell_r1_c1` and neighboring cells using the inspector. Moving or deleting a row or column must remap the bindings together with the labels. One undo must restore both. Bind two numerical series on a fresh trend panel, save and reopen. A previously populated example alone cannot verify these operations.
+- On a 20-turbine template, verify that 19 copies give 200 different tag IDs when the template has ten readings. Preserve exact IDs, including significant whitespace. Check the preview for missing tags and unchanged control targets. Applying a batch edits the draft once and never submits a device command.
+- Reserve complete tag IDs before substituting title fragments. Copying `1# WT01_START` must produce `2# WT02_START` in both the title and the confirmation. Leave unrelated IDs such as `PLC.WT01_START` and `WT01_START.ERR` intact. Require a fresh shared-popup confirmation after the rule or selection changes.
+- Follow the [synchroscope inputs and external permission contract](../shared/synchroscope.md). With the other readings within limits, 0.04 kV must not pass a 5 V limit. Treat unreliable measurements and unavailable units conservatively. Check the previous `muted` LED setting with both true and false simulated values.
+- Invalidate pending catalog saves as well as reads on disconnect. Delay a V save past a reconnect and return it before the new kV read. The dial must stay unknown until verification succeeds, including when the read fails.
+- Check both the alarm drawer and the canvas alarm panel with an older matching event outside the default row limit. Pass filters to the server before truncation. Keep completed errors associated with the request so typing and quickly clearing a search cannot leave a permanent loading state.
+- A `push-button` with `directConfirm` opens its confirmation panel on one deliberate click. Only a separate confirmation may submit a write. For both left-click and context-menu actions, check the displayed target signal and boolean value against the saved button settings. A popup or navigation link cannot issue a command.
 
 ### Equipment images and connection points
 
@@ -155,9 +174,18 @@ Phase 3 expanded the widget library from 9 to 32 and delivered the two themes, A
 ### Theme contract
 
 - `engineering-light` and `control-dark` share all `--hmi-*` token names. `applyTheme()` writes `data-hmi-theme` and the complete token set to `<html>`, then applies the supplied overrides.
+- `engineering-light` uses pure white primary surfaces (`#ffffff` canvas, cards and chrome panels) with crisp neutral borders (`#cbd5e1` / `#94a3b8`) and subtle secondary surfaces (`#f8fafc`), keeping dark theme (`control-dark`) intact.
+- `--hmi-font-mono` must include clean CJK sans-serif fallbacks (`'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC'`) after monospace families so Chinese characters never fall back to NSimSun; UI section labels, badges and Chinese tags use `--hmi-font-sans`, reserving `--hmi-font-mono` + `tabular-nums` for numeric inputs, telemetry values and technical IDs.
 - The toolbar choice takes priority over `?theme=`, followed by the current screen's `themeOverride`, the project’s `defaultTheme` and finally `engineering-light`. In edit mode the screen override comes from the draft when present.
 - Both themes use `sm` 6px, `md` 10px, `lg` 14px, `xl` 18px and `pill` 999px.
 - `--hmi-accent` is decorative only. Energized / de-energized / unknown / good / alarm / interlock tokens keep their fixed industrial semantics and must never be reused as accent values.
+
+### TopBar, left explorer sidebar and onboarding
+
+- `TopBar` consolidates all right-side utility icon buttons (grid/tags/devices/assets/trends/simulator/engineering-check/alarm/audio/theme/user actions) into a single `.hmi-topbar__cluster` pill group and removes "返回默认工程" from regular chrome (retained only on fatal boot error pages).
+- Left sidebar houses `ProjectExplorerSidebar` for multi-level project/screen/popup trees and project resource actions (`点表管理`, `设备管理`, `素材库`, `已发布版本`). There is no standalone "工程设置" button: project renaming and project default-theme toggle live in the active editable project row `···` menu (inline rename anchored to `projectEtag`), default main screen selection lives in each main screen's `···` menu (`设为默认`) and in `ScreenInspector` (hidden for popups and deleted screen drafts), and `ScreenInspector` also edits project default theme right beside per-screen `画面主题` (using `明亮工程` / `暗色中控`). Edit mode uses a 3-tab switcher (`工程` | `控件` | `变量`), and selecting/switching a screen from the tree switches to `控件`; run mode provides a toggleable docked `工程目录`.
+- When `workspaceEnabled` is true and an authenticated engineer/admin has 0 personal projects, `ProjectOnboardingModal` opens automatically with create-blank (with optional initial screen title), copy-default and import-ZIP paths.
+- Keep screen-sync concurrency atomic: perform final validity checks, screen adoption and `wsClient.subscribeScreen()` in the same synchronous step; preserve `reloadingScreen` read-only protection across deferred reloads; cancel stale auto-fallback timers/requests on session version changes (both root and personal workspaces) and check active save/switch/manual-reload busy state before consuming auto-fallback attempts. Covered by `WorkspaceManagerModal.test.tsx` and `screenSync.test.ts`.
 
 ### AI settings dialog contract
 

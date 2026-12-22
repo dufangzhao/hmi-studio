@@ -40,6 +40,12 @@
       "title": "圆角",
       "options": ["none", "sm", "md", "lg", "pill"],
       "default": "md"
+    },
+    "simulationFeedback": {
+      "type": "enum",
+      "title": "仿真位置反馈",
+      "options": ["bound", "manual", "legacy"],
+      "default": "legacy"
     }
   },
   "tagSlots": {
@@ -47,6 +53,10 @@
     "cmdClose": { "label": "合闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
     "cmdOpen": { "label": "分闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
     "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "dynamicSlots": {
+    "^entryPermit[1-8]$": { "label": "本控件许可", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "^entryBlock[1-8]$": { "label": "本控件联锁", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
   "ports": [
     { "id": "top", "side": "top", "offset": 0.5, "electrical": true },

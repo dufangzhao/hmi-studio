@@ -138,6 +138,9 @@ interface TagDefinitionBase {
   allowWrite?: boolean
   writeLimits?: { min?: number; max?: number; step?: number }
   interlocks?: string[]
+  /** Command-level restrictions in addition to project-wide write controls. */
+  permissives?: string[]
+  minWriteRole?: 'operator' | 'engineer' | 'admin'
 }
 
 export type TagDefinition = TagDefinitionBase & (
@@ -145,6 +148,18 @@ export type TagDefinition = TagDefinitionBase & (
   | { dataType: 'string'; initialValue?: string | null }
   | { dataType: NumericDataType; initialValue?: number | null }
 )
+
+export interface ControlCatalog {
+  tags: ReadonlyMap<string, TagDefinition>
+  equipmentNames?: ReadonlyMap<string, string>
+  screenNames?: ReadonlyMap<string, string>
+  entryProtectedCommands?: ReadonlySet<string>
+  screenBlocks: ReadonlyMap<string, readonly string[]>
+  verified: boolean
+  devices: readonly DeviceDefinition[]
+  live: boolean
+  duplicates: ReadonlySet<string>
+}
 
 export interface TagsJson {
   schemaVersion: '1.0'

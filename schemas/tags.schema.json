@@ -143,6 +143,16 @@
             "step": { "type": "number", "exclusiveMinimum": 0 }
           }
         },
+        "minWriteRole": {
+          "enum": ["operator", "engineer", "admin"],
+          "default": "operator",
+          "description": "写入本变量所需的最低登录角色。只能提高默认要求。"
+        },
+        "permissives": {
+          "type": "array", "uniqueItems": true,
+          "items": { "type": "string", "pattern": "[^\\s\\u0085\\uFEFF]" },
+          "description": "全部为真且质量有效才能下发的只读布尔信号编号，例如远方许可。"
+        },
         "interlocks": {
           "type": "array", "uniqueItems": true,
           "items": { "type": "string", "pattern": "[^\\s\\u0085\\uFEFF]" },

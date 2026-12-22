@@ -1,3 +1,5 @@
+import { matchesEquipment } from './equipment'
+import { newWidgetExamples } from '../editor/newWidgetExamples'
 import type { ScreenEdge, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
 import { supportsConnectionPoints } from './connectionPoints'
 import { resolveBusbarPorts, resolveWidgetSlot, widgetDefaults } from './widgetRegistry'
@@ -17,7 +19,7 @@ export function computeWidgetSwap(
   edges: readonly ScreenEdge[],
 ): WidgetSwapResult {
   const warnings: string[] = []
-  const props = widgetDefaults(newManifest)
+  const props = newWidgetExamples(newManifest.id, widgetDefaults(newManifest))
   for (const [key, schema] of Object.entries(newManifest.propsSchema)) {
     if (key === 'connectionPoints' &&
       (!supportsConnectionPoints(node.widgetId) || !supportsConnectionPoints(newManifest.id))) continue
@@ -46,6 +48,12 @@ export function computeWidgetSwap(
   }))
 
   const nextNode = { ...node, widgetId: newManifest.id, props, tagBindings }
+  if (node.equipmentId && !matchesEquipment(nextNode,
+    { id: node.equipmentId, name: '', kind: node.widgetId, bindings: node.tagBindings })) {
+    delete nextNode.equipmentId
+    warnings.push('更换控件类型将解除设备关联')
+  }
+  if (!Object.values(newManifest.tagSlots).some(slot => slot.direction === 'write')) delete nextNode.operationMode
   const ports = new Set(resolveBusbarPorts(nextNode, newManifest, edges).map((port) => port.id))
   const keptEdgeIds: string[] = []
   const droppedEdgeIds: string[] = []

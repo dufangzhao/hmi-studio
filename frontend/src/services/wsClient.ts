@@ -1,4 +1,5 @@
 import type { SubscribeScreenFrame, WsServerFrame } from '../contracts'
+import { appendWorkspaceQuery, readCurrentWorkspaceLocation } from './workspaceScope'
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
 
@@ -155,7 +156,13 @@ export class WsClient {
   private open(): void {
     this.setStatus(this.reconnectAttempts === 0 ? 'connecting' : 'reconnecting')
     if (!this.shouldConnect) return
-    const url = this.url ?? `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`
+    const scope = readCurrentWorkspaceLocation()
+    if (scope.kind === 'invalid') {
+      this.disconnect()
+      return
+    }
+    const baseUrl = this.url ?? `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`
+    const url = appendWorkspaceQuery(baseUrl, scope)
     let socket: WebSocket
     try {
       socket = new WebSocket(url)

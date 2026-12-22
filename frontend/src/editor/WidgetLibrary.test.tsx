@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { widgetManifests } from '../core/widgetRegistry'
 import { WidgetGlyph, WidgetLibrary, widgetGlyphKind, widgetShortName } from './WidgetLibrary'
 
-/** 32 个内置控件必须各有专属图标，不能退化成同一个比例方框。 */
+/** 43 个内置控件必须各有专属图标，不能退化成同一个比例方框。 */
 const BUILTIN_GLYPHS = [
   'breaker', 'disconnector', 'contactor', 'busbar', 'power-source',
   'numeric-box', 'status-led', 'equipment-image', 'text-label',
@@ -12,6 +12,9 @@ const BUILTIN_GLYPHS = [
   'fuse', 'earth-switch', 'surge-arrester', 'cable-head', 'motor', 'generator', 'flow-arrow',
   'numeric-input', 'switch-pair', 'toggle-switch', 'trend-sparkline', 'clock-display',
   'synchroscope', 'group-frame', 'image',
+  'telemetry-card', 'telemetry-table', 'led-matrix', 'bar-gauge', 'multi-state-text',
+  'alarm-panel', 'trend-panel', 'transformer-3w', 'instrument-transformer',
+  'vfd-converter', 'bus-junction',
 ] as const
 
 const noop = () => {}
@@ -25,7 +28,7 @@ describe('widget library glyphs', () => {
       expect(markup).toContain(`data-glyph="${kind}"`)
     }
 
-    const rendered = [...markup.matchAll(/data-glyph="([a-z-]+)"/g)].map((match) => match[1])
+    const rendered = [...markup.matchAll(/data-glyph="([a-z0-9-]+)"/g)].map((match) => match[1])
     expect(rendered).toHaveLength(BUILTIN_GLYPHS.length)
     // 图标互不重复：任何两个控件都不共用同一个兜底图形。
     expect(new Set(rendered).size).toBe(BUILTIN_GLYPHS.length)
@@ -86,10 +89,10 @@ describe('widget library glyphs', () => {
     expect(shapeCount(generic)).toBeGreaterThanOrEqual(2)
   })
 
-  it('renders a compact grid with 24px glyphs and short names for all thirty-two widgets', () => {
+  it('renders a compact grid with 24px glyphs and short names for all forty-three widgets', () => {
     const markup = renderToStaticMarkup(<WidgetLibrary onAdd={noop} />)
-    expect(markup.match(/class="hmi-library__item"/g)).toHaveLength(32)
-    expect(markup.match(/width="24" height="24"/g)).toHaveLength(32)
+    expect(markup.match(/class="hmi-library__item"/g)).toHaveLength(43)
+    expect(markup.match(/width="24" height="24"/g)).toHaveLength(43)
     // 可见名称使用短名，完整名称与型号仍在 title/aria-label 中，搜索与拖拽载荷不变。
     for (const manifest of widgetManifests.values()) {
       const short = widgetShortName(manifest)

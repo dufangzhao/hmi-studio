@@ -20,7 +20,10 @@
     },
     "enabledPorts": { "type": "array", "title": "启用电气端口", "default": ["top", "bottom"] },
     "connectionPoints": { "type": "array", "title": "连接点（id、side、offset）" },
-    "overlays": { "type": "array", "title": "叠加层", "default": [] }
+    "overlays": { "type": "array", "title": "叠加层", "default": [] },
+    "clickAction": { "type": "enum", "title": "点击动作", "options": ["none", "open-popup", "navigate"], "default": "none" },
+    "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
+    "targetScreen": { "type": "string", "title": "目标画面", "default": "" }
   },
   "tagSlots": {
     "status": { "label": "运行状态", "dataTypes": ["bool"], "direction": "read", "required": false },

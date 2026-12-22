@@ -4,7 +4,7 @@ import type { ReactElement } from 'react'
 import type { EditableDevice, EditableTag, TagPatch } from './tagDraft'
 import { boolTag, doubleTag, draftScreen, editableDevices, editableTags, runtimeValues, tempTag } from './tagFixtures'
 import { TagCreateForm, TagSignalDetail } from './TagSignalDetail'
-import type { TagSignalDetailProps } from './TagSignalDetail'
+import type { TagCreateFormProps, TagSignalDetailProps } from './TagSignalDetail'
 import { screenReferencesForTag } from './tagRefs'
 import { createHookRenderer, findElement } from '../test/renderHooks'
 
@@ -846,6 +846,289 @@ describe('Phase 10 Modbus 寄存器按位解析编辑', () => {
       )!.props
       clearBtn.onClick()
       expect(renderToStaticMarkup(draw())).not.toContain('清除写入功能码')
+    } finally {
+      renderer.unmount()
+    }
+  })
+})
+
+describe('Phase 12 写入角色与许可条件界面', () => {
+  const rwTag: EditableTag = {
+    ...tempTag,
+    id: 'T02.Temp1',
+    access: 'rw',
+    allowWrite: true,
+    writeLimits: { min: 0, max: 100 },
+    minWriteRole: 'admin',
+    permissives: [' T02.Permit '],
+    interlocks: ['T02.Gate'],
+  }
+  const permit: EditableTag = { ...boolTag, id: ' T02.Permit ', name: '远方允许', access: 'ro' }
+  const freePermit: EditableTag = { ...boolTag, id: ' T02.Free ', name: '自由允许', access: 'ro' }
+  const gate: EditableTag = { ...boolTag, id: 'T02.Gate', name: '联锁正常', access: 'ro' }
+  const rwBool: EditableTag = { ...boolTag, id: 'T02.RwBool', name: '读写布尔', access: 'rw' }
+  const woBool: EditableTag = { ...boolTag, id: 'T02.WoBool', name: '只写布尔', access: 'wo' }
+  const roNum: EditableTag = { ...doubleTag, id: 'T02.RoNum', name: '只读数值', access: 'ro' }
+  const allTags = [rwTag, permit, freePermit, gate, rwBool, woBool, roNum]
+
+  it('renders role select, searchable read-only bool permissive picker and exact selected IDs', () => {
+    const props = { ...formProps(rwTag), tags: allTags }
+    props.devices = props.devices.map((device) => device.id === 'sim-1' ? { ...device, enabled: false } : device)
+    const html = renderToStaticMarkup(<TagSignalDetail {...props} />)
+    expect(html).toContain('aria-label="最低操作角色"')
+    expect(html).toContain('<option value="operator">操作员</option>')
+    expect(html).toContain('<option value="engineer">工程师</option>')
+    expect(html).toContain('<option value="admin" selected="">管理员</option>')
+    expect(html).toContain('aria-label="添加许可条件"')
+    expect(html).toContain('aria-label="搜索许可条件"')
+    expect(html).toContain('全部为真才允许操作。信号未知时禁止操作。')
+    expect(html).toContain('aria-label="许可条件列表"')
+    expect(html).toContain('> T02.Permit <')
+    expect(html).toContain('aria-label="移除许可条件  T02.Permit "')
+    expect(html).toContain('>联锁规则：任一联锁点位为 true 或通信异常时禁止写入；全部为 false 且正常时才允许写入。')
+    // 停用数据源后只在当前工程其它只读布尔中搜索，仍显示名称和原编号。
+    expect(html).toContain('value=" T02.Free "')
+    expect(html).toContain('自由允许 ·  T02.Free ')
+    for (const excluded of ['T02.RwBool', 'T02.WoBool', 'T02.RoNum', 'T02.Temp1', 'T02.Gate', ' T02.Permit ']) {
+      expect(html).not.toContain(`<option value="${excluded}">`)
+    }
+  })
+
+  it('adds/removes multiple permissives, filters by search and applies role plus exact IDs', () => {
+    const target: EditableTag = {
+      ...rwTag,
+      minWriteRole: 'operator',
+      permissives: [],
+      interlocks: [],
+      writeLimits: { min: 0, max: 100 },
+    }
+    const applied: TagPatch[] = []
+    const props: TagSignalDetailProps = {
+      ...formProps(target),
+      tags: [target, permit, freePermit, gate, rwBool, woBool, roNum],
+      onApply: (patch) => { applied.push(patch) },
+    }
+    const renderer = createHookRenderer()
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    const input = (ariaLabel: string) => findElement<{
+      value: string; onChange: (event: unknown) => void
+    }>(draw(), (element) => element.type === 'input' && element.props['aria-label'] === ariaLabel)!.props
+    const select = (ariaLabel: string) => findElement<{
+      value: string; disabled?: boolean; onChange: (event: unknown) => void
+    }>(draw(), (element) => element.type === 'select' && element.props['aria-label'] === ariaLabel)!.props
+    try {
+      input('搜索许可条件').onChange({ target: { value: '自由' } })
+      let html = renderToStaticMarkup(draw())
+      expect(html).toContain('value=" T02.Free "')
+      expect(html).not.toContain('value=" T02.Permit "')
+      expect(html).not.toContain('value="T02.Gate"')
+      input('搜索许可条件').onChange({ target: { value: '无此变量' } })
+      expect(renderToStaticMarkup(draw())).toContain('无匹配项')
+      input('搜索许可条件').onChange({ target: { value: '' } })
+
+      select('添加许可条件').onChange({ target: { value: ' T02.Permit ' } })
+      select('添加许可条件').onChange({ target: { value: ' T02.Free ' } })
+      html = renderToStaticMarkup(draw())
+      expect(html).toContain('aria-label="移除许可条件  T02.Permit "')
+      expect(html).toContain('aria-label="移除许可条件  T02.Free "')
+      expect(html).toContain('2 项')
+      expect(html).not.toContain('<option value=" T02.Permit ">')
+
+      findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && element.props['aria-label'] === '移除许可条件  T02.Permit ',
+      )!.props.onClick()
+      html = renderToStaticMarkup(draw())
+      expect(html).not.toContain('aria-label="移除许可条件  T02.Permit "')
+      expect(html).toContain('aria-label="移除许可条件  T02.Free "')
+
+      select('最低操作角色').onChange({ target: { value: 'engineer' } })
+      const apply = findElement<{ disabled?: boolean; onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改',
+      )!.props
+      expect(apply.disabled).toBe(false)
+      apply.onClick()
+      expect(applied).toEqual([{ minWriteRole: 'engineer', permissives: [' T02.Free '] }])
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('applies role changes and left-table selections without truncating exact interlock IDs', () => {
+    const gateSpecial: EditableTag = { ...boolTag, id: ' T02.A,B; C ', name: '特殊联锁', access: 'ro' }
+    const target: EditableTag = {
+      ...rwTag,
+      minWriteRole: 'operator',
+      permissives: [],
+      interlocks: [' T02.A,B; C '],
+    }
+    const applied: TagPatch[] = []
+    const props: TagSignalDetailProps = {
+      ...formProps(target),
+      tags: [target, gateSpecial, freePermit],
+      onApply: (patch) => { applied.push(patch) },
+    }
+    const renderer = createHookRenderer()
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      findElement<{ value: string; onChange: (event: unknown) => void }>(draw(), (element) =>
+        element.type === 'select' && element.props['aria-label'] === '最低操作角色',
+      )!.props.onChange({ target: { value: 'admin' } })
+      findElement<{ disabled?: boolean; onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改',
+      )!.props.onClick()
+      expect(applied).toEqual([{ minWriteRole: 'admin' }])
+    } finally {
+      renderer.unmount()
+    }
+
+    const picked: TagPatch[] = []
+    const pickerProps: TagSignalDetailProps = {
+      ...formProps(target),
+      tags: [target, gateSpecial, freePermit],
+      interlockPicker: {
+        active: true,
+        selectedIds: [' T02.A,B; C ', ' T02.Free '],
+        onStart: vi.fn(),
+        onRemove: vi.fn(),
+        onStop: vi.fn(),
+      },
+      onApply: (patch) => { picked.push(patch) },
+    }
+    const pickerRenderer = createHookRenderer()
+    const drawPicked = () => pickerRenderer.render(() => TagSignalDetail(pickerProps))
+    try {
+      expect(renderToStaticMarkup(drawPicked())).toContain(' T02.Free ')
+      findElement<{ disabled?: boolean; onClick: () => void }>(drawPicked(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改',
+      )!.props.onClick()
+      expect(picked).toEqual([{ interlocks: [' T02.A,B; C ', ' T02.Free '] }])
+    } finally {
+      pickerRenderer.unmount()
+    }
+  })
+
+  it('shows explicit legacy role/permissive warnings on ro tags and clears all restrictions', () => {
+    const legacy: EditableTag = {
+      ...tempTag,
+      id: 'T02.Temp1',
+      access: 'ro',
+      allowWrite: true,
+      writeLimits: { min: 0, max: 100 },
+      minWriteRole: 'engineer',
+      permissives: [' T02.Free '],
+      interlocks: ['T02.Gate'],
+    }
+    const applied: TagPatch[] = []
+    const props: TagSignalDetailProps = {
+      ...formProps(legacy),
+      tags: [legacy, freePermit, gate],
+      onApply: (patch) => { applied.push(patch) },
+    }
+    const renderer = createHookRenderer()
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      let html = renderToStaticMarkup(draw())
+      expect(html).toContain('受控写入策略')
+      expect(html).toContain('当前为只读测点')
+      expect(html).toContain('遗留了受控写入配置')
+      expect(html).toContain('最低操作角色（工程师）')
+      expect(html).toContain('许可条件 1 项')
+      expect(html).toContain('联锁 1 项')
+      expect(html).toContain('清除写入策略')
+      expect(html).not.toContain('aria-label="最低操作角色"')
+      expect(html).not.toContain('aria-label="添加许可条件"')
+
+      findElement<{ onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '清除写入策略',
+      )!.props.onClick()
+      html = renderToStaticMarkup(draw())
+      expect(html).not.toContain('受控写入策略')
+      expect(html).not.toContain('清除写入策略')
+      expect(html).not.toContain('最低操作角色（工程师）')
+
+      findElement<{ disabled?: boolean; onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改',
+      )!.props.onClick()
+      expect(applied).toEqual([{
+        allowWrite: null,
+        writeLimits: null,
+        minWriteRole: null,
+        permissives: null,
+        interlocks: null,
+      }])
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('keeps restricted role and permissives when copying via TagCreateForm', () => {
+    const source: EditableTag = {
+      ...rwTag,
+      allowWrite: true,
+      permissives: [' T02.Permit ', 'T02.A,B; C'],
+    }
+    const created: EditableTag[] = []
+    const props: TagCreateFormProps = {
+      mode: 'copy',
+      source,
+      devices: editableDevices(),
+      existingIds: [source.id],
+      defaultDeviceId: 'sim-1',
+      busy: false,
+      onCancel: vi.fn(),
+      onBack: vi.fn(),
+      onCreate: (tag) => { created.push(tag) },
+    }
+    const renderer = createHookRenderer()
+    const draw = () => renderer.render(() => TagCreateForm(props))
+    try {
+      findElement<{ disabled?: boolean; onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '创建副本',
+      )!.props.onClick()
+      expect(created).toHaveLength(1)
+      expect(created[0]).toMatchObject({
+        id: 'T02.Temp1.copy',
+        access: 'rw',
+        writeLimits: { min: 0, max: 100 },
+        minWriteRole: 'admin',
+        permissives: [' T02.Permit ', 'T02.A,B; C'],
+        interlocks: ['T02.Gate'],
+      })
+      expect(created[0]).not.toHaveProperty('allowWrite')
+    } finally {
+      renderer.unmount()
+    }
+  })
+})
+
+describe('alarm delay wording', () => {
+  it('explains how long the condition must last before alarming and keeps delaySec storage', () => {
+    const applied: TagPatch[] = []
+    const props: TagSignalDetailProps = {
+      ...formProps({ ...tempTag, deviceId: 'meter-mb-1' }),
+      onApply: (patch) => { applied.push(patch) },
+    }
+    const html = renderToStaticMarkup(<TagSignalDetail {...props} />)
+    expect(html).toContain('条件持续多久才报警')
+    expect(html).toContain('aria-label="条件持续多久才报警（秒）"')
+    expect(html).toContain('例如填 3，条件连续满足 3 秒才报警。填 0 或留空则立即报警。')
+    expect(html).toMatch(/条件持续多久才报警[\s\S]*?<span>秒<\/span>/)
+    expect(html).toContain('value="5"')
+    expect(html).not.toMatch(/>延时</)
+
+    const renderer = createHookRenderer()
+    const draw = () => renderer.render(() => TagSignalDetail(props))
+    try {
+      const input = findElement<{ value: string; onChange: (event: unknown) => void }>(
+        draw(),
+        (element) => element.type === 'input' && element.props['aria-label'] === '条件持续多久才报警（秒）',
+      )!.props
+      expect(input.value).toBe('5')
+      input.onChange({ target: { value: '8' } })
+      findElement<{ disabled?: boolean; onClick: () => void }>(draw(), (element) =>
+        element.type === 'button' && [element.props.children].flat().join('') === '应用修改',
+      )!.props.onClick()
+      expect(applied).toEqual([{ alarm: { delaySec: 8 } }])
     } finally {
       renderer.unmount()
     }

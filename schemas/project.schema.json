@@ -12,6 +12,53 @@
     "defaultScreen": { "type": "string", "minLength": 1, "description": "引用 screens 中的 id。" },
     "defaultTheme": { "type": "string", "minLength": 1, "description": "内置或工程自定义主题 ID。" },
     "dataSourceMode": { "enum": ["simulator", "live"] },
+    "equipment": {
+      "type": "array",
+      "description": "画面共用的逻辑设备。变量编号按原文保存，通信数据源仍由点表管理。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "kind", "bindings"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "not": { "pattern": "[^a-z0-9_-]" } },
+          "name": { "type": "string", "pattern": "\\S" },
+          "kind": {
+            "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "earth-switch", "switch-pair", "push-button", "toggle-switch", "selector-switch", "numeric-input", "vfd-converter"]
+          },
+          "bindings": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": { "type": "string", "pattern": "\\S" }
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "earth-switch", "switch-pair"] } } },
+            "then": { "properties": { "bindings": { "required": ["status"], "propertyNames": { "enum": ["status", "cmdClose", "cmdOpen"] } } } }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "push-button" } } },
+            "then": { "properties": { "bindings": { "required": ["cmd"], "propertyNames": { "enum": ["cmd", "feedback"] } } } }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "toggle-switch" } } },
+            "then": { "properties": { "bindings": { "required": ["cmd", "state"], "propertyNames": { "enum": ["cmd", "state"] } } } }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "selector-switch" } } },
+            "then": { "properties": { "bindings": { "required": ["cmd", "position"], "propertyNames": { "enum": ["cmd", "position"] } } } }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "numeric-input" } } },
+            "then": { "properties": { "bindings": { "required": ["cmd"], "propertyNames": { "enum": ["cmd", "value"] } } } }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "vfd-converter" } } },
+            "then": { "properties": { "bindings": { "propertyNames": { "enum": ["running", "fault", "frequency"] } } } }
+          }
+        ]
+      }
+    },
     "screens": {
       "type": "array",
       "minItems": 1,
@@ -22,7 +69,18 @@
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "title": { "type": "string", "minLength": 1 },
-          "file": { "type": "string", "minLength": 1, "description": "相对于工程根目录的画面 JSON 路径。" }
+          "file": { "type": "string", "minLength": 1, "description": "相对于工程根目录的画面 JSON 路径。" },
+          "kind": { "enum": ["screen", "popup"], "default": "screen", "description": "画面类型：主画面（screen）或业务弹窗（popup）。" },
+          "popup": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "业务弹窗显示配置（仅 kind 为 popup 时生效）。",
+            "properties": {
+              "width": { "type": "number", "exclusiveMinimum": 0 },
+              "height": { "type": "number", "exclusiveMinimum": 0 },
+              "closeOnBackdrop": { "type": "boolean", "default": true }
+            }
+          }
         }
       }
     }

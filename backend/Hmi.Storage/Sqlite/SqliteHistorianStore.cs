@@ -64,6 +64,30 @@ public sealed class SqliteHistorianStore(SqliteDatabase database) : IHistorianSt
         return ValueTask.FromResult<IReadOnlyList<HistoryPoint>>(points);
     }
 
+    public IReadOnlyList<IReadOnlyList<HistoryPoint>>? ReadSamples(IReadOnlyList<string> ids, long fromMs, long toMs,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var remaining = IHistorianStore.MaxAnalysisSamples;
+        var series = new List<IReadOnlyList<HistoryPoint>>(ids.Count);
+        foreach (var id in ids)
+        {
+            using var command = Command(connection, """
+                SELECT ts_utc_ms, val_num, val_text, quality FROM tag_history
+                WHERE tag_id=$id AND ts_utc_ms BETWEEN $from AND $to
+                ORDER BY ts_utc_ms LIMIT $limit
+                """, transaction, ("$id", id), ("$from", fromMs), ("$to", toMs), ("$limit", remaining + 1));
+            using var reader = command.ExecuteReader();
+            var points = ReadAll(reader, cancellationToken);
+            remaining -= points.Count;
+            if (remaining < 0) return null;
+            series.Add(points);
+        }
+        return series;
+    }
+
     public ValueTask<int> PruneOlderThanAsync(string tagId, long cutoffUtcMs, CancellationToken cancellationToken = default) =>
         database.WriteAsync((connection, transaction) =>
         {

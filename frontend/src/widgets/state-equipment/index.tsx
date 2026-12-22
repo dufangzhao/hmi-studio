@@ -57,7 +57,7 @@ export default function StateEquipment({
       label={label}
       subtitle={subtitle}
       src={src}
-      emptyText={missing}
+      emptyText={mode === 'edit' ? '未选择状态图' : missing}
       failedText={missing}
       overlays={readEquipmentOverlays(props)}
       values={values}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "1.0",
+  "id": "bus-junction",
+  "version": "1.0.0",
+  "name": "节点/回路标识",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 32, "height": 32 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "variant": { "type": "enum", "title": "形态", "options": ["junction", "marker"], "default": "junction" },
+    "label": { "type": "string", "title": "回路编号", "default": "k1" },
+    "subLabel": { "type": "string", "title": "补充说明", "default": "" },
+    "showLabel": { "type": "boolean", "title": "显示标签", "default": true }
+  },
+  "tagSlots": {},
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "right", "side": "right", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true },
+    { "id": "left", "side": "left", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "conductor",
+    "conduction": {
+      "mode": "always",
+      "pairs": [
+        ["top", "right"],
+        ["top", "bottom"],
+        ["top", "left"],
+        ["right", "bottom"],
+        ["right", "left"],
+        ["bottom", "left"]
+      ]
+    }
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

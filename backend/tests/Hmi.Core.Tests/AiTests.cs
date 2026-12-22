@@ -425,6 +425,12 @@ public sealed class AiTests
         Assert.False(draftBlocked.Valid);
         Assert.Contains(draftBlocked.Diagnostics, diagnostic => diagnostic.Code == "HMI006" &&
             diagnostic.Message.Contains("main/draft-qf/status"));
+        var brokenLink = Screen with { Nodes = [Node("draft-equipment", "breaker-qf",
+            new Dictionary<string, string> { ["status"] = Status }) with { EquipmentId = "missing" }] };
+        var renamedWithBrokenDraft = await Propose(new { summary = "Rename with unresolved equipment",
+            upsertTags = new[] { renamed } }, Serialize(brokenLink));
+        Assert.False(renamedWithBrokenDraft.Valid);
+        Assert.Contains(renamedWithBrokenDraft.Diagnostics, d => d.Code == "HMI_EQUIPMENT");
         Assert.Equal(original, await File.ReadAllBytesAsync(fixture.PathFor("tags.json"), Token));
 
         async Task<TagsProposal> Propose(object args, JsonElement? draft = null)

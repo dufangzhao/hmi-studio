@@ -219,12 +219,13 @@
   display: inline-flex;
   align-items: center;
   height: 18px;
-  padding: 0 5px;
+  padding: 0 6px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface-elevated);
   color: var(--hmi-text-muted);
-  font: 600 10px/1 var(--hmi-font-mono);
+  font: 600 11px/1 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -770,7 +771,7 @@
 }
 
 .hmi-toast__detail {
-  font: 400 11px/16px var(--hmi-font-mono);
+  font: 400 11.5px/16px var(--hmi-font-sans);
   color: var(--hmi-text-muted);
   word-break: break-word;
 }
@@ -903,8 +904,9 @@
 
 .hmi-library__group-head > .hmi-muted {
   margin-left: auto;
-  font-family: var(--hmi-font-mono);
-  font-size: 10px;
+  font-family: var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
 }
 
 .hmi-library__caret {
@@ -1035,7 +1037,10 @@
 }
 
 .hmi-inspector__section {
-  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--hmi-border);
 }
 
@@ -1043,12 +1048,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 0;
 }
 
 .hmi-inspector__head > .hmi-muted {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .hmi-inspector__id {
@@ -1061,34 +1066,35 @@
 .hmi-grid2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 0;
 }
 
 .hmi-numfield {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
 .hmi-numfield__label {
   flex: 0 0 auto;
   color: var(--hmi-text-muted);
-  font: 500 11px var(--hmi-font-sans);
+  font: 500 12px/1.4 var(--hmi-font-sans);
 }
 
 .hmi-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .hmi-form__row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  margin: 0 0 6px;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
 }
 
 .hmi-form__label {
@@ -1096,13 +1102,13 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
-  color: var(--hmi-text-primary);
+  color: var(--hmi-text-muted);
   font: 500 12px/16px var(--hmi-font-sans);
 }
 
 .hmi-form__key {
   color: var(--hmi-text-muted);
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .hmi-form__control {
@@ -1111,13 +1117,15 @@
 }
 
 .hmi-form__hint {
+  margin: 0;
   color: var(--hmi-text-muted);
-  font: 400 11px/16px var(--hmi-font-sans);
+  font: 400 11px/1.5 var(--hmi-font-sans);
 }
 
 .hmi-form__error {
+  margin: 0;
   color: var(--hmi-alarm-high);
-  font: 400 11px/16px var(--hmi-font-sans);
+  font: 400 11px/1.5 var(--hmi-font-sans);
 }
 
 .hmi-json-field {
@@ -1997,12 +2005,17 @@
 }
 
 .hmi-library__search {
-  flex: 0 0 34px;
-  height: 34px;
-  margin: 0 14px 8px;
-  padding: 0 11px;
-  border-color: transparent;
+  flex: 0 0 32px;
+  height: 32px;
+  margin: 0 12px 8px;
+  padding: 0 10px;
+  border-color: var(--hmi-border);
   border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+}
+
+[data-hmi-theme='control-dark'] .hmi-library__search {
+  border-color: transparent;
   background: var(--hmi-surface-muted);
 }
 
@@ -2040,9 +2053,9 @@
 }
 
 .hmi-library__group-head .hmi-section-title {
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.05em;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--hmi-text-muted);
 }
 
@@ -2050,7 +2063,7 @@
   margin-left: auto;
   color: var(--hmi-text-muted);
   font-family: var(--hmi-font-sans);
-  font-size: 9.5px;
+  font-size: 10.5px;
 }
 
 .hmi-library__caret {
@@ -2151,7 +2164,10 @@
 }
 
 .hmi-inspector__section {
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--hmi-border);
   border-bottom: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-lg);
@@ -2160,26 +2176,27 @@
 }
 
 .hmi-inspector__head {
-  margin-bottom: 8px;
+  margin-bottom: 0;
 }
 
 .hmi-inspector__head > .hmi-muted {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .hmi-inspector__id {
-  margin: 4px 0 6px;
+  margin: 0;
   padding: 6px 8px;
+  border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
   color: var(--hmi-text-muted);
   font-family: var(--hmi-font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .hmi-grid2 {
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 0;
 }
 
 .hmi-numfield {
@@ -2187,28 +2204,39 @@
 }
 
 .hmi-numfield__label {
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .hmi-form__row {
-  gap: 4px;
-  margin-bottom: 8px;
+  gap: 5px;
+  margin-bottom: 0;
 }
 
 .hmi-form__label {
-  font-size: 11.5px;
+  font-size: 12px;
+  color: var(--hmi-text-muted);
 }
 
 .hmi-form__hint {
-  font-size: 10.5px;
-  line-height: 16px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .hmi-input {
   height: 30px;
+  border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  font-size: 12.5px;
+}
+
+.hmi-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--hmi-border-strong);
+}
+
+[data-hmi-theme='control-dark'] .hmi-input {
   background: var(--hmi-surface-muted);
-  font-size: 12px;
 }
 
 .hmi-input:focus {
@@ -2228,8 +2256,13 @@
 }
 
 .hmi-search {
-  height: 34px;
+  height: 32px;
+  border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+}
+
+[data-hmi-theme='control-dark'] .hmi-search {
   background: var(--hmi-surface-muted);
 }
 
@@ -2241,7 +2274,7 @@
 /* 变体尺寸必须晚于通用 .hmi-btn / .hmi-badge，避免被公共高度覆盖。 */
 .hmi-btn--tiny {
   height: 22px;
-  padding: 0 6px;
+  padding: 0 7px;
   font-size: 11px;
 }
 
@@ -2251,7 +2284,7 @@
 }
 
 .hmi-btn--block {
-  margin-top: 10px;
+  margin-top: 2px;
 }
 
 .hmi-icon-btn {
@@ -2262,13 +2295,14 @@
   height: 20px;
   padding: 0 7px;
   border-radius: var(--hmi-radius-pill);
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
+  font-size: 11px;
 }
 
 .hmi-badge--micro {
-  height: 15px;
+  height: 16px;
   padding: 0 5px;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .hmi-chip {
@@ -2442,26 +2476,210 @@
 
 /* ---------- 小屏收敛：保持入口可见，不产生页面级横向滚动 ---------- */
 
-@media (max-width: 1320px) {
-  .hmi-topbar {
-    gap: 8px;
-    padding: 0 10px;
+.hmi-sr-only,
+.hmi-topbar__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hmi-topbar__signals,
+.hmi-topbar__tools {
+  display: contents;
+}
+
+.hmi-topbar__cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-pill);
+  background: var(--hmi-surface);
+}
+
+[data-hmi-theme='control-dark'] .hmi-topbar__cluster {
+  background: var(--hmi-surface-muted);
+}
+
+.hmi-app .hmi-topbar {
+  flex: 0 0 52px;
+  height: 52px;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.hmi-app .hmi-topbar__left {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 8px;
+}
+
+.hmi-app .hmi-topbar__right {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.hmi-app .hmi-topbar .hmi-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 2px;
+}
+
+.hmi-app .hmi-topbar .hmi-tab {
+  height: 26px;
+  padding: 0 11px;
+}
+
+.hmi-app .hmi-topbar__project {
+  max-width: 210px;
+}
+
+.hmi-app .hmi-topbar .hmi-btn {
+  height: 28px;
+  padding: 0 9px;
+}
+
+.hmi-app .hmi-topbar .hmi-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__icon-action {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__icon-action:hover:not(:disabled) {
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__icon-action[data-active='true'] {
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hmi-accent) 35%, var(--hmi-border));
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__alarm {
+  position: relative;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--hmi-radius-pill);
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__alarm[data-empty='true'] {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__alarm:hover:not(:disabled):not([data-urgent='true']) {
+  background: var(--hmi-surface-muted);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__ai {
+  position: relative;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--hmi-radius-pill);
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__ai:hover:not(:disabled) {
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  box-shadow: var(--hmi-shadow-sm);
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__ai[data-active='true'] {
+  background: var(--hmi-surface);
+  color: var(--hmi-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hmi-accent) 35%, var(--hmi-border)), var(--hmi-shadow-sm);
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__return {
+  height: 26px;
+  padding: 0 9px;
+}
+
+.hmi-app .hmi-topbar .hmi-status-pill {
+  height: 28px;
+  padding: 0 10px;
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__diag {
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__edit {
+  padding: 0 11px;
+  font-weight: 600;
+}
+
+.hmi-topbar__ws-badge {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1640px) {
+  .hmi-app .hmi-topbar__ai-label,
+  .hmi-app .hmi-account__role {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
-  .hmi-topbar__right {
-    gap: 4px;
+  .hmi-app .hmi-topbar .hmi-topbar__ai {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
   }
 
-  .hmi-topbar .hmi-btn {
-    padding: 0 8px;
+  .hmi-app .hmi-topbar__project {
+    max-width: 156px;
+  }
+}
+
+@media (max-width: 1520px) {
+  .hmi-app .hmi-status-pill__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
-  .hmi-topbar .hmi-btn:not(.hmi-btn--outline) > span:not(.hmi-topbar__alarm-count) {
-    display: none;
-  }
-
-  .hmi-topbar__project {
-    max-width: 180px;
+  .hmi-app .hmi-topbar .hmi-status-pill {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
   }
 }
 
@@ -2482,6 +2700,14 @@
   .hmi-editor__canvas {
     padding: 10px;
   }
+
+  .hmi-app .hmi-topbar__project {
+    max-width: 120px;
+  }
+
+  .hmi-app .hmi-topbar .hmi-topbar__diag {
+    padding: 0 7px;
+  }
 }
 
 @media (max-width: 980px) {
@@ -2494,8 +2720,23 @@
     --hmi-editor-right: 300px;
   }
 
-  .hmi-topbar__project {
-    max-width: 120px;
+  .hmi-app .hmi-topbar {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    row-gap: 6px;
+  }
+
+  .hmi-app .hmi-topbar__left {
+    flex: 1 1 320px;
+  }
+
+  .hmi-app .hmi-topbar__right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    margin-left: auto;
   }
 }
 
@@ -2557,3 +2798,42 @@
     grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
   }
 }
+
+.hmi-boot__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hmi-project-title-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--hmi-radius-md);
+  background: transparent;
+  color: var(--hmi-text-primary);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.hmi-project-title-btn:hover:not(:disabled),
+.hmi-project-title-btn:focus-visible {
+  border-color: var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+  outline: none;
+}
+.hmi-topbar__sidebar-btn {
+  flex: none;
+}
+.hmi-topbar .hmi-tab { display: inline-flex; align-items: center; gap: 5px; }
+.hmi-drift.hmi-drift--paused {
+  color: var(--hmi-alarm-warn);
+  font-size: 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 7%, var(--hmi-surface));
+}
+.hmi-drift--paused button { flex-shrink: 0; }

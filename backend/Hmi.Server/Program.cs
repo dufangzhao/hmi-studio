@@ -82,20 +82,23 @@ namespace Hmi.Server
             builder.Services.AddHostedService<ModbusHostedService>();
             builder.Services.AddHostedService<AdsHostedService>();
             if (mode == "dev") builder.Services.AddHostedService<ProjectWatcher>();
+            builder.Services.AddScoped<ProjectRequest>();
+            builder.Services.AddSingleton<WorkspaceService>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkspaceService>());
             builder.Services.AddHmiAi(directory, config["HMI_AI_CONFIG_PATH"]);
 
             var app = builder.Build();
-            var session = app.Services.GetRequiredService<ProjectSession>();
+            var workspaces = app.Services.GetRequiredService<WorkspaceService>();
             app.UseWebSockets();
             app.UseRouting();
             app.Use((context, next) => AiEndpoints.ProtectModeAsync(context, next, mode));
             app.Use((context, next) => HmiAccess.AuthorizeAsync(context, next,
-                context.RequestServices.GetRequiredService<AuthService>()));
+                context.RequestServices.GetRequiredService<AuthService>(), workspaces));
             // Check the original URL before routing can hide a dot segment through normalization.
             app.Use(async (context, next) =>
             {
                 if (RequestedAsset(context.Request) is { } requested &&
-                    ProjectPaths.Asset(directory, requested) is null)
+                    ProjectPaths.Asset(context.RequestServices.GetRequiredService<ProjectRequest>().Session.Directory, requested) is null)
                 {
                     context.Response.StatusCode = 400;
                     return;
@@ -126,23 +129,34 @@ namespace Hmi.Server
             var reads = api.MapGroup("");
             if (requireReadAuth) reads.RequireRole(HmiRoles.Viewer);
             api.MapAuth();
+            api.MapWorkspaces(workspaces);
             api.MapTelemetry(reads);
             api.MapAi();
-            api.MapGet("/devices/status", async (HttpContext context) =>
+            api.MapGet("/devices/status", async (HttpContext context, ProjectRequest project) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return Results.Ok(await session.DeviceStatusAsync(context.RequestAborted));
+                return Results.Ok(await project.Session.DeviceStatusAsync(context.RequestAborted));
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
-            reads.MapGet("/project", async () =>
+            reads.MapGet("/project", async (HttpContext context, ProjectRequest project) =>
             {
-                var current = await session.CaptureAsync();
-                return Results.Ok(new { project = current.Project.Project.Json, mode, liveControlEnabled, themes = Themes,
-                    projectDirName = Path.GetFileName(directory) });
+                var current = await project.Session.CaptureAsync();
+                var projectEtag = current.Project.Project.Etag;
+                var conditions = CommandConditions.For(current.Project);
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers.ETag = $"\"{projectEtag}\"";
+                return Results.Ok(new { project = current.Project.Project.Json, mode = project.Session.Mode,
+                    equipmentUses = EquipmentCatalog.Uses(current.Project),
+                    screenInterlocks = conditions.ScreenInterlocks,
+                    entryProtectedCommands = conditions.EntryProtectedCommands,
+                    workspaceEnabled = workspaces.Enabled, liveControlEnabled = !project.Personal && liveControlEnabled, themes = Themes,
+                    projectDirName = Path.GetFileName(project.Session.Directory), projectEtag });
             });
-            reads.MapGet("/widgets", async () => Results.Ok((await session.CaptureAsync()).Project.Widgets.Json));
-            reads.MapGet("/tags", async (string? group, HttpContext context) =>
+            api.MapScreenManagement();
+            api.MapAssets(reads);
+            reads.MapGet("/widgets", async (ProjectRequest project) => Results.Ok((await project.Session.CaptureAsync()).Project.Widgets.Json));
+            reads.MapGet("/tags", async (string? group, HttpContext context, ProjectRequest project) =>
             {
-                var current = await session.CaptureAsync(includeValues: true);
+                var current = await project.Session.CaptureAsync(includeValues: true);
                 var catalog = current.Project.Tags.Json;
                 var devices = catalog.GetProperty("devices");
                 var tags = catalog.GetProperty("tags").EnumerateArray()
@@ -155,13 +169,13 @@ namespace Hmi.Server
                 context.Response.Headers.ETag = tagsEtag;
                 return Results.Ok(new { schemaVersion = catalog.GetProperty("schemaVersion"), devices, tags, values, tagsEtag });
             });
-            api.MapPut("/tags", async (HttpRequest request) =>
+            api.MapPut("/tags", async (HttpRequest request, ProjectRequest project) =>
             {
                 using var body = new MemoryStream();
                 await request.Body.CopyToAsync(body, request.HttpContext.RequestAborted);
                 try
                 {
-                    return await session.SaveTagsAsync(body.ToArray(), request.Headers.IfMatch.ToString(),
+                    return await project.Session.SaveTagsAsync(body.ToArray(), request.Headers.IfMatch.ToString(),
                         HmiAccess.SaveActor(request.HttpContext));
                 }
                 catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
@@ -172,37 +186,37 @@ namespace Hmi.Server
                         statusCode: 500);
                 }
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
-            api.MapTagImport(session);
-            api.MapAds(session);
+            api.MapTagImport();
+            api.MapAds();
             api.MapModbusCodegen();
-            reads.MapGet("/tags/refs", async (HttpRequest request) =>
+            reads.MapGet("/tags/refs", async (HttpRequest request, ProjectRequest project) =>
             {
                 var ids = request.Query["tagId"];
                 var tagId = ids.Count == 1 ? ids[0] : null;
                 if (string.IsNullOrWhiteSpace(tagId))
                     return Results.BadRequest(new { code = "INVALID_TAG_REFS_QUERY", message = "Provide a single tagId." });
-                return Results.Ok(TagRefFinder.Find((await session.CaptureAsync()).Project, tagId));
+                return Results.Ok(TagRefFinder.Find((await project.Session.CaptureAsync()).Project, tagId));
             });
-            reads.MapGet("/tags/{id}/refs", async (string id, HttpRequest request) =>
+            reads.MapGet("/tags/{id}/refs", async (string id, HttpRequest request, ProjectRequest project) =>
             {
                 const string prefix = "/api/tags/";
                 var raw = RawPath(request);
                 var tagId = raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
                     raw.EndsWith("/refs", StringComparison.OrdinalIgnoreCase)
                     ? Uri.UnescapeDataString(raw[prefix.Length..^5]) : id;
-                return Results.Ok(TagRefFinder.Find((await session.CaptureAsync()).Project, tagId));
+                return Results.Ok(TagRefFinder.Find((await project.Session.CaptureAsync()).Project, tagId));
             });
-            reads.MapGet("/screens/{id}", async (string id) =>
-                (await session.CaptureAsync()).Project.Screens.TryGetValue(id, out var screen)
+            reads.MapGet("/screens/{id}", async (string id, ProjectRequest project) =>
+                (await project.Session.CaptureAsync()).Project.Screens.TryGetValue(id, out var screen)
                     ? (IResult)new ScreenResponse(screen) : Results.NotFound());
-            api.MapPut("/screens/{id}", async (string id, HttpRequest request) =>
+            api.MapPut("/screens/{id}", async (string id, HttpRequest request, ProjectRequest project) =>
             {
                 using var body = new MemoryStream();
                 await request.Body.CopyToAsync(body, request.HttpContext.RequestAborted);
                 var force = bool.TryParse(request.Query["force"], out var enabled) && enabled;
                 try
                 {
-                    return await session.SaveAsync(id, body.ToArray(), request.Headers.IfMatch.ToString(), force,
+                    return await project.Session.SaveAsync(id, body.ToArray(), request.Headers.IfMatch.ToString(), force,
                         HmiAccess.SaveActor(request.HttpContext));
                 }
                 catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
@@ -213,8 +227,8 @@ namespace Hmi.Server
                         statusCode: 500);
                 }
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
-            reads.MapGet("/diagnostics", async () => Results.Ok((await session.CaptureAsync()).Diagnostics));
-            api.MapPost("/commands/write", async (HttpContext context, AuthService auth) =>
+            reads.MapGet("/diagnostics", async (ProjectRequest project) => Results.Ok((await project.Session.CaptureAsync()).Diagnostics));
+            api.MapPost("/commands/write", async (HttpContext context, AuthService auth, ProjectRequest project) =>
             {
                 WriteCommand request = new();
                 string? invalid = null;
@@ -226,7 +240,7 @@ namespace Hmi.Server
                 }
                 try
                 {
-                    var result = await session.WriteAsync(request, HmiAccess.ClientIp(context), invalid, context.Principal(),
+                    var result = await project.Session.WriteAsync(request, HmiAccess.ClientIp(context), invalid, context.Principal(),
                         context.RequestAborted, () => auth.ResolveAsync(context, context.RequestAborted));
                     var status = result.Result switch
                     {
@@ -241,30 +255,31 @@ namespace Hmi.Server
                 }
                 catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
             });
-            api.MapPost("/simulator/set", async (HttpRequest request) =>
+            api.MapPost("/simulator/set", async (HttpRequest request, ProjectRequest project) =>
             {
-                try { return await session.SetAsync(await ReadAsync<SimulatorRequest>(request)); }
+                try { return await project.Session.SetAsync(await ReadAsync<SimulatorRequest>(request), HmiAccess.SaveActor(request.HttpContext)); }
+                catch (AuditWriteException error) { return AuditFailure(app.Logger, error); }
                 catch (JsonException)
                 {
                     return Results.BadRequest(new { code = "INVALID_SIMULATOR_VALUE", message = "Invalid simulator request body." });
                 }
             }).RequireRole(HmiRoles.Engineer, devOnly: true);
-            api.MapGet("/simulator/drift", () => session.GetDriftAsync())
+            api.MapGet("/simulator/drift", (ProjectRequest project) => project.Session.GetDriftAsync())
                 .RequireRole(HmiRoles.Engineer, devOnly: true);
-            api.MapPost("/simulator/drift", (DriftRequest request) => request.Enabled is { } enabled
-                ? session.SetDriftAsync(enabled)
+            api.MapPost("/simulator/drift", (DriftRequest request, ProjectRequest project) => request.Enabled is { } enabled
+                ? project.Session.SetDriftAsync(enabled)
                 : Task.FromResult(Results.BadRequest(new { code = "INVALID_SIMULATOR_VALUE", message = "Expected an enabled flag." })))
                 .RequireRole(HmiRoles.Engineer, devOnly: true);
-            reads.MapGet("/assets/{**path}", (HttpRequest request) =>
+            reads.MapGet("/assets/{**path}", (HttpRequest request, ProjectRequest project) =>
             {
-                var path = ProjectPaths.Asset(directory, RequestedAsset(request));
+                var path = ProjectPaths.Asset(project.Session.Directory, RequestedAsset(request));
                 if (path is null || !File.Exists(path)) return Results.NotFound();
                 var contentType = AssetTypes.TryGetContentType(path, out var type) ? type : "application/octet-stream";
                 request.HttpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 request.HttpContext.Response.Headers.ContentSecurityPolicy = "sandbox";
                 return Results.File(path, contentType);
             });
-            var socket = app.MapGet("/ws", (HttpContext context, AuthService auth) => RealtimeSocket.RunAsync(context, session, auth,
+            var socket = app.MapGet("/ws", (HttpContext context, AuthService auth, ProjectRequest project) => RealtimeSocket.RunAsync(context, project.Session, auth,
                 app.Lifetime.ApplicationStopping));
             if (requireReadAuth) socket.RequireRole(HmiRoles.Viewer);
             return app;
@@ -319,10 +334,10 @@ namespace Hmi.Server
         {
             for (var folder = new DirectoryInfo(Environment.CurrentDirectory); folder is not null; folder = folder.Parent)
             {
-                var candidate = Path.Combine(folder.FullName, "projects", "dec-12mw-demo");
-                if (System.IO.Directory.Exists(candidate)) return candidate;
+                var candidate = Path.Combine(folder.FullName, "projects", "blank");
+                if (File.Exists(Path.Combine(candidate, "project.json"))) return candidate;
             }
-            return "projects/dec-12mw-demo";
+            return Path.Combine("projects", "blank");
         }
     }
 }

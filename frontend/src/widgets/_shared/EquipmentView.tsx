@@ -1,3 +1,4 @@
+import { screenTarget } from '../../core/screenTarget'
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { NodeTopologyState, TagRuntimeValue, WidgetPort } from '../../contracts'
@@ -67,6 +68,21 @@ export function EquipmentView({
     (side === 'top' || side === 'bottom' ? Math.min(x2, width - x2) : Math.min(y2, height - y2)) - gutter,
   ), Math.min(width, height) / 2)
   const placeholderText = src ? failedText : emptyText
+  const clickAction = props.clickAction === 'open-popup' || props.clickAction === 'navigate' ? props.clickAction : 'none'
+  const targetPopup = screenTarget(props.targetPopup)
+  const targetScreen = screenTarget(props.targetScreen)
+  const interactive = mode === 'run' && clickAction !== 'none' &&
+    Boolean(clickAction === 'open-popup' ? (targetPopup || targetScreen) : targetScreen)
+
+  function handleActivate() {
+    if (!interactive) return
+    if (clickAction === 'open-popup') {
+      const id = targetPopup || targetScreen
+      if (id) window.dispatchEvent(new CustomEvent('hmi:open-popup', { detail: { screenId: id } }))
+    } else if (clickAction === 'navigate' && targetScreen) {
+      window.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: targetScreen } }))
+    }
+  }
 
   return (
     <div
@@ -77,8 +93,13 @@ export function EquipmentView({
       data-fault={fault ? 'true' : undefined}
       data-state={state}
       data-spin={spinning === undefined ? undefined : spinning ? 'true' : 'false'}
-      style={{ '--hmi-equipment-gutter': `${gutter}px` } as CSSProperties}
+      data-interactive={interactive ? 'true' : undefined}
+      style={{ '--hmi-equipment-gutter': `${gutter}px`, ...(interactive ? { cursor: 'pointer' } : {}) } as CSSProperties}
       title={subtitle || label}
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      onClick={interactive ? handleActivate : undefined}
+      onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleActivate() } } : undefined}
     >
       {leads.length > 0 && (
         <svg

@@ -5,6 +5,8 @@ namespace Hmi.Core;
 /// <summary>The address facts shared by point-table validation and offline read planning.</summary>
 public sealed class ModbusMapping
 {
+    internal static bool SwapsRegisterBytes(string byteOrder) => byteOrder is "BADC" or "DCBA";
+
     private ModbusMapping(int index, TagDefinition tag, ModbusAddress address, bool hasByteOrder, bool modbusDevice)
     {
         Index = index;

@@ -1,0 +1,183 @@
+.hmi-telemetry-card {
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--hmi-surface);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.hmi-telemetry-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--hmi-surface-elevated);
+  border-bottom: 1px solid var(--hmi-border);
+  flex-shrink: 0;
+}
+
+.hmi-telemetry-card[data-incomplete='true'] {
+  border-color: var(--hmi-unknown);
+}
+
+.hmi-telemetry-card-missing {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hmi-unknown);
+}
+
+.hmi-telemetry-card-row[data-missing='true'] {
+  background: color-mix(in srgb, var(--hmi-unknown) 11%, transparent);
+}
+
+.hmi-telemetry-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hmi-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-telemetry-card-subtitle {
+  font-size: 10px;
+  color: var(--hmi-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-telemetry-card-body {
+  display: grid;
+  grid-template-columns: repeat(var(--card-cols, 1), minmax(0, 1fr));
+  align-content: start;
+  gap: 2px 8px;
+  padding: 4px 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.hmi-telemetry-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 22px;
+  padding: 2px 4px;
+  border-radius: var(--hmi-radius-sm);
+  border-bottom: 1px dashed var(--hmi-border);
+}
+
+.hmi-telemetry-card[data-compact='true'] .hmi-telemetry-card-row {
+  min-height: 18px;
+  padding: 1px 3px;
+}
+
+.hmi-telemetry-card-row[data-clickable='true'] {
+  cursor: pointer;
+}
+
+.hmi-telemetry-card-row[data-clickable='true']:hover {
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-telemetry-card-label {
+  font-size: 11px;
+  color: var(--hmi-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-telemetry-card-reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-family: var(--hmi-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--hmi-text-primary);
+  white-space: nowrap;
+}
+
+.hmi-telemetry-card-reading[data-tone='good'] {
+  color: var(--hmi-good);
+}
+
+.hmi-telemetry-card-reading[data-tone='accent'] {
+  color: var(--hmi-accent);
+}
+
+.hmi-telemetry-card-reading[data-tone='warn'] {
+  color: var(--hmi-alarm-medium, var(--hmi-alarm-warn));
+}
+
+.hmi-telemetry-card-reading[data-tone='alarm'] {
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-telemetry-card-reading[data-quality='bad'],
+.hmi-telemetry-card-reading[data-quality='uncertain'] {
+  color: var(--hmi-unknown);
+}
+
+.hmi-telemetry-card-unit {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-telemetry-card-empty {
+  padding: 8px;
+  font-size: 11px;
+  color: var(--hmi-text-muted);
+  text-align: center;
+}
+
+/* Keep high-density cards legible when the entire screen is fitted to the viewport. */
+@container (min-width: 200px) and (min-height: 260px) {
+  .hmi-telemetry-card-header {
+    align-items: center;
+    padding: 6px 11px;
+    line-height: 1.25;
+  }
+
+  .hmi-telemetry-card-title {
+    font-size: clamp(13px, 6.5cqw, 17px);
+  }
+
+  .hmi-telemetry-card-body {
+    --reading-size: clamp(12px, min(calc(6.6cqw / var(--card-cols)), calc((100cqh - 44px) / var(--card-lines) * 0.6)), 17px);
+    row-gap: 0;
+  }
+
+  .hmi-telemetry-card-row {
+    line-height: 1.25;
+    height: clamp(20px, calc((100cqh - 44px) / var(--card-lines)), 64px);
+    box-sizing: border-box;
+  }
+
+  .hmi-telemetry-card-label {
+    font-size: calc(var(--reading-size) - 1px);
+  }
+
+  .hmi-telemetry-card-reading {
+    font-size: var(--reading-size);
+    gap: 5px;
+  }
+
+  .hmi-telemetry-card-unit {
+    font-size: max(10px, calc(var(--reading-size) * 0.8));
+  }
+}

@@ -1,14 +1,20 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { ScreenNode, TagDataType, TagDefinition } from '../contracts'
 import { getWidgetManifest, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
+import { TagBindingPanel } from './TagBindingPanel'
 import { bindingOptions, bindVariableToNode } from './variableBinding'
 import { variableWidget } from './variableWidget'
 
 type SlotSpec = readonly [key: string, dataTypes: readonly TagDataType[]]
 
 const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
+  'alarm-panel': [],
   'analog-gauge': [['value', ['float32', 'float64']]],
+  'bar-gauge': [['value', ['int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
   'breaker-qf': [['status', ['bool']]],
+  'bus-junction': [],
   'busbar': [],
   'cable-head': [['status', ['bool']]],
   'clock-display': [],
@@ -21,7 +27,10 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
   'generator': [['status', ['bool']]],
   'group-frame': [],
   'image': [],
+  'instrument-transformer': [['status', ['bool']]],
+  'led-matrix': [],
   'motor': [['running', ['bool']], ['fault', ['bool']]],
+  'multi-state-text': [['state', ['bool', 'int16', 'uint16', 'int32', 'uint32', 'string']]],
   'nav-button': [],
   'numeric-box': [['value', ['int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
   'numeric-input': [['value', ['int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
@@ -37,12 +46,32 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
     ['voltageDiff', ['float32', 'float64']],
     ['frequencyDiff', ['float32', 'float64']],
     ['phaseDiff', ['float32', 'float64']],
+    ['permissive', ['bool']],
   ],
+  'telemetry-card': [],
+  'telemetry-table': [],
   'text-label': [['value', ['string', 'bool', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
   'thermal-relay': [['tripped', ['bool']]],
   'toggle-switch': [['state', ['bool']]],
   'transformer-2w': [['status', ['bool']]],
+  'transformer-3w': [['status', ['bool']]],
+  'trend-panel': [],
   'trend-sparkline': [['value', ['int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
+  'vfd-converter': [
+    ['running', ['bool']],
+    ['fault', ['bool']],
+    ['frequency', ['float32', 'float64', 'int16', 'uint16']],
+    ['simStart', ['bool']],
+    ['simStop', ['bool']],
+    ['simReset', ['bool']],
+    ['simEmergency', ['bool']],
+    ['simReference', ['float32', 'float64']],
+    ['simFaultWord', ['uint16']],
+    ['simState', ['uint16']],
+    ['simVoltage', ['float32', 'float64']],
+    ['simCurrent', ['float32', 'float64']],
+    ['simPower', ['float32', 'float64']],
+  ],
 }
 
 function makeTag(
@@ -81,8 +110,8 @@ function badgeNeutral(tag: TagDefinition): Record<string, unknown> {
 }
 
 describe('actual widget manifests', () => {
-  it('covers all 32 manifests and their non-interlock read slot types', () => {
-    expect(widgetManifests.size).toBe(32)
+  it('covers all 43 manifests and their non-interlock read slot types', () => {
+    expect(widgetManifests.size).toBe(43)
     expect(Object.keys(READABLE_SLOTS).sort()).toEqual([...widgetManifests.keys()].sort())
     for (const [id, manifest] of widgetManifests) {
       const actual = Object.entries(manifest.tagSlots)
@@ -102,6 +131,7 @@ describe('actual widget manifests', () => {
           const tag = makeTag({ id: `${id}.${dataType}.${access}`, dataType, access })
           const options = bindingOptions(node, tag, tagMap(tag))
           const expected = READABLE_SLOTS[id]
+            .filter(([key]) => id !== 'vfd-converter' || !key.startsWith('sim'))
             .filter(([, allowed]) => allowed.includes(dataType))
             .map(([key]) => key)
           expect(options.map((option) => option.key), `${id}/${dataType}/${access}`).toEqual(expected)
@@ -122,8 +152,10 @@ describe('actual widget manifests', () => {
     for (const [id, manifest] of widgetManifests) {
       for (const [key, slot] of Object.entries(manifest.tagSlots)) {
         if (slot.direction !== 'read' || key === 'interlock') continue
-        const tag = makeTag({ id: `${id}.${key}.tag`, dataType: slot.dataTypes[0], access: 'ro' })
-        const node = makeNode(id, { tagBindings: { keep: 'keep.tag' } })
+        const sim = id === 'vfd-converter' && key.startsWith('sim')
+        const rw = sim && ['simStart', 'simStop', 'simReset', 'simEmergency', 'simReference'].includes(key)
+        const tag = makeTag({ id: `${id}.${key}.tag`, dataType: slot.dataTypes[0], access: rw ? 'rw' : 'ro' })
+        const node = makeNode(id, { tagBindings: { keep: 'keep.tag' }, ...(sim ? { props: { simulateDrive: true } } : {}) })
         const next = bindVariableToNode(node, tag, key, tagMap(tag))
         expect(next, `${id}.${key}`).toBeDefined()
         expect(next!.tagBindings, `${id}.${key}`).toEqual({ keep: 'keep.tag', [key]: tag.id })
@@ -168,6 +200,215 @@ describe('actual widget manifests', () => {
         .not.toContain(key)
       expect(bindVariableToNode(node, tag, key, tagMap(tag)), `${widgetId}.${key}`).toBeUndefined()
     }
+  })
+})
+
+describe('vfd-converter simulation props and association slots', () => {
+  const manifest = getWidgetManifest('vfd-converter')!
+  const simSlots = [
+    ['simStart', '启动信号', ['bool']],
+    ['simStop', '停止信号', ['bool']],
+    ['simReset', '复位信号', ['bool']],
+    ['simEmergency', '模拟急停信号', ['bool']],
+    ['simReference', '频率给定', ['float32', 'float64']],
+    ['simFaultWord', '故障字', ['uint16']],
+    ['simState', '状态码', ['uint16']],
+    ['simVoltage', '输出电压', ['float32', 'float64']],
+    ['simCurrent', '输出电流', ['float32', 'float64']],
+    ['simPower', '输出功率', ['float32', 'float64']],
+  ] as const
+
+  it('keeps the original slots and props, then appends simulation props and optional read-only sim slots', () => {
+    expect(Object.keys(manifest.propsSchema)).toEqual([
+      'label', 'rating', 'showFrequency', 'clickAction', 'targetPopup', 'targetScreen', 'showLabel', 'labelPosition',
+      'simulateDrive', 'simMaxHz', 'simMaxVoltage', 'simMaxCurrent', 'simMaxPower',
+    ])
+    expect(manifest.propsSchema.simulateDrive).toEqual({
+      type: 'boolean', title: '启用变频器仿真', default: false,
+    })
+    expect(manifest.propsSchema.simMaxHz).toEqual({ type: 'number', title: '模拟满频（Hz）', default: 50 })
+    expect(manifest.propsSchema.simMaxVoltage).toEqual({ type: 'number', title: '满频电压（V）', default: 380 })
+    expect(manifest.propsSchema.simMaxCurrent).toEqual({ type: 'number', title: '满频电流（A）', default: 90 })
+    expect(manifest.propsSchema.simMaxPower).toEqual({ type: 'number', title: '满频功率（kW）', default: 9 })
+
+    expect(Object.keys(manifest.tagSlots)).toEqual([
+      'running', 'fault', 'frequency', ...simSlots.map(([key]) => key),
+    ])
+    expect(manifest.tagSlots.running).toEqual({
+      label: '运行状态', dataTypes: ['bool'], direction: 'read', required: false,
+    })
+    expect(manifest.tagSlots.fault).toEqual({
+      label: '故障信号', dataTypes: ['bool'], direction: 'read', required: false,
+    })
+    expect(manifest.tagSlots.frequency).toEqual({
+      label: '输出频率', dataTypes: ['float32', 'float64', 'int16', 'uint16'], direction: 'read', required: false,
+    })
+    for (const [key, label, dataTypes] of simSlots) {
+      expect(manifest.tagSlots[key], key).toEqual({
+        label, dataTypes: [...dataTypes], direction: 'read', required: false,
+      })
+    }
+    expect(Object.values(manifest.tagSlots).every((slot) => slot.direction === 'read')).toBe(true)
+  })
+
+  const panelTags: TagDefinition[] = [
+    makeTag({ id: 'VFD.StartRw', dataType: 'bool', access: 'rw' }),
+    makeTag({ id: 'VFD.StartRo', dataType: 'bool', access: 'ro' }),
+    makeTag({ id: 'VFD.StartWo', dataType: 'bool', access: 'wo' }),
+    makeTag({ id: 'VFD.RefRw', dataType: 'float32', access: 'rw' }),
+    makeTag({ id: 'VFD.RefRo', dataType: 'float32', access: 'ro' }),
+    makeTag({ id: 'VFD.FaultRo', dataType: 'uint16', access: 'ro' }),
+    makeTag({ id: 'VFD.FaultRw', dataType: 'uint16', access: 'rw' }),
+    makeTag({ id: 'VFD.VoltRo', dataType: 'float32', access: 'ro' }),
+    makeTag({ id: 'VFD.VoltRw', dataType: 'float32', access: 'rw' }),
+  ]
+
+  function renderPanel(node: ScreenNode): string {
+    return renderToStaticMarkup(createElement(TagBindingPanel, {
+      node,
+      manifest,
+      tags: panelTags,
+      onBind: () => {},
+      onNotify: () => {},
+    }))
+  }
+
+  function selectOptions(html: string, ariaLabel: string): string {
+    const escaped = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const match = html.match(new RegExp(`<select[^>]*aria-label="${escaped}"[^>]*>([\\s\\S]*?)</select>`))
+    expect(match, ariaLabel).not.toBeNull()
+    return match![1]
+  }
+
+  it('hides sim slots while simulateDrive is off and keeps existing bindings intact', () => {
+    const node = makeNode('vfd-converter', {
+      tagBindings: { simStart: 'VFD.StartRw', simVoltage: 'VFD.VoltRo', running: 'VFD.StartRo' },
+    })
+    const snapshot = structuredClone(node)
+    const html = renderPanel(node)
+    for (const [, label] of simSlots) {
+      expect(html, label).not.toContain(`aria-label="${label} 绑定变量"`)
+    }
+    expect(html).toContain('aria-label="运行状态 绑定变量"')
+    expect(html).toContain('aria-label="故障信号 绑定变量"')
+    expect(html).toContain('aria-label="输出频率 绑定变量"')
+    expect(node).toEqual(snapshot)
+  })
+
+  it('filters command and reference slots to rw and feedback slots to ro when simulation is on', () => {
+    const node = makeNode('vfd-converter', {
+      props: propsWith('vfd-converter', { simulateDrive: true }),
+    })
+    const html = renderPanel(node)
+    for (const label of ['启动信号', '停止信号', '复位信号', '模拟急停信号']) {
+      const options = selectOptions(html, `${label} 绑定变量`)
+      expect(options, label).toContain('VFD.StartRw')
+      expect(options, label).not.toContain('VFD.StartRo')
+      expect(options, label).not.toContain('VFD.StartWo')
+    }
+    const reference = selectOptions(html, '频率给定 绑定变量')
+    expect(reference).toContain('VFD.RefRw')
+    expect(reference).not.toContain('VFD.RefRo')
+    for (const label of ['故障字', '状态码']) {
+      const options = selectOptions(html, `${label} 绑定变量`)
+      expect(options, label).toContain('VFD.FaultRo')
+      expect(options, label).not.toContain('VFD.FaultRw')
+    }
+    for (const label of ['输出电压', '输出电流', '输出功率']) {
+      const options = selectOptions(html, `${label} 绑定变量`)
+      expect(options, label).toContain('VFD.VoltRo')
+      expect(options, label).not.toContain('VFD.VoltRw')
+    }
+  })
+
+  it('applies the same restrictions to drag choices and the final drop', () => {
+    const normal = makeNode('vfd-converter')
+    const sim = makeNode('vfd-converter', { props: { simulateDrive: true } })
+    const [write, read] = panelTags
+    const tags = tagMap(...panelTags)
+    expect(bindVariableToNode(normal, write, 'simStart', tags)).toBeUndefined()
+    expect(bindVariableToNode(sim, read, 'simStart', tags)).toBeUndefined()
+    expect(bindVariableToNode(sim, write, 'running', tags)).toBeUndefined()
+    expect(bindingOptions(sim, write, tags).map(o => o.key)).toEqual(['simStart', 'simStop', 'simReset', 'simEmergency'])
+    expect(bindingOptions(sim, read, tags).map(o => o.key)).toEqual(['running', 'fault'])
+    expect(bindVariableToNode(sim, write, 'simStart', tags)?.tagBindings.simStart).toBe(write.id)
+  })
+
+  it('keeps the incompatible-binding hint when a saved sim binding does not match the access filter', () => {
+    const node = makeNode('vfd-converter', {
+      props: propsWith('vfd-converter', { simulateDrive: true }),
+      tagBindings: { simStart: 'VFD.StartRo', simVoltage: 'VFD.VoltRw' },
+    })
+    const html = renderPanel(node)
+    const start = selectOptions(html, '启动信号 绑定变量')
+    expect(start).toContain('VFD.StartRo（类型/方向不兼容）')
+    expect(start).toContain('VFD.StartRw')
+    const voltage = selectOptions(html, '输出电压 绑定变量')
+    expect(voltage).toContain('VFD.VoltRw（类型/方向不兼容）')
+    expect(voltage).toContain('VFD.VoltRo')
+  })
+})
+
+describe('synchroscope optional permissive slot', () => {
+  const manifest = getWidgetManifest('synchroscope')!
+
+  it('declares permissive as an optional readable boolean slot and keeps the three diffs required', () => {
+    expect(manifest.tagSlots.permissive).toEqual({
+      label: '外部合闸许可',
+      dataTypes: ['bool'],
+      direction: 'read',
+      required: false,
+    })
+    for (const key of ['voltageDiff', 'frequencyDiff', 'phaseDiff'] as const) {
+      expect(manifest.tagSlots[key], key).toMatchObject({
+        dataTypes: ['float32', 'float64'],
+        direction: 'read',
+        required: true,
+      })
+    }
+  })
+
+  it('offers and binds only readable bool tags to permissive', () => {
+    const run = makeTag({ id: 'SYN.Permissive', name: '外部合闸许可', dataType: 'bool', access: 'ro' })
+    const writable = makeTag({ id: 'SYN.PermissiveRw', name: '外部合闸许可', dataType: 'bool', access: 'rw' })
+    const writeOnly = makeTag({ id: 'SYN.PermissiveWo', name: '外部合闸许可', dataType: 'bool', access: 'wo' })
+    const numeric = makeTag({ id: 'SYN.Voltage', name: '电压差', dataType: 'float32', access: 'ro' })
+    const textTag = makeTag({ id: 'SYN.Text', name: '外部许可文本', dataType: 'string', access: 'ro' })
+    const node = makeNode('synchroscope')
+
+    for (const tag of [run, writable]) {
+      expect(bindingOptions(node, tag, tagMap(tag))).toEqual([
+        { key: 'permissive', label: '外部合闸许可' },
+      ])
+      const next = bindVariableToNode(node, tag, 'permissive', tagMap(tag))!
+      expect(next.tagBindings).toEqual({ permissive: tag.id })
+    }
+    expect(bindingOptions(node, writeOnly, tagMap(writeOnly))).toEqual([])
+    expect(bindVariableToNode(node, writeOnly, 'permissive', tagMap(writeOnly))).toBeUndefined()
+    expect(bindingOptions(node, numeric, tagMap(numeric)).map((option) => option.key))
+      .toEqual(['voltageDiff', 'frequencyDiff', 'phaseDiff'])
+    expect(bindVariableToNode(node, numeric, 'permissive', tagMap(numeric))).toBeUndefined()
+    expect(bindingOptions(node, textTag, tagMap(textTag))).toEqual([])
+    expect(bindVariableToNode(node, textTag, 'permissive', tagMap(textTag))).toBeUndefined()
+  })
+
+  it('keeps the three required diff bindings intact when binding or omitting permissive', () => {
+    const voltage = makeTag({ id: 'SYN.U', name: '电压差', dataType: 'float32', access: 'ro', unit: 'V' })
+    const frequency = makeTag({ id: 'SYN.F', name: '频率差', dataType: 'float32', access: 'ro', unit: 'Hz' })
+    const phase = makeTag({ id: 'SYN.P', name: '相位差', dataType: 'float32', access: 'ro', unit: '°' })
+    const permissive = makeTag({ id: 'SYN.L', name: '外部合闸许可', dataType: 'bool', access: 'ro' })
+    const tags = tagMap(voltage, frequency, phase, permissive)
+    const diffs = { voltageDiff: voltage.id, frequencyDiff: frequency.id, phaseDiff: phase.id }
+    const node = makeNode('synchroscope', { tagBindings: { ...diffs } })
+    const snapshot = structuredClone(node)
+
+    expect(bindingOptions(node, permissive, tags)).toEqual([
+      { key: 'permissive', label: '外部合闸许可' },
+    ])
+    const next = bindVariableToNode(node, permissive, 'permissive', tags)!
+    expect(next.tagBindings).toEqual({ ...diffs, permissive: permissive.id })
+    expect(next.props).toEqual(node.props)
+    expect(node).toEqual(snapshot)
   })
 })
 

@@ -267,7 +267,7 @@ function checkTag(
       issues.push({ severity: 'error', code: 'TAG_ALARM_DEADBAND', message: `${where}：报警死区不能为负数。`, tagId: tag.id, field: 'alarm.deadband' })
     }
     if (alarm.delaySec !== undefined && (!finite(alarm.delaySec) || alarm.delaySec < 0)) {
-      issues.push({ severity: 'error', code: 'TAG_ALARM_DELAY', message: `${where}：报警延时不能为负数。`, tagId: tag.id, field: 'alarm.delaySec' })
+      issues.push({ severity: 'error', code: 'TAG_ALARM_DELAY', message: `${where}：报警条件持续时间（秒）不能为负数。`, tagId: tag.id, field: 'alarm.delaySec' })
     }
     if (alarm.priority !== undefined && !PRIORITIES.has(alarm.priority)) {
       issues.push({ severity: 'error', code: 'TAG_ALARM_PRIORITY', message: `${where}：报警优先级 ${String(alarm.priority)} 无效。`, tagId: tag.id, field: 'alarm.priority' })

@@ -20,7 +20,7 @@
 .hmi-label-inspector__title {
   margin: 0;
   color: var(--hmi-text-primary);
-  font: 600 14px/20px var(--hmi-font-sans);
+  font: 600 13px/18px var(--hmi-font-sans);
 }
 
 .hmi-label-inspector__owner {
@@ -65,12 +65,12 @@
 .hmi-label-inspector__signal {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 3px 8px;
-  margin: 2px 0 8px;
-  padding: 6px 8px;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 7px 9px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
 }
 
 .hmi-label-inspector__signal .hmi-muted {
@@ -157,17 +157,17 @@
 }
 
 .hmi-label-inspector .hmi-grid2 {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 
 .hmi-label-inspector .hmi-form__row {
-  margin-bottom: 6px;
+  margin-bottom: 0;
 }
 
 .hmi-label-inspector .hmi-form__label {
-  gap: 4px;
+  gap: 5px;
 }
 
 .hmi-label-inspector .hmi-btn--block {
-  margin-top: 2px;
+  margin-top: 0;
 }

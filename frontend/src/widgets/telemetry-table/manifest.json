@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "1.0",
+  "id": "telemetry-table",
+  "version": "1.0.0",
+  "name": "多行列监测表",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 360, "height": 180 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "title": { "type": "string", "title": "表格标题", "default": "三相电参量监测" },
+    "showHeader": { "type": "boolean", "title": "显示表头", "default": true },
+    "rowHeaderTitle": { "type": "string", "title": "行首标题", "default": "相别" },
+    "striped": { "type": "boolean", "title": "斑马纹", "default": true },
+    "compact": { "type": "boolean", "title": "紧凑行高", "default": true },
+    "rows": {
+      "type": "array",
+      "title": "行定义",
+      "default": [
+        { "label": "A 相" },
+        { "label": "B 相" },
+        { "label": "C 相" }
+      ]
+    },
+    "columns": {
+      "type": "array",
+      "title": "列定义",
+      "default": [
+        { "title": "电压", "unit": "kV", "decimals": 2, "align": "right", "format": "decimal" },
+        { "title": "电流", "unit": "A", "decimals": 1, "align": "right", "format": "decimal" },
+        { "title": "频率", "unit": "Hz", "decimals": 2, "align": "right", "format": "decimal" }
+      ]
+    }
+  },
+  "tagSlots": {},
+  "dynamicSlots": {
+    "^cell_r([1-9]|1[0-9]|20)_c([1-9]|1[0-2])$": {
+      "label": "单元格测点",
+      "dataTypes": ["bool", "int16", "uint16", "int32", "uint32", "float32", "float64", "string"],
+      "direction": "read",
+      "required": false
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.0",
+  "id": "blank",
+  "name": "空白工程",
+  "defaultScreen": "main",
+  "defaultTheme": "engineering-light",
+  "dataSourceMode": "simulator",
+  "screens": [
+    { "id": "main", "title": "主画面", "file": "screens/main.json" }
+  ]
+}

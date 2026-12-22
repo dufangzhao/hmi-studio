@@ -1,0 +1,106 @@
+.hmi-bar-gauge {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 5px 8px;
+  background: var(--hmi-surface);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.hmi-bar-gauge[data-clickable='true'] {
+  cursor: pointer;
+}
+
+.hmi-bar-gauge[data-orientation='vertical'] {
+  align-items: center;
+}
+
+.hmi-bar-gauge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.hmi-bar-gauge-label {
+  font-size: 11px;
+  color: var(--hmi-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmi-bar-gauge-val {
+  font-family: var(--hmi-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hmi-bar-gauge-val[data-tone='good'] { color: var(--hmi-good); }
+.hmi-bar-gauge-val[data-tone='warn'] { color: var(--hmi-alarm-medium, var(--hmi-alarm-warn)); }
+.hmi-bar-gauge-val[data-tone='alarm'] { color: var(--hmi-alarm-high); }
+.hmi-bar-gauge-val[data-unknown='true'] { color: var(--hmi-unknown); }
+
+.hmi-bar-gauge-track {
+  position: relative;
+  width: 100%;
+  height: 14px;
+  background: var(--hmi-surface-elevated);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  overflow: hidden;
+}
+
+.hmi-bar-gauge[data-orientation='vertical'] .hmi-bar-gauge-track {
+  width: 22px;
+  flex: 1;
+  height: auto;
+  min-height: 24px;
+}
+
+.hmi-bar-gauge-track[data-unknown='true'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+}
+
+.hmi-bar-gauge-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--hmi-good);
+  transition: width 160ms ease, height 160ms ease;
+}
+
+.hmi-bar-gauge[data-orientation='vertical'] .hmi-bar-gauge-fill {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  width: 100%;
+}
+
+.hmi-bar-gauge-fill[data-tone='warn'] { background: var(--hmi-alarm-medium, var(--hmi-alarm-warn)); }
+.hmi-bar-gauge-fill[data-tone='alarm'] { background: var(--hmi-alarm-high); }
+
+.hmi-bar-gauge-ticks {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  font-family: var(--hmi-font-mono);
+  font-size: 9px;
+  color: var(--hmi-text-muted);
+  font-variant-numeric: tabular-nums;
+}

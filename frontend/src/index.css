@@ -151,7 +151,6 @@ body {
 }
 
 .tabular-nums {
-  font-family: var(--hmi-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -164,6 +163,6 @@ body {
   background: var(--hmi-surface);
   border: 1.5px dashed var(--hmi-unknown);
   color: var(--hmi-unknown);
-  font: 11px var(--hmi-font-mono);
+  font: 11px var(--hmi-font-sans);
   text-align: center;
 }

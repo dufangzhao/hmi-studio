@@ -343,6 +343,50 @@
   margin-left: auto;
 }
 
+.hmi-tagmanager__batch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--hmi-border);
+  white-space: nowrap;
+}
+
+.hmi-tagmanager__batch-count {
+  color: var(--hmi-text-muted);
+  font: 500 11px/16px var(--hmi-font-sans);
+}
+
+.hmi-tagmanager .hmi-tagmanager__batch .hmi-btn {
+  height: 26px;
+  min-height: 26px;
+  padding-inline: 7px;
+  font-size: 11px;
+}
+
+.hmi-tagmanager__batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  margin: 6px 0 0;
+  padding: 6px 8px 6px 22px;
+  overflow-y: auto;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 400 11px/16px var(--hmi-font-sans);
+  word-break: break-all;
+}
+
+.hmi-tagmanager__batch-list code {
+  font-family: var(--hmi-font-mono);
+  font-size: 10.5px;
+  white-space: pre-wrap;
+}
+
 .hmi-tagmanager__check {
   display: inline-flex;
   align-items: center;
@@ -447,6 +491,49 @@
 .hmi-tagmanager__table tbody tr:focus-visible {
   outline: 2px solid var(--hmi-accent);
   outline-offset: -2px;
+}
+
+/* 首列多选框加入后，固定列仍是“勾选/编号/名称”三列；规则同时覆盖联锁挑选模式。 */
+.hmi-tag-table[data-check-column='true'] [data-pinned] tr[data-tag-row] td:nth-child(-n + 3) {
+  position: sticky;
+  z-index: 1;
+  background: var(--tag-row-bg, var(--hmi-surface));
+}
+
+.hmi-tag-table[data-check-column='true'] [data-pinned] thead th:nth-child(-n + 3) {
+  z-index: 3;
+}
+
+.hmi-tag-table[data-check-column='true'] [data-pinned] :is(th, td):first-child {
+  left: 0;
+}
+
+.hmi-tag-table[data-check-column='true'] [data-pinned] :is(th, td):nth-child(2) {
+  left: var(--tag-pick-width, 36px);
+  box-shadow: none;
+}
+
+.hmi-tag-table[data-check-column='true'] [data-pinned] :is(th, td):nth-child(3) {
+  left: calc(var(--tag-pick-width, 36px) + var(--tag-id-width));
+  box-shadow: 1px 0 0 var(--hmi-border-strong);
+}
+
+.hmi-tag-table tr[data-batch-selected='true']:not([data-selected='true']):not([data-picked='true']) {
+  --tag-row-bg: color-mix(in srgb, var(--hmi-accent) 7%, var(--hmi-surface));
+  background: var(--tag-row-bg);
+}
+
+.hmi-tag-table tr[data-batch-selected='true']:not([data-selected='true']):not([data-picked='true']) td:first-child {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--hmi-accent) 65%, transparent);
+}
+
+.hmi-tag-table tr[data-batch-selected='true']:not([data-selected='true']):not([data-picked='true']):hover {
+  --tag-row-bg: var(--hmi-surface-elevated);
+}
+
+.hmi-tagmanager__section[data-locate='write-policy'] {
+  border-color: var(--hmi-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hmi-accent) 22%, transparent);
 }
 
 .hmi-tagmanager__id,
@@ -729,15 +816,15 @@
 
 .hmi-tagmanager__dual-type {
   color: var(--hmi-text-primary);
-  font-family: var(--hmi-font-mono);
+  font-family: var(--hmi-font-sans);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .hmi-tagmanager__table td.hmi-tagmanager__dual-type {
   color: var(--hmi-text-primary);
-  font-family: var(--hmi-font-mono);
-  font-size: 10.5px;
+  font-family: var(--hmi-font-sans);
+  font-size: 11.5px;
 }
 
 .hmi-tagmanager__ads {

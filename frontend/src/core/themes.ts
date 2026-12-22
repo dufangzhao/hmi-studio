@@ -16,30 +16,30 @@ const foundation = {
   '--hmi-radius-xl': '18px',
   '--hmi-radius-pill': '999px',
   '--hmi-font-sans': "'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', system-ui, -apple-system, sans-serif",
-  '--hmi-font-mono': "'Cascadia Mono', 'Consolas', 'JetBrains Mono', 'Courier New', ui-monospace, monospace",
+  '--hmi-font-mono': "'Cascadia Mono', 'Consolas', 'JetBrains Mono', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', ui-monospace, monospace",
 }
 
 const light = {
-  /* 画布与壳层 */
-  '--hmi-bg-shell': '#EEF1F8',
-  '--hmi-bg-canvas': '#F4F6FB',
-  '--hmi-grid-dot': '#D8DFEC',
-  '--hmi-canvas-ring': 'rgba(255, 255, 255, 0.92)',
+  /* 画布与壳层：纯净白底 + 清晰中性描边，不堆叠厚重灰底 */
+  '--hmi-bg-shell': '#F8FAFC',
+  '--hmi-bg-canvas': '#FFFFFF',
+  '--hmi-grid-dot': '#CBD5E1',
+  '--hmi-canvas-ring': '#CBD5E1',
   /* 表面层级 */
   '--hmi-surface': '#FFFFFF',
-  '--hmi-surface-elevated': '#F6F7FB',
-  '--hmi-surface-muted': '#F1F3F9',
-  '--hmi-surface-alpha': 'rgba(255, 255, 255, 0.92)',
+  '--hmi-surface-elevated': '#FAFBFD',
+  '--hmi-surface-muted': '#F4F6F8',
+  '--hmi-surface-alpha': 'rgba(255, 255, 255, 0.96)',
   /* 描边与文字 */
-  '--hmi-border': '#E4E8F1',
-  '--hmi-border-strong': '#D3DAE7',
-  '--hmi-text-primary': '#171B2B',
-  '--hmi-text-muted': '#5D6579',
+  '--hmi-border': '#CBD5E1',
+  '--hmi-border-strong': '#94A3B8',
+  '--hmi-text-primary': '#111827',
+  '--hmi-text-muted': '#475569',
   '--hmi-text-inverse': '#FFFFFF',
   /* 强调色（公共外观，不参与安全状态判定） */
   '--hmi-accent': '#4F46E5',
-  '--hmi-accent-soft': '#EEF0FF',
-  '--hmi-focus-ring': 'rgba(79, 70, 229, 0.22)',
+  '--hmi-accent-soft': '#EEF2FF',
+  '--hmi-focus-ring': 'rgba(79, 70, 229, 0.20)',
   /* 工业安全语义色：保持既有语义与足够对比 */
   '--hmi-energized': '#CF2420',
   '--hmi-deenergized': '#5B6B7F',
@@ -49,11 +49,11 @@ const light = {
   '--hmi-alarm-warn': '#C2410C',
   '--hmi-interlock-bg': '#FEE2E2',
   /* 层次与浮层 */
-  '--hmi-backdrop': 'rgba(15, 23, 42, 0.35)',
-  '--hmi-shadow-sm': '0 2px 8px rgba(24, 34, 70, 0.06)',
-  '--hmi-shadow-md': '0 10px 30px rgba(24, 34, 70, 0.10)',
-  '--hmi-shadow-lg': '0 20px 48px rgba(24, 34, 70, 0.16)',
-  '--hmi-scrollbar': '#D6D9E6',
+  '--hmi-backdrop': 'rgba(15, 23, 42, 0.32)',
+  '--hmi-shadow-sm': '0 1px 4px rgba(15, 23, 42, 0.05)',
+  '--hmi-shadow-md': '0 8px 24px rgba(15, 23, 42, 0.09)',
+  '--hmi-shadow-lg': '0 18px 42px rgba(15, 23, 42, 0.14)',
+  '--hmi-scrollbar': '#CBD5E1',
 }
 
 const dark: Record<keyof typeof light, string> = {

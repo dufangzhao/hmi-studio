@@ -1,7 +1,7 @@
 import type { MutableRefObject, ReactElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { FaceplateHost, TREND_FACEPLATE_ID } from '../app/FaceplateHost'
-import type { ScreenJson } from '../contracts'
+import type { AlarmEvent, ScreenJson } from '../contracts'
 import { apiClient } from '../services/apiClient'
 import { realtimeStore, useTagValues } from '../services/realtimeStore'
 import { createHookRenderer, findElement } from '../test/renderHooks'
@@ -21,6 +21,47 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.clearAllMocks()
+})
+
+it('anchors each occurrence independently and never draws the current limits or stale samples over a prior event', async () => {
+  const renderer = createHookRenderer()
+  const chart = { setOption: vi.fn(), clear: vi.fn(), dispose: vi.fn(), resize: vi.fn() }
+  echarts.init.mockReturnValue(chart)
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('document', { documentElement: {} })
+  class Observer { observe() {} disconnect() {} }
+  vi.stubGlobal('ResizeObserver', Observer)
+  vi.stubGlobal('MutationObserver', Observer)
+  const event: AlarmEvent = { id: 1, tagId: ' V ', ruleType: 'h', priority: 'high', state: 'cleared',
+    raisedAtMs: 100000, returnedAtMs: 105000, ackedAtMs: 110000, triggerValue: 82, threshold: 80, message: null }
+  const history = vi.spyOn(apiClient, 'getHistory').mockImplementation(async query => ({
+    ...query, name: '油温', unit: '℃', alarm: { enabled: true, h: 999 },
+    points: [{ tsMs: query.fromMs + 1, value: 82, quality: 'good' }],
+  }))
+  const render = (item: AlarmEvent) => renderer.render(
+    () => TrendDialog({ target: { tagId: item.tagId }, event: item, onClose: vi.fn() }),
+    tree => {
+      const host = findElement(tree, el => el.props.className === 'hmi-trend__chart')
+      ;(host as ReactElement & { ref: MutableRefObject<HTMLDivElement> }).ref.current = {} as HTMLDivElement
+    })
+  try {
+    render(event)
+    await Promise.resolve()
+    render(event)
+    expect(history.mock.calls[0][0]).toMatchObject({ tagId: ' V ', fromMs: 70000, toMs: 130000 })
+    const option = chart.setOption.mock.calls[0][0]
+    expect(option.xAxis).toMatchObject({ min: 70000, max: 130000 })
+    expect(option.series[0].markLine.data).toMatchObject([
+      { yAxis: 80 }, { xAxis: 100000 }, { xAxis: 105000 }, { xAxis: 110000 },
+    ])
+    const second = { ...event, id: 2, raisedAtMs: 900000, returnedAtMs: null, ackedAtMs: null }
+    const loading = render(second)
+    const csv = findElement<{ disabled: boolean }>(loading, el => el.props.children?.includes?.('导出 CSV'))
+    expect(csv?.props.disabled).toBe(true)
+    await Promise.resolve()
+    render(second)
+    expect(chart.setOption.mock.lastCall?.[0].xAxis.min).toBe(870000)
+  } finally { renderer.unmount() }
 })
 
 it('keeps the FaceplateHost trend target stable across equivalent node and screen objects', () => {
@@ -51,6 +92,26 @@ it('keeps the FaceplateHost trend target stable across equivalent node and scree
   } finally {
     renderer.unmount()
   }
+})
+
+it('carries the original week into analysis even before the single-tag request settles', () => {
+  const renderer = createHookRenderer()
+  const browser = new EventTarget()
+  vi.stubGlobal('window', browser)
+  const history = vi.spyOn(apiClient, 'getHistory').mockImplementation(() => new Promise(() => {}))
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  const analyze = vi.fn()
+  browser.addEventListener('hmi:analyze-trend', analyze)
+  const render = () => renderer.render(() => TrendDialog({ target: { tagId: ' A ' }, onClose: () => {} }))
+  try {
+    findElement<{ onClick: () => void }>(render(), el => el.props.children === '7 天')!.props.onClick()
+    render()
+    const { fromMs, toMs } = history.mock.lastCall![0]
+    expect(toMs - fromMs).toBe(7 * 86400000)
+    now.mockReturnValue(toMs + 2000)
+    findElement<{ onClick: () => void }>(render(), el => el.props['aria-label'] === '多变量分析')!.props.onClick()
+    expect(analyze.mock.calls[0][0].detail).toEqual({ ids: [' A '], minutes: 10080, range: { fromMs, toMs } })
+  } finally { renderer.unmount() }
 })
 
 it('keeps history and chart stable during live updates, but refreshes for the window, refresh action and tag changes', async () => {

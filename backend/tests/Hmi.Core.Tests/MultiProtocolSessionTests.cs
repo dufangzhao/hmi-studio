@@ -24,6 +24,29 @@ public sealed class MultiProtocolSessionTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task DriftReportsPausedTurbinesAndResumesOnTheSameSwitch()
+    {
+        using var fixture = new SampleProject();
+        var tags = fixture.Snapshot().Tags.Data;
+        var sim = new DeviceDefinition("sim-2", "simulator", false);
+        var turbine = new TagDefinition("3D_1KM_IA", "A相电流", "float64", "ro", sim.Id, InitialValue: ToJson(51.6));
+        var setup = tags with { Devices = [.. tags.Devices, sim], Tags = [.. tags.Tags, turbine] };
+        fixture.Save("tags.json", setup);
+        await using var app = HmiApplication.Build(fixture.ServerArgs("dev"));
+        var session = app.Services.GetRequiredService<ProjectSession>();
+        var pending = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(await session.SetDriftAsync(true));
+        Assert.Equal(0, ToJson(pending.Value).GetProperty("eligibleCount").GetInt32());
+        await session.SampleHistoryAsync(Ct);
+        Assert.Equal(51.6, (await session.CaptureAsync(true)).Values![turbine.Id].Value.GetDouble());
+        fixture.Save("tags.json", setup with { Devices = [.. tags.Devices, sim with { Enabled = true }] });
+        await session.ReloadAsync();
+        await session.SampleHistoryAsync(Ct);
+        var running = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(await session.GetDriftAsync());
+        Assert.Equal(1, ToJson(running.Value).GetProperty("eligibleCount").GetInt32());
+        Assert.NotEqual(51.6, (await session.CaptureAsync(true)).Values![turbine.Id].Value.GetDouble());
+    }
+
+    [Fact]
     public async Task PausingAndResumingOneDeviceKeepsOtherConnectionsHandlesAndReadings()
     {
         using var deadline = TestDeadline();

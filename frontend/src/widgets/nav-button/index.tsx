@@ -1,32 +1,37 @@
+import { screenTarget } from '../../core/screenTarget'
 import type { WidgetRenderProps } from '../../contracts'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, resolveWidgetIcon, styleData } from '../_shared/style'
 import '../_shared/widgets.css'
 
 const variants = ['tab', 'ghost', 'primary'] as const
+const openModes = ['screen', 'popup'] as const
 
 /**
- * 画面导航按钮。
- *
- * 运行态通过 `hmi:navigate` 自定义事件请求壳层切换画面；保存中、脏草稿确认
- * 与只读校验全部复用 `App.tsx` 既有 `switchScreen`，控件不直接改画面状态。
- * 编辑态仅渲染静态外观，不派发事件。
+ * 画面导航按钮：支持跳转主画面（`hmi:navigate`）或打开业务弹窗（`hmi:open-popup`）。
  */
-export default function NavButton({ props, mode }: WidgetRenderProps) {
+export default function NavButton({ props, mode, controlCatalog }: WidgetRenderProps) {
   const label = text(props, 'label', '画面导航')
-  const targetScreen = text(props, 'targetScreen')
+  const openMode = oneOf(props, 'openMode', openModes, 'screen')
+  const targetScreen = screenTarget(props.targetScreen)
+  const targetPopup = screenTarget(props.targetPopup)
+  const targetId = openMode === 'popup' ? (targetPopup || targetScreen) : targetScreen
   const variant = oneOf(props, 'variant', variants, 'tab')
   const active = booleanValue(props, 'active', false)
   const run = mode === 'run'
   const style = readStyle(props)
   const icon = resolveWidgetIcon(props.icon)
-  const description = targetScreen
-    ? `${label}，跳转到 ${targetScreen}`
-    : `${label}，未配置目标画面`
+  const description = targetId
+    ? `${label}，${openMode === 'popup' ? '打开弹窗' : '跳转到'} ${controlCatalog?.screenNames?.get(targetId) ?? targetId}`
+    : `${label}，未配置目标`
 
   function activate() {
-    if (!targetScreen) return
-    window.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: targetScreen } }))
+    if (!targetId) return
+    if (openMode === 'popup') {
+      window.dispatchEvent(new CustomEvent('hmi:open-popup', { detail: { screenId: targetId } }))
+    } else {
+      window.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId: targetId } }))
+    }
   }
 
   return (
@@ -37,7 +42,7 @@ export default function NavButton({ props, mode }: WidgetRenderProps) {
       role={run ? 'button' : undefined}
       tabIndex={run ? 0 : undefined}
       aria-label={run ? description : undefined}
-      aria-disabled={run && !targetScreen ? 'true' : undefined}
+      aria-disabled={run && !targetId ? 'true' : undefined}
       onClick={run ? activate : undefined}
       onKeyDown={run
         ? (event) => {

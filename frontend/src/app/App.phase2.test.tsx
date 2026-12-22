@@ -705,7 +705,26 @@ describe('P2-1 hmi:navigate target validation', () => {
     expect(navScreenId(screens, ' alarm ')).toBe(' alarm ')
     expect(navScreenId(screens, ' alarm')).toBe('alarm')
     expect(navScreenId(screens, 'alarm ')).toBe('alarm')
+    const mixed = [{id:'alarm'}, {id:' alarm ', kind:'popup' as const}]
+    expect(navScreenId(mixed, ' alarm ', 'popup')).toBe(' alarm ')
+    expect(navScreenId(mixed, ' alarm ', 'screen')).toBeNull()
+    expect(navScreenId(mixed, 'alarm', 'popup')).toBeNull()
+    expect(navScreenId(mixed, 'alarm', 'screen')).toBe('alarm')
     expect(navScreenId(screens, '   ')).toBeNull()
+  })
+
+  it('opens a trend using the exact imported identifier even when a trimmed sibling exists', async () => {
+    const id = ' 2#.Ia '
+    const app = setup({ tags: [
+      { id, name: '原编号', deviceId: 'sim', dataType: 'float64', access: 'ro' },
+      { id: id.trim(), name: '另一个变量', deviceId: 'sim', dataType: 'float64', access: 'ro' },
+    ] })
+    app.render()
+    await app.settle()
+    app.browser.dispatchEvent(new CustomEvent('hmi:open-trend', { detail: { tagId: id } }))
+    const trend = findElement<{ target: { tagId: string; label: string } }>(app.render(),
+      el => typeof el.props.target?.tagId === 'string')
+    expect(trend?.props.target).toEqual({ tagId: id, label: '原编号' })
   })
 
   it('silently ignores unknown and blank ids but loads a known screen through switchScreen', async () => {

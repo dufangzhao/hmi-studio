@@ -57,6 +57,12 @@ export interface TagSignalTableProps {
   busy: boolean
   /** 联锁点位选择模式：激活时表格转为可选布尔点位勾选清单。 */
   interlockPick?: TagTableInterlockPick | null
+  /** 批量删除勾选：提供回调时在变量表首列显示多选框与批量操作条。 */
+  batchSelectedIds?: ReadonlySet<string>
+  onBatchToggle?: (id: string) => void
+  onBatchTogglePage?: (ids: readonly string[], select: boolean) => void
+  onBatchClear?: () => void
+  onBatchDelete?: () => void
   /** 管理窗口按数据源范围提供的导入、导出按钮。 */
   children?: ReactNode
   onSelect: (id: string) => void
@@ -83,7 +89,12 @@ function tableRows(
 ) {
   const { page, devices, values, selectedId, changedIds, draftCount, interlockPick } = props
   const picking = Boolean(interlockPick)
+  const batchEnabled = !picking && Boolean(
+    props.onBatchToggle && props.onBatchTogglePage && props.onBatchClear && props.onBatchDelete,
+  )
+  const hasCheckColumn = picking || batchEnabled
   const pickedSet = picking ? new Set(interlockPick!.selectedIds) : null
+  const batchSelected = props.batchSelectedIds ?? EMPTY_SELECTION
   const deviceMap = new Map(devices.map((device) => [device.id, device]))
 
   function activateRow(id: string): void {
@@ -92,6 +103,8 @@ function tableRows(
   }
 
   function handleRowKey(event: KeyboardEvent<HTMLTableRowElement>, index: number): void {
+    const target = event.target as { tagName?: string } | null
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON')) return
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       activateRow(page.items[index].id)
@@ -110,7 +123,7 @@ function tableRows(
   if (!page.items.length) {
     return (
       <tr>
-        <td colSpan={columns.length + (picking ? 1 : 0)}>
+        <td colSpan={columns.length + (hasCheckColumn ? 1 : 0)}>
           <p className="hmi-muted hmi-tagmanager__empty">
             {picking
               ? '没有符合当前搜索或筛选条件的可选布尔变量。'
@@ -211,6 +224,7 @@ function tableRows(
   return page.items.map((tag, index) => {
     const selected = !picking && tag.id === selectedId
     const picked = pickedSet?.has(tag.id) ?? false
+    const batchChecked = batchEnabled && batchSelected.has(tag.id)
     const changed = changedIds.has(tag.id)
     const hasConflict = conflictByTagId.has(tag.id)
     return (
@@ -220,6 +234,7 @@ function tableRows(
         data-changed={changed ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}
         data-picked={picked ? 'true' : undefined}
+        data-batch-selected={batchChecked ? 'true' : undefined}
         data-conflict={hasConflict ? 'true' : undefined}
         aria-selected={picking ? picked : selected}
         tabIndex={selected || index === 0 ? 0 : -1}
@@ -235,6 +250,16 @@ function tableRows(
               onChange={() => interlockPick!.onToggle(tag.id)}
             />
           </td>
+        ) : batchEnabled ? (
+          <td className="hmi-tag-table__pick-cell" onClick={(event) => event.stopPropagation()}>
+            <input
+              type="checkbox"
+              aria-label={`选择 ${tag.id}`}
+              checked={batchChecked}
+              disabled={props.busy}
+              onChange={() => props.onBatchToggle!(tag.id)}
+            />
+          </td>
         ) : null}
         {columns.map(column => cell(column.key, tag, changed))}
       </tr>
@@ -243,10 +268,21 @@ function tableRows(
 }
 
 const PICK_COL_WIDTH = 36
+const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 
 export function TagSignalTable(props: TagSignalTableProps) {
   const { page, pageSize, filters, sort, selectedId, draftCount, busy, interlockPick } = props
   const picking = Boolean(interlockPick)
+  const batchEnabled = !picking && Boolean(
+    props.onBatchToggle && props.onBatchTogglePage && props.onBatchClear && props.onBatchDelete,
+  )
+  const hasCheckColumn = picking || batchEnabled
+  const batchSelected = props.batchSelectedIds ?? EMPTY_SELECTION
+  const pageIds = page.items.map(tag => tag.id)
+  const selectedOnPage = pageIds.filter(id => batchSelected.has(id)).length
+  const allPageSelected = pageIds.length > 0 && selectedOnPage === pageIds.length
+  const somePageSelected = selectedOnPage > 0 && !allPageSelected
+  const selectedCount = batchSelected.size
   const viewport = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState(0)
   const [moreRight, setMoreRight] = useState(false)
@@ -267,9 +303,9 @@ export function TagSignalTable(props: TagSignalTableProps) {
   const rows = useMemo(() => tableRows(props, columns, conflictByTagId), [props, columns, conflictByTagId])
   const sizes = columns.map(column => columnSize(column, available,
     preview?.key === column.key ? preview.width : widths[column.key]))
-  const tableWidth = sizes.reduce((sum, size) => sum + size.width, 0) + (picking ? PICK_COL_WIDTH : 0)
+  const tableWidth = sizes.reduce((sum, size) => sum + size.width, 0) + (hasCheckColumn ? PICK_COL_WIDTH : 0)
   // 连两列最小宽度和一列短标签都放不下时，允许整表横向滚动。
-  const pinned = available === 0 || available >= (picking ? 188 : 152)
+  const pinned = available === 0 || available >= (hasCheckColumn ? 188 : 152)
 
   useEffect(() => {
     const wrap = viewport.current
@@ -314,6 +350,7 @@ export function TagSignalTable(props: TagSignalTableProps) {
       className="hmi-tagmanager__main hmi-tag-table"
       aria-label={picking ? '选择联锁点位' : '变量表'}
       data-picking={picking ? 'true' : undefined}
+      data-check-column={hasCheckColumn ? 'true' : undefined}
     >
       {interlockPick ? (
         <div className="hmi-tag-table__pick-banner" role="status">
@@ -379,6 +416,19 @@ export function TagSignalTable(props: TagSignalTableProps) {
               </button>
             </>
           ) : null}
+          {batchEnabled ? (
+            <div className="hmi-tagmanager__batch" role="group" aria-label="批量选择">
+              <span className="hmi-tagmanager__batch-count tabular-nums">已选 {selectedCount}</span>
+              <button type="button" className="hmi-btn hmi-btn--tiny" disabled={busy || selectedCount === 0}
+                onClick={props.onBatchClear}>
+                清空选择
+              </button>
+              <button type="button" className="hmi-btn hmi-btn--tiny hmi-btn--danger-outline" disabled={busy || selectedCount === 0}
+                onClick={props.onBatchDelete}>
+                批量删除
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -387,11 +437,11 @@ export function TagSignalTable(props: TagSignalTableProps) {
           '--tag-pick-width': `${PICK_COL_WIDTH}px`,
           '--tag-id-width': `${sizes[0].width}px`,
           '--tag-visible-width': available ? `${available}px` : '100%',
-          scrollPaddingLeft: pinned ? (picking ? PICK_COL_WIDTH : 0) + sizes[0].width + sizes[1].width : 0,
+          scrollPaddingLeft: pinned ? (hasCheckColumn ? PICK_COL_WIDTH : 0) + sizes[0].width + sizes[1].width : 0,
         } as CSSProperties}>
         <table className="hmi-tagmanager__table" style={{ width: tableWidth }}>
           <colgroup>
-            {picking ? <col key="__pick" style={{ width: PICK_COL_WIDTH }} /> : null}
+            {hasCheckColumn ? <col key="__pick" style={{ width: PICK_COL_WIDTH }} /> : null}
             {columns.map(({ key }, index) => <col key={key} style={{ width: sizes[index].width }} />)}
           </colgroup>
           <thead onFocus={(event) => {
@@ -402,6 +452,19 @@ export function TagSignalTable(props: TagSignalTableProps) {
             <tr>
               {picking ? (
                 <th scope="col" className="hmi-tag-table__pick-col" aria-label="联锁勾选" />
+              ) : batchEnabled ? (
+                <th scope="col" className="hmi-tag-table__pick-col" aria-label="批量勾选">
+                  <input
+                    type="checkbox"
+                    aria-label="全选本页"
+                    checked={allPageSelected}
+                    disabled={busy || pageIds.length === 0}
+                    ref={(element) => {
+                      if (element) element.indeterminate = somePageSelected
+                    }}
+                    onChange={() => props.onBatchTogglePage!(pageIds, !allPageSelected)}
+                  />
+                </th>
               ) : null}
               {columns.map((column, index) => {
                 const { key, label } = column

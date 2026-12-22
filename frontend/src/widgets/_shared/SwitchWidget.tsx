@@ -19,7 +19,7 @@ export interface SwitchWidgetProps extends WidgetRenderProps {
  * 点击打开 Faceplate 完全交给画布 `.hmi-widget-host[data-faceplate]`，
  * 控件自身不挂 click，避免与画布激活逻辑重复触发一次弹窗。
  */
-export function SwitchWidget({ contact, props, values, topology, mode }: SwitchWidgetProps) {
+export function SwitchWidget({ contact, props, values, topology, mode, tagBindings }: SwitchWidgetProps) {
   const status = values.status
   const label = text(props, 'label')
   const showLabel = booleanValue(props, 'showLabel', true)
@@ -30,8 +30,10 @@ export function SwitchWidget({ contact, props, values, topology, mode }: SwitchW
     ? '联锁异常'
     : text(props, 'interlockText', '禁止并网')
 
-  // status 质量异常或整体拓扑未知时一律保守显示琥珀虚线态。
-  const closed = isUnreliable(status) || topology.state === 'unknown'
+  // A new draft is not part of the server topology yet. Preview only the
+  // measured position. Run mode still needs the saved topology.
+  const closed = isUnreliable(status) || typeof status?.value !== 'boolean' ||
+    (tagBindings && tagBindings.status !== status.id) || (mode === 'run' && topology.state === 'unknown')
     ? undefined
     : status?.value === true
 

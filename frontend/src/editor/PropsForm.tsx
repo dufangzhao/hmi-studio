@@ -2,6 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { WidgetProp } from '../contracts'
 
+const SIMULATION_FEEDBACK_LABELS: Record<string, string> = {
+  bound: '自动跟随绑定',
+  manual: '手动模拟',
+  legacy: '按旧编号匹配',
+}
+
+const CHOICE_LABELS: Record<string, string> = {
+  'open-popup': '打开弹窗', navigate: '跳转画面', screen: '跳转画面', popup: '打开弹窗',
+  none: '无', write: '执行指令', integer: '整数', decimal: '小数', hex: '十六进制',
+  left: '左侧', right: '右侧', top: '上方', bottom: '下方', center: '居中',
+  horizontal: '水平', vertical: '垂直',
+}
+
 export type PropCustomFieldRenderer = (
   name: string,
   prop: WidgetProp,
@@ -16,31 +29,38 @@ export interface PropsFormProps {
   resettableEnum?: string
   /** 返回自定义控件时替代默认输入；返回空值则继续使用通用控件。 */
   customField?: PropCustomFieldRenderer
+  /** Phase 12：点击「选择素材」打开素材库选择器。 */
+  onPickAsset?: (name: string) => void
+  /** 默认隐藏英文属性键；展开技术详情时按需展示。 */
+  showKeys?: boolean
 }
 
-export function PropsForm({ schema, props, onChange, resettableEnum, customField }: PropsFormProps) {
+export function PropsForm({
+  schema, props, onChange, resettableEnum, customField, onPickAsset, showKeys = false,
+}: PropsFormProps) {
   const entries = useMemo(() => Object.entries(schema), [schema])
   if (entries.length === 0) return <p className="hmi-muted">该控件没有可配置属性。</p>
   return (
-    <div className="hmi-form">
+    <div className="hmi-form" data-show-keys={showKeys ? 'true' : undefined}>
       {entries.map(([name, prop]) => {
         const custom = customField?.(name, prop, props[name], (next) => onChange(name, next))
         const hasCustom = custom !== undefined && custom !== null && custom !== false
         return (
-          <div key={name} className="hmi-form__row" data-kind={prop.type}>
+          <div key={name} className="hmi-form__row" data-kind={prop.type} data-prop-key={name}>
             <label
               className="hmi-form__label"
               htmlFor={hasCustom ? undefined : `prop-${name}`}
-              title={name}
             >
-              <span>{prop.title}{!hasCustom && (prop.type === 'array' ? '（JSON 数组）' : prop.type === 'object' ? '（JSON 对象）' : '')}</span>
+              <span>{prop.title}{['label', 'rating', 'ratio', 'spec', 'voltageLevel', 'interlockText'].includes(name) &&
+                typeof prop.default === 'string' && !!prop.default && props[name] === prop.default &&
+                <small className="hmi-muted">（示例）</small>}{!hasCustom && (prop.type === 'array' ? '（JSON 数组）' : prop.type === 'object' ? '（JSON 对象）' : '')}</span>
               <span className="hmi-form__key tabular-nums">{name}</span>
             </label>
             <div className="hmi-form__control">
               {hasCustom ? custom : (
                 <PropControl
                   id={`prop-${name}`} name={name} prop={prop} value={props[name]}
-                  onChange={onChange} resettable={name === resettableEnum}
+                  onChange={onChange} resettable={name === resettableEnum} onPickAsset={onPickAsset}
                 />
               )}
             </div>
@@ -51,13 +71,14 @@ export function PropsForm({ schema, props, onChange, resettableEnum, customField
   )
 }
 
-function PropControl({ id, name, prop, value, onChange, resettable }: {
+function PropControl({ id, name, prop, value, onChange, resettable, onPickAsset }: {
   id: string
   name: string
   prop: WidgetProp
   value: unknown
   onChange: (name: string, value: unknown) => void
   resettable: boolean
+  onPickAsset?: (name: string) => void
 }) {
   switch (prop.type) {
     case 'boolean':
@@ -74,12 +95,14 @@ function PropControl({ id, name, prop, value, onChange, resettable }: {
           <span className="hmi-muted">{value === true ? '开启' : '关闭'}</span>
         </button>
       )
-    case 'enum':
+    case 'enum': {
+      const isSimulationFeedback = name === 'simulationFeedback'
       return (
         <select
           id={id}
           className="hmi-input"
           value={typeof value === 'string' ? value : ''}
+          title={isSimulationFeedback ? '仅仿真有效' : undefined}
           onChange={(event) => {
             const selected = event.target.value
             onChange(name, resettable && selected === '' ? undefined : selected)
@@ -89,9 +112,14 @@ function PropControl({ id, name, prop, value, onChange, resettable }: {
           {typeof value !== 'string' || prop.options.includes(value)
             ? null
             : <option value={value}>{`${value}（不在枚举内）`}</option>}
-          {prop.options.map((option) => <option key={option} value={option}>{option}</option>)}
+          {prop.options.map((option) => (
+            <option key={option} value={option}>
+              {isSimulationFeedback ? SIMULATION_FEEDBACK_LABELS[option] ?? option : CHOICE_LABELS[option] ?? option}
+            </option>
+          ))}
         </select>
       )
+    }
     case 'number':
       return (
         <input
@@ -118,13 +146,24 @@ function PropControl({ id, name, prop, value, onChange, resettable }: {
       )
     case 'asset':
       return (
-        <input
-          id={id}
-          className="hmi-input"
-          placeholder="assets/ 下的相对路径，如 device.svg"
-          value={typeof value === 'string' ? value : ''}
-          onChange={(event) => onChange(name, event.target.value)}
-        />
+        <div className="hmi-asset-input">
+          <input
+            id={id}
+            className="hmi-input"
+            placeholder="assets/ 下的相对路径，如 device.svg"
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => onChange(name, event.target.value)}
+          />
+          {onPickAsset && (
+            <button
+              type="button"
+              className="hmi-btn hmi-btn--outline hmi-btn--tiny"
+              onClick={() => onPickAsset(name)}
+            >
+              选择素材
+            </button>
+          )}
+        </div>
       )
     case 'array':
     case 'object':

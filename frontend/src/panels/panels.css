@@ -675,7 +675,8 @@
   border-radius: 8px;
   background: var(--hmi-surface);
   color: var(--hmi-alarm-high);
-  font: 700 10px/14px var(--hmi-font-mono);
+  font: 700 10.5px/14px var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -925,6 +926,10 @@
 .hmi-login__field {
   padding: 0 9px;
   border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+}
+
+[data-hmi-theme='control-dark'] .hmi-login__field {
   background: var(--hmi-surface-muted);
 }
 
@@ -960,5 +965,5 @@
 
 .hmi-drift {
   padding: 8px 10px;
-  background: var(--hmi-surface-muted);
+  background: var(--hmi-surface-elevated);
 }

@@ -1,3 +1,4 @@
+import { operationRestriction } from '../../core/operationMode'
 import { useEffect, useId, useRef, useState } from 'react'
 import type {
   CommandWriteResponse, FaceplateProps, TagDataType, TagRuntimeValue, WidgetManifest,
@@ -8,7 +9,9 @@ import { widgetDefaults } from '../../core/widgetRegistry'
 import { HmiApiError } from '../../services/apiClient'
 import { useAuth } from '../../services/authStore'
 import { useConnectionStatus } from '../../services/realtimeStore'
+import { positionReceipt, switchContext, SwitchPositionNotice, type PositionReceipt } from '../SwitchPositionNotice'
 import { auditCodeLabel, roleLabel } from '../../panels/format'
+import { ControlConditions, useControlChecks } from '../ControlConditions'
 import './faceplate.css'
 
 const REASON = '操作员手动操作'
@@ -88,6 +91,8 @@ interface BoolConfirm {
   manifestId: string
   mode: 'bool'
   tagId: string
+  action: unknown
+  configEpoch: number
   interlockTag: string | undefined
   /** 进入待确认时冻结的版本、画面修订与身份快照。 */
   frozenTagsEtag: string | null
@@ -95,7 +100,7 @@ interface BoolConfirm {
   frozenAuthKey: string
   /** 本次待确认操作的幂等编号：重新准备确认或失败后重新生成。 */
   clientCommandId: string
-  value: true
+  value: boolean
   label: string
   /** 已被自动撤回/提交后，旧闭包引用也不得再次下发。 */
   revoked?: boolean
@@ -106,6 +111,7 @@ interface CommandPanelProps extends FaceplateProps {
 }
 
 interface Feedback {
+  position?: PositionReceipt
   kind: 'success' | 'blocked' | 'error' | 'state_unknown'
   message: string
   requestId?: string
@@ -230,13 +236,18 @@ function numericConfigOf(
  * 身份未就绪、只读、通讯中断、角色不足、质量不可信与联锁生效时统一禁用所有写操作并说明原因。
  */
 export default function CommandPanel({
-  screenId, node, manifest, values, tagTypes, readonly, reloading = false, requireVersionContext = false,
+  screenId, node, manifest, values, tagTypes, controlCatalog, readonly: pageReadonly, reloading = false, requireVersionContext = false,
   expectedTagsEtag, expectedScreenRevision, onClose, writeCommand,
 }: CommandPanelProps) {
   const props = { ...widgetDefaults(manifest), ...node.props }
   const label = text(props, 'label', manifest.name)
   const confirmText = text(props, 'confirmText', '确认执行该操作？')
-  const confirmRequired = props.confirm !== false
+  const confirmRequired = props.confirm !== false || props.directConfirm === true
+  const boolWriteValue = props.writeValue !== false
+  const pushAction = node.widgetId === 'push-button'
+    ? (props.action === undefined ? 'write' : props.action)
+    : 'write'
+  const nonWritePushAction = node.widgetId === 'push-button' && pushAction !== 'write'
   const options = optionTexts(props.options)
   const unit = text(props, 'unit')
   const closeText = text(props, 'closeText', '合闸')
@@ -257,11 +268,13 @@ export default function CommandPanel({
   const submitting = useRef(false)
   const titleId = useId()
 
+  const restriction = operationRestriction(node)
+  const readonly = pageReadonly || !!restriction
   const auth = useAuth()
   const disconnected = useConnectionStatus() !== 'connected'
   const authKey = `${auth.user?.username ?? ''}:${auth.user?.role ?? ''}:${auth.ready}:${auth.sessionVersion}:${auth.sessionExpired}`
   const authPending = !auth.ready
-  const canControl = roleAllows(auth.user?.role, 'operator')
+  const canControl = auth.authenticated && !auth.sessionExpired && roleAllows(auth.user?.role, 'operator')
   // `auth.ready === false` 时 /api/auth/me 尚未返回，身份未知必须按「不可下发」保守处理。
   const authBlocked = authPending || !canControl
   const authHint = auth.user
@@ -296,6 +309,10 @@ export default function CommandPanel({
   const interlockTag = node.tagBindings.interlock
   const interlockBound = interlockTag !== undefined
   const interlockActive = isInterlockActive(values.interlock, interlockBound)
+  const policy = useControlChecks(node.tagBindings, controlCatalog, auth.user?.role)
+  const policyIssue = pairMode
+    ? pending?.actionSlot === 'cmdClose' ? policy.cmdClose?.reason : pending?.actionSlot === 'cmdOpen' ? policy.cmdOpen?.reason : undefined
+    : policy.cmd?.reason
   const optionsSignature = JSON.stringify(options)
   const pairSignature = mode === 'pair'
     ? JSON.stringify({ cmdClose: cmdCloseTag, cmdOpen: cmdOpenTag })
@@ -303,7 +320,11 @@ export default function CommandPanel({
   // 真实类型只对已绑定的写点生效；未提供点表时退回 Manifest 声明（旧行为）。
   const cmdType = cmdTag !== undefined ? tagTypes?.get(cmdTag) : undefined
   const numericConfig = numericConfigOf(props, cmdSlot, cmdType, tagTypes !== undefined && cmdTag !== undefined)
-  const configSignature = mode === 'number' ? numericConfig.signature : ''
+  const configSignature = mode === 'number'
+    ? numericConfig.signature
+    : mode === 'bool'
+      ? JSON.stringify({ action: pushAction, writeValue: boolWriteValue })
+      : ''
   /**
    * 单调递增的数值配置代次：`A → B → A` 这种「来回改类型/边界」也必须让旧确认失效。
    * 只比较当前签名会把回到原值的改动误判成未变化，从而放行基于旧配置的确认。
@@ -385,54 +406,64 @@ export default function CommandPanel({
     ? numericConfig.issue ?? numericValueIssue
     : mode === 'toggle' ? stateIssue : mode === 'pair' ? statusIssue : undefined
 
+  const nonWritePushIssue = nonWritePushAction
+    ? '该命令按钮当前动作配置为非写入，禁止经命令面板执行写指令'
+    : undefined
   const feedbackBlocked = feedbackIssue !== undefined
   const positionBlocked = positionIssue !== undefined
-  const blocked = reloading || readonly || disconnected || interlockActive || authBlocked ||
-    versionContextMissing || feedbackBlocked || positionBlocked || modeIssue !== undefined ||
+  const blocked = reloading || readonly || disconnected || interlockActive || authBlocked || !!policyIssue ||
+    versionContextMissing || nonWritePushAction || feedbackBlocked || positionBlocked || modeIssue !== undefined ||
     stateUnknownLock
 
-  const warning = reloading
-    ? '画面正在热重载，暂不可下发'
-    : versionContextMissing
-      ? CONFIG_NOT_READY_MSG
-      : disconnected
-        ? '实时通讯已断开，禁止远程操作'
-        : interlockActive
-          ? '联锁生效或联锁点不可信，禁止远程操作'
-          : authPending
-            ? '正在校验身份，暂不可下发'
-            : !canControl
-              ? authHint
-              : modeIssue ?? feedbackIssue ?? positionIssue
+  const warning = nonWritePushIssue
+    ?? (reloading
+      ? '画面正在热重载，暂不可下发'
+      : versionContextMissing
+        ? CONFIG_NOT_READY_MSG
+        : disconnected
+          ? '实时通讯已断开，禁止远程操作'
+          : interlockActive
+            ? '联锁生效或联锁点不可信，禁止远程操作'
+            : authPending
+              ? '正在校验身份，暂不可下发'
+              : !canControl
+                ? authHint
+                : modeIssue ?? feedbackIssue ?? positionIssue)
 
   function createBoolConfirm(): BoolConfirm | null {
-    if (cmdTag === undefined) return null
+    if (cmdTag === undefined || nonWritePushAction) return null
     return {
       slotKey: 'cmd',
       screenId, nodeId: node.id, manifestId: manifest.id, mode: 'bool',
       tagId: cmdTag,
+      action: pushAction,
+      configEpoch,
       interlockTag: node.tagBindings.interlock,
       frozenTagsEtag: expectedTagsEtag ?? null,
       frozenScreenRevision: expectedScreenRevision ?? null,
       frozenAuthKey: authKey,
       clientCommandId: newClientCommandId(),
-      value: true,
+      value: boolWriteValue,
       label,
     }
   }
 
   /**
-   * bool 确认快照的完整性校验：版本凭据、画面修订、会话身份、写点/联锁绑定
+   * bool 确认快照的完整性校验：版本凭据、画面修订、会话身份、写点/联锁绑定、目标写入值、按钮动作
    * 或任一阻断条件变化都必须撤回待确认，绝不能让旧快照继续落到新配置上。
    */
   function boolSnapshotChanged(snapshot: BoolConfirm): boolean {
     return snapshot.revoked === true ||
       mode !== 'bool' ||
+      nonWritePushAction ||
       snapshot.screenId !== screenId ||
       snapshot.nodeId !== node.id ||
       snapshot.manifestId !== manifest.id ||
       snapshot.mode !== mode ||
       snapshot.tagId !== cmdTag ||
+      snapshot.action !== pushAction ||
+      snapshot.configEpoch !== configEpoch ||
+      snapshot.value !== boolWriteValue ||
       snapshot.interlockTag !== node.tagBindings.interlock ||
       (expectedTagsEtag ?? null) !== snapshot.frozenTagsEtag ||
       (expectedScreenRevision ?? null) !== snapshot.frozenScreenRevision ||
@@ -449,6 +480,10 @@ export default function CommandPanel({
   let activeBoolConfirm: BoolConfirm | null = boolConfirm
   let activeBoolWithdrawn = boolWithdrawn
   let activeFeedback: Feedback | null = feedback
+  const context = switchContext(screenId, node, authKey, expectedTagsEtag, expectedScreenRevision)
+  if (activeFeedback?.position && (activeFeedback.position.context !== context || disconnected || reloading || readonly)) {
+    activeFeedback = null
+  }
   if (mode === 'bool') {
     if (boolConfirm !== null) {
       if (boolSnapshotChanged(boolConfirm)) {
@@ -592,10 +627,12 @@ export default function CommandPanel({
    * 闭包里的状态可能已经过期。这里只缓存校验函数，不参与渲染结果。
    */
   const latest = useRef({
+    pending,
     blocked, warning, pendingChanged, targetStillOpposite, numericIssueOf,
     pendingContextChanged, versionContextMissing, boolSnapshotChanged,
   })
   latest.current = {
+    pending,
     blocked, warning, pendingChanged, targetStillOpposite, numericIssueOf,
     pendingContextChanged, versionContextMissing, boolSnapshotChanged,
   }
@@ -628,6 +665,7 @@ export default function CommandPanel({
   async function submit(request: Pending) {
     if (submitting.current || stateUnknownLockRef.current) return
     const current = latest.current
+    if (current.pending !== request) return
     if (current.pendingContextChanged(request)) {
       setPending(null)
       setFeedback({ kind: 'blocked', message: CONFIRM_CONTEXT_CHANGED_MSG })
@@ -686,6 +724,9 @@ export default function CommandPanel({
           ? { expectedScreenRevision: request.frozenScreenRevision } : {}),
       })
       const outcome = describeResponse(response, request.label)
+      if (response.ok && request.mode === 'pair') {
+        outcome.position = positionReceipt(context, node, request.actionSlot === 'cmdClose', values.status, response)
+      }
       setFeedback(outcome)
       if (outcome.kind === 'state_unknown') {
         stateUnknownLockRef.current = true
@@ -694,8 +735,11 @@ export default function CommandPanel({
       // 无效值确认不得保留：服务端明确拒绝后重复点“确认”只会重复失败。
       // `state_unknown` 必须撤回确认条，严禁操作员原地盲目重试。
       if (response.ok || isInvalidValueRejection(response) || isTerminalWriteCode(response.code) ||
+        response.result === 'blocked_interlock' || response.result === 'rejected_auth' ||
+        response.result === 'rejected_stale_binding' ||
         outcome.kind === 'state_unknown') setPending(null)
     } catch (error) {
+      if (error instanceof HmiApiError && [401, 403, 409].includes(error.status)) setPending(null)
       const specific = error instanceof HmiApiError ? specificWriteCodeMessage(detailCodeOf(error)) : undefined
       if (specific) {
         setPending(null)
@@ -827,6 +871,7 @@ export default function CommandPanel({
   }
 
   function choosePair(actionSlot: 'cmdClose' | 'cmdOpen', actionLabel: string) {
+    if (policy[actionSlot]?.reason) return
     if (blocked || stateUnknownLockRef.current) return
     // 分合位互斥：已合闸不再允许合闸，已分闸不再允许分闸。
     if (actionSlot === 'cmdClose' && statusClosed === true) return
@@ -887,7 +932,7 @@ export default function CommandPanel({
       <header className="hmi-command-panel__head">
         <div className="hmi-command-panel__title">
           <span className="hmi-command-panel__tag" id={titleId}>{label}</span>
-          <span className="hmi-command-panel__kind">{manifest.name}</span>
+          <span className="hmi-command-panel__kind">{(node.equipmentId && controlCatalog?.equipmentNames?.get(node.equipmentId)) || (manifest.name)}</span>
         </div>
         <button type="button" className="hmi-command-panel__close" aria-label="关闭" onClick={onClose}>×</button>
       </header>
@@ -929,12 +974,17 @@ export default function CommandPanel({
       </div>
 
       <div className="hmi-command-panel__body">
+        {!nonWritePushAction && !restriction && <ControlConditions policy={policy} close={closeText} open={openText} />}
         {warning && <p className="hmi-command-panel__warning" role="alert">{warning}</p>}
 
-        {mode === 'none'
-          ? <p className="hmi-command-panel__note">未绑定指令写点位，无法下发。</p>
+        {nonWritePushAction
+          ? <p className="hmi-command-panel__note">
+              该命令按钮当前配置为{pushAction === 'open-popup' ? '打开弹窗' : pushAction === 'navigate' ? '切换画面' : '非写入'}动作，不支持经命令面板执行写指令。
+            </p>
+          : mode === 'none'
+            ? <p className="hmi-command-panel__note">未绑定指令写点位，无法下发。</p>
           : readonly
-            ? <p className="hmi-command-panel__note">当前为只读会话</p>
+            ? <p className="hmi-command-panel__note">{restriction ?? '当前为只读会话'}</p>
             : stateUnknownLock
               ? <div className="hmi-command-panel__state-unknown-lock" role="alert">
                   <p>{STATE_UNKNOWN_LOCK_MSG}</p>
@@ -953,7 +1003,8 @@ export default function CommandPanel({
                 ? <div className="hmi-command-panel__confirm">
                     {confirmRequired && <p>{confirmText}</p>}
                     <p>
-                      目标写点位 <code>{activeBoolConfirm?.tagId ?? cmdTag ?? 'cmd：未绑定'}</code>，写入值 <b>true</b>
+                      目标写点位 <code>{activeBoolConfirm?.tagId ?? cmdTag ?? 'cmd：未绑定'}</code>，写入值{' '}
+                      <b>{String(activeBoolConfirm?.value ?? boolWriteValue)}</b>
                     </p>
                     <div className="hmi-command-panel__actions">
                       <button
@@ -1079,12 +1130,12 @@ export default function CommandPanel({
                           : <div className="hmi-command-panel__options">
                               <button
                                 type="button" className="hmi-command-panel__option"
-                                disabled={blocked || busy || cmdCloseTag === undefined || statusClosed === true}
+                                disabled={blocked || busy || !!policy.cmdClose?.reason || cmdCloseTag === undefined || statusClosed === true}
                                 onClick={() => choosePair('cmdClose', closeText)}
                               >{closeText}</button>
                               <button
                                 type="button" className="hmi-command-panel__option"
-                                disabled={blocked || busy || cmdOpenTag === undefined || statusClosed === false}
+                                disabled={blocked || busy || !!policy.cmdOpen?.reason || cmdOpenTag === undefined || statusClosed === false}
                                 onClick={() => choosePair('cmdOpen', openText)}
                               >{openText}</button>
                             </div>
@@ -1094,10 +1145,11 @@ export default function CommandPanel({
         {activeFeedback && (
           <div
             className="hmi-command-panel__result"
-            data-kind={activeFeedback.kind}
+            data-kind={activeFeedback.position ? 'position' : activeFeedback.kind}
             role={activeFeedback.kind === 'state_unknown' ? 'alert' : 'status'}
           >
             {activeFeedback.message}
+            {activeFeedback.position && <SwitchPositionNotice key={activeFeedback.requestId} receipt={activeFeedback.position} sample={values.status} />}
             {activeFeedback.requestId && <> · <code>{activeFeedback.requestId}</code></>}
           </div>
         )}

@@ -4,14 +4,17 @@ import { DataZoomComponent, GridComponent, MarkLineComponent, TooltipComponent }
 import * as echarts from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { ECharts } from 'echarts/core'
-import type { HistoryPoint, TagAlarm } from '../contracts'
+import type { ReactNode } from 'react'
+import type { AlarmEvent, HistoryPoint, TagAlarm } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
 import { formatTagValue, isQualityReliable } from '../core/quality'
-import { IconClose, IconDownload, IconRefresh } from '../app/icons'
-import { TREND_WINDOWS, trendWindow } from './format'
+import { IconClose, IconDownload, IconRefresh, IconLayers } from '../app/icons'
+import { TREND_WINDOWS, trendWindow, qualityLabel } from './format'
+import { traceLimit, traceRange, traceSteps, traceWindows, type TraceWindow } from './alarmTraceModel'
 import type { TrendWindowId } from './format'
 import './panels.css'
+import { quoteText } from './trendSamples'
 
 /**
  * 按需引入，只为趋势图付体积：
@@ -36,6 +39,11 @@ export interface TrendDialogProps {
   target: TrendTarget | null
   onClose: () => void
   onNotify?: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
+  event?: AlarmEvent
+  onRefreshEvent?: () => void
+  selectedRange?: TraceWindow
+  onSelectRange?: (range: TraceWindow) => void
+  summary?: ReactNode
 }
 
 export interface Series {
@@ -43,16 +51,18 @@ export interface Series {
   name: string
   unit: string | null
   alarm: TagAlarm | null
+  trace?: { event: AlarmEvent; fromMs: number; toMs: number }
 }
 
 /** CSV 导出只需要这三项，测试与调用方都可构造纯数据对象。 */
 export type CsvSeries = Pick<Series, 'name' | 'unit' | 'points'>
 
-export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
+export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, summary,
+  selectedRange: traceWindow = '30s', onSelectRange }: TrendDialogProps) {
   const tagId = target?.tagId
   const open = Boolean(tagId)
   const [windowId, setWindowId] = useState<TrendWindowId>('1h')
-  const [result, setResult] = useState<(Series & { tagId: string }) | null>(null)
+  const [result, setResult] = useState<(Series & { range: { fromMs: number; toMs: number } }) | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
@@ -61,15 +71,24 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
 
   const bindings = useMemo((): Readonly<Record<string, string>> => tagId ? { value: tagId } : {}, [tagId])
   const current = useTagValues(bindings).value
-  const series = result?.tagId === tagId ? result : null
+  // Freeze the endpoints before starting the read. Switching to comparison while
+  // the single-tag request is pending must use the exact same interval.
+  const range = useMemo(() => {
+    const now = Date.now()
+    return event ? traceRange(event, traceWindow, now)
+      : { fromMs: now - trendWindow(windowId).spanMs, toMs: now }
+  }, [tagId, windowId, traceWindow, nonce, event?.id, event?.raisedAtMs, event?.ackedAtMs, event?.returnedAtMs])
+  const series = result?.range === range ? result : null
 
-  const refresh = useCallback(() => setNonce((value) => value + 1), [])
+  const refresh = useCallback(() => {
+    if (onRefreshEvent) onRefreshEvent()
+    else setNonce((value) => value + 1)
+  }, [onRefreshEvent])
 
   useEffect(() => {
     if (!tagId) return
     let cancelled = false
-    const toMs = Date.now()
-    const fromMs = toMs - trendWindow(windowId).spanMs
+    const { fromMs, toMs } = range
     setLoading(true)
     setError(null)
     void (async () => {
@@ -78,12 +97,14 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
           tagId, fromMs, toMs, maxPoints: MAX_POINTS,
         })
         if (cancelled) return
+        if (response.tagId !== tagId) throw new Error('历史记录与所选变量不符。')
         setResult({
-          tagId,
+          range,
           points: response.points,
           name: response.name || tagId,
           unit: response.unit,
-          alarm: response.alarm,
+          alarm: event ? traceLimit(event) : response.alarm,
+          trace: event ? { event, fromMs, toMs } : undefined,
         })
       } catch (cause) {
         if (cancelled) return
@@ -94,7 +115,7 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
       }
     })()
     return () => { cancelled = true }
-  }, [tagId, windowId, nonce])
+  }, [tagId, range, event])
 
   useEffect(() => {
     if (!open) return
@@ -158,18 +179,18 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
       className="hmi-modal-backdrop" role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
     >
-      <div className="hmi-dialog hmi-trend" role="dialog" aria-modal="true" aria-labelledby="hmi-trend-title">
+      <div className="hmi-dialog hmi-trend" data-trace={event ? 'true' : undefined} role="dialog" aria-modal="true" aria-labelledby="hmi-trend-title">
         <header className="hmi-dialog__head hmi-trend__head">
           <div className="hmi-trend__ident">
-            <span className="hmi-dialog__title" id="hmi-trend-title">{title}</span>
+            <span className="hmi-dialog__title" id="hmi-trend-title">{event && '报警追溯 · '}{title}</span>
             <span className="hmi-trend__tagid tabular-nums" title={target.tagId}>{target.tagId}</span>
           </div>
           <span className="hmi-trend__live tabular-nums" data-quality={current?.quality ?? 'bad'}>
             <span className="hmi-trend__live-value">
-              {currentDisplay}
+              {event ? `当前 ${currentDisplay}` : currentDisplay}
             </span>
             <span className="hmi-badge hmi-badge--micro" data-quality={current?.quality ?? 'bad'}>
-              {currentDisplay === '----' ? '读数未知' : current?.quality}
+              {currentDisplay === '----' ? '读数未知' : qualityLabel(current?.quality)}
             </span>
           </span>
           <button type="button" className="hmi-icon-btn" aria-label="刷新趋势数据" onClick={refresh}>
@@ -180,9 +201,13 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
           </button>
         </header>
 
+        {summary}
         <div className="hmi-trend__toolbar">
           <div className="hmi-chip-row" role="group" aria-label="时间窗">
-            {TREND_WINDOWS.map((window) => (
+            {event ? traceWindows.map(([id, label]) => (
+              <button key={id} type="button" className="hmi-chip" data-active={traceWindow === id}
+                aria-pressed={traceWindow === id} onClick={() => onSelectRange?.(id)}>{label}</button>
+            )) : TREND_WINDOWS.map((window) => (
               <button
                 key={window.id} type="button" className="hmi-chip"
                 data-active={windowId === window.id}
@@ -192,6 +217,12 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
               </button>
             ))}
           </div>
+          {!event && <button type="button" aria-label="多变量分析" className="hmi-btn hmi-btn--tiny" onClick={() => {
+            onClose()
+            window.dispatchEvent(new CustomEvent('hmi:analyze-trend', {
+              detail: { ids: [target.tagId], minutes: trendWindow(windowId).spanMs / 60000, range },
+            }))
+          }}><IconLayers size={13} />多变量分析</button>}
           <span className="hmi-trend__spacer" />
           <span className="hmi-muted tabular-nums hmi-trend__count">
             {loading ? '加载中…' : hasData ? `${series?.points.length ?? 0} 点` : '无数据'}
@@ -224,7 +255,7 @@ export function TrendDialog({ target, onClose, onNotify }: TrendDialogProps) {
         </div>
 
         <footer className="hmi-dialog__foot">
-          <span className="hmi-muted">滚轮缩放 · 拖动下方滑块平移 · 虚线为报警限值</span>
+          <span className="hmi-muted">{event ? '竖线标出事件时刻 · 滚轮缩放 · 拖动滑块平移' : '滚轮缩放 · 拖动下方滑块平移 · 虚线为报警限值'}</span>
           <button type="button" className="hmi-btn" onClick={onClose}>关闭</button>
         </footer>
       </div>
@@ -248,6 +279,15 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
   const alarmWarn = cssToken('--hmi-alarm-warn', '#C2410C')
   const bounds = computeTrendYBounds(series.points, series.alarm)
   const data = series.points.map((point) => [point.tsMs, trendValue(point)] as const)
+  const trace = series.trace
+  const limits = alarmMarkLines(series.alarm, alarmHigh, alarmWarn)
+  const markers = trace ? traceSteps(trace.event).filter(s => s.at != null && s.at >= trace.fromMs && s.at <= trace.toMs)
+    .map(step => ({
+      name: step.label, xAxis: step.at,
+      lineStyle: { color: step.kind === 'raised' ? alarmHigh : step.kind === 'ack' ? accent : cssToken('--hmi-good', accent),
+        type: step.kind === 'raised' ? 'solid' : 'dashed', width: 1.5 },
+      label: { show: step.kind === 'raised', formatter: step.label, position: 'insideEndTop', color: alarmHigh },
+    })) : []
 
   return {
     animation: false,
@@ -271,6 +311,7 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
     },
     xAxis: {
       type: 'time',
+      ...(trace ? { min: trace.fromMs, max: trace.toMs } : {}),
       axisLine: { lineStyle: { color: border } },
       axisLabel: { color: muted, fontSize: 10, hideOverlap: true },
       splitLine: { show: false },
@@ -293,6 +334,7 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
       {
         name: series.name,
         type: 'line',
+        step: trace?.event.ruleType === 'di_state' ? 'end' : false,
         // A lone valid sample between gaps has no line segment to draw.
         showSymbol: true,
         symbolSize: 6,
@@ -302,7 +344,7 @@ function buildOption(series: Series): echarts.EChartsCoreOption {
         lineStyle: { width: 1.6, color: accent },
         itemStyle: { color: accent },
         areaStyle: { color: accent, opacity: 0.06 },
-        markLine: alarmMarkLines(series.alarm, alarmHigh, alarmWarn),
+        markLine: trace ? { silent: true, symbol: 'none', data: [...(limits?.data ?? []), ...markers] } : limits,
         data,
       },
     ],
@@ -313,7 +355,7 @@ function alarmMarkLines(
   alarm: TagAlarm | null,
   alarmHigh: string,
   alarmWarn: string,
-): Record<string, unknown> | undefined {
+) {
   if (!alarm) return undefined
   const lines: { name: string; yAxis: number; color: string }[] = []
   for (const key of LIMIT_KEYS) {
@@ -398,11 +440,6 @@ function csvValue(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
   return quoteText(String(value))
-}
-
-function quoteText(text: string): string {
-  const safe = /^\s*[=+@-]/u.test(text) ? `'${text}` : text
-  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 
 export function downloadCsv(tagId: string, series: CsvSeries | null): void {

@@ -488,3 +488,143 @@ it.each(['CSV', 'Excel'])('%s 两台 PLC 同表导出后回读，保留归属、
   expect(fresh.errors).toEqual([])
   expect(fresh.catalog.tags.map(tag => [tag.deviceId, tag.address])).toEqual(catalog.tags.map(tag => [tag.deviceId, tag.address]))
 })
+
+function policyCatalog(): TagsJson {
+  return {
+    schemaVersion: '1.0',
+    devices: [{ id: 'sim-1', protocol: 'simulator', enabled: true }],
+    tags: [
+      { id: ' remote,1 ', name: '远方许可', dataType: 'bool', access: 'ro', deviceId: 'sim-1', initialValue: false },
+      { id: 'Gate, 2', name: '第二许可', dataType: 'bool', access: 'ro', deviceId: 'sim-1', initialValue: false },
+      { id: 'BLOCK.1', name: '联锁一', dataType: 'bool', access: 'ro', deviceId: 'sim-1', initialValue: false },
+      {
+        id: 'CMD.1', name: '合闸命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1', initialValue: false,
+        minWriteRole: 'admin',
+        permissives: [' remote,1 ', 'Gate, 2'],
+        interlocks: ['BLOCK.1'],
+      },
+      { id: 'CMD.2', name: '无附加限制命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1', initialValue: false },
+    ],
+  }
+}
+
+describe('策略附加列导出与全新仿真工程恢复', () => {
+  it('旧 CSV 列顺序不变，新增最低操作角色、许可条件、联锁点位放在末尾', () => {
+    const headers = CSV_HEADERS
+    expect(headers.slice(-3)).toEqual(['最低操作角色', '许可条件', '联锁点位'])
+    expect(headers.slice(-8, -3)).toEqual([
+      'ADS 变量路径', 'ADS 原始类型', 'ADS 字符串长度', 'ADS 源索引组', 'ADS 源索引偏移',
+    ])
+    const rows = parseCsv(buildTagCatalogCsv(policyCatalog()))
+    expect(rows[0].slice(0, headers.length)).toEqual(headers)
+    expect(rows[0].slice(headers.length).every((label) => label.startsWith('HMI CSV v1 文本保护 · '))).toBe(true)
+  })
+
+  it('最低操作角色与 JSON 字符串数组导出；空数组与空白角色不导出', () => {
+    const catalog = policyCatalog()
+    catalog.tags.push({
+      id: 'CMD.EMPTY', name: '空策略数组', dataType: 'bool', access: 'rw', deviceId: 'sim-1',
+      permissives: [], interlocks: [],
+    })
+    const rows = parseCsv(buildTagCatalogCsv(catalog))
+    const roleColumn = rows[0].indexOf('最低操作角色')
+    const permissivesColumn = rows[0].indexOf('许可条件')
+    const interlocksColumn = rows[0].indexOf('联锁点位')
+    const cmd = rows.find((row) => row[0] === 'HMI文本:CMD.1') ?? rows.find((row) => row[0] === 'CMD.1')
+    const empty = rows.find((row) => row[0] === 'CMD.EMPTY')
+    expect(rows[0][roleColumn]).toBe('最低操作角色')
+    expect(cmd?.[roleColumn]).toBe('admin')
+    expect(cmd?.[permissivesColumn]).toBe('[" remote,1 ","Gate, 2"]')
+    expect(cmd?.[interlocksColumn]).toBe('["BLOCK.1"]')
+    expect(empty?.[roleColumn]).toBe('')
+    expect(empty?.[permissivesColumn]).toBe('')
+    expect(empty?.[interlocksColumn]).toBe('')
+  })
+
+  it.each(['CSV', 'Excel'])('%s 完整文件在空白仿真工程恢复三类限制，逗号空格编号不改写', async kind => {
+    const catalog = policyCatalog()
+    const rows = kind === 'CSV' ? restoreTagCsvText(asSheet(buildTagCatalogCsv(catalog))).rows
+      : await readExcelRows(await buildTagCatalogXlsx(catalog))
+    expect(rows[0].cells).toEqual(CSV_HEADERS)
+    const mapping = buildAutoMapping(rows, 0)
+    const fresh = buildTagImportPreview({
+      catalog: { ...catalog, tags: [] }, rows, headerRowIndex: 0, mapping,
+    })
+    expect(fresh.blockers).toEqual([])
+    expect(fresh.errors).toEqual([])
+    expect(fresh.warnings).toEqual([])
+    expect(fresh.applicable).toBe(true)
+    expect(fresh.counts.added).toBe(catalog.tags.length)
+    expect(fresh.catalog).toEqual(catalog)
+    const command = fresh.catalog.tags.find((tag) => tag.id === 'CMD.1')
+    expect(command).toMatchObject({
+      minWriteRole: 'admin',
+      permissives: [' remote,1 ', 'Gate, 2'],
+      interlocks: ['BLOCK.1'],
+    })
+    expect(fresh.catalog.tags.find((tag) => tag.id === ' remote,1 ')?.name).toBe('远方许可')
+    const plain = fresh.catalog.tags.find((tag) => tag.id === 'CMD.2')
+    expect(plain).not.toHaveProperty('minWriteRole')
+    expect(plain).not.toHaveProperty('permissives')
+    expect(plain).not.toHaveProperty('interlocks')
+  })
+
+  it('旧点表没有策略列时，重导保留已有角色、许可和联锁', () => {
+    const catalog = policyCatalog()
+    const rows = parseCsv(buildTagCatalogCsv(catalog))
+    const policyLabels = new Set(['最低操作角色', '许可条件', '联锁点位'])
+    const drop = new Set(rows[0].flatMap((label, index) => policyLabels.has(label) ? [index] : []))
+    const cut = rows.map((cells) => cells.filter((_, index) => !drop.has(index)))
+    const sheet = {
+      sheets: ['CSV'],
+      sheetIndex: 0,
+      rows: cut.map((cells, index) => ({ rowNumber: index + 1, cells })),
+      warnings: [],
+    }
+    const parsed = restoreTagCsvText(sheet)
+    expect(parsed.rows[0].cells).not.toContain('许可条件')
+    const preview = buildTagImportPreview({
+      catalog,
+      rows: parsed.rows,
+      headerRowIndex: 0,
+      mapping: buildAutoMapping(parsed.rows, 0, parsed.sheets, 0),
+    })
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts).toMatchObject({
+      added: 0, modified: 0, unchanged: catalog.tags.length, errors: 0,
+    })
+    const command = preview.catalog.tags.find((tag) => tag.id === 'CMD.1')
+    expect(command).toMatchObject({
+      minWriteRole: 'admin',
+      permissives: [' remote,1 ', 'Gate, 2'],
+      interlocks: ['BLOCK.1'],
+    })
+  })
+
+  it('文件存在标准策略列但取消映射或映射到其他字段时整批阻断', () => {
+    const catalog = policyCatalog()
+    const rows = restoreTagCsvText(asSheet(buildTagCatalogCsv(catalog))).rows
+    const auto = buildAutoMapping(rows, 0)
+    const freshCatalog: TagsJson = { ...catalog, tags: [] }
+    const column = (label: string) => rows[0].cells.indexOf(label)
+
+    const ignored = { ...auto }
+    for (const label of ['最低操作角色', '许可条件', '联锁点位']) ignored[column(label)] = null
+    const ignoredPreview = buildTagImportPreview({
+      catalog: freshCatalog, rows, headerRowIndex: 0, mapping: ignored,
+    })
+    expect(ignoredPreview.applicable).toBe(false)
+    const blockerText = ignoredPreview.blockers.join('\n')
+    for (const label of ['最低操作角色', '许可条件', '联锁点位']) {
+      expect(blockerText).toContain(`标准「${label}」列`)
+    }
+    expect(blockerText).toContain('当前被忽略')
+
+    const wrong = { ...auto, [column('许可条件')]: 'unit' as const }
+    const wrongPreview = buildTagImportPreview({
+      catalog: freshCatalog, rows, headerRowIndex: 0, mapping: wrong,
+    })
+    expect(wrongPreview.applicable).toBe(false)
+    expect(wrongPreview.blockers.join('\n')).toContain('当前映射为「单位」')
+  })
+})

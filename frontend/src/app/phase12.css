@@ -1,0 +1,467 @@
+/* Phase 12 弹窗宿主、画面管理、素材库与结构化检查器样式（仅使用 --hmi-* Token）。 */
+
+.hmi-popup-backdrop {
+  z-index: 60;
+}
+
+.hmi-popup-dialog {
+  display: flex;
+  flex-direction: column;
+  max-width: 94vw;
+  max-height: 88vh;
+  overflow: hidden;
+}
+
+.hmi-popup-dialog__body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--hmi-bg-canvas);
+}
+
+.hmi-p12-modal {
+  width: min(760px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.hmi-p12-head-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  flex: none;
+}
+
+.hmi-p12-head-close {
+  margin-left: auto;
+}
+
+.hmi-p12-tip-wrap {
+  display: inline-flex;
+}
+
+.hmi-p12-row-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.hmi-p12-row-icon--danger:hover:not(:disabled) {
+  color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+}
+
+.hmi-p12-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 220px;
+}
+
+.hmi-p12-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--hmi-border);
+  background: var(--hmi-surface);
+}
+
+.hmi-p12-tab {
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--hmi-text-muted);
+  font: 500 12px/1 var(--hmi-font-sans);
+  cursor: pointer;
+}
+
+.hmi-p12-tab[data-active='true'] {
+  color: var(--hmi-accent);
+  border-bottom-color: var(--hmi-accent);
+}
+
+.hmi-p12-create-bar {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 76px 76px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.hmi-p12-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hmi-p12-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+}
+
+.hmi-p12-list__row[data-active='true'] {
+  border-color: var(--hmi-accent);
+}
+
+.hmi-p12-list__info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-p12-list__title {
+  font-weight: 600;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-p12-list__ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hmi-p12-dup-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-accent);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-p12-dup-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hmi-p12-dup-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  border: 1px solid var(--hmi-border);
+}
+
+.hmi-p12-warn-text {
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-p12-actions-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.hmi-p12-asset-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hmi-p12-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 10px;
+}
+
+.hmi-p12-asset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+}
+
+.hmi-p12-asset-thumb {
+  height: 92px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-bg-canvas);
+  overflow: hidden;
+  padding: 4px;
+}
+
+.hmi-p12-asset-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.hmi-p12-asset-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.hmi-p12-asset-path {
+  font-family: var(--hmi-font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-p12-asset-ops {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* ---------- Inspector 结构化编辑器与素材选择 ---------- */
+
+.hmi-asset-input {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.hmi-struct-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.hmi-struct-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-struct-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hmi-struct-item__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hmi-struct-item__ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.hmi-struct-icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.hmi-struct-icon-btn--danger:hover:not(:disabled) {
+  color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+}
+
+.hmi-struct-clear-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.hmi-struct-clear-btn:hover:not(:disabled) {
+  color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+}
+
+.hmi-struct-add-btn {
+  width: 100%;
+  justify-content: center;
+  height: 26px;
+  border-style: dashed;
+}
+
+.hmi-struct-item__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.hmi-struct-item__grid > * {
+  width: 100%;
+  min-width: 0;
+}
+
+.hmi-struct-item__span2 {
+  grid-column: 1 / -1;
+}
+
+.hmi-struct-tag-row,
+.hmi-struct-tone-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+.hmi-struct-tone-row > .hmi-muted {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.hmi-struct-tag-row > select,
+.hmi-struct-tone-row > select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.hmi-struct-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hmi-struct-field__label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-struct-field > .hmi-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.hmi-struct-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--hmi-border-strong);
+  background: var(--hmi-text-primary);
+  flex-shrink: 0;
+}
+
+.hmi-struct-swatch[data-tone='auto'] { background: var(--hmi-text-primary); }
+.hmi-struct-swatch[data-tone='good'] { background: var(--hmi-good); border-color: var(--hmi-good); }
+.hmi-struct-swatch[data-tone='accent'] { background: var(--hmi-accent); border-color: var(--hmi-accent); }
+.hmi-struct-swatch[data-tone='warn'] {
+  background: var(--hmi-alarm-medium, var(--hmi-alarm-warn));
+  border-color: var(--hmi-alarm-medium, var(--hmi-alarm-warn));
+}
+.hmi-struct-swatch[data-tone='alarm'] { background: var(--hmi-alarm-high); border-color: var(--hmi-alarm-high); }
+.hmi-struct-swatch[data-tone='energized'] { background: var(--hmi-energized); border-color: var(--hmi-energized); }
+.hmi-struct-swatch[data-tone='off'] { background: var(--hmi-surface-elevated); border-color: var(--hmi-deenergized); }
+
+.hmi-struct-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--hmi-text-muted);
+  cursor: pointer;
+}
+
+.hmi-table-cells {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.hmi-table-cells__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.hmi-table-cells__search {
+  height: 28px;
+}
+
+.hmi-table-cells__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-table-cells__row-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-table-cells__item {
+  display: grid;
+  grid-template-columns: minmax(42px, 64px) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+}
+
+.hmi-table-cells__item[data-bound='true'] {
+  border-color: color-mix(in srgb, var(--hmi-accent) 45%, var(--hmi-border));
+}
+
+.hmi-table-cells__col {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--hmi-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

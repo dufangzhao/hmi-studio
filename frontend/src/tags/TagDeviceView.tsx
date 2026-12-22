@@ -177,7 +177,7 @@ function DeviceTable({
         </table>
       </div>
       <div className="hmi-tagmanager__pager">
-        <span className="hmi-muted">共 {devices.length} 个数据源；被变量引用的数据源不能删除。</span>
+        <span className="hmi-muted">共 {devices.length} 个数据源；删除数据源会立即保存，被草稿变量引用时不能删除。</span>
       </div>
     </section>
   )
@@ -464,11 +464,11 @@ function DeviceForm({
       <fieldset className="hmi-tagmanager__detail-scroll" disabled={busy}>
         <div className="hmi-tagmanager__device-service-mobile">{serviceStatus}</div>
         {!isNew && status.unsaved && !adsFormDirty &&
-          <p className="hmi-tagmanager__warn">通信参数尚未保存。暂停或恢复采集只影响已保存的连接。</p>}
+          <p className="hmi-tagmanager__warn">通信参数尚未保存。请先保存再切换采集状态。</p>}
         {!isNew && (
           <div className="hmi-tagmanager__inline">
             {onToggle && <Tooltip content="只影响上位机对本数据源的读取，不会启停 PLC">
-              <button type="button" className="hmi-btn" disabled={busy || adsFormDirty}
+              <button type="button" className="hmi-btn" disabled={busy || adsFormDirty || status.unsaved}
                 onClick={() => onToggle(device.id)}>{device.enabled ? '暂停采集' : '恢复采集'}</button>
             </Tooltip>}
             {onOpenFile && <button type="button" className="hmi-btn" disabled={busy || adsFormDirty}

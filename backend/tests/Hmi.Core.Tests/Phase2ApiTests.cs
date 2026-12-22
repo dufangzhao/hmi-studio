@@ -149,7 +149,7 @@ public sealed class Phase2ApiTests
         using var client = Client(app);
         var reads = new[] { "/api/project", "/api/widgets", "/api/tags", "/api/tags/" + Status + "/refs",
             "/api/screens/main", "/api/diagnostics", "/api/assets/device.svg", "/api/history/" + Status,
-            "/api/history?tagId=" + Status, "/api/alarms" };
+            "/api/history?tagId=" + Status, "/api/trend-analysis?tagId=temperature&from=0&to=1", "/api/alarms" };
         foreach (var path in reads)
             Assert.Equal(requireReadAuth ? HttpStatusCode.Unauthorized : HttpStatusCode.OK,
                 (await client.GetAsync(path, Token)).StatusCode);

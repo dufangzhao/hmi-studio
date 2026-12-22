@@ -1,4 +1,4 @@
-import type { ProjectJson } from './project'
+import type { EquipmentUse, ProjectJson, ScreenKind } from './project'
 import type { ScreenJson, TopologyState } from './screen'
 import type { TagAlarm, TagQuality, TagRuntimeValue, TagsJson, TagValue } from './tags'
 import type { WidgetManifest } from './widget'
@@ -160,8 +160,13 @@ export interface AlarmEventPayload {
 
 export interface AlarmQuery {
   scope?: AlarmScope
-  priority?: AlarmPriority
+  id?: number
+  state?: AlarmState
+  fromMs?: number
+  toMs?: number
+  priority?: AlarmPriority | 'all'
   tagId?: string
+  groupFilter?: string
   limit?: number
 }
 
@@ -188,6 +193,7 @@ export function isAlarmHighPriority(alarm: AlarmEvent): boolean {
 
 export interface SimulatorDriftResponse {
   enabled: boolean
+  eligibleCount?: number
 }
 
 /* ---------- Phase 2B · AI 助手（严格对齐 Hmi.Ai 契约） ---------- */
@@ -364,11 +370,156 @@ export function canApplyTagsProposal(proposal: TagsProposal | null | undefined):
 }
 
 export interface ProjectResponse {
+  /** Computed from all saved screens. Never persisted in the project definition. */
+  screenInterlocks?: Record<string, string[]>
+  entryProtectedCommands?: string[]
+  equipmentUses?: EquipmentUse[]
   project: ProjectJson
   mode: 'dev' | 'production'
   themes: string[]
   projectDirName: string
   liveControlEnabled?: boolean
+  projectEtag?: string
+  workspaceEnabled?: boolean
+}
+
+/* ---------- Phase 12.1 · 个人工程与只读发布版本 ---------- */
+
+export type WorkspaceTemplate = 'blank' | 'current'
+
+export interface WorkspaceVersionSummary {
+  id: string
+  createdAt: number
+}
+
+export interface WorkspaceScreenSummary {
+  id: string
+  title: string
+  kind?: ScreenKind
+}
+
+export interface WorkspaceProjectSummary {
+  id: string
+  name: string
+  defaultScreen?: string
+  screens?: WorkspaceScreenSummary[]
+  versions: WorkspaceVersionSummary[]
+}
+
+export interface WorkspaceListResponse {
+  projects: WorkspaceProjectSummary[]
+}
+
+export interface CreateWorkspaceRequest {
+  name: string
+  template: WorkspaceTemplate
+  initialScreenTitle?: string
+}
+
+export interface CopyWorkspaceRequest {
+  name: string
+  version?: string
+}
+
+export interface WorkspaceExportFile {
+  blob: Blob
+  filename: string
+}
+
+/* ---------- Phase 12 · 工程、画面与素材管理 ---------- */
+
+export interface ProjectMutationResponse {
+  project: ProjectJson
+  projectEtag: string
+}
+
+export interface CreateScreenRequest {
+  id: string
+  title: string
+  kind?: 'screen' | 'popup'
+  width?: number
+  height?: number
+  gridSize?: number
+  backgroundToken?: string
+  popup?: {
+    width?: number
+    height?: number
+    closeOnBackdrop?: boolean
+  }
+}
+
+export interface CreateScreenResponse extends ProjectMutationResponse {
+  screen: ScreenJson
+  screenEtag: string
+}
+
+export interface PrefixReplaceOptions {
+  from: string
+  to: string
+  includeLabels?: boolean
+  dryRun?: boolean
+}
+
+export interface DuplicateScreenRequest {
+  newId: string
+  newTitle: string
+  kind?: 'screen' | 'popup'
+  popup?: {
+    width?: number
+    height?: number
+    closeOnBackdrop?: boolean
+  }
+  prefixReplace?: PrefixReplaceOptions
+}
+
+export interface DuplicateScreenPreviewResponse {
+  dryRun: true
+  remappedCount: number
+  matchedTagCount: number
+  missingTagIds: string[]
+  previewNodeCount: number
+}
+
+export interface DuplicateScreenResponse extends ProjectMutationResponse {
+  screen: ScreenJson
+  screenEtag: string
+  remappedCount: number
+  matchedTagCount: number
+  missingTagIds: string[]
+}
+
+export interface ScreenReferenceItem {
+  screenId: string
+  screenTitle: string
+  nodeId: string
+  propName: string
+}
+
+export interface DeleteScreenResponse extends ProjectMutationResponse {
+  deletedId: string
+}
+
+export interface AssetItem {
+  path: string
+  url: string
+  sizeBytes: number
+  contentType: string
+  modifiedMs: number
+}
+
+export interface AssetListResponse {
+  items: AssetItem[]
+}
+
+export interface AssetUploadResponse {
+  item: AssetItem
+}
+
+export interface AssetReferenceItem {
+  screenId: string
+  screenTitle: string
+  nodeId: string
+  propName: string
 }
 
 export interface WidgetBundle {

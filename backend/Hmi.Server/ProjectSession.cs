@@ -13,7 +13,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Hmi.Server;
 
-internal sealed class ProjectSession : ILiveWriteSession
+internal sealed partial class ProjectSession : ILiveWriteSession
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly InMemoryTagStore _values = new();
@@ -28,6 +28,9 @@ internal sealed class ProjectSession : ILiveWriteSession
     private readonly string _commandDatabase;
     private readonly Dictionary<string, PhysicalTarget> _physical = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unversionedScreens = new(StringComparer.Ordinal);
+    // Keep the last trusted version even while a screen is outside the index.
+    private sealed record ControlVersion(long Revision, string Fingerprint, bool RequireRevision, HashSet<string> Commands);
+    private readonly Dictionary<string, ControlVersion> _controlVersions = new(StringComparer.Ordinal);
     internal int DeviceGateCount => _gateway.DeviceGateCount;
     private readonly Dictionary<string, (string Hash, long Expires)> _selfWrites = new(ProjectPaths.Comparer);
     private ProjectSnapshot _project;
@@ -58,8 +61,10 @@ internal sealed class ProjectSession : ILiveWriteSession
             DataSource = database.Path, Mode = SqliteOpenMode.ReadWrite, DefaultTimeout = 5, Pooling = false
         }.ToString();
         InitializeSourceValues();
+        _simulator.ConfigureDrives(_project);
         _gateway = new(_values, _simulator, audit, writeClients is null ? null :
             new LiveControl(adsTargets, modbusTargets, writeClients, this));
+        foreach (var screen in _project.Screens.Values) TrackControlVersion(screen.Data);
         _audit = audit;
         _historian = new(historian);
         _alarms = new(alarms);
@@ -74,6 +79,8 @@ internal sealed class ProjectSession : ILiveWriteSession
     public string Directory { get; }
     public string ManifestsPath { get; }
     public string Mode { get; }
+    internal bool IsWorkspace { get; init; }
+    internal bool IsSimulation => UsesSimulator;
     private bool UsesSimulator => _project.Project.Data.DataSourceMode == "simulator";
 
     public event Action<RealtimeNotice>? Notice;
@@ -251,7 +258,9 @@ internal sealed class ProjectSession : ILiveWriteSession
             if (UsesSimulator)
             {
                 // Preserve atomic simulator feedback and rollback on local audit failure.
-                var result = await _gateway.WriteAsync(snapshot, request, ip, invalidBody, principal);
+                var stale = _reloadFailed || Unversioned(request.ScreenId, request.TagId);
+                var result = await _gateway.WriteSessionAsync(snapshot, request, ip, invalidBody, principal,
+                    CancellationToken.None, null, stale);
                 if (result.Ok) await EvaluateAfterChangeAsync();
                 return result;
             }
@@ -285,8 +294,7 @@ internal sealed class ProjectSession : ILiveWriteSession
     {
         var tag = write.Tag;
         var requestId = write.RequestId;
-        if (!ReferenceEquals(expected, _project) || _reloadFailed ||
-            write.ScreenId is { } screenId && _unversionedScreens.Contains(screenId))
+        if (!ReferenceEquals(expected, _project) || _reloadFailed || Unversioned(write.ScreenId, tag.Id))
             return Task.FromResult<WriteResult?>(new(false, "rejected_stale_binding", requestId,
                 "STALE_NODE_BINDING", "工程已更新或重新加载失败，请核对当前绑定。"));
         var source = _values.Live.Connection(tag.DeviceId);
@@ -365,7 +373,7 @@ internal sealed class ProjectSession : ILiveWriteSession
         return await ApplyLiveValuesAsync([reading], _modbus.Tags, CancellationToken.None);
     });
 
-    public Task<IResult> SetAsync(SimulatorRequest request) => Locked<IResult>(async () =>
+    public Task<IResult> SetAsync(SimulatorRequest request, SaveActor actor) => Locked<IResult>(async () =>
     {
         IResult result;
         var tag = _project.Tags.Data.Tags.FirstOrDefault(tag => tag.Id == request.TagId);
@@ -378,7 +386,30 @@ internal sealed class ProjectSession : ILiveWriteSession
             result = Results.BadRequest(new { code = "INVALID_SIMULATOR_VALUE", message = "Check the tag, value and quality." });
         else
         {
-            var value = _simulator.Set(tag, request.Value, request.Quality);
+            var policy = CommandConditions.For(_project);
+            if (policy.EntryProtectedCommands.Contains(tag.Id) || Unversioned(null, tag.Id) || tag.Access is "rw" or "wo" &&
+                (_reloadFailed || tag.MinWriteRole is not null || tag.Permissives is { Count: > 0 } || tag.Interlocks is { Count: > 0 } ||
+                 policy.ScreenInterlocks.ContainsKey(tag.Id)))
+                return Results.BadRequest(new { code = "WRITE_POLICY_REQUIRED", message = "请通过画面确认并下发受保护的命令。" });
+            var drives = SimulatedDrives.For(_project);
+            var model = drives.Find(tag.Id);
+            if (model is not null && (drives.Errors.Count != 0 || model["simFaultWord"] != tag.Id))
+                return Results.BadRequest(new { code = "VFD_MANAGED", message = "该变量由变频器仿真管理。请使用画面指令或修改故障字。" });
+            var value = _simulator.PrepareSet(tag, request.Value, request.Quality, out var apply);
+            if (model is not null)
+            {
+                // The session lock protects both the input and all derived outputs until the audit succeeds.
+                var before = _values.Get(tag.Id);
+                var requestId = Guid.NewGuid().ToString("N");
+                try
+                {
+                    await _audit.AppendAsync(new(value.TsMs, actor.Principal.Username, actor.Principal.Role, actor.Ip,
+                        "simulator.fault", tag.Id, requestId, "ok", before?.Value ?? HmiJson.Null, value.Value,
+                        model.Screen, model.Node.Id, Reason: $"故障字质量 {before?.Quality ?? "—"} → {value.Quality}"));
+                }
+                catch (Exception error) { throw new AuditWriteException(requestId, error); }
+            }
+            apply();
             await EvaluateAfterChangeAsync();
             result = Results.Ok(new { value });
         }
@@ -388,13 +419,19 @@ internal sealed class ProjectSession : ILiveWriteSession
     public Task<IResult> GetDriftAsync() => Locked<IResult>(() =>
         Task.FromResult(Mode != "dev" || !UsesSimulator
             ? Results.StatusCode(403)
-            : Results.Ok(new { enabled = _simulator.DriftEnabled })));
+            : DriftStatus()));
+
+    private IResult DriftStatus() => Results.Ok(new
+    {
+        enabled = _simulator.DriftEnabled,
+        eligibleCount = _simulator.DriftCount(_project.Tags.Data)
+    });
 
     public Task<IResult> SetDriftAsync(bool enabled) => Locked<IResult>(() =>
     {
         if (Mode != "dev" || !UsesSimulator) return Task.FromResult(Results.StatusCode(403));
         _simulator.DriftEnabled = enabled;
-        return Task.FromResult(Results.Ok(new { enabled }));
+        return Task.FromResult(DriftStatus());
     });
 
     public Task EvaluateAlarmsAsync(CancellationToken ct) =>
@@ -415,6 +452,9 @@ internal sealed class ProjectSession : ILiveWriteSession
 
     public Task<IReadOnlyList<AlarmEvent>> AckAllAsync(AuthPrincipal principal, string ip, CancellationToken ct) =>
         Locked(() => _alarms.AckAllAsync(principal, ip, ct), ct);
+
+    public Task<IReadOnlyList<AlarmEvent>> AckSelectedAsync(IReadOnlySet<long> ids, AuthPrincipal principal, string ip,
+        CancellationToken ct) => Locked(() => _alarms.AckSelectedAsync(ids, principal, ip, ct), ct);
 
     public Task<(SessionSnapshot Session, IReadOnlyList<AlarmEvent> Alarms)> SubscribeAsync(
         Action<RealtimeNotice> listener, CancellationToken ct) => Locked(async () =>
@@ -555,12 +595,19 @@ internal sealed class ProjectSession : ILiveWriteSession
                            request.Data.Revision != disk.Revision))
                 return Conflict(disk);
 
+            // Force only resolves a screen revision conflict. It cannot select an older equipment or tag mapping.
+            if ((request.Data.Nodes.Any(CommandConditions.RequiresEntry) || current.Data.Nodes.Any(CommandConditions.RequiresEntry)) &&
+                (!await MatchesFileAsync(_project.Project) || !await MatchesFileAsync(_project.Tags)))
+                return Conflict(disk, "工程设备或点表已经变化，请重新加载后核对画面。");
             var diagnostics = ProjectValidator.ValidateScreen(_project, request);
             if (diagnostics.Any(diagnostic => diagnostic.Severity == "error" &&
                 !IsPendingManifestDiagnostic(_project, diagnostic)))
                 return InvalidScreen(diagnostics);
 
             var revision = disk.Revision ?? current.Data.Revision;
+            if (_controlVersions.TryGetValue(id, out var seen) && (seen.RequireRevision || _gateway.LiveControlEnabled ||
+                _unversionedScreens.Contains(id) || request.Data.Nodes.Any(CommandConditions.RequiresEntry)))
+                revision = Math.Max(revision, seen.Revision);
             if (revision == long.MaxValue)
                 return InvalidScreen([Diagnostic.Error("HMI001", file, "/revision", "The current revision cannot be incremented.")]);
 
@@ -581,7 +628,8 @@ internal sealed class ProjectSession : ILiveWriteSession
             [id] = updated
         };
         _project = _project with { Screens = screens };
-        _unversionedScreens.Remove(id);
+        _simulator.ConfigureDrives(_project);
+        TrackControlVersion(updated.Data);
         _diagnostics = ProjectValidator.Validate(_project);
         PublishScreen(id, updated);
         return new ScreenResponse(updated);
@@ -630,6 +678,7 @@ internal sealed class ProjectSession : ILiveWriteSession
         _project = _project with { Tags = candidate };
         _diagnostics = ProjectValidator.Validate(_project);
         if (current.Etag != candidate.Etag) await ReconfigureSourcesAsync(current.Data);
+        _simulator.ConfigureDrives(_project);
         Notice?.Invoke(new("project_reloaded", new { scope = "tags", etag = candidate.Etag }));
         if (UsesSimulator) await EvaluateAfterChangeAsync();
         return new TagCatalogResponse(candidate);
@@ -651,9 +700,20 @@ internal sealed class ProjectSession : ILiveWriteSession
         ProjectFile<ScreenDefinition>? draft = null, bool includeAddressAdvice = false, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        if (IsWorkspace && !WorkspaceArchive.Simulated(candidate.Data))
+            return new([Diagnostic.Error("HMI001", "tags.json", "/devices", "个人工程不允许启用真实设备。")]);
         var fresh = ProjectLoader.Load(Directory, ManifestsPath, lockedTags, _adsTargets.LocalAmsNetId);
         if (fresh.Snapshot is not { } disk) return fresh.Report;
         var report = ProjectValidator.ValidateTagCandidate(disk, candidate, draft, includeAddressAdvice, ct);
+        // A watcher may not have installed a disk edit yet. The tag save also has to be
+        // consistent with the equipment actually used by this session until that reload.
+        if (disk.Project.Etag != _project.Project.Etag ||
+            _project.Screens.Any(s => disk.Screens.GetValueOrDefault(s.Key)?.Etag != s.Value.Etag))
+        {
+            var active = EquipmentCatalog.For(_project with { Tags = candidate });
+            if (active.Errors.Count != 0)
+                report = new(report.Diagnostics.Concat(active.Errors).Distinct().ToArray());
+        }
         // Include aliases resolved only on this host and changes to existing screen interlocks.
         if (!candidate.Data.Tags.Any(tag => tag.Access is "rw" or "wo" || tag.Interlocks is { Count: > 0 })) return report;
         var proposed = disk with { Tags = candidate };
@@ -676,6 +736,9 @@ internal sealed class ProjectSession : ILiveWriteSession
         }
         catch (Exception error) { throw new AuditWriteException(requestId, error); }
     }
+
+    public ValueTask AuditAssetAsync(SaveActor actor, string action, string assetPath, string? before = null, string? after = null) =>
+        AuditSaveAsync(actor, action, before ?? "", after ?? assetPath, screenId: null);
 
     private void RememberWrite(string path, string hash)
     {
@@ -772,23 +835,12 @@ internal sealed class ProjectSession : ILiveWriteSession
         var tagsChanged = old.Tags.Etag != next.Tags.Etag;
         var definitionChanged = old.Project.Etag != next.Project.Etag;
         var projectChanged = definitionChanged || old.Widgets.Etag != next.Widgets.Etag;
-        // External edits can change the meaning of a confirmation without advancing
-        // the screen revision. A title, coordinate or style edit has no such effect.
-        if (_gateway.LiveControlEnabled)
-        {
-            _unversionedScreens.RemoveWhere(id => !next.Screens.ContainsKey(id));
-            foreach (var (id, screen) in next.Screens)
-            {
-                if (!old.Screens.TryGetValue(id, out var prior) || prior.Data.Revision != screen.Data.Revision)
-                    _unversionedScreens.Remove(id);
-                else if (prior.Etag != screen.Etag && !Bindings(prior.Data).SequenceEqual(Bindings(screen.Data)))
-                    _unversionedScreens.Add(id);
-            }
-        }
+        TrackUnversionedBindings(next);
         _project = next;
         var modeChanged = old.Project.Data.DataSourceMode != next.Project.Data.DataSourceMode;
         if (tagsChanged || modeChanged || definitionChanged && !UsesSimulator)
             await ReconfigureSourcesAsync(modeChanged ? null : old.Tags.Data);
+        _simulator.ConfigureDrives(_project);
         if (projectChanged || recovered)
             Notice?.Invoke(new("project_reloaded", new { scope = "project", etag = next.Project.Etag }));
         if (tagsChanged)
@@ -808,10 +860,46 @@ internal sealed class ProjectSession : ILiveWriteSession
         }
     });
 
-    private static IEnumerable<(string Node, string Widget, string Slot, string Tag)> Bindings(ScreenDefinition screen) =>
-        screen.Nodes.OrderBy(node => node.Id, StringComparer.Ordinal).SelectMany(node =>
-            node.TagBindings.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => (node.Id, node.WidgetId, pair.Key, pair.Value)));
+    // Dropping a monitor or local condition without a new revision must not enable direct writes.
+    // Another screen with a separately verified entry still evaluates its own conditions.
+    private bool Unversioned(string? screen, string? tag) => screen is not null
+        ? _unversionedScreens.Contains(screen)
+        : tag is not null && _unversionedScreens.Any(id => _controlVersions[id].Commands.Contains(tag));
+
+    private void TrackUnversionedBindings(ProjectSnapshot next)
+    {
+        foreach (var (id, screen) in next.Screens)
+            if (_project.Screens.GetValueOrDefault(id)?.Etag != screen.Etag) TrackControlVersion(screen.Data);
+    }
+
+    private void TrackControlVersion(ScreenDefinition screen)
+    {
+        var nodes = screen.Nodes.OrderBy(node => node.Id, StringComparer.Ordinal);
+        var drives = nodes.Where(node => node.WidgetId == "vfd-converter" &&
+            node.Props.GetValueOrDefault("simulateDrive").ValueKind == JsonValueKind.True).Select(n => n.Id).ToArray();
+        var bindings = nodes.Where(n => n.TagBindings.Count != 0).Select(node => new
+        {
+            node.Id, node.WidgetId, node.EquipmentId, node.OperationMode,
+            Tags = node.TagBindings.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        });
+        var fingerprint = ProjectLoader.Hash(JsonSerializer.SerializeToUtf8Bytes(new { drives, bindings }));
+        var requireRevision = drives.Length > 0 || screen.Nodes.Any(CommandConditions.RequiresEntry);
+        var commands = screen.Nodes.SelectMany(n => n.TagBindings)
+            .Where(pair => pair.Key is "cmd" or "cmdClose" or "cmdOpen").Select(pair => pair.Value)
+            .ToHashSet(StringComparer.Ordinal);
+        if (_controlVersions.TryGetValue(screen.Id, out var prior) && screen.Revision <= prior.Revision &&
+            (_gateway.LiveControlEnabled || prior.RequireRevision || requireRevision || _unversionedScreens.Contains(screen.Id)))
+        {
+            if (screen.Revision < prior.Revision || prior.Fingerprint != fingerprint)
+            {
+                _unversionedScreens.Add(screen.Id);
+                prior.Commands.UnionWith(commands);
+            }
+            return;
+        }
+        _controlVersions[screen.Id] = new(screen.Revision, fingerprint, requireRevision, commands);
+        _unversionedScreens.Remove(screen.Id);
+    }
 
     private void PublishScreen(string id, ProjectFile<ScreenDefinition> file) =>
         Notice?.Invoke(new("project_reloaded", new { scope = "screen", screenId = id, file.Data.Revision, etag = file.Etag }));

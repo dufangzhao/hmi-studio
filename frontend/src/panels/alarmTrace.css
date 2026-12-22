@@ -1,0 +1,71 @@
+.hmi-dialog.hmi-trend[data-trace] {
+  width: min(890px, calc(100vw - 40px));
+  height: min(660px, calc(100vh - 48px));
+  overflow-y: auto;
+}
+
+.hmi-trace {
+  padding: 12px 16px;
+  border-block: 1px solid var(--hmi-border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hmi-trace__bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.hmi-trace__space { flex: 1; }
+.hmi-trace__bar select.hmi-input { width: min(265px, 100%); }
+
+.hmi-trace__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 10px;
+  background: var(--hmi-surface-muted);
+  border-radius: var(--hmi-radius-md);
+}
+
+.hmi-trace__steps > div {
+  --step-color: var(--hmi-accent);
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+
+.hmi-trace__steps > div + div { border-left: 1px solid var(--hmi-border); }
+.hmi-trace__steps [data-kind='raised'] { --step-color: var(--hmi-alarm-high); }
+.hmi-trace__steps [data-kind='return'] { --step-color: var(--hmi-good); }
+.hmi-trace__steps [data-pending='true'] { --step-color: var(--hmi-text-muted); color: var(--hmi-text-muted); }
+.hmi-trace__steps span { color: var(--step-color); font-weight: 600; }
+.hmi-trace__steps span::before {
+  content: '';
+  display: inline-block;
+  margin-right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.hmi-trace__steps strong { font-size: 14px; }
+.hmi-trace__steps small { color: var(--hmi-text-muted); font-size: 11px; }
+.hmi-trace__message {
+  color: var(--hmi-text-muted);
+  margin-top: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hmi-trend[data-trace] .hmi-trend__body { min-height: 240px; }
+.hmi-trend[data-trace] .hmi-trend__toolbar { flex-wrap: wrap; }
+@media (max-width: 650px) {
+  .hmi-trace__steps { grid-template-columns: 1fr; }
+  .hmi-trace__steps > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .hmi-trace__steps strong { font-size: 12px; }
+}

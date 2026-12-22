@@ -3,7 +3,7 @@ import { parseAppUrlParams } from './urlParams'
 
 describe('parseAppUrlParams', () => {
   it('默认返回运行态、非只读、无画面与主题覆盖', () => {
-    expect(parseAppUrlParams('')).toEqual({ embed: false, readonly: false, screenId: null, theme: null })
+    expect(parseAppUrlParams('')).toEqual({ embed: false, readonly: false, screenId: null, theme: null, edit: false })
   })
 
   it('解析嵌入态完整参数', () => {
@@ -12,7 +12,14 @@ describe('parseAppUrlParams', () => {
       readonly: true,
       screenId: 'main-power',
       theme: 'control-dark',
+      edit: false,
     })
+  })
+
+  it('解析 edit=1 编辑态直达标志', () => {
+    expect(parseAppUrlParams('?edit=1').edit).toBe(true)
+    expect(parseAppUrlParams('?edit=true').edit).toBe(true)
+    expect(parseAppUrlParams('?edit=0').edit).toBe(false)
   })
 
   it('只把 mode=embed 视为嵌入态，其余 mode 值保持运行态', () => {

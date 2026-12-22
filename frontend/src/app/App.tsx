@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { EquipmentManagerModal } from './EquipmentManagerModal'
+import type { EquipmentDefinition, ProjectJson, ProjectResponse, ScreenNode } from '../contracts'
+import { equipmentPatch, equipmentSlots, screenUses } from '../core/equipment'
+import { resolveDestination } from '../core/screenTarget'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { HmiCanvas } from '../canvas/HmiCanvas'
 import { CanvasContextMenu } from '../canvas/CanvasContextMenu'
 import { editorShortcut } from '../canvas/editorShortcuts'
@@ -10,26 +14,39 @@ import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { CanvasContextMenuTarget, CanvasEditorState, HmiCanvasHandle, RunWidgetContextMenuRequest } from '../canvas/HmiCanvas'
 import { ScreenConflictError } from '../contracts'
 import type {
-  AiConfigView, AlarmEvent, AlarmPriority, BuiltInThemeId, Point, ScreenConflict, ScreenJson, ScreenProposal,
-  ScreenVersion, TagsProposal,
+  AiConfigView, AlarmEvent, AlarmPriority, BuiltInThemeId, Point, ScreenConflict, ScreenIndexEntry, ScreenJson, ScreenProposal,
+  ScreenVersion, TagsProposal, WorkspaceProjectSummary,
 } from '../contracts'
 import { canApplyScreenProposal, canApplyTagsProposal, isAlarmHighPriority, isAlarmUnacknowledged, roleAllows } from '../contracts'
 import { getWidgetManifest } from '../core/widgetRegistry'
 import { applyTheme } from '../core/themes'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { alarmAudio } from '../services/alarmAudio'
+import { invalidateAlarmHistory } from '../services/alarmHistoryRevision'
 import { authStore, useAuth } from '../services/authStore'
 import type { AuthState } from '../services/authStore'
 import { realtimeStore, useActiveAlarms, useConnectionStatus } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
+import { navigateToWorkspacePage, readCurrentWorkspaceLocation } from '../services/workspaceScope'
+import type { WorkspaceNavigationTarget } from '../services/workspaceScope'
 import { DiagnosticsDialog, useDiagnostics } from './DiagnosticsDialog'
 import { EditorShell } from '../editor/EditorShell'
 import type { EditorRightPanel } from '../editor/EditorShell'
+import type { LibraryTab } from '../editor/WidgetLibrary'
+import { BatchCloneModal } from '../editor/BatchCloneModal'
+import { ShortcutHelpModal } from '../editor/ShortcutHelpModal'
+import { planBatchClone } from '../editor/batchClone'
+import type { BatchCloneOptions } from '../editor/batchClone'
 import type { VariableDrag } from '../editor/useVariableDrop'
-import { normalizeEtag } from './screenSync'
+import { normalizeEtag, sameEtag } from './screenSync'
 import { EmbedStatusDot } from './EmbedStatusDot'
+import { AssetManagerModal } from './AssetManagerModal'
 import { FaceplateHost } from './FaceplateHost'
+import { controlCatalog } from '../faceplates/ControlConditions'
 import type { OpenFaceplate } from './FaceplateHost'
+import { PopupScreenHost } from './PopupScreenHost'
+import { ProjectExplorerSidebar } from './ProjectExplorerSidebar'
+import { ProjectOnboardingModal } from './ProjectOnboardingModal'
 import { RunQuickActionBar } from './RunQuickActionBar'
 import { SimulatorDrawer } from './SimulatorDrawer'
 import { TagManagementDialog } from './TagManagementDialog'
@@ -50,6 +67,7 @@ import { parseAppUrlParams } from './urlParams'
 import type { AppUrlParams } from './urlParams'
 import { AlarmBanner, latestUrgentAlarm } from '../panels/AlarmBanner'
 import { AlarmDrawer } from '../panels/AlarmDrawer'
+import type { AlarmLocation } from '../panels/alarmTraceModel'
 import { AuditDrawer } from '../panels/AuditDrawer'
 import { LoginModal } from '../panels/LoginModal'
 import { UserManagementModal } from '../panels/UserManagementModal'
@@ -64,6 +82,12 @@ import type { ScreenProposalBaseline } from '../ai/proposalBaseline'
 import '../panels/panels.css'
 import './app.css'
 
+const TrendDialog = lazy(() => import('../panels/TrendDialog').then((module) => ({
+  default: module.TrendDialog,
+})))
+const AlarmTrace = lazy(() => import('../panels/AlarmTrace').then(module => ({ default: module.AlarmTrace })))
+const TrendAnalysis = lazy(() => import('../panels/TrendAnalysis'))
+
 const BUILT_IN_THEMES: readonly BuiltInThemeId[] = ['engineering-light', 'control-dark']
 
 function asBuiltInTheme(value: string | null | undefined): BuiltInThemeId | null {
@@ -75,15 +99,7 @@ function asBuiltInTheme(value: string | null | undefined): BuiltInThemeId | null
  *
  * 未知或纯空白的 ID 必须静默忽略：既不触发脏草稿确认，也不弹「切换失败」提示。
  */
-export function navScreenId(
-  screens: readonly { id: string }[] | undefined, raw: unknown,
-): string | null {
-  if (typeof raw !== 'string' || raw.trim().length === 0) return null
-  // 原始 ID 精确匹配优先：画面 ID 本身允许包含首尾空格时必须命中它，而不是 trim 后的同名画面。
-  if (screens?.some((screen) => screen.id === raw)) return raw
-  const target = raw.trim()
-  return screens?.some((screen) => screen.id === target) ? target : null
-}
+export const navScreenId = resolveDestination
 
 function clockLabel(tsMs: number | null): string {
   if (tsMs === null) return '—'
@@ -94,6 +110,32 @@ function clockLabel(tsMs: number | null): string {
 
 const IDLE_EDITOR_STATE: CanvasEditorState = {
   selectedNodeId: null, selectedEdgeId: null, dirty: false, canUndo: false, canRedo: false,
+}
+
+interface BatchCloneAnchor {
+  screenId: string
+  baseline: ScreenJson
+  snapshot: ScreenJson
+  canvasSize: { width: number; height: number }
+  selectedNodeIds: string[]
+  editSeq: number
+  observedScreenEtag: string | null
+  tagsCatalogVersion: string
+  sessionVersion: number
+}
+
+interface ScreenDeletion {
+  screenId: string
+  state: 'requested' | 'missing' | 'restored'
+}
+
+interface ScreenFallback {
+  sessionVersion: number
+  sessionGeneration: number
+  missingScreenId: string
+  fallbackId: string
+  screensKey: string
+  confirmedEditSeq: number
 }
 
 function hasEditRole(auth: AuthState): boolean {
@@ -121,13 +163,20 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const [mode, setMode] = useState<'run' | 'edit'>('run')
   const [themeChoice, setThemeChoice] = useState<BuiltInThemeId | null>(null)
+  const [projectConfigSaving, setProjectConfigSaving] = useState(false)
+  const projectConfigScope = useRef<{ saving: boolean } | null>(null)
   const [editorState, setEditorState] = useState<CanvasEditorState>(IDLE_EDITOR_STATE)
   const [meta, setMeta] = useState<ScreenMetaDraft>({})
   const [draft, setDraft] = useState<null | ReturnType<HmiCanvasHandle['exportScreen']>>(null)
   /** 最近一次画布实时草稿（含未保存新增/组合/拆组），仅用于编辑器展示与成员查询。 */
   const [draftScreen, setDraftScreen] = useState<ScreenJson | null>(null)
   const [conflict, setConflict] = useState<ConflictSummary | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [saving, setSavingState] = useState(false)
+  const savingRef = useRef(false)
+  const setSaving = useCallback((next: boolean) => {
+    savingRef.current = next
+    setSavingState(next)
+  }, [])
   const [faceplate, setFaceplate] = useState<OpenFaceplate | null>(null)
   const [contextMenu, setContextMenu] = useState<CanvasContextMenuTarget | null>(null)
   const [runQuickBar, setRunQuickBar] = useState<RunWidgetContextMenuRequest | null>(null)
@@ -135,13 +184,16 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const [focusedGroupMember, setFocusedGroupMember] = useState<{ nodeId: string; groupId: string } | null>(null)
   const [simulatorOpen, setSimulatorOpen] = useState(false)
   const [drift, setDrift] = useState(false)
+  const [driftCount, setDriftCount] = useState<number>()
   const [driftLoaded, setDriftLoaded] = useState(false)
   const [driftPending, setDriftPending] = useState(false)
   const driftSeqRef = useRef(0)
   const driftSyncingSeqRef = useRef<number | null>(null)
   const loggingOutRef = useRef(false)
   const tagManagerLifetime = useRef<AbortController | null>(null)
-  const [tagManagerSession, setTagManagerSession] = useState<{ version: number; signal: AbortSignal } | null>(null)
+  const [tagManagerSession, setTagManagerSession] = useState<{
+    version: number; signal: AbortSignal; initialTagId?: string; initialDeviceId?: string
+  } | null>(null)
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null)
   const [gridVisible, setGridVisible] = useState(true)
   const [snapEnabled, setSnapEnabled] = useState(true)
@@ -153,10 +205,85 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const [loginHint, setLoginHint] = useState<string | null>(null)
   const [usersOpen, setUsersOpen] = useState(false)
   const [alarmDrawerOpen, setAlarmDrawerOpen] = useState(false)
+  const [trace, setTrace] = useState<AlarmEvent | null>(null)
+  const [location, setLocation] = useState<AlarmLocation | null>(null)
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(false)
   const [muted, setMuted] = useState(() => alarmAudio.isMuted)
   const [ackPending, setAckPending] = useState(false)
+  /* ---- Phase 12 · 业务弹窗、画面/素材/个人工程管理、趋势直达与批量复制 ---- */
+  const workspaceScope = useMemo(() => readCurrentWorkspaceLocation(), [])
+  const isPersonalWorkspace = workspaceScope.kind === 'workspace'
+  const isPublishedVersion = workspaceScope.kind === 'workspace' && workspaceScope.versionId !== null
+  const currentWorkspaceId = workspaceScope.kind === 'workspace' ? workspaceScope.workspaceId : null
+  const currentVersionId = workspaceScope.kind === 'workspace' ? workspaceScope.versionId : null
+  const workspaceMode: 'root' | 'draft' | 'published' = !isPersonalWorkspace
+    ? 'root'
+    : isPublishedVersion ? 'published' : 'draft'
+  const [popupScreenId, setPopupScreenId] = useState<string | null>(null)
+  const [trendTarget, setTrendTarget] = useState<{ tagId: string; label?: string } | null>(null)
+  const [analysis, setAnalysis] = useState<{ ids: string[]; minutes: number; range?: { fromMs: number; toMs: number } } | null>(null)
+  const [equipmentDialog, setEquipmentDialog] = useState<{
+    version: number; project: ProjectResponse; initial?: EquipmentDefinition; source?: ScreenNode; screenId: string
+  } | null>(null)
+  const [workspacesState, setWorkspacesState] = useState<{
+    sessionKey: string
+    items: readonly WorkspaceProjectSummary[]
+    loaded: boolean
+  }>({ sessionKey: '', items: [], loaded: false })
+  const [workspacesLoading, setWorkspacesLoading] = useState(false)
+  const workspacesRequestRef = useRef<AbortController | null>(null)
+  /** 个人工程归属与角色核验状态机：仅当当前身份最新核验通过时放行，避免切号/降权/1008 残留旧工程。 */
+  const [personalAccess, setPersonalAccess] = useState<
+    | { status: 'initial' }
+    | { status: 'verifying'; authKey: string }
+    | { status: 'verified'; authKey: string }
+    | { status: 'denied'; authKey: string }
+  >({ status: 'initial' })
+  const personalVerifySeqRef = useRef(0)
+  const [embedPersonalVerifying, setEmbedPersonalVerifying] = useState(false)
+  const saveOpSeqRef = useRef(0)
+  const deletionsRef = useRef(new Set<ScreenDeletion>())
+  const projectSessionVersionRef = useRef(0)
+  const autoFallbackAttemptRef = useRef<{
+    request: ScreenFallback
+    cancel: () => void
+  } | null>(null)
+  const [deletedScreenFallback, setDeletedScreenFallback] = useState<ScreenFallback | null>(null)
+  const [pendingDeleteFallback, setPendingDeleteFallback] = useState<ScreenFallback | null>(null)
+  const resetAutoFallbackState = useCallback(() => {
+    deletionsRef.current.clear()
+    autoFallbackAttemptRef.current = null
+    setDeletedScreenFallback(null)
+    setPendingDeleteFallback(null)
+  }, [])
+  const onProjectAccepted = useCallback((next: ProjectResponse) => {
+    // 根工程重新登录后保留旧目录展示，等新会话确认缺失后才能再次自动切屏。
+    projectSessionVersionRef.current = authStore.getState().sessionVersion
+    const includes = (id: string) => next.project.screens.some((entry) => entry.id === id)
+    // 每个请求只记一次缺失和随后的恢复。更早的工程读取不能被后来的缺失重新解释。
+    for (const deletion of deletionsRef.current) {
+      if (deletion.state === 'restored') continue
+      if (!includes(deletion.screenId)) deletion.state = 'missing'
+      else if (deletion.state === 'missing') deletion.state = 'restored'
+    }
+    // 每次恢复都结束上一轮尝试，即使下一次删除的 ETag 相同且中间没有渲染。
+    setPendingDeleteFallback((pending) => pending && includes(pending.missingScreenId) ? null : pending)
+    const attempt = autoFallbackAttemptRef.current
+    if (attempt && includes(attempt.request.missingScreenId)) {
+      autoFallbackAttemptRef.current = null
+      setDeletedScreenFallback(null)
+      attempt.cancel()
+    }
+  }, [])
+  const [explorerOpen, setExplorerOpen] = useState(true)
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('widgets')
+  const [onboardingDismissedFor, setOnboardingDismissedFor] = useState<string | null>(null)
+  const [onboardingForced, setOnboardingForced] = useState(false)
+  const initialEditAppliedRef = useRef(false)
+  const [batchCloneAnchor, setBatchCloneAnchor] = useState<BatchCloneAnchor | null>(null)
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
+  const [assetModal, setAssetModal] = useState<{ mode: 'manage' } | { mode: 'pick'; onPick: (path: string) => void } | null>(null)
   /* ---- Phase 2B · AI 侧栏、模型配置与提案应用 ---- */
   const [aiOpen, setAiOpen] = useState(false)
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
@@ -213,6 +340,14 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [])
 
   const onAdoptScreen = useCallback((next: ScreenJson) => {
+    if (canvasBaseline.current?.id !== next.id) {
+      setFaceplate(null)
+      setPopupScreenId(null)
+      autoFallbackAttemptRef.current = null
+      setDeletedScreenFallback(null)
+      // 在采用画面时清理旧请求，保留用户刚切入的画面在读取期间被删除的情况。
+      setPendingDeleteFallback((current) => current?.missingScreenId === next.id ? current : null)
+    }
     canvasBaseline.current = next
     resetEditor(next)
   }, [resetEditor])
@@ -226,6 +361,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     requestedScreenId: params.screenId,
     readEdits,
     onAdoptScreen,
+    onProjectAccepted,
   })
   const dirty = editorState.dirty || isScreenMetaDirty(meta) || session.retainedDraft
   const status = useConnectionStatus(realtimeStore)
@@ -235,21 +371,186 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const project = session.project
   const screen = session.screen
-  const projectReadyForRealtime = Boolean(project && screen && !session.authRequired && !session.error)
+  const personalAuthIdentity = (state: AuthState) =>
+    `${state.sessionVersion}:${state.authenticated ? 1 : 0}:${state.sessionExpired ? 1 : 0}:${state.user?.id ?? ''}:${state.user?.role ?? ''}`
+  const hasPersonalWorkspaceRole = (state: AuthState) =>
+    state.ready && state.authenticated && !state.sessionExpired && hasEditRole(state)
+  const currentPersonalAuthKey = personalAuthIdentity(auth)
+  const personalRoleAllowed = hasPersonalWorkspaceRole(auth)
+  const personalBootReady = Boolean(
+    personalAccess.status === 'initial' &&
+    personalRoleAllowed &&
+    !session.loading &&
+    project && screen &&
+    !session.authRequired && !session.error,
+  )
+  const personalWorkspaceVerified = !isPersonalWorkspace || params.embed || (
+    personalRoleAllowed && (
+      personalBootReady ||
+      (personalAccess.status === 'verified' && personalAccess.authKey === currentPersonalAuthKey)
+    )
+  )
+  const personalWorkspaceVerifying = Boolean(
+    isPersonalWorkspace && (
+      params.embed
+        ? embedPersonalVerifying
+        : (!auth.ready ||
+          (personalRoleAllowed && (
+            personalAccess.status === 'verifying' ||
+            (personalAccess.status === 'verified' && personalAccess.authKey !== currentPersonalAuthKey)
+          )))
+    ),
+  )
+  const projectReadyForRealtime = Boolean(
+    project && screen && !session.authRequired && !session.error && personalWorkspaceVerified && !personalWorkspaceVerifying,
+  )
   const devMode = project?.mode === 'dev'
   const embedOrReadonly = params.embed || params.readonly
-  const canEdit = !embedOrReadonly && devMode && hasEditRole(auth)
+  const canEdit = !embedOrReadonly && devMode && hasEditRole(auth) && !isPublishedVersion && personalWorkspaceVerified && !personalWorkspaceVerifying
   const editing = mode === 'edit' && canEdit
   const tagManagerAvailable = canEdit && projectReadyForRealtime
+  const equipmentOpen = tagManagerAvailable && equipmentDialog?.version === auth.sessionVersion
+  useEffect(() => { if (!equipmentOpen) setEquipmentDialog(null) }, [equipmentOpen])
   const tagManagerOpen = tagManagerAvailable && tagManagerSession?.version === auth.sessionVersion
-  const simulatorAvailable = canEdit && project?.project.dataSourceMode === 'simulator'
-  const canAck = roleAllows(auth.user?.role, 'operator')
+  const simulatorAvailable = canEdit && project?.project.dataSourceMode === 'simulator' && !isPublishedVersion
+  const canAck = roleAllows(auth.user?.role, 'operator') && !params.readonly && !isPublishedVersion &&
+    auth.authenticated && !auth.sessionExpired
   const canAudit = roleAllows(auth.user?.role, 'operator')
   /**
-   * AI 助手可见性：`dev` 模式 + 工程师/管理员 + 非 embed/readonly。
-   * 与服务端 `/api/ai/*` 的 `RequireRole(Engineer, devOnly: true)` 完全对齐。
+   * 个人工程管理入口：`workspaceEnabled === true` + 工程师及以上 + 非 embed/readonly。
+   * 发布版虽然 `mode === 'production'` 禁编辑，但仍保留目录查看与从发布版恢复草稿入口。
    */
-  const aiAvailable = !embedOrReadonly && devMode && hasEditRole(auth)
+  const workspaceManagerAvailable =
+    !embedOrReadonly && project?.workspaceEnabled === true && hasEditRole(auth) && projectReadyForRealtime
+  const authSessionKey = `${auth.sessionVersion}:${auth.user?.id ?? ''}:${auth.user?.role ?? ''}`
+  // 只读用户也能手动刷新目录。卸载、切换账号或编辑权限变化时，作废之前的读取和保存。
+  useLayoutEffect(() => {
+    projectConfigScope.current = { saving: false }
+    setProjectConfigSaving(false)
+    return () => { projectConfigScope.current = null }
+  }, [authSessionKey, canEdit])
+
+  const workspaces = workspaceManagerAvailable && workspacesState.sessionKey === authSessionKey
+    ? workspacesState.items
+    : []
+  const workspacesLoaded = workspaceManagerAvailable && workspacesState.sessionKey === authSessionKey && workspacesState.loaded
+  const autoOnboardingOpen =
+    workspaceManagerAvailable && !isPersonalWorkspace && workspacesLoaded && workspaces.length === 0 &&
+    onboardingDismissedFor !== authSessionKey && !loginOpen
+  const onboardingOpen = workspaceManagerAvailable && (onboardingForced || autoOnboardingOpen)
+
+  const verifyPersonalWorkspace = useCallback((targetKey: string) => {
+    const seq = ++personalVerifySeqRef.current
+    saveOpSeqRef.current += 1
+    setSaving(false)
+    resetAutoFallbackState()
+    session.cancelPendingScreenOps()
+    setPersonalAccess({ status: 'verifying', authKey: targetKey })
+    wsClient.disconnect()
+    void session.refreshProject({ clearOnFailure: true, loadMissing: true }).then((result) => {
+      if (personalVerifySeqRef.current !== seq || result === 'stale') return
+      const live = authStore.getState()
+      const liveKey = `${live.sessionVersion}:${live.authenticated ? 1 : 0}:${live.sessionExpired ? 1 : 0}:${live.user?.id ?? ''}:${live.user?.role ?? ''}`
+      if (result === 'ok' && liveKey === targetKey && live.ready && live.authenticated && !live.sessionExpired && hasEditRole(live)) {
+        setPersonalAccess({ status: 'verified', authKey: targetKey })
+        if (!params.embed && !loggingOutRef.current) wsClient.connect()
+      } else {
+        setPersonalAccess({ status: 'denied', authKey: liveKey })
+      }
+    })
+  }, [params.embed, resetAutoFallbackState, session.cancelPendingScreenOps, session.refreshProject])
+
+  // 首次成功进入个人工程时将 initial 状态锁定为当前身份的 verified 锚点；绝不在失败或切换后回退到 initial。
+  useLayoutEffect(() => {
+    if (!isPersonalWorkspace || params.embed) return
+    if (personalAccess.status !== 'initial') return
+    if (!auth.ready) return
+    if (!personalRoleAllowed) {
+      personalVerifySeqRef.current += 1
+      setPersonalAccess({ status: 'denied', authKey: currentPersonalAuthKey })
+      session.clearForAccessLoss(
+        auth.authenticated && !auth.sessionExpired ? 'forbidden' : 'unauthorized',
+      )
+      return
+    }
+    if (!session.loading && project && screen && !session.authRequired && !session.error) {
+      setPersonalAccess({ status: 'verified', authKey: currentPersonalAuthKey })
+    }
+  }, [
+    auth.authenticated, auth.ready, auth.sessionExpired, currentPersonalAuthKey, isPersonalWorkspace,
+    params.embed, personalAccess.status, personalRoleAllowed, project, screen, session,
+  ])
+
+  const refreshWorkspaces = useCallback(async () => {
+    if (!workspaceManagerAvailable) return
+    const startedSession = authStore.getState().sessionVersion
+    const startedKey = authSessionKey
+    workspacesRequestRef.current?.abort()
+    const controller = new AbortController()
+    workspacesRequestRef.current = controller
+    setWorkspacesLoading(true)
+    try {
+      const response = await apiClient.listWorkspaces(controller.signal)
+      const live = authStore.getState()
+      if (
+        controller.signal.aborted ||
+        live.sessionVersion !== startedSession ||
+        !live.authenticated || live.sessionExpired || !roleAllows(live.user?.role, 'engineer')
+      ) return
+      setWorkspacesState({
+        sessionKey: startedKey,
+        items: Array.isArray(response.projects) ? response.projects : [],
+        loaded: true,
+      })
+    } catch {
+      /* 读取个人工程列表失败时保持当前会话清空状态，避免残留上一账号数据，用户可点击刷新重试。 */
+    } finally {
+      if (!controller.signal.aborted && authStore.getState().sessionVersion === startedSession) {
+        setWorkspacesLoading(false)
+      }
+    }
+  }, [authSessionKey, workspaceManagerAvailable])
+
+  // 账号或工作区权限变化时立即取消旧请求并重置加载态；渲染期已通过 sessionKey 同步屏蔽旧列表。
+  useEffect(() => {
+    workspacesRequestRef.current?.abort()
+    workspacesRequestRef.current = null
+    setOnboardingForced(false)
+    if (!workspaceManagerAvailable) {
+      setWorkspacesLoading(false)
+      return
+    }
+    void refreshWorkspaces()
+    return () => {
+      workspacesRequestRef.current?.abort()
+    }
+  }, [authSessionKey, refreshWorkspaces, workspaceManagerAvailable])
+
+  // 处理跨工程/引导创建带来的 `?edit=1`：就绪且具编辑权限时自动进入编辑态，并清除 URL 标志。
+  useEffect(() => {
+    if (!params.edit || initialEditAppliedRef.current || !canEdit || !projectReadyForRealtime) return
+    initialEditAppliedRef.current = true
+    setAiOpen(false)
+    setRightPanel('props')
+    setLibraryTab('widgets')
+    setMode('edit')
+    if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+      try {
+        const nextParams = new URLSearchParams(window.location.search.replace(/^\?/, ''))
+        if (nextParams.has('edit')) {
+          nextParams.delete('edit')
+          const query = nextParams.toString()
+          const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname
+          window.history.replaceState(null, '', nextUrl)
+        }
+      } catch { /* ignore history restrictions in test stubs */ }
+    }
+  }, [canEdit, params.edit, projectReadyForRealtime])
+  /**
+   * AI 助手可见性：`dev` 模式 + 工程师/管理员 + 非 embed/readonly + 非个人工程。
+   * 个人工程明确禁止 AI 助手。
+   */
+  const aiAvailable = !embedOrReadonly && devMode && hasEditRole(auth) && !isPersonalWorkspace
   const aiVisible = editing ? rightPanel === 'ai' : aiOpen
   // 切换编辑/运行模式、切画面或编辑权限变化时收起旧右键菜单、快捷栏与聚焦状态。
   useEffect(() => {
@@ -292,6 +593,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const zoomLabel = useCanvasZoomLabel(canvasHost, `${editing}:${screen?.id ?? ''}`)
 
   const simulatorTags = session.tags?.tags ?? []
+  const controls = useMemo(() => controlCatalog(session.tagsMap, session.tags?.tags ?? [],
+    session.tags?.devices ?? [], project?.project.dataSourceMode === 'live', project?.screenInterlocks,
+    session.controlRulesVerified, project?.entryProtectedCommands, project?.project.screens, project?.project.equipment), [session.tagsMap, session.tags, project, session.controlRulesVerified])
   const simulatorTagIds = useMemo(() => simulatorTags.map(({ id }) => id), [simulatorTags])
   const simulatorValues = useTagSnapshot(simulatorOpen ? simulatorTagIds : [])
   // 复用当前工程点表：命令弹窗按绑定点位真实类型校验数值写入，而不是只看 Manifest 声明。
@@ -308,13 +612,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setTagManagerSession(null)
   }, [])
 
-  const openTagManager = useCallback(() => {
+  const openTagManager = useCallback((initialTagId?: string, initialDeviceId?: string) => {
     const currentAuth = authStore.getState()
     if (!tagManagerAvailable || !hasEditRole(currentAuth) || loggingOutRef.current ||
       tagManagerLifetime.current || saving || session.switching) return
     const controller = new AbortController()
     tagManagerLifetime.current = controller
-    setTagManagerSession({ version: currentAuth.sessionVersion, signal: controller.signal })
+    setTagManagerSession({ version: currentAuth.sessionVersion, signal: controller.signal, initialTagId, initialDeviceId })
   }, [saving, session.switching, tagManagerAvailable])
 
   useLayoutEffect(() => {
@@ -339,8 +643,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
     closeTagManager()
     notify('当前账号已无法管理点表。', 'warn')
     void authStore.refresh()
-    void session.refreshProject()
-  }, [closeTagManager, notify, session.refreshProject])
+    void session.refreshProject({ clearOnFailure: isPersonalWorkspace })
+  }, [closeTagManager, isPersonalWorkspace, notify, session.refreshProject])
 
   /* ---------- Phase 2A · 启动加载登录态 ---------- */
 
@@ -368,29 +672,94 @@ function AppShell({ params }: { params: AppUrlParams }) {
     })
   }, [expireSession, mode, params.embed])
 
+  // 个人工程常驻监听登录态与角色变化（绝不随核验中/错误态解绑），防止核验在途连续切号或同账号降权漏检。
   useLayoutEffect(() => {
-    if (params.embed || !projectReadyForRealtime) return
+    if (params.embed || !isPersonalWorkspace) return
+    const keyOf = (s: AuthState) =>
+      `${s.sessionVersion}:${s.authenticated ? 1 : 0}:${s.sessionExpired ? 1 : 0}:${s.user?.id ?? ''}:${s.user?.role ?? ''}`
+    const initial = authStore.getState()
+    let lastReady = initial.ready
+    let lastKey = keyOf(initial)
+    return authStore.subscribe(() => {
+      const next = authStore.getState()
+      const nextKey = keyOf(next)
+      const wasReady = lastReady
+      if (nextKey === lastKey && wasReady === next.ready) return
+      lastReady = next.ready
+      lastKey = nextKey
+      if (!next.ready) return
+      if (!wasReady) {
+        if (!next.authenticated || next.sessionExpired || !hasEditRole(next)) {
+          personalVerifySeqRef.current += 1
+          saveOpSeqRef.current += 1
+          setSaving(false)
+          resetAutoFallbackState()
+          wsClient.disconnect()
+          setPersonalAccess({ status: 'denied', authKey: nextKey })
+          session.clearForAccessLoss(
+            next.authenticated && !next.sessionExpired ? 'forbidden' : 'unauthorized',
+          )
+        }
+        return
+      }
+      if (loggingOutRef.current) return
+      if (!next.authenticated || next.sessionExpired || !hasEditRole(next)) {
+        personalVerifySeqRef.current += 1
+        saveOpSeqRef.current += 1
+        setSaving(false)
+        resetAutoFallbackState()
+        wsClient.disconnect()
+        setPersonalAccess({ status: 'denied', authKey: nextKey })
+        session.clearForAccessLoss(
+          next.authenticated && !next.sessionExpired ? 'forbidden' : 'unauthorized',
+        )
+        return
+      }
+      verifyPersonalWorkspace(nextKey)
+    })
+  }, [isPersonalWorkspace, params.embed, resetAutoFallbackState, session.clearForAccessLoss, verifyPersonalWorkspace])
+
+  // 根工程只取消旧会话的自动切屏，保留手动操作。登录成功后用新 Cookie 重连。
+  useLayoutEffect(() => {
+    if (params.embed || isPersonalWorkspace) return
     let sessionVersion = authStore.getState().sessionVersion
     return authStore.subscribe(() => {
       const next = authStore.getState()
       if (sessionVersion === next.sessionVersion) return
       sessionVersion = next.sessionVersion
-      if (!next.authenticated || next.sessionExpired || loggingOutRef.current) return
+      autoFallbackAttemptRef.current?.cancel()
+      resetAutoFallbackState()
+      if (!projectReadyForRealtime || loggingOutRef.current || !next.authenticated || next.sessionExpired) return
       // Replace the socket when the login response updates the cookie. A close
       // notification queued by the former socket is ignored by WsClient.
       wsClient.disconnect()
       wsClient.connect()
     })
-  }, [params.embed, projectReadyForRealtime])
+  }, [isPersonalWorkspace, params.embed, projectReadyForRealtime, resetAutoFallbackState])
 
   useEffect(() => {
     if (!params.embed) return wsClient.onSessionExpired(expireSession)
     let probed = false
     let cancelled = false
     const unsubscribe = wsClient.onSessionExpired(() => {
+      if (isPersonalWorkspace) {
+        // 个人工程嵌入页在会话失效时立即隐藏旧画布并重新核对，禁止滞留旧画面；核对恢复后才重连。
+        saveOpSeqRef.current += 1
+        setSaving(false)
+        resetAutoFallbackState()
+        session.cancelPendingScreenOps()
+        setEmbedPersonalVerifying(true)
+        wsClient.disconnect()
+        void session.refreshProject({ clearOnFailure: true, loadMissing: true }).then((result) => {
+          if (cancelled || result === 'stale') return
+          setEmbedPersonalVerifying(false)
+          if (result === 'ok') wsClient.connect()
+        })
+        return
+      }
       if (probed) return
       probed = true
-      // 读鉴权仍开启时，保持断开，避免反复握手。
+      // 默认工程匿名嵌入：读鉴权仍开启时，保持断开，避免反复握手。
       void apiClient.getProject().then(() => {
         if (!cancelled) wsClient.connect()
       }, () => {})
@@ -399,11 +768,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
       cancelled = true
       unsubscribe()
     }
-  }, [expireSession, params.embed])
+  }, [expireSession, isPersonalWorkspace, params.embed, resetAutoFallbackState, session.cancelPendingScreenOps, session.refreshProject])
 
   useEffect(() => {
-    if (!params.embed && session.authRequired) openLogin('此工程需要登录后才能查看。')
-  }, [openLogin, params.embed, session.authRequired])
+    if (!params.embed && session.authRequired) {
+      openLogin(isPersonalWorkspace ? '此个人工程需要登录所属工程师账号后才能访问。' : '此工程需要登录后才能查看。')
+    }
+  }, [isPersonalWorkspace, openLogin, params.embed, session.authRequired])
 
   const { reloadScreen } = session
   useEffect(() => {
@@ -543,6 +914,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       driftSyncingSeqRef.current = null
       setSimulatorOpen(false)
       setDriftLoaded(false)
+      setDriftCount(undefined)
       return
     }
     if (driftLoaded || driftSyncingSeqRef.current !== null) return
@@ -552,6 +924,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (driftSyncingSeqRef.current === seq) driftSyncingSeqRef.current = null
       if (seq === driftSeqRef.current) {
         setDrift(result.enabled)
+        setDriftCount(result.eligibleCount)
         setDriftLoaded(true)
       }
     }, () => {
@@ -559,6 +932,25 @@ function AppShell({ params }: { params: AppUrlParams }) {
       /* 忽略静默同步失败，待重新打开抽屉时再试。 */
     })
   }, [driftLoaded, simulatorAvailable, simulatorOpen])
+
+  // The service owns this setting. Recheck after a catalog change or a toggle in another tab.
+  useEffect(() => {
+    if (!simulatorOpen || !simulatorAvailable || !driftLoaded || driftPending) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const seq = driftSeqRef.current
+    const sync = async () => {
+      const state = await apiClient.getSimulatorDrift().catch(() => null)
+      if (cancelled || seq !== driftSeqRef.current) return
+      if (state) {
+        setDrift(state.enabled)
+        setDriftCount(state.eligibleCount)
+      } else setDriftCount(undefined)
+      timer = setTimeout(sync, 4000)
+    }
+    timer = setTimeout(sync, 350)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [simulatorOpen, simulatorAvailable, driftLoaded, driftPending, session.tagsEtag])
 
   // 权限收紧时立即关闭无权面板，避免残留在屏幕上的空壳抽屉。
   useEffect(() => {
@@ -800,6 +1192,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setApplyState(key, 'pending')
     setAiOpen(false)
     setRightPanel('props')
+    setLibraryTab('widgets')
     setMode('edit')
     setFaceplate(null)
     setContextMenu(null)
@@ -866,37 +1259,314 @@ function AppShell({ params }: { params: AppUrlParams }) {
     })
   }, [readEdits, session.retainedDraft])
 
-  const switchScreen = useCallback(async (screenId: string) => {
-    if (saving || screenId === session.activeScreenId) return
+  const isScreenBusy = useCallback(() => savingRef.current || session.isScreenBusy(), [session.isScreenBusy])
+  const isCurrentFallback = useCallback((request: ScreenFallback) => {
+    return authStore.getState().sessionVersion === request.sessionVersion &&
+      session.readSessionGeneration() === request.sessionGeneration
+  }, [session.readSessionGeneration])
+
+  const switchScreen = useCallback(async (
+    screenId: string,
+    onDone?: () => void,
+    options?: {
+      discardDirty?: boolean
+      guardEditSeq?: number
+      onFailed?: () => void
+      shouldContinue?: () => boolean
+      switchToken?: object
+    },
+  ) => {
+    // 重载期间仍允许用户看到未保存草稿的确认框。真正发起读取前再检查所有忙碌状态。
+    if (savingRef.current || session.currentSaveToken() || session.isSwitching()) return
+    if (options?.shouldContinue?.() === false) return
+    // 同步读取实时画面编号，避免删除在途期间切换画面后命中过期闭包中的 activeScreenId。
+    if (screenId === session.readScreenVersions().screenId) {
+      onDone?.()
+      return
+    }
+    const discardDirty = options?.discardDirty === true
     const run = async () => {
+      if (isScreenBusy() || options?.shouldContinue?.() === false) return
+      const startSeq = options?.guardEditSeq ?? editSeqRef.current
+      const startGen = session.readSessionGeneration()
+      const startedSessionVersion = authStore.getState().sessionVersion
+      setLocation(null)
       setContextMenu(null)
       setRunQuickBar(null)
       setFocusedRunNodeId(null)
       setFocusedGroupMember(null)
       canvas.current?.clearLabelSelection?.()
-      const ok = await session.switchScreen(screenId)
+      const ok = await session.switchScreen(screenId, startSeq, options?.shouldContinue, options?.switchToken)
+      if (session.readSessionGeneration() !== startGen || authStore.getState().sessionVersion !== startedSessionVersion) return
       if (!ok) {
-        notify('画面切换失败，请检查服务端连接。', 'error')
+        if (options?.shouldContinue && !options.shouldContinue()) return
+        if (editSeqRef.current !== startSeq) {
+          notify('检测到新的本地编辑，已保留当前草稿并取消切换画面。', 'info')
+        } else {
+          notify('画面切换失败，请检查服务端连接。', 'error')
+          options?.onFailed?.()
+        }
         return
       }
-      setFaceplate(null)
       postToHost('screenChanged', { screenId })
+      onDone?.()
+    }
+    if (discardDirty) {
+      void run()
+      return
     }
     guardDirty(() => { void run() }, '切换画面将丢弃当前画面未保存的编辑。')
-  }, [guardDirty, notify, saving, session])
+  }, [guardDirty, isScreenBusy, notify, session])
+
+  const buildProjectScreensKey = (
+    etag: string | null | undefined,
+    defaultScreen: string | null | undefined,
+    screens: readonly ScreenIndexEntry[] | null | undefined,
+  ) => `${normalizeEtag(etag ?? '')}|${defaultScreen ?? ''}|${(screens ?? []).map((s) => s.id).join(',')}`
+
+  // 同一轮缺失中，同一工程版本只尝试一次。保存、切屏或手动重载期间不消耗这次机会。
+  const attemptDeletedScreenFallback = useCallback((request: ScreenFallback): boolean => {
+    if (!isCurrentFallback(request)) return true
+    if (isScreenBusy()) return false
+    const { missingScreenId, fallbackId, screensKey, confirmedEditSeq } = request
+    const previous = autoFallbackAttemptRef.current?.request
+    if (previous?.missingScreenId === missingScreenId && previous.screensKey === screensKey) return true
+
+    const switchToken = {}
+    const { cancelScreenSwitch } = session
+    const attempt = { request, cancel: () => cancelScreenSwitch(switchToken) }
+    autoFallbackAttemptRef.current = attempt
+    setDeletedScreenFallback(null)
+    void switchScreen(fallbackId, undefined, {
+      discardDirty: true,
+      guardEditSeq: confirmedEditSeq,
+      switchToken,
+      shouldContinue: () => autoFallbackAttemptRef.current === attempt && isCurrentFallback(request),
+      onFailed: () => setDeletedScreenFallback(request),
+    })
+    return true
+  }, [isCurrentFallback, isScreenBusy, session, switchScreen])
+
+  // 由常驻 App 处理删除，切换侧栏不会中断刷新或丢弃确认后产生的草稿。
+  const deleteScreenFromExplorer = useCallback(async (
+    entry: ScreenIndexEntry,
+    baseEtag: string,
+    force: boolean,
+  ) => {
+    const startedSession = authStore.getState().sessionVersion
+    const startedGen = session.readSessionGeneration()
+    const isCurrent = () => {
+      const live = authStore.getState()
+      return live.sessionVersion === startedSession && session.readSessionGeneration() === startedGen &&
+        !loggingOutRef.current && hasEditRole(live) && session.readProject()?.mode === 'dev'
+    }
+    if (!canEdit || auth.sessionVersion !== startedSession || !isCurrent()) return
+    const confirmedActiveId = session.readScreenVersions().screenId
+    const confirmedEditSeq = editSeqRef.current
+    const deletion: ScreenDeletion = { screenId: entry.id, state: 'requested' }
+    deletionsRef.current.add(deletion)
+    let deleted
+    try {
+      deleted = await apiClient.deleteScreen(entry.id, baseEtag, { force })
+      if (!isCurrent()) return
+      // 刷新会同步作废所有更早发出的工程读取。此后再看到该编号，就能确认画面已恢复。
+      if (deletion.state === 'requested') deletion.state = 'missing'
+      await session.refreshProject({ shouldContinue: isCurrent })
+      if (!isCurrent()) return
+    } catch (cause) {
+      if (isCurrent()) throw cause
+      return
+    } finally {
+      deletionsRef.current.delete(deletion)
+    }
+    void diagnostics.refresh()
+    if (workspaceManagerAvailable) void refreshWorkspaces()
+    notify(`已删除「${entry.title}」`, 'success')
+
+    const liveScreenId = session.readScreenVersions().screenId
+    if (deletion.state === 'restored' || (liveScreenId !== entry.id && session.readLoadingScreenId() !== entry.id)) return
+    const latest = session.readProject()
+    const source = latest && !latest.project.screens.some((s) => s.id === entry.id) ? latest : deleted
+    const fallbackId = source.project.defaultScreen
+    if (!fallbackId || fallbackId === entry.id) return
+
+    const editedAfterConfirm = liveScreenId === entry.id && (
+      confirmedActiveId === entry.id
+        ? editSeqRef.current !== confirmedEditSeq
+        : (readEdits().dirty || session.retainedDraft)
+    )
+    if (editedAfterConfirm) {
+      notify('当前画面在删除确认后产生了新的本地修改，已保留草稿。', 'warn')
+      return
+    }
+    const request = {
+      sessionVersion: startedSession,
+      sessionGeneration: startedGen,
+      missingScreenId: entry.id,
+      fallbackId,
+      screensKey: buildProjectScreensKey(source.projectEtag, fallbackId, source.project.screens),
+      confirmedEditSeq: confirmedActiveId === entry.id ? confirmedEditSeq : editSeqRef.current,
+    }
+    if (!attemptDeletedScreenFallback(request)) setPendingDeleteFallback(request)
+  }, [attemptDeletedScreenFallback, auth.sessionVersion, canEdit, diagnostics, notify, readEdits, refreshWorkspaces, session, workspaceManagerAvailable])
+
+  useEffect(() => {
+    if (!project || !screen || !projectReadyForRealtime) {
+      if (pendingDeleteFallback) setPendingDeleteFallback(null)
+      return
+    }
+    // 不能用已被更新的渲染结果启动新请求，尤其是刚恢复后又缺失同一编号时。
+    if (session.projectAcceptSeq !== session.readProjectAcceptSeq() ||
+        screen.id !== session.readScreenVersions().screenId || saving || session.screenBusy || isScreenBusy()) return
+    const pending = pendingDeleteFallback?.missingScreenId === screen.id && isCurrentFallback(pendingDeleteFallback)
+      ? pendingDeleteFallback : null
+    if (pendingDeleteFallback && !pending) setPendingDeleteFallback(null)
+
+    if (pending) {
+      setPendingDeleteFallback(null)
+      if (editSeqRef.current !== pending.confirmedEditSeq) {
+        notify('当前画面在删除确认后产生了新的本地修改，已保留草稿。', 'warn')
+        return
+      }
+    }
+    if (project.project.screens.some((s) => s.id === screen.id)) {
+      // 删除成功但目录刷新失败，当前项目仍是旧目录。采用 DELETE 返回的默认画面。
+      if (pending) attemptDeletedScreenFallback(pending)
+      return
+    }
+    if (!pending && (readEdits().dirty || session.retainedDraft)) return
+    const fallbackId = project.project.defaultScreen
+    if (!fallbackId || fallbackId === screen.id) return
+    attemptDeletedScreenFallback({
+      sessionVersion: pending?.sessionVersion ?? projectSessionVersionRef.current,
+      sessionGeneration: pending?.sessionGeneration ?? session.readSessionGeneration(),
+      missingScreenId: screen.id,
+      fallbackId,
+      screensKey: buildProjectScreensKey(project.projectEtag, fallbackId, project.project.screens),
+      confirmedEditSeq: pending?.confirmedEditSeq ?? editSeqRef.current,
+    })
+  }, [attemptDeletedScreenFallback, isCurrentFallback, isScreenBusy, notify, pendingDeleteFallback, project,
+    projectReadyForRealtime, readEdits, saving, screen, session])
+
+  useEffect(() => {
+    setTrace(null)
+    setLocation(null)
+    setAnalysis(null)
+    if (!projectReadyForRealtime) return
+    const show = (event: Event) => {
+      const alarm = (event as CustomEvent<{ alarm?: AlarmEvent }>).detail?.alarm
+      if (!alarm || !Number.isSafeInteger(alarm.id) || alarm.id < 1 || typeof alarm.tagId !== 'string' ||
+          !Number.isFinite(alarm.raisedAtMs)) return
+      setTrendTarget(null)
+      setAnalysis(null)
+      setTrace(alarm)
+    }
+    window.addEventListener('hmi:trace-alarm', show)
+    return () => window.removeEventListener('hmi:trace-alarm', show)
+  }, [auth.sessionVersion, projectReadyForRealtime, editing])
+
+  useEffect(() => {
+    if (!location) return
+    const timer = setTimeout(() => setLocation(null), 9000)
+    return () => clearTimeout(timer)
+  }, [location])
+
+  const onLocationMiss = useCallback(() => {
+    setLocation(null)
+    notify('关联控件已发生变化，请重新查询报警位置。', 'warn')
+  }, [notify])
+
+  const locateAlarm = (where: AlarmLocation) => {
+    if (editing || dirty || saving || session.switching || !trace || where.tagId !== trace.tagId) return
+    const entry = project?.project.screens.find(item => item.id === where.screenId)
+    if (!entry) { onLocationMiss(); return }
+    setTrace(null)
+    setAlarmDrawerOpen(false)
+    setRunQuickBar(null)
+    setFaceplate(null)
+    setSimulatorOpen(false)
+    setAuditDrawerOpen(false)
+    if (entry.kind === 'popup') setPopupScreenId(entry.id)
+    else {
+      setPopupScreenId(null)
+      void switchScreen(entry.id)
+    }
+    setLocation(where)
+  }
 
   // nav-button 只负责派发事件：先校验目标存在，再复用既有 switchScreen 的
   // 保存中、脏草稿确认与只读校验，未知目标静默忽略。
   useEffect(() => {
     const onNavigate = (event: Event) => {
       if (editing || tagManagerLifetime.current) return
-      const screenId = navScreenId(project?.project.screens, (event as CustomEvent<{ screenId?: unknown }>).detail?.screenId)
+      const screenId = navScreenId(project?.project.screens, (event as CustomEvent<{ screenId?: unknown }>).detail?.screenId, 'screen')
       if (screenId === null) return
       void switchScreen(screenId)
     }
     window.addEventListener('hmi:navigate', onNavigate)
     return () => window.removeEventListener('hmi:navigate', onNavigate)
   }, [editing, project, switchScreen])
+
+  // Phase 12：业务弹窗打开事件（仅运行态响应，校验目标画面存在）。
+  useEffect(() => {
+    const onOpenPopup = (event: Event) => {
+      if (editing || tagManagerLifetime.current) return
+      const targetId = navScreenId(project?.project.screens, (event as CustomEvent<{ screenId?: unknown }>).detail?.screenId, 'popup')
+      if (targetId === null) return
+      setRunQuickBar(null)
+      setPopupScreenId(targetId)
+    }
+    window.addEventListener('hmi:open-popup', onOpenPopup)
+    return () => window.removeEventListener('hmi:open-popup', onOpenPopup)
+  }, [editing, project])
+
+  useEffect(() => {
+    if (editing || !projectReadyForRealtime) return
+    const show = (e: Event) => {
+      const detail = (e as CustomEvent<NonNullable<typeof analysis>>).detail
+      if (!Array.isArray(detail?.ids)) return
+      const ids = [...new Set(detail.ids.filter((v): v is string => typeof v === 'string' && !!v.trim()))].slice(0, 8)
+      const minutes = detail.minutes ?? 5
+      setTrendTarget(null)
+      const r = detail.range
+      const range = r && Number.isSafeInteger(r.fromMs) && Number.isSafeInteger(r.toMs) &&
+        r.fromMs >= 0 && r.toMs > r.fromMs && r.toMs <= 253402300799999 ? r : undefined
+      setAnalysis({ ids, range, minutes: Number.isFinite(minutes) ? Math.min(Date.now() / 60000, Math.max(1, minutes)) : 5 })
+    }
+    window.addEventListener('hmi:analyze-trend', show)
+    return () => window.removeEventListener('hmi:analyze-trend', show)
+  }, [editing, projectReadyForRealtime])
+
+  // Phase 12：遥测卡片/表格/柱状图点击打开趋势图。
+  useEffect(() => {
+    const onOpenTrend = (event: Event) => {
+      if (editing) return
+      const raw = (event as CustomEvent<{ tagId?: unknown }>).detail?.tagId
+      if (typeof raw !== 'string' || !raw.trim()) return
+      const tagId = raw
+      const def = session.tagsMap.get(tagId)
+      setTrendTarget({ tagId, label: def?.name || tagId })
+    }
+    window.addEventListener('hmi:open-trend', onOpenTrend)
+    return () => window.removeEventListener('hmi:open-trend', onOpenTrend)
+  }, [editing, session.tagsMap])
+
+  useEffect(() => {
+    if (!canEdit) {
+      setAssetModal(null)
+    }
+  }, [canEdit])
+
+  const navigateWorkspace = useCallback((target: WorkspaceNavigationTarget) => {
+    if (saving) {
+      notify('画面正在保存，请稍候再切换工程。', 'warn')
+      return
+    }
+    guardDirty(() => {
+      setOnboardingForced(false)
+      navigateToWorkspacePage(target)
+    }, '切换工程或版本将重新加载页面，未保存的画面修改将丢失。')
+  }, [guardDirty, notify, saving])
 
   const performSave = useCallback(async (force: boolean): Promise<'saved' | 'kept_draft' | 'failed'> => {
     if (!screen || canvasBaseline.current !== screen || !editing || !hasEditRole(authStore.getState())) return 'failed'
@@ -906,16 +1576,28 @@ function AppShell({ params }: { params: AppUrlParams }) {
     const exported = handle?.exportScreen() ?? screen
     const anchor = session.beginSave(editSeqRef.current)
     if (!anchor) return 'failed'
+    const saveToken = session.currentSaveToken()
+    const startGen = session.readSessionGeneration()
+    const mySaveSeq = ++saveOpSeqRef.current
     const merged = applyScreenMeta({ ...exported, revision: anchor.revision }, metaRef.current)
     // AI 应用后的首次保存标注来源：服务端据此把审计动作记为 `ai.apply`。
     const aiTxId = handle?.getUnsavedAiTxId() ?? 0
     const action = aiTxId ? 'ai.apply' : undefined
     setSaving(true)
     let version: ScreenVersion | undefined
-    let keptDraft: boolean
+    let keptDraft = false
+    let stale = false
     try {
       version = await apiClient.saveScreen(merged, anchor.etag, { force, action })
+      if (session.readSessionGeneration() !== startGen || !session.isSaveActive(saveToken)) {
+        stale = true
+        return 'failed'
+      }
     } catch (cause) {
+      if (session.readSessionGeneration() !== startGen || !session.isSaveActive(saveToken)) {
+        stale = true
+        return 'failed'
+      }
       if (cause instanceof ScreenConflictError) {
         if (hasEditRole(authStore.getState())) {
           setConflict(toConflictSummary(cause, merged))
@@ -924,9 +1606,14 @@ function AppShell({ params }: { params: AppUrlParams }) {
       }
       notify(`保存失败：${cause instanceof Error ? cause.message : String(cause)}`, 'error')
     } finally {
-      keptDraft = session.endSave(version)
-      setSaving(false)
+      if (!stale && session.readSessionGeneration() === startGen && session.isSaveActive(saveToken)) {
+        keptDraft = session.endSave(version, saveToken)
+      } else {
+        session.endSave(undefined, saveToken)
+      }
+      if (saveOpSeqRef.current === mySaveSeq) setSaving(false)
     }
+    if (stale) return 'failed'
     if (version) {
       setConflict(null)
       if (keptDraft && aiTxId && canvasBaseline.current === screen) handle?.markAiChangesSaved(aiTxId)
@@ -979,8 +1666,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
     }
     setAiOpen(false)
     setRightPanel('props')
+    setLibraryTab('widgets')
     setMode('edit')
     setFaceplate(null)
+    setPopupScreenId(null)
     setContextMenu(null)
     setRunQuickBar(null)
     setFocusedRunNodeId(null)
@@ -1029,6 +1718,126 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [pickingElements])
 
   const save = useCallback(() => { void performSave(false) }, [performSave])
+
+  const openBatchClone = useCallback(() => {
+    const currentAuth = authStore.getState()
+    const handle = canvas.current
+    if (
+      !editing || !canEdit || pickingElements || saving || session.switching ||
+      loggingOutRef.current || !screen || !handle || canvasBaseline.current !== screen ||
+      currentAuth.sessionVersion !== auth.sessionVersion || !hasEditRole(currentAuth) ||
+      tagManagerLifetime.current || confirmRequest
+    ) return
+    if (editorState.selectedLabelKey) {
+      notify('请先退出标签选中状态，再使用批量复制。', 'warn')
+      return
+    }
+    if (handle.flushLabelEditor?.() === false) return
+    const selectedIds = editorState.selectedNodeIds?.length
+      ? [...editorState.selectedNodeIds]
+      : editorState.selectedNodeId ? [editorState.selectedNodeId] : []
+    if (selectedIds.length === 0) {
+      notify('请先在画布中选中 1 个及以上源设备或组合作为模板。', 'warn')
+      return
+    }
+    const live = handle.exportScreen()
+    if (live.id !== screen.id) return
+    const effectiveCanvas = applyScreenMeta(live, metaRef.current).canvas
+    setContextMenu(null)
+    setBatchCloneAnchor({
+      screenId: screen.id,
+      baseline: screen,
+      snapshot: live,
+      canvasSize: { width: effectiveCanvas.width, height: effectiveCanvas.height },
+      selectedNodeIds: selectedIds,
+      editSeq: editSeqRef.current,
+      observedScreenEtag: session.readScreenVersions().observedEtag,
+      tagsCatalogVersion: normalizeEtag(session.readTagsEtag() ?? ''),
+      sessionVersion: currentAuth.sessionVersion,
+    })
+  }, [
+    auth.sessionVersion, canEdit, confirmRequest, editing, editorState.selectedLabelKey,
+    editorState.selectedNodeId, editorState.selectedNodeIds, notify, pickingElements,
+    saving, screen, session,
+  ])
+
+  useEffect(() => {
+    if (!batchCloneAnchor) return
+    if (
+      !editing || !canEdit || pickingElements || saving || session.switching ||
+      !screen || screen.id !== batchCloneAnchor.screenId ||
+      canvasBaseline.current !== batchCloneAnchor.baseline ||
+      auth.sessionVersion !== batchCloneAnchor.sessionVersion
+    ) {
+      setBatchCloneAnchor(null)
+    }
+  }, [auth.sessionVersion, batchCloneAnchor, canEdit, editing, pickingElements, saving, screen, session.switching])
+
+  const applyBatchClone = useCallback((options: BatchCloneOptions) => {
+    if (!batchCloneAnchor) return
+    const currentAuth = authStore.getState()
+    const handle = canvas.current
+    const currentVersions = session.readScreenVersions()
+    const currentTagsVersion = normalizeEtag(session.readTagsEtag() ?? '')
+    const stale =
+      !editing || !canEdit || pickingElements || saving || session.switching ||
+      loggingOutRef.current || !screen || !handle ||
+      canvasBaseline.current !== batchCloneAnchor.baseline ||
+      screen.id !== batchCloneAnchor.screenId ||
+      currentVersions.screenId !== batchCloneAnchor.screenId ||
+      currentVersions.observedEtag !== batchCloneAnchor.observedScreenEtag ||
+      currentTagsVersion !== batchCloneAnchor.tagsCatalogVersion ||
+      editSeqRef.current !== batchCloneAnchor.editSeq ||
+      currentAuth.sessionVersion !== batchCloneAnchor.sessionVersion ||
+      !hasEditRole(currentAuth)
+    if (stale) {
+      setBatchCloneAnchor(null)
+      notify('画布草稿、选区、点表或登录状态已变化，已取消本次批量复制；请重新打开预览。', 'warn')
+      return
+    }
+    const live = handle.exportScreen()
+    if (live.id !== batchCloneAnchor.screenId) {
+      setBatchCloneAnchor(null)
+      notify('当前画面已变化，请重新打开批量复制。', 'warn')
+      return
+    }
+    const effectiveCanvas = applyScreenMeta(live, metaRef.current).canvas
+    const plan = planBatchClone(
+      live,
+      batchCloneAnchor.selectedNodeIds,
+      session.tagsMap,
+      options,
+      { canvasSize: { width: effectiveCanvas.width, height: effectiveCanvas.height } },
+    )
+    if (!plan.canApply) {
+      notify('批量复制校验未通过，请先修复缺失变量、类型/权限不符或未改写的写入/联锁目标。', 'warn')
+      return
+    }
+    const prevAiTxId = handle.getUnsavedAiTxId()
+    const result = handle.applyScreenSnapshot(plan.nextScreen, {
+      prevMeta: metaRef.current,
+      nextMeta: metaRef.current,
+    })
+    if (!result) {
+      notify('画布尚未就绪，无法应用批量复制，请稍后重试。', 'warn')
+      return
+    }
+    // 批量复制属于人工画布编辑，避免把原本无 AI 变更的草稿误标为 ai.apply 审计来源。
+    const afterAiTxId = handle.getUnsavedAiTxId()
+    if (prevAiTxId === 0 && afterAiTxId > 0) {
+      handle.markAiChangesSaved(afterAiTxId)
+    }
+    const applied = handle.exportScreen()
+    setDraft(applied)
+    setDraftScreen(applied)
+    setBatchCloneAnchor(null)
+    notify(
+      `已批量复制 ${plan.copies.length} 组设备（新增 ${plan.addedNodes.length} 个控件` +
+      `${plan.addedEdges.length > 0 ? `、${plan.addedEdges.length} 条内部连线` : ''}），` +
+      '可按 Ctrl+Z 一次撤销；满意后请手动保存',
+      'success',
+    )
+  }, [batchCloneAnchor, canEdit, editing, notify, pickingElements, saving, screen, session])
 
   const runCanvasEdit = useCallback((edit: (handle: HmiCanvasHandle) => string | void) => {
     const current = authStore.getState()
@@ -1117,6 +1926,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [notify, session])
 
   useEffect(() => {
+    if (!editing || pickingElements) setShortcutHelpOpen(false)
+  }, [editing, pickingElements])
+
+  useEffect(() => {
     if (!editing) return
     const onKey = (event: KeyboardEvent) => {
       const command = editorShortcut(event)
@@ -1125,7 +1938,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
         if (command === 'save') event.preventDefault()
         return
       }
-      if (confirmRequest || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], .hmi-ai-model__panel, [role="menu"]')) return
+      if (
+        confirmRequest || shortcutHelpOpen || batchCloneAnchor || equipmentOpen || onboardingOpen || assetModal ||
+        document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], .hmi-ai-model__panel, [role="menu"]')
+      ) return
       event.preventDefault()
       if (command === 'save') {
         save()
@@ -1134,12 +1950,23 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (pickingElements) return
       if (command === 'undo') runCanvasEdit((handle) => handle.undo())
       else if (command === 'redo') runCanvasEdit((handle) => handle.redo())
-      else if (!event.repeat) runCanvasCommand(command)
+      else if (command === 'zoomToFit') {
+        if (!event.repeat) runCanvasEdit((handle) => { handle.zoomToFit() })
+      } else if (command === 'batchClone') {
+        if (!event.repeat && (editorState.selectedNodeId || (editorState.selectedNodeIds?.length ?? 0) > 0)) {
+          openBatchClone()
+        }
+      } else if (command === 'shortcutHelp') {
+        if (!event.repeat) setShortcutHelpOpen(true)
+      } else if (!event.repeat) runCanvasCommand(command)
     }
     const options = { capture: true }
     window.addEventListener('keydown', onKey, options)
     return () => window.removeEventListener('keydown', onKey, options)
-  }, [confirmRequest, editing, pickingElements, runCanvasCommand, runCanvasEdit, save])
+  }, [
+    assetModal, batchCloneAnchor, confirmRequest, editing, editorState.selectedNodeId, editorState.selectedNodeIds,
+    onboardingOpen, openBatchClone, pickingElements, runCanvasCommand, runCanvasEdit, save, equipmentOpen, shortcutHelpOpen,
+  ])
 
   const addWidget = useCallback((widgetId: string, clientPoint?: Point) => {
     const manifest = getWidgetManifest(widgetId)
@@ -1244,8 +2071,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setDriftPending(true)
     try {
       const result = await apiClient.setSimulatorDrift(enabled)
-      if (seq === driftSeqRef.current) setDrift(result.enabled)
-      notify(result.enabled ? '已开启演示微波动，遥测曲线将缓慢起伏' : '已关闭演示微波动', 'success')
+      if (seq !== driftSeqRef.current) return
+      setDrift(result.enabled)
+      setDriftCount(result.eligibleCount)
+      if (result.enabled && result.eligibleCount === 0) notify('微波动已开启，当前没有可波动的变量。请检查数据源和初值。', 'warn')
+      else notify(result.enabled ? '已开启演示微波动' : '已关闭演示微波动', 'success')
     } catch (cause) {
       notify(`微波动开关失败：${describeApiFailure(cause)}`, 'error')
     } finally {
@@ -1268,6 +2098,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     setAckPending(true)
     try {
       await apiClient.ackAlarm(alarm.id)
+      invalidateAlarmHistory()
       notify(`已确认报警 ${alarm.tagId}`, 'success')
     } catch (cause) {
       notify(`确认报警失败：${describeApiFailure(cause)}`, 'error')
@@ -1285,25 +2116,48 @@ function AppShell({ params }: { params: AppUrlParams }) {
       wsClient.disconnect()
       await authStore.logout()
       notify('已退出登录', 'info')
-      const status = await session.refreshProject()
-      if (status !== 'unauthorized') wsClient.connect()
+      if (isPersonalWorkspace) {
+        const cur = authStore.getState()
+        const curKey = `${cur.sessionVersion}:${cur.authenticated ? 1 : 0}:${cur.sessionExpired ? 1 : 0}:${cur.user?.id ?? ''}:${cur.user?.role ?? ''}`
+        personalVerifySeqRef.current += 1
+        saveOpSeqRef.current += 1
+        setSaving(false)
+        resetAutoFallbackState()
+        setPersonalAccess({ status: 'denied', authKey: curKey })
+        session.clearForAccessLoss('unauthorized')
+      } else {
+        const status = await session.refreshProject()
+        if (status === 'ok') wsClient.connect()
+      }
     } catch (cause) {
-      wsClient.connect()
+      const cur = authStore.getState()
+      if (isPersonalWorkspace && (!cur.authenticated || cur.sessionExpired || !hasEditRole(cur))) {
+        const curKey = `${cur.sessionVersion}:${cur.authenticated ? 1 : 0}:${cur.sessionExpired ? 1 : 0}:${cur.user?.id ?? ''}:${cur.user?.role ?? ''}`
+        personalVerifySeqRef.current += 1
+        setPersonalAccess({ status: 'denied', authKey: curKey })
+        session.clearForAccessLoss(cur.authenticated && !cur.sessionExpired ? 'forbidden' : 'unauthorized')
+      } else {
+        wsClient.connect()
+      }
       notify(`退出登录失败：${describeApiFailure(cause)}`, 'error')
     } finally {
       loggingOutRef.current = false
     }
-  }, [closeAiForSession, closeTagManager, notify, session])
+  }, [closeAiForSession, closeTagManager, isPersonalWorkspace, notify, session])
 
   const onLoginSuccess = useCallback((username: string) => {
     notify(`已登录：${username}`, 'success')
     setLoginHint(null)
+    if (isPersonalWorkspace) {
+      // 个人工程的归属核验由常驻 authStore.subscribe 统一发起，不在此重复调用 session.retry() 形成并发干扰。
+      return
+    }
     if (!projectReadyForRealtime) {
       session.retry()
       return
     }
     if (session.retainedDraft && !editing) void reloadScreen()
-  }, [editing, notify, projectReadyForRealtime, reloadScreen, session.retainedDraft, session.retry])
+  }, [editing, isPersonalWorkspace, notify, projectReadyForRealtime, reloadScreen, session.retainedDraft, session.retry])
 
   const openAudit = useCallback(() => {
     if (!canAudit) {
@@ -1327,6 +2181,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
     ? (draftScreen && draftScreen.id === screen.id ? draftScreen
       : draft && draft.id === screen.id ? draft : screen)
     : (draftScreen ?? draft)
+  const equipmentUses = useMemo(() => {
+    const saved = project?.equipmentUses ?? []
+    if (!editing || !resolvedDraftScreen) return saved
+    return [...saved.filter(entry => entry.screenId !== resolvedDraftScreen.id),
+      ...screenUses(resolvedDraftScreen.id, resolvedDraftScreen.nodes)]
+  }, [editing, project, resolvedDraftScreen])
   const selectedNode = useMemo(
     () => resolvedDraftScreen?.nodes.find(({ id }) => id === editorState.selectedNodeId) ?? null,
     [resolvedDraftScreen, editorState.selectedNodeId],
@@ -1383,18 +2243,64 @@ function AppShell({ params }: { params: AppUrlParams }) {
     </ButtonTitleTooltips>
   )
 
-  if (session.loading || session.authRequired || session.error || !project || !screen) {
+  const retryBoot = useCallback(() => {
+    if (isPersonalWorkspace && !params.embed) {
+      const live = authStore.getState()
+      const liveKey = `${live.sessionVersion}:${live.authenticated ? 1 : 0}:${live.sessionExpired ? 1 : 0}:${live.user?.id ?? ''}:${live.user?.role ?? ''}`
+      if (live.ready && live.authenticated && !live.sessionExpired && hasEditRole(live)) {
+        verifyPersonalWorkspace(liveKey)
+        return
+      }
+    }
+    session.retry()
+  }, [isPersonalWorkspace, params.embed, session, verifyPersonalWorkspace])
+
+  const personalNeedsLogin = isPersonalWorkspace && !params.embed && auth.ready && (!auth.authenticated || auth.sessionExpired)
+  const personalForbiddenRole = isPersonalWorkspace && !params.embed && auth.ready && auth.authenticated && !auth.sessionExpired && !hasEditRole(auth)
+
+  if (session.loading || personalWorkspaceVerifying || !personalWorkspaceVerified || session.authRequired || session.error || !project || !screen) {
+    const showAuthPrompt = session.authRequired || personalNeedsLogin
+    const showSwitchAccount = !showAuthPrompt && (session.errorStatus === 403 || personalForbiddenRole) && !params.embed && isPersonalWorkspace
+    const bootErrorText = personalForbiddenRole
+      ? '当前账号无权访问该工程（个人工程仅所属工程师或管理员可访问）。'
+      : (session.error ?? '缺少画面数据')
     return (
       <div className="hmi-app" data-mode={params.embed ? 'embed' : 'run'}>
-        {session.loading
-          ? <div className="hmi-boot"><span className="hmi-boot__spinner" aria-hidden="true" />正在加载工程…</div>
+        {session.loading || personalWorkspaceVerifying
+          ? <div className="hmi-boot"><span className="hmi-boot__spinner" aria-hidden="true" />{personalWorkspaceVerifying ? '正在核对个人工程权限…' : '正在加载工程…'}</div>
           : (
             <div className="hmi-boot hmi-boot--error" role="alert">
-              <span>{session.authRequired ? '此工程需要登录后才能查看。' : `工程加载失败：${session.error ?? '缺少画面数据'}`}</span>
-              {session.authRequired && !params.embed && (
-                <button type="button" className="hmi-btn hmi-btn--primary" onClick={() => openLogin()}>立即登录</button>
-              )}
-              <button type="button" className="hmi-btn" onClick={session.retry}>重试</button>
+              <span>
+                {showAuthPrompt
+                  ? (isPersonalWorkspace ? '此个人工程需要登录后才能查看。' : '此工程需要登录后才能查看。')
+                  : `工程加载失败：${bootErrorText}`}
+              </span>
+              <div className="hmi-boot__actions">
+                {showAuthPrompt && !params.embed && (
+                  <button type="button" className="hmi-btn hmi-btn--primary" onClick={() => openLogin()}>立即登录</button>
+                )}
+                {showSwitchAccount && (
+                  <button
+                    type="button"
+                    className="hmi-btn hmi-btn--primary"
+                    onClick={() => openLogin('请切换为该个人工程所属的工程师或管理员账号。')}
+                  >
+                    切换账号登录
+                  </button>
+                )}
+                {workspaceScope.kind !== 'root' && !params.embed && (
+                  <button
+                    type="button"
+                    className="hmi-btn hmi-btn--outline"
+                    onClick={() => navigateToWorkspacePage({ kind: 'root' })}
+                  >
+                    返回默认工程
+                  </button>
+                )}
+                {workspaceScope.kind !== 'invalid' && (
+                  <button type="button" className="hmi-btn" onClick={retryBoot}>重试</button>
+                )}
+              </div>
             </div>
           )}
         {loginModal}
@@ -1402,9 +2308,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
     )
   }
 
-  // 受控真机只读门控：默认关闭显式开关时 live 工程仍强制只读，FaceplateHost 与运行快捷栏共用同一判定。
+  // 受控真机与发布版只读门控：发布快照强制只读禁写，live 工程默认只读，FaceplateHost/RunQuickActionBar/PopupScreenHost 共用同一判定。
   const requireVersionContext = project.project.dataSourceMode === 'live'
-  const writeReadonly = params.readonly || session.reconnectUnverified ||
+  const writeReadonly = params.readonly || isPublishedVersion || session.reconnectUnverified ||
+    (isPersonalWorkspace && project.project.dataSourceMode !== 'simulator') ||
     (requireVersionContext && project.liveControlEnabled !== true)
   // Phase 11 防过期版本凭据：去除 HTTP ETag 首尾可选引号，与后端原样 ETag 对齐。
   const stripOuterQuotes = (etag: string | null | undefined): string | null => {
@@ -1418,9 +2325,136 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const currentTagsEtag = stripOuterQuotes(session.tagsEtag) ?? stripOuterQuotes(session.tags?.tagsEtag)
   const currentScreenRevision = screen.revision ?? session.revision
 
+  const projectDefaultTheme = asBuiltInTheme(project.project.defaultTheme) ?? 'engineering-light'
+  const currentMainScreen = project.project.screens.find(entry => entry.id === screen.id && entry.kind !== 'popup')
+  const projectRequestGuard = (scope: { saving: boolean }) => {
+    const startedGeneration = session.readSessionGeneration()
+    return () => {
+      const live = authStore.getState()
+      const location = readCurrentWorkspaceLocation()
+      const sameWorkspace = location.kind === 'root'
+        ? workspaceScope.kind === 'root'
+        : location.kind === 'workspace' && location.workspaceId === currentWorkspaceId && location.versionId === currentVersionId
+      return projectConfigScope.current === scope && sameWorkspace && !loggingOutRef.current &&
+        personalAuthIdentity(live) === currentPersonalAuthKey && session.readSessionGeneration() === startedGeneration &&
+        (!canEdit || (hasEditRole(live) && session.readProject()?.mode === 'dev'))
+    }
+  }
+
+  const refreshExplorerProject = async () => {
+    const scope = projectConfigScope.current
+    if (!scope) return
+    const isCurrent = projectRequestGuard(scope)
+    if (!isCurrent()) return
+    // 采用工程后由监听 project 的副作用刷新诊断，旧请求不再单独发起诊断。
+    await session.refreshProject({ shouldContinue: isCurrent })
+  }
+
+  const saveProjectConfig = async (
+    next: ProjectJson,
+    message: string,
+    baseEtag = project.projectEtag,
+    onThemeSaved = () => setThemeChoice(null),
+  ): Promise<boolean> => {
+    const scope = projectConfigScope.current
+    if (!canEdit || !scope || scope.saving) return false
+    const isCurrent = projectRequestGuard(scope)
+    if (!isCurrent()) return false
+    scope.saving = true
+    setProjectConfigSaving(true)
+    try {
+      if (!baseEtag || baseEtag !== session.readProject()?.projectEtag) {
+        notify('工程版本冲突，正在重新读取，请核对后重试。', 'warn')
+        await session.refreshProject({ shouldContinue: isCurrent })
+        return false
+      }
+      const saved = await apiClient.saveProject(next, baseEtag)
+      if (!isCurrent()) return false
+      const result = await session.refreshProject({ shouldContinue: isCurrent })
+      if (!isCurrent()) return false
+      if (result === 'error' || result === 'unauthorized') {
+        notify('工程已保存，但读取最新配置失败，请刷新后核对。', 'warn')
+        return false
+      }
+      if (result === 'stale') {
+        // 另一轮读取可能已经采用了结果，也可能只使本次读取失效。
+        const latest = session.readProject()
+        const changed = (['defaultTheme', 'defaultScreen', 'name'] as const).filter(key => next[key] !== project.project[key])
+        const synced = changed.length > 0
+          ? changed.every(key => latest?.project[key] === next[key])
+          : !!latest?.projectEtag && sameEtag(latest.projectEtag, saved.projectEtag)
+        if (!synced) {
+          notify('已提交保存，但工程目录尚未同步最新状态，请稍后刷新核对。', 'warn')
+          return false
+        }
+      }
+      // 新工程被采用后，监听 project 的副作用会统一刷新诊断。
+      if (workspaceManagerAvailable) void refreshWorkspaces()
+      if (next.defaultTheme !== project.project.defaultTheme) onThemeSaved()
+      notify(message, 'success')
+      return true
+    } catch (cause) {
+      if (!isCurrent()) return false
+      if (cause instanceof HmiApiError && cause.status === 409) {
+        notify('工程版本冲突，请核对最新配置后重试。', 'warn')
+        await session.refreshProject({ shouldContinue: isCurrent })
+      } else {
+        notify(`保存工程配置失败：${describeApiFailure(cause)}`, 'error')
+      }
+      return false
+    } finally {
+      if (projectConfigScope.current === scope) {
+        scope.saving = false
+        setProjectConfigSaving(false)
+      }
+    }
+  }
+
+  const openEquipment = (initial?: EquipmentDefinition, source?: ScreenNode) => {
+    if (!tagManagerAvailable || saving || session.switching || tagManagerLifetime.current) return
+    if (!session.controlRulesVerified || !project.projectEtag || !session.tags) {
+      notify('正在核对工程和点表，请稍后再试', 'warn')
+      return
+    }
+    setEquipmentDialog({ version: auth.sessionVersion, project, initial, source, screenId: screen.id })
+  }
+  const saveEquipment = async (next: EquipmentDefinition[], selected?: EquipmentDefinition) => {
+    const current = authStore.getState()
+    if (!equipmentDialog || !equipmentOpen || !hasEditRole(current) || current.sessionVersion !== equipmentDialog.version ||
+      loggingOutRef.current || !session.controlRulesVerified || !equipmentDialog.project.projectEtag)
+      throw new Error('工程或账号状态已变化，请重新打开设备管理')
+    const base = equipmentDialog.project
+    if (project.projectEtag !== base.projectEtag) throw new Error('工程已被修改，请重新打开设备管理')
+    const saved = await apiClient.saveProject({ ...base.project, equipment: next }, equipmentDialog.project.projectEtag)
+    if (authStore.getState().sessionVersion !== current.sessionVersion) return
+    setEquipmentDialog(null)
+    const result = await session.refreshProject()
+    if (result !== 'ok' || authStore.getState().sessionVersion !== current.sessionVersion) return
+    const source = equipmentDialog.source
+    const item = saved.project.equipment?.find(e => e.id === selected?.id)
+    if (source && item && !base.project.equipment?.some(e => e.id === item.id)) {
+      const live = canvas.current?.exportScreen()
+      const target = live?.nodes.find(n => n.id === source.id)
+      if (live?.id !== equipmentDialog.screenId || !target || target.locked || target.widgetId !== item.kind ||
+        target.equipmentId !== source.equipmentId || JSON.stringify(target.tagBindings) !== JSON.stringify(source.tagBindings) ||
+        equipmentSlots(item.kind).some(k => !!target.tagBindings[k] && target.tagBindings[k] !== item.bindings[k])) {
+        notify('已保存设备。请在控件上选择设备并核对变量。', 'info')
+        return
+      }
+      canvas.current?.updateNode(target.id, equipmentPatch(target, item))
+      refreshDraft()
+      notify('设备已关联，请保存画面', 'success')
+    } else notify('设备管理已保存', 'success')
+  }
+
+  const fitRunPage = !editing && !params.embed
   const runCanvas = (
     <HmiCanvas
       ref={canvas}
+      fitPage={fitRunPage}
+      editSize={editing ? applyScreenMeta(screen, meta).canvas : undefined}
+      controlCatalog={controls}
+      controlReadonly={writeReadonly || session.reloadingScreen}
       screen={screen}
       mode={editing ? 'edit' : 'run'}
       sessionVersion={auth.sessionVersion}
@@ -1429,6 +2463,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
       store={realtimeStore}
       onOpenFaceplate={openFaceplate}
       focusedRunNodeId={focusedRunNodeId}
+      alarmLocation={screen.id === location?.screenId && !session.reloadingScreen && !session.pendingReload &&
+        !session.reconnectUnverified && !session.switching && !session.reloadError ? location : null}
+      onLocationMiss={onLocationMiss}
       onFocusRunNode={setFocusedRunNodeId}
       onCanvasContextMenu={setContextMenu}
       onRunWidgetContextMenu={setRunQuickBar}
@@ -1458,6 +2495,40 @@ function AppShell({ params }: { params: AppUrlParams }) {
     )
     : null
 
+  const deletedScreenBanner = !params.embed && deletedScreenFallback && isCurrentFallback(deletedScreenFallback) &&
+    screen.id === deletedScreenFallback.missingScreenId
+    ? (
+      <div className="hmi-alert hmi-alert--warn" role="alert">
+        <div className="hmi-alert__main">
+          <div className="hmi-alert__line">
+            <strong>当前画面已被删除，自动切换至默认画面失败</strong>
+          </div>
+          <div className="hmi-alert__sub">请检查连接后手动重试，或在左侧工程目录中选择其他画面。</div>
+        </div>
+        <div className="hmi-alert__actions">
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--primary"
+            disabled={saving || session.screenBusy}
+            onClick={() => {
+              void switchScreen(
+                deletedScreenFallback.fallbackId,
+                () => setDeletedScreenFallback(null),
+                { shouldContinue: () => isCurrentFallback(deletedScreenFallback) },
+              )
+            }}
+          >
+            重试切换默认画面
+          </button>
+        </div>
+      </div>
+    )
+    : null
+
+  const leadingOverlays = alarmBanner || deletedScreenBanner
+    ? <>{alarmBanner}{deletedScreenBanner}</>
+    : null
+
   const stackedOverlays = !params.embed
     ? (
       <ScreenOverlays
@@ -1465,7 +2536,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         pendingReload={session.pendingReload}
         reloadError={session.reloadError}
         saving={saving}
-        leading={alarmBanner}
+        leading={leadingOverlays}
         onReload={() => { void reloadFromDisk() }}
         onForce={() => { void performSave(true) }}
         onKeep={session.dismissPendingReload}
@@ -1511,6 +2582,76 @@ function AppShell({ params }: { params: AppUrlParams }) {
     )
     : null
 
+  const zoomBar = !editing && (
+    <ZoomBar
+      zoomLabel={zoomLabel}
+      variant={params.embed ? 'embed' : 'run'}
+      onZoomIn={() => canvas.current?.zoomIn()}
+      onZoomOut={() => canvas.current?.zoomOut()}
+      onZoomToFit={() => canvas.current?.zoomToFit()}
+    />
+  )
+
+  const toggleExplorer = () => {
+    if (editing) {
+      setLibraryTab((current) => (current === 'project' ? 'widgets' : 'project'))
+      return
+    }
+    setExplorerOpen((open) => !open)
+  }
+
+  const editScreenFromExplorer = (targetScreenId: string) => {
+    void switchScreen(targetScreenId, () => {
+      if (canEdit) {
+        setAiOpen(false)
+        setRightPanel('props')
+        setLibraryTab('widgets')
+        setMode('edit')
+      }
+    })
+  }
+
+  const explorerNode = (variant: 'docked' | 'embedded') => (
+    <ProjectExplorerSidebar
+      key={`${variant}:${authSessionKey}`}
+      variant={variant}
+      sessionVersion={auth.sessionVersion}
+      project={project}
+      activeScreenId={session.activeScreenId ?? screen.id}
+      editing={editing}
+      canEdit={canEdit}
+      hasUnsavedChanges={dirty}
+      workspaceEnabled={project.workspaceEnabled === true}
+      workspaceManagerAvailable={workspaceManagerAvailable}
+      currentWorkspaceId={currentWorkspaceId}
+      currentVersionId={currentVersionId}
+      workspaces={workspaces}
+      workspacesLoading={workspacesLoading}
+      tagCount={session.tags?.tags.length ?? 0}
+      equipmentCount={project.project.equipment?.length ?? 0}
+      onRefreshWorkspaces={refreshWorkspaces}
+      onSaveProjectPatch={saveProjectConfig}
+      projectConfigBusy={projectConfigSaving}
+      onProjectDefaultThemeSaved={() => setThemeChoice(null)}
+      onProjectChanged={refreshExplorerProject}
+      onDeleteScreen={deleteScreenFromExplorer}
+      onSelectScreen={(id, opts) => {
+        void switchScreen(id, () => {
+          if (editing) setLibraryTab('widgets')
+        }, opts)
+      }}
+      onEditScreen={editScreenFromExplorer}
+      onPreviewPopup={(id) => setPopupScreenId(id)}
+      onNavigateWorkspace={navigateWorkspace}
+      onOpenTagManager={tagManagerAvailable ? () => openTagManager() : undefined}
+      onOpenEquipment={tagManagerAvailable ? () => openEquipment() : undefined}
+      onOpenAssetManager={tagManagerAvailable ? () => setAssetModal({ mode: 'manage' }) : undefined}
+      onOpenOnboarding={workspaceManagerAvailable ? () => setOnboardingForced(true) : undefined}
+      onClose={variant === 'docked' ? () => setExplorerOpen(false) : undefined}
+      onNotify={notify}
+    />
+  )
+
   return (
     <div className="hmi-app" data-mode={params.embed ? 'embed' : editing ? 'edit' : 'run'}>
       {params.embed
@@ -1539,13 +2680,21 @@ function AppShell({ params }: { params: AppUrlParams }) {
             aiAvailable={aiAvailable}
             aiOpen={editing ? rightPanel === 'ai' : aiOpen}
             onToggleAi={toggleAi}
+            onOpenEquipment={tagManagerAvailable ? () => openEquipment() : undefined}
             onOpenTagManager={tagManagerAvailable ? openTagManager : undefined}
+            onOpenAssetManager={tagManagerAvailable ? () => setAssetModal({ mode: 'manage' }) : undefined}
+            workspaceMode={workspaceMode}
+            workspaceId={currentWorkspaceId}
+            versionId={currentVersionId}
+            explorerOpen={editing ? libraryTab === 'project' : explorerOpen}
+            onToggleExplorer={toggleExplorer}
             onSelectScreen={(id) => { void switchScreen(id) }}
             onToggleTheme={() => setThemeChoice(theme === 'control-dark' ? 'engineering-light' : 'control-dark')}
             onToggleEdit={toggleEditWithAuth}
             onToggleSimulator={toggleSimulatorWithAuth}
             onOpenDiagnostics={diagnostics.show}
             onToggleAlarmDrawer={toggleAlarmDrawer}
+            onAnalyze={!editing && projectReadyForRealtime ? () => setAnalysis({ ids: [], minutes: 5 }) : undefined}
             onToggleMute={toggleMute}
             onOpenAudit={openAudit}
             onOpenLogin={() => openLogin(null)}
@@ -1569,6 +2718,24 @@ function AppShell({ params }: { params: AppUrlParams }) {
           ? (
             <EditorShell
               screen={screen}
+              screenEntries={project.project.screens}
+              defaultScreenId={project.project.defaultScreen}
+              projectDefaultTheme={projectDefaultTheme}
+              projectConfigBusy={projectConfigSaving}
+              onSetDefaultScreen={currentMainScreen ? (id) => {
+                if (id !== currentMainScreen.id || id === project.project.defaultScreen) return
+                void saveProjectConfig({ ...project.project, defaultScreen: id }, `已将「${currentMainScreen.title}」设为默认主画面`)
+              } : undefined}
+              onChangeProjectDefaultTheme={(theme) => {
+                if (theme === projectDefaultTheme) return
+                void saveProjectConfig({ ...project.project, defaultTheme: theme }, '工程默认主题已保存')
+              }}
+              equipment={{ items: project.project.equipment ?? [], uses: equipmentUses, screens: project.project.screens, open: openEquipment }}
+              onManageScreens={tagManagerAvailable ? () => setLibraryTab('project') : undefined}
+              libraryTab={libraryTab}
+              onLibraryTabChange={setLibraryTab}
+              projectPanel={explorerNode('embedded')}
+              simulator={project?.project.dataSourceMode === 'simulator'}
               draftNodes={(resolvedDraftScreen ?? screen).nodes}
               revision={session.revision ?? screen.revision}
               tags={session.tags?.tags ?? []}
@@ -1603,6 +2770,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
               onZoomToFit={() => canvas.current?.zoomToFit()}
               onInsertText={() => addWidget('text-label')}
               onCommand={runCanvasCommand}
+              onOpenBatchClone={openBatchClone}
+              onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
               onInspectMember={(nodeId) => canvas.current?.focusGroupMember(nodeId)}
               onReturnToGroup={(groupId) => canvas.current?.focusGroup(groupId)}
               onBatchEdit={batchEdit}
@@ -1611,39 +2780,36 @@ function AppShell({ params }: { params: AppUrlParams }) {
               onUpdateNode={updateNode}
               onUpdateEdge={updateEdge}
               onBindTag={bindTag}
+              onPolicy={openTagManager}
               onSwapWidget={swapWidget}
               onMetaChange={updateMeta}
               onNotify={notify}
+              onOpenAssetPicker={(onPick) => setAssetModal({ mode: 'pick', onPick })}
             >
               {runCanvas}
             </EditorShell>
           )
           : (
-            <div ref={canvasHost} className="hmi-stage">
-              {runCanvas}
-              {stackedOverlays}
+            <div className="hmi-run-shell">
+              {!params.embed && explorerOpen && explorerNode('docked')}
+              <div ref={canvasHost} className="hmi-stage">
+                {runCanvas}
+                {stackedOverlays}
+                {zoomBar}
+              </div>
             </div>
           )}
-
-        {!editing
-          ? (
-            <ZoomBar
-              zoomLabel={zoomLabel}
-              variant={params.embed ? 'embed' : 'run'}
-              onZoomIn={() => canvas.current?.zoomIn()}
-              onZoomOut={() => canvas.current?.zoomOut()}
-              onZoomToFit={() => canvas.current?.zoomToFit()}
-            />
-          )
-          : null}
 
         {simulatorOpen && simulatorAvailable
           ? (
             <ButtonTitleTooltips>
               <SimulatorDrawer
+                controlCatalog={controls}
+                onOpenDevice={id => openTagManager(undefined, id)}
                 tags={simulatorTags}
                 values={simulatorValues}
                 drift={drift}
+                driftCount={driftCount}
                 driftPending={driftPending || !driftLoaded}
                 onDriftChange={(enabled) => { void changeDrift(enabled) }}
                 onClose={() => setSimulatorOpen(false)}
@@ -1711,6 +2877,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
       {mode === 'run' && (
         <RunQuickActionBar
+          controlCatalog={controls}
           request={runQuickBar}
           screen={screen}
           tagTypes={tagTypes}
@@ -1730,6 +2897,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
       <ButtonTitleTooltips>
         <FaceplateHost
+          controlCatalog={controls}
           open={faceplate}
           screen={screen}
           tagTypes={tagTypes}
@@ -1754,6 +2922,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
       {tagManagerOpen && tagManagerSession && (
         <TagManagementDialog
+          initialTagId={tagManagerSession.initialTagId}
+          initialDeviceId={tagManagerSession.initialDeviceId}
+          controlCatalog={controls}
           signal={tagManagerSession.signal}
           dataSourceMode={project.project.dataSourceMode}
           observedTagsEtag={session.tagsEtag}
@@ -1786,6 +2957,107 @@ function AppShell({ params }: { params: AppUrlParams }) {
         )
         : null}
 
+      {!editing && (
+        <PopupScreenHost
+          controlCatalog={controls}
+          popupScreenId={popupScreenId}
+          alarmLocation={popupScreenId === location?.screenId ? location : null}
+          onLocationMiss={onLocationMiss}
+          project={project}
+          tagsMap={session.tagsMap}
+          tagTypes={tagTypes}
+          sessionVersion={auth.sessionVersion}
+          embed={params.embed}
+          readonly={writeReadonly}
+          expectedTagsEtag={currentTagsEtag}
+          requireVersionContext={requireVersionContext}
+          onClose={() => { setPopupScreenId(null); setLocation(null) }}
+          onNotify={notify}
+        />
+      )}
+
+      {trace && (
+        <Suspense fallback={<div className="hmi-modal-backdrop"><p className="hmi-boot">加载报警记录…</p></div>}>
+          <AlarmTrace key={trace.id} alarm={trace} onClose={() => setTrace(null)} onNotify={notify}
+            onLocate={editing || dirty || saving || session.switching ? undefined : locateAlarm} />
+        </Suspense>
+      )}
+      {!trace && analysis && !editing && projectReadyForRealtime && (
+        <Suspense fallback={<div className="hmi-modal-backdrop"><p className="hmi-boot">加载历史分析…</p></div>}>
+          <TrendAnalysis initial={analysis} tags={session.tagsMap} tagsEtag={session.tags?.tagsEtag ?? null}
+            observedEtag={session.tagsEtag} onRefreshTags={session.refreshTags}
+            onClose={() => setAnalysis(null)} />
+        </Suspense>
+      )}
+      {!trace && !analysis && trendTarget && (
+        <Suspense fallback={<div className="hmi-modal-backdrop" role="presentation"><p className="hmi-boot">加载趋势图…</p></div>}>
+          <TrendDialog
+            target={trendTarget}
+            onClose={() => setTrendTarget(null)}
+            onNotify={notify}
+          />
+        </Suspense>
+      )}
+
+      {equipmentOpen && equipmentDialog && (
+        <EquipmentManagerModal
+          equipment={equipmentDialog.project.project.equipment ?? []}
+          uses={equipmentUses}
+          screens={project.project.screens}
+          tags={session.tags?.tags ?? []}
+          initial={equipmentDialog.initial}
+          disabled={tagManagerOpen || !session.controlRulesVerified || !session.tags || saving || session.switching}
+          onClose={() => setEquipmentDialog(null)}
+          onSave={saveEquipment}
+          onPolicy={openTagManager}
+        />
+      )}
+
+      {tagManagerAvailable && assetModal && (
+        <AssetManagerModal
+          open
+          mode={assetModal.mode}
+          onClose={() => setAssetModal(null)}
+          onPick={assetModal.mode === 'pick' ? assetModal.onPick : undefined}
+          onNotify={notify}
+        />
+      )}
+
+      {workspaceManagerAvailable && (
+        <ProjectOnboardingModal
+          key={authSessionKey}
+          open={onboardingOpen}
+          sessionVersion={auth.sessionVersion}
+          onDismiss={() => {
+            setOnboardingForced(false)
+            setOnboardingDismissedFor(authSessionKey)
+          }}
+          onNavigate={navigateWorkspace}
+          onWorkspacesChanged={() => { void refreshWorkspaces() }}
+          onNotify={notify}
+        />
+      )}
+
+      {editing && batchCloneAnchor && (
+        <BatchCloneModal
+          screenNames={controls.screenNames}
+          open
+          screen={batchCloneAnchor.snapshot}
+          canvasSize={batchCloneAnchor.canvasSize}
+          selectedNodeIds={batchCloneAnchor.selectedNodeIds}
+          tagsMap={session.tagsMap}
+          onClose={() => setBatchCloneAnchor(null)}
+          onApply={applyBatchClone}
+        />
+      )}
+
+      {editing && shortcutHelpOpen && (
+        <ShortcutHelpModal
+          open
+          onClose={() => setShortcutHelpOpen(false)}
+        />
+      )}
+
       {confirmRequest && (mode !== 'edit' || canEdit)
         ? <ConfirmDialog request={confirmRequest} onCancel={() => setConfirmRequest(null)} />
         : null}
@@ -1795,6 +3067,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
 /** 统一把 API 失败转成可读文案，区分 401/403 与其它错误。 */
 function describeApiFailure(cause: unknown): string {
+  if (cause instanceof HmiApiError && cause.serverMessage) return cause.serverMessage
   if (cause && typeof cause === 'object' && 'status' in cause) {
     const status = (cause as { status?: unknown }).status
     if (status === 401) return '登录已失效，请重新登录（401）'

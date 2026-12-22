@@ -314,6 +314,29 @@ describe('TagImportWizard', () => {
     expect(markup).toContain('请先选择编号方式')
   })
 
+  it('取消映射标准策略列时在列匹配和预览中阻断应用', async () => {
+    const { draw } = setup({
+      sheet: sheet(
+        ['信号编号', '信号名称', '数据类型', '读写权限', '设备编号', '联锁点位'],
+        [['NEW.CMD', '新命令', 'bool', 'rw', 'sim-1', '["BLOCK.1"]']],
+      ),
+    })
+    let tree = await drawParsed(draw)
+    byText(tree, '下一步：核对列匹配')!.props.onClick!()
+    tree = draw()
+    const select = byLabel<SelectProps>(tree, '第 6 列（联锁点位）的导入字段')!
+    expect(select.props.value).toBe('interlocks')
+    select.props.onChange!({ target: { value: '' } })
+    tree = draw()
+    expect(renderToStaticMarkup(tree as ReactElement)).toContain('标准「联锁点位」列，但当前被忽略')
+    byText(tree, '下一步：预览差异')!.props.onClick!()
+    tree = draw()
+    const markup = renderToStaticMarkup(tree as ReactElement)
+    expect(markup).toContain('存在阻断项，整批不会应用')
+    expect(markup).toContain('标准「联锁点位」列，但当前被忽略')
+    expect(byText(tree, '应用 1 条到草稿')!.props.disabled).toBe(true)
+  })
+
   it('首个工作表有错误时仍可换页，整批候选只含手动选中的有效工作表', async () => {
     const workbook = { ...fileCsv, name: 'workbook.xlsx' } as File
     const names = ['说明', '正式点表']

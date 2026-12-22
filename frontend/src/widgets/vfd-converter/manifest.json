@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.0",
+  "id": "vfd-converter",
+  "version": "1.0.0",
+  "name": "变频器符号",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 72, "height": 76 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "INU1" },
+    "rating": { "type": "string", "title": "额定参数", "default": "" },
+    "showFrequency": { "type": "boolean", "title": "显示输出频率", "default": true },
+    "clickAction": { "type": "enum", "title": "点击动作", "options": ["none", "open-popup", "navigate"], "default": "none" },
+    "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
+    "targetScreen": { "type": "string", "title": "目标画面", "default": "" },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "right"
+    },
+    "simulateDrive": { "type": "boolean", "title": "启用变频器仿真", "default": false },
+    "simMaxHz": { "type": "number", "title": "模拟满频（Hz）", "default": 50 },
+    "simMaxVoltage": { "type": "number", "title": "满频电压（V）", "default": 380 },
+    "simMaxCurrent": { "type": "number", "title": "满频电流（A）", "default": 90 },
+    "simMaxPower": { "type": "number", "title": "满频功率（kW）", "default": 9 }
+  },
+  "tagSlots": {
+    "running": { "label": "运行状态", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "fault": { "label": "故障信号", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "frequency": { "label": "输出频率", "dataTypes": ["float32", "float64", "int16", "uint16"], "direction": "read", "required": false },
+    "simStart": { "label": "启动信号", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "simStop": { "label": "停止信号", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "simReset": { "label": "复位信号", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "simEmergency": { "label": "模拟急停信号", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "simReference": { "label": "频率给定", "dataTypes": ["float32", "float64"], "direction": "read", "required": false },
+    "simFaultWord": { "label": "故障字", "dataTypes": ["uint16"], "direction": "read", "required": false },
+    "simState": { "label": "状态码", "dataTypes": ["uint16"], "direction": "read", "required": false },
+    "simVoltage": { "label": "输出电压", "dataTypes": ["float32", "float64"], "direction": "read", "required": false },
+    "simCurrent": { "label": "输出电流", "dataTypes": ["float32", "float64"], "direction": "read", "required": false },
+    "simPower": { "label": "输出功率", "dataTypes": ["float32", "float64"], "direction": "read", "required": false }
+  },
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "conductor",
+    "conduction": {
+      "mode": "always",
+      "pairs": [["top", "bottom"]]
+    }
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-accent",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

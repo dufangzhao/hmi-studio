@@ -214,6 +214,17 @@ public sealed class CoreTests
         var node = Assert.Single(references.NodeRefs);
         Assert.Equal(new NodeRef("main", "Main", "qf", "breaker", "1QF", "status"), node);
         Assert.False(TagRefFinder.Find(snapshot, "unknown").AlarmConfigured);
+        var renamed = snapshot with { Project = snapshot.Project with { Data = snapshot.Project.Data with {
+            Screens = snapshot.Project.Data.Screens.Select(s => s with { Title = "主接线" }).ToArray()
+        } } };
+        Assert.Equal("主接线", Assert.Single(TagRefFinder.Find(renamed, Status).NodeRefs).ScreenTitle);
+        var main = snapshot.Project.Data.Screens.First(entry => entry.Id == "main");
+        var spaced = snapshot with { Project = snapshot.Project with { Data = snapshot.Project.Data with {
+            Screens = [main, main with { Id = " main " }]
+        } } };
+        Assert.Equal(" main ", spaced.ScreenReference(" main "));
+        Assert.Equal("main", spaced.ScreenReference(" main"));
+        Assert.Null(spaced.ScreenReference("   "));
     }
 
     [Theory]

@@ -246,7 +246,7 @@ describe('重叠检测', () => {
   })
 
   it('原 210 点工程的 420–425 旧预留不产生重叠', () => {
-    const raw = readFileSync(new URL('../../../projects/dec-12mw-demo/tags.json', import.meta.url), 'utf8')
+    const raw = readFileSync(new URL('../../../docs/examples/legacy-210-tags.json', import.meta.url), 'utf8')
     const catalog = JSON.parse(raw) as TagsJson
     expect(catalog.tags).toHaveLength(210)
     const overlaps = findModbusOverlaps(catalog.tags as EditableTag[], catalog.devices as EditableDevice[])

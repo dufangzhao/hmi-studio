@@ -1,0 +1,48 @@
+.hmi-conditions {
+  display: grid;
+  gap: 8px;
+  max-height: min(34vh, 240px);
+  overflow: auto;
+  padding: 9px 10px;
+  background: var(--hmi-surface-muted);
+  border-radius: var(--hmi-radius-md);
+  font-size: 12px;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-conditions__row {
+  display: grid;
+  grid-template-columns: minmax(2em, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hmi-conditions__row > strong { max-width: 6em; overflow-wrap: anywhere; }
+.hmi-conditions__items { display: flex; gap: 4px 7px; flex-wrap: wrap; }
+.hmi-conditions__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  color: var(--hmi-text-muted);
+  background: var(--hmi-surface);
+  border-radius: var(--hmi-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.hmi-conditions__item svg { flex: none; color: var(--hmi-good); }
+.hmi-conditions__item[data-state='blocked'] { color: var(--hmi-alarm-high); }
+.hmi-conditions__item[data-state='unknown'] { color: var(--hmi-unknown); }
+.hmi-conditions__item:not([data-state='met']) svg { color: currentColor; }
+
+.hmi-conditions__row[data-blocked="true"] strong small {
+  display: block;
+  color: var(--hmi-alarm-warn);
+  font-size: 11px;
+  font-weight: 500;
+}
+.hmi-conditions__item:not([data-state="met"]) { order: -1; }
+
+.hmi-faceplate-kind, .hmi-quick-bar__kind, .hmi-command-panel__kind {
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,22 @@
-import type { TagDefinition, WidgetManifest, WidgetSlot } from '../contracts'
+import type { ScreenNode, TagDefinition, WidgetManifest, WidgetSlot } from '../contracts'
 import { resolveWidgetSlot } from '../core/widgetRegistry'
 import { tagTypeLabel } from '../tags/tagType'
+
+const driveInputs = new Set(['simStart', 'simStop', 'simReset', 'simEmergency', 'simReference'])
+
+/** Keep simulation-only references out of normal property and canvas drop choices. */
+export function driveSlotAccess(node: ScreenNode, key: string) {
+  if (node.widgetId !== 'vfd-converter') return undefined
+  if (node.props.simulateDrive !== true) return key.startsWith('sim') ? 'hidden' : undefined
+  return driveInputs.has(key) ? 'rw' : 'ro'
+}
+
+export function acceptsDriveTag(node: ScreenNode, key: string, tag: TagDefinition) {
+  const access = driveSlotAccess(node, key)
+  if (!access) return true
+  if (access !== tag.access || (access === 'rw' && tag.allowWrite === false)) return false
+  return key !== 'frequency' || tag.dataType === 'float32' || tag.dataType === 'float64'
+}
 
 /** 槽位与点位的合法性：数据类型 + 读写方向双向校验（对齐后端 HMI007/HMI008）。 */
 export function isTagCompatible(tag: TagDefinition, slot: WidgetSlot): boolean {

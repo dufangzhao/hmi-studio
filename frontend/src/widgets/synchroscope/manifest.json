@@ -10,8 +10,8 @@
   "rotatable": false,
   "propsSchema": {
     "label": { "type": "string", "title": "标签", "default": "同期" },
-    "voltageTolerance": { "type": "number", "title": "压差允许值", "default": 5 },
-    "frequencyTolerance": { "type": "number", "title": "频差允许值", "default": 0.2 },
+    "voltageTolerance": { "type": "number", "title": "压差允许值（V）", "default": 5 },
+    "frequencyTolerance": { "type": "number", "title": "频差允许值（Hz）", "default": 0.2 },
     "phaseTolerance": { "type": "number", "title": "相差允许值（°）", "default": 10 },
     "showReadings": { "type": "boolean", "title": "显示压差/频差/相差", "default": true },
     "tone": {
@@ -57,6 +57,12 @@
       "dataTypes": ["float32", "float64"],
       "direction": "read",
       "required": true
+    },
+    "permissive": {
+      "label": "外部合闸许可",
+      "dataTypes": ["bool"],
+      "direction": "read",
+      "required": false
     }
   },
   "ports": [],

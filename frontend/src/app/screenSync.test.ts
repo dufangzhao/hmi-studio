@@ -25,6 +25,7 @@ function setup() {
   const setPendingReload = vi.fn()
   const onAutoSync = vi.fn()
   const setReconnectUnverified = vi.fn()
+  const setReloadingScreen = vi.fn()
   const setBaseline = vi.fn((next: ScreenVersion, replaceDraft: boolean) => {
     if (replaceDraft) {
       draft = next.screen
@@ -32,14 +33,14 @@ function setup() {
     }
   })
   const sync = createScreenSync({
-    getScreen, readEdits: () => ({ ...edits }), setBaseline, setPendingReload, onAutoSync, setReconnectUnverified,
+    getScreen, readEdits: () => ({ ...edits }), setBaseline, setPendingReload, onAutoSync, setReconnectUnverified, setReloadingScreen,
   })
   sync.adoptScreen(initial)
   setBaseline.mockClear()
   setPendingReload.mockClear()
   setReconnectUnverified.mockClear()
   return {
-    initial, edits, sync, getScreen, setBaseline, setPendingReload, onAutoSync, setReconnectUnverified,
+    initial, edits, sync, getScreen, setBaseline, setPendingReload, onAutoSync, setReconnectUnverified, setReloadingScreen,
     draft: () => draft,
     edit(patch: Partial<ScreenJson>) {
       draft = { ...draft, ...patch }
@@ -56,6 +57,37 @@ function deferredRead() {
 }
 
 describe('screen save and reload synchronization', () => {
+  it('never installs an old alarm location if a new binding arrives while entering that screen', async () => {
+    const editor = setup()
+    const old = deferredRead()
+    const current = version(2, 'equipment')
+    editor.getScreen.mockReturnValueOnce(old.promise).mockResolvedValueOnce(current)
+    const loading = editor.sync.loadScreen('equipment')
+    await editor.sync.onReload(frame(current))
+    old.resolve(version(1, 'equipment'))
+    expect(await loading).toBe(true)
+    expect(editor.getScreen).toHaveBeenCalledTimes(2)
+    expect(editor.setBaseline).toHaveBeenCalledExactlyOnceWith({ ...current, revision: 2, retainedDraft: false }, true)
+  })
+
+  it('keeps the prior screen if the replacement read fails or a cancelled request returns late', async () => {
+    const editor = setup()
+    const old = deferredRead()
+    editor.getScreen.mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error('offline'))
+    const loading = editor.sync.loadScreen('other')
+    await editor.sync.onReload(frame({ ...version(1, 'other'), etag: 'changed-without-revision' }))
+    old.resolve(version(1, 'other'))
+    expect(await loading).toBe(false)
+    const pending = deferredRead()
+    editor.getScreen.mockReturnValueOnce(pending.promise)
+    const cancelled = editor.sync.loadScreen('other')
+    editor.sync.cancelAutoReloads()
+    pending.resolve(version(2, 'other'))
+    expect(await cancelled).toBe(false)
+    expect(editor.setBaseline).not.toHaveBeenCalled()
+    expect(editor.sync.activeScreenId()).toBe('main')
+  })
+
   it('keeps edits made during the PUT and uses the newer etag and revision for the next PUT', () => {
     const editor = setup()
     editor.edit({ title: '发送保存时的标题' })
@@ -107,6 +139,28 @@ describe('screen save and reload synchronization', () => {
 
     expect(editor.setPendingReload).toHaveBeenLastCalledWith({ revision: 3, etag: external.etag })
     expect(editor.draft().title).toBe('保存期间的新草稿')
+  })
+
+  it('keeps controls locked across a save, a deferred read and a superseded response', async () => {
+    const editor = setup()
+    const old = deferredRead()
+    const latest = deferredRead()
+    editor.getScreen.mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise)
+    const superseded = editor.sync.onReload(frame(version(3)))
+    expect(editor.sync.beginSave(0)).toEqual({ etag: editor.initial.etag, revision: 1 })
+    await editor.sync.onReload(frame(version(4)))
+    await editor.sync.onReload(frame(version(2)))
+    editor.sync.endSave(version(2))
+    expect(editor.getScreen).toHaveBeenCalledTimes(2)
+    old.resolve(version(3))
+    await superseded
+    expect(editor.setReloadingScreen.mock.calls).toEqual([[true]])
+    expect(editor.draft().revision).toBe(2)
+
+    latest.resolve(version(4))
+    await latest.promise
+    expect(editor.draft().revision).toBe(4)
+    expect(editor.setReloadingScreen.mock.calls).toEqual([[true], [false]])
   })
 
   it('releases the save lock and processes a deferred frame after a failed PUT', async () => {

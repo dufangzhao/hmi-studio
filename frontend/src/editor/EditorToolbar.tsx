@@ -2,8 +2,8 @@ import { Tooltip } from '../components/Tooltip'
 import type { CanvasEditorState } from '../canvas/HmiCanvas'
 import type { CanvasCommand } from '../canvas/selectionEditing'
 import {
-  IconCopy, IconCut, IconDuplicate, IconFit, IconGrid, IconGroup, IconPaste, IconRedo, IconSave,
-  IconSelectAll, IconText, IconTrash, IconUndo, IconUngroup, IconZoomIn, IconZoomOut,
+  IconBatchClone, IconCopy, IconCut, IconDuplicate, IconFit, IconGrid, IconGroup, IconKeyboard, IconPaste, IconRedo,
+  IconSave, IconSelectAll, IconText, IconTrash, IconUndo, IconUngroup, IconZoomIn, IconZoomOut,
 } from '../app/icons'
 import { ArrangeMenu } from './ArrangeMenu'
 
@@ -24,6 +24,8 @@ export interface EditorToolbarProps {
   onZoomToFit: () => void
   onInsertText: () => void
   onCommand: (command: CanvasCommand) => void
+  onOpenBatchClone?: () => void
+  onOpenShortcutHelp?: () => void
   picking?: boolean
 }
 
@@ -52,6 +54,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
   const modifier = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
   const hasNodes = nodeCount > 0
   const canEdit = !props.picking && !state.selectedLabelKey && !state.selectionLocked
+  const canBatchClone = !props.picking && !state.selectedLabelKey && hasNodes && !props.saving && Boolean(props.onOpenBatchClone)
   const canGroup = canEdit && state.canGroup === true
   const canUngroup = canEdit && state.canUngroup === true
 
@@ -65,52 +68,78 @@ export function EditorToolbar(props: EditorToolbarProps) {
   }
 
   const groupHint = props.picking
-    ? '选择 AI 目标期间不可组合'
+    ? 'AI 拾取中不可组合'
     : state.selectedLabelKey
-      ? '标签选中时不可组合控件'
+      ? '标签选中时不可组合'
       : state.selectionLocked
-        ? '选区中有锁定的控件，解锁后可组合或取消组合'
+        ? '选区含锁定控件，请先解锁'
         : canUngroup
-          ? `取消组合（${modifier}+Shift+G）· 拆散组合为独立控件；无需拆散也可双击或从右侧成员清单单独编辑成员`
+          ? `取消组合（${modifier}+Shift+G）`
           : canGroup
-            ? `组合选中控件（${modifier}+G）· 组合后可整体拖动、对齐和复制`
-            : `选中 2 个及以上未成组控件后可组合（${modifier}+G）`
+            ? `组合（${modifier}+G）`
+            : `选中 2 项以上可组合（${modifier}+G）`
+
+  const batchCloneHint = props.picking
+    ? 'AI 拾取中不可批量复制'
+    : state.selectedLabelKey
+      ? '标签选中时不可批量复制'
+      : props.saving
+        ? '保存中暂不可批量复制'
+        : hasNodes
+          ? '批量复制阵列（Shift+D）'
+          : '选中模板控件后可批量复制（Shift+D）'
+
+  const batchCloneAction = (
+    <button
+      type="button"
+      className="hmi-btn hmi-btn--ghost hmi-batch-clone__trigger"
+      disabled={!canBatchClone}
+      aria-label="批量复制"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="Shift+D"
+      onClick={() => props.onOpenBatchClone?.()}
+    >
+      <IconBatchClone size={15} />
+      <span className="hmi-toolbar__label">批量复制</span>
+    </button>
+  )
 
   const groupAction = canUngroup ? (
     <button
       type="button"
-      className="hmi-btn hmi-btn--ghost"
+      className="hmi-btn hmi-btn--ghost hmi-toolbar__compact-btn"
       data-active="true"
       aria-label="取消组合"
       aria-keyshortcuts="Control+Shift+G Meta+Shift+G"
       onClick={() => props.onCommand('ungroup')}
     >
-      <IconUngroup size={14} />
-      <span>取消组合</span>
+      <IconUngroup size={15} />
+      <span className="hmi-toolbar__label">取消组合</span>
     </button>
   ) : (
     <button
       type="button"
-      className="hmi-btn hmi-btn--ghost"
+      className="hmi-btn hmi-btn--ghost hmi-toolbar__compact-btn"
       data-active={canGroup ? 'true' : undefined}
       disabled={!canGroup}
       aria-label="组合"
       aria-keyshortcuts="Control+G Meta+G"
       onClick={() => props.onCommand('group')}
     >
-      <IconGroup size={14} />
-      <span>组合</span>
+      <IconGroup size={15} />
+      <span className="hmi-toolbar__label">组合</span>
     </button>
   )
 
   return (
     <div className="hmi-editor-toolbar" role="toolbar" aria-label="画面编辑工具栏">
-      <div className="hmi-toolbar__group">
+      <div className="hmi-toolbar__group hmi-toolbar__file">
         <Tooltip content={`保存画面（${modifier}+S）`}>
           <button
             type="button"
             className="hmi-btn hmi-btn--primary hmi-btn--save"
             disabled={props.saving}
+            aria-keyshortcuts="Control+S Meta+S"
             onClick={props.onSave}
           >
             <IconSave size={14} />
@@ -118,7 +147,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             {state.dirty ? <span className="hmi-dirty-dot" aria-label="有未保存修改" /> : null}
           </button>
         </Tooltip>
-        <Tooltip content="当前画面版本"><span className="hmi-badge tabular-nums">rev {props.revision}</span></Tooltip>
+        <Tooltip content={`当前版本 rev ${props.revision}`}><span className="hmi-badge hmi-toolbar__rev tabular-nums">rev {props.revision}</span></Tooltip>
 
         <Tooltip content={`撤销（${modifier}+Z）`}>
           <button
@@ -127,6 +156,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             disabled={props.picking || !state.canUndo}
             onClick={props.onUndo}
             aria-label="撤销"
+            aria-keyshortcuts="Control+Z Meta+Z"
           >
             <IconUndo size={15} />
           </button>
@@ -138,6 +168,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             disabled={props.picking || !state.canRedo}
             onClick={props.onRedo}
             aria-label="重做"
+            aria-keyshortcuts="Control+Y Meta+Y"
           >
             <IconRedo size={15} />
           </button>
@@ -146,7 +177,6 @@ export function EditorToolbar(props: EditorToolbarProps) {
       <div className="hmi-toolbar__group hmi-toolbar__editing">
         {commands.map(([command, label, key, Icon]) => {
           const shortcut = command === 'delete' ? key : `${modifier}+${key}`
-          const hint = command === 'selectAll' ? `。按住 ${modifier} 点击可加选或取消，也可拖框多选。` : ''
           const action = (
             <button type="button" className="hmi-icon-btn" disabled={!enabled[command]} aria-label={label}
               aria-keyshortcuts={command === 'delete' ? key : `Control+${key} Meta+${key}`}
@@ -155,17 +185,21 @@ export function EditorToolbar(props: EditorToolbarProps) {
             </button>
           )
           return (
-            <Tooltip key={command} content={`${label}（${shortcut}）${hint}`}>
+            <Tooltip key={command} content={`${label}（${shortcut}）`}>
               {enabled[command] ? action : <span className="hmi-toolbar__action">{action}</span>}
             </Tooltip>
           )
         })}
+        <span className="hmi-toolbar__subsep" aria-hidden="true" />
+        <Tooltip content={batchCloneHint}>
+          {canBatchClone ? batchCloneAction : <span className="hmi-toolbar__action">{batchCloneAction}</span>}
+        </Tooltip>
         <Tooltip content={groupHint}>
           {canUngroup || canGroup ? groupAction : <span className="hmi-toolbar__action">{groupAction}</span>}
         </Tooltip>
         <ArrangeMenu state={state} picking={props.picking === true} modifier={modifier} onCommand={props.onCommand} />
       </div>
-      <div className="hmi-toolbar__group">
+      <div className="hmi-toolbar__group hmi-toolbar__canvas-tools">
         <Tooltip content="显示 / 隐藏网格">
           <button
             type="button"
@@ -178,10 +212,10 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <IconGrid size={15} />
           </button>
         </Tooltip>
-        <Tooltip content="切换对齐吸附">
+        <Tooltip content="对齐吸附">
           <button
             type="button"
-            className="hmi-btn hmi-btn--ghost"
+            className="hmi-btn hmi-btn--ghost hmi-toolbar__snap"
             data-active={props.snapEnabled}
             onClick={props.onToggleSnap}
             aria-pressed={props.snapEnabled}
@@ -191,13 +225,19 @@ export function EditorToolbar(props: EditorToolbarProps) {
         </Tooltip>
 
         <Tooltip content="插入文字标注">
-          <button type="button" className="hmi-btn hmi-btn--ghost" aria-label="插入文字" disabled={props.picking} onClick={props.onInsertText}>
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--ghost hmi-toolbar__compact-btn"
+            aria-label="插入文字"
+            disabled={props.picking}
+            onClick={props.onInsertText}
+          >
             <IconText size={14} />
-            <span>插入文字</span>
+            <span className="hmi-toolbar__label">插入文字</span>
           </button>
         </Tooltip>
       </div>
-      <div className="hmi-toolbar__group">
+      <div className="hmi-toolbar__group hmi-toolbar__view">
         <Tooltip content="缩小">
           <button type="button" className="hmi-icon-btn" disabled={props.picking} onClick={props.onZoomOut} aria-label="缩小">
             <IconZoomOut size={15} />
@@ -209,12 +249,33 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <IconZoomIn size={15} />
           </button>
         </Tooltip>
-        <Tooltip content="适配视口">
-          <button type="button" className="hmi-btn hmi-btn--ghost" aria-label="适配视口" disabled={props.picking} onClick={props.onZoomToFit}>
+        <Tooltip content="适配画布（Shift+1）">
+          <button
+            type="button"
+            className="hmi-btn hmi-btn--ghost hmi-toolbar__compact-btn"
+            aria-label="适配视口"
+            aria-keyshortcuts="Shift+1"
+            disabled={props.picking}
+            onClick={props.onZoomToFit}
+          >
             <IconFit size={14} />
-            <span>适配</span>
+            <span className="hmi-toolbar__label">适配</span>
           </button>
         </Tooltip>
+        {props.onOpenShortcutHelp && (
+          <Tooltip content="快捷键速查（?）">
+            <button
+              type="button"
+              className="hmi-icon-btn"
+              aria-label="快捷键速查"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="?"
+              onClick={props.onOpenShortcutHelp}
+            >
+              <IconKeyboard size={15} />
+            </button>
+          </Tooltip>
+        )}
       </div>
       <Tooltip content={`${state.selectedNodeId ?? state.selectedEdgeId ?? selection} · 取消选择（Esc）`}>
         <button type="button" className="hmi-btn hmi-btn--ghost hmi-toolbar__selection tabular-nums"

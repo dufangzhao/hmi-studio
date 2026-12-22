@@ -1,0 +1,312 @@
+/* 个人工程管理弹窗样式：仅使用 --hmi-* 主题 Token，零硬编码颜色。 */
+
+.hmi-dialog.hmi-ws-modal {
+  width: min(760px, 94vw);
+  max-width: calc(100vw - 32px);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.hmi-ws-modal__head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-ws-modal__head-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  flex: none;
+}
+
+.hmi-ws-modal__head-ops {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.hmi-ws-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 240px;
+}
+
+.hmi-ws-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: var(--hmi-radius-md);
+  border: 1px solid var(--hmi-border);
+  font: 400 12px/1.45 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-ws-notice--info {
+  border-color: color-mix(in srgb, var(--hmi-accent) 40%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 9%, var(--hmi-surface));
+}
+
+.hmi-ws-notice--warn {
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 50%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 11%, var(--hmi-surface));
+}
+
+.hmi-ws-notice--success {
+  border-color: color-mix(in srgb, var(--hmi-good) 45%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-good) 10%, var(--hmi-surface));
+}
+
+.hmi-ws-create-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-ws-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface);
+}
+
+.hmi-ws-import-panel {
+  border-color: color-mix(in srgb, var(--hmi-accent) 36%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 5%, var(--hmi-surface));
+}
+
+.hmi-ws-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hmi-ws-section__head > .hmi-muted {
+  font-size: 11px;
+}
+
+.hmi-ws-import-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.9fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.hmi-ws-file-input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 400 11.5px var(--hmi-font-sans);
+}
+
+.hmi-ws-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-ws-list-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.hmi-ws-empty {
+  margin: 4px 2px;
+  font-size: 12px;
+}
+
+.hmi-ws-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-ws-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface);
+  transition: border-color 120ms ease;
+}
+
+.hmi-ws-card:hover {
+  border-color: var(--hmi-border-strong);
+}
+
+.hmi-ws-card[data-active='true'] {
+  border-color: var(--hmi-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hmi-accent) 22%, transparent);
+}
+
+.hmi-ws-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hmi-ws-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-ws-card__name {
+  font: 600 13.5px/1.3 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-ws-ver-toggle {
+  height: 20px;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.hmi-ws-card__ops {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.hmi-ws-icon-op {
+  position: relative;
+  width: 24px;
+  height: 24px;
+}
+
+.hmi-ws-inline-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-warn) 50%, var(--hmi-border));
+  border-radius: var(--hmi-radius-sm);
+  background: color-mix(in srgb, var(--hmi-alarm-warn) 10%, var(--hmi-surface));
+  font-size: 11.5px;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-ws-inline-confirm__ops {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.hmi-ws-copy-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--hmi-accent) 45%, var(--hmi-border));
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-ws-copy-box__title {
+  font: 500 11.5px/1.4 var(--hmi-font-sans);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-ws-copy-box__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.hmi-ws-versions {
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
+  border-top: 1px solid var(--hmi-border);
+}
+
+.hmi-ws-versions__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hmi-ws-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-ws-version-row[data-active='true'] {
+  border-color: var(--hmi-alarm-warn);
+}
+
+.hmi-ws-version-row__info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-ws-version-row__time {
+  font-size: 11.5px;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-ws-version-row__ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 680px) {
+  .hmi-ws-create-bar,
+  .hmi-ws-import-row,
+  .hmi-ws-copy-box__row {
+    grid-template-columns: 1fr;
+  }
+}

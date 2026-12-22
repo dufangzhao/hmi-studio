@@ -43,10 +43,16 @@ public static partial class ProjectValidator
                         $"Conduction port '{id}' must identify a unique electrical port on widget '{widget.Id}'.");
         }
 
-        if (!definition.Screens.Any(item => item.Id == definition.DefaultScreen))
+        var defaultEntry = definition.Screens.FirstOrDefault(item => item.Id == definition.DefaultScreen);
+        if (defaultEntry is null)
             Add("HMI001", project.Project.File, "/defaultScreen", "Default screen is missing from the project index.");
+        else if (defaultEntry.IsPopup)
+            Add("HMI002", project.Project.File, "/defaultScreen", "默认画面必须为主画面，不能设为业务弹窗。");
+        if (!definition.Screens.Any(item => !item.IsPopup))
+            Add("HMI002", project.Project.File, "/screens", "工程至少需要包含 1 个主画面。");
 
-        results.AddRange(ValidateTags(project, project.Tags));
+        results.AddRange(ValidateTagCatalog(project.Tags, TagsById(project.Tags), project.LocalAmsNetId));
+        results.AddRange(EquipmentCatalog.For(project).Errors.Where(d => d.File == project.Project.File));
         foreach (var screen in project.Screens.Values)
             results.AddRange(ValidateScreen(project, screen));
         return new(results);
@@ -59,12 +65,18 @@ public static partial class ProjectValidator
     {
         var tags = TagsById(candidate);
         var results = ValidateTagCatalog(candidate, tags, project.LocalAmsNetId);
+        var proposed = project with { Tags = candidate };
+        results.AddRange(EquipmentCatalog.For(proposed).Errors);
+        results.AddRange(ValidateEntryConditions(proposed));
         foreach (var id in project.Tags.Data.Tags.Select(tag => tag.Id).Distinct(StringComparer.Ordinal))
         {
             if (tags.ContainsKey(id)) continue;
             foreach (var reference in TagRefFinder.Find(project, id).NodeRefs)
+            {
+                if (CommandConditions.IsEntryKey(reference.SlotKey)) continue;
                 results.Add(Diagnostic.Error("HMI006", candidate.File, "/tags",
                     $"Tag '{id}' is still used by {reference.ScreenId}/{reference.NodeId}/{reference.SlotKey}."));
+            }
         }
         return results;
     }
@@ -140,19 +152,31 @@ public static partial class ProjectValidator
                     break;
                 }
             }
-            if (tag.Interlocks is { } interlocks)
+            if (tag.MinWriteRole is not (null or "operator" or "engineer" or "admin"))
+                Add("HMI_WRITE_POLICY", path + "/minWriteRole", "最低操作角色无效。");
+            ValidateConditions(tag.Interlocks, "interlocks", false);
+            ValidateConditions(tag.Permissives, "permissives", true);
+
+            void ValidateConditions(IReadOnlyList<string>? ids, string field, bool permit)
             {
-                for (var i = 0; i < interlocks.Count; i++)
+                if (ids is null) return;
+                for (var i = 0; i < ids.Count; i++)
                 {
-                    var id = interlocks[i];
+                    var id = ids[i];
+                    var where = $"{path}/{field}/{i}";
                     if (IsBlankTagId(id) || !tags.TryGetValue(id, out var gate))
-                        Add("HMI006", $"{path}/interlocks/{i}", $"找不到联锁信号「{id}」。");
+                        Add("HMI006", where, $"找不到联锁信号「{id}」。");
                     else if (tag.Id == id || physical is { } source &&
                         PhysicalTarget.Resolve(devices.GetValueOrDefault(gate.DeviceId), gate, localAmsNetId) is { } trip &&
                         source.Overlaps(trip))
-                        Add("HMI_INTERLOCK_TARGET", $"{path}/interlocks/{i}", $"信号「{tag.Id}」不能用自身或同一物理地址作为联锁。");
+                        Add("HMI_INTERLOCK_TARGET", where, $"信号「{tag.Id}」不能用自身或同一物理地址作为联锁。");
+                    else if (permit && tag.Interlocks?.Any(block => tags.TryGetValue(block, out var other) &&
+                        CommandConditions.SameSignal(gate, other, devices, localAmsNetId)) == true)
+                        Add("HMI_INTERLOCK_TARGET", where, $"「{id}」与禁止条件使用同一信号。");
+                    else if (permit && (gate.Access != "ro" || gate.DataType != "bool"))
+                        Add("HMI008", where, $"许可「{id}」必须是只读布尔信号。");
                     else if (gate.DataType != "bool" || gate.Access == "wo")
-                        Add("HMI008", $"{path}/interlocks/{i}", $"联锁信号「{id}」必须是可读取的布尔信号。");
+                        Add("HMI008", where, $"联锁信号「{id}」必须是可读取的布尔信号。");
                 }
             }
             if (tag.Alarm is { } alarm)
@@ -273,6 +297,15 @@ public static partial class ProjectValidator
     {
         var results = new List<Diagnostic>();
         var screen = document.Data;
+        var proposed = project.WithScreen(document);
+        var editing = !ReferenceEquals(project, proposed);
+        results.AddRange(EquipmentCatalog.For(proposed).Errors.Where(d => d.File == document.File || editing));
+        results.AddRange(SimulatedDrives.For(proposed).Errors.Where(d => d.File == document.File || editing));
+        // An edited historical interlock can contradict a permit on another screen.
+        var entryErrors = ValidateEntryConditions(proposed, editing ? null : document);
+        if (editing && entryErrors.Any(d => d.File != document.File))
+            entryErrors = entryErrors.Except(ValidateEntryConditions(project).Where(d => d.File != document.File)).ToList();
+        results.AddRange(entryErrors);
         var nodes = new Dictionary<string, Dictionary<string, bool>?>(StringComparer.Ordinal);
         var edges = new HashSet<string>(StringComparer.Ordinal);
         var tags = project.Tags.Data.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
@@ -318,31 +351,64 @@ public static partial class ProjectValidator
                         Add("HMI012", $"{path}/props/{Pointer(name)}", "Asset is missing or outside the project assets directory.");
                 }
                 results.AddRange(ValidateNodeStyle(project, node, rules.Manifest, path, document.File));
+                ValidateScreenReferences(project, node, path, document.File, results);
+            }
+            if (SimulatedSwitch.Validate(project, screen, node) is { } issue)
+                Add("HMI008", $"{path}/props/simulationFeedback", issue);
+            if (node.WidgetId == "led-matrix" && node.Props.TryGetValue("items", out var lamps) &&
+                lamps.ValueKind == JsonValueKind.Array)
+            {
+                int lampIndex = -1;
+                foreach (var lamp in lamps.EnumerateArray())
+                {
+                    lampIndex++;
+                    if (lamp.ValueKind != JsonValueKind.Object || !lamp.TryGetProperty("bit", out var bit)) continue;
+                    if (bit.ValueKind == JsonValueKind.Null ||
+                        bit.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(bit.GetString())) continue;
+                    var key = lamp.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String
+                        ? k.GetString()!.Trim() : $"led{lampIndex + 1}";
+                    if (key.Length == 0) key = $"led{lampIndex + 1}";
+                    var type = node.TagBindings.TryGetValue(key, out var id) ? tags.GetValueOrDefault(id)?.DataType : null;
+                    var width = type switch { "int16" or "uint16" => 16, "int32" or "uint32" => 32, _ => 0 };
+                    if (!HmiJson.TryGetInteger(bit, out var n) || n < 0 || n >= width)
+                        Add("HMI_LED_BIT", $"{path}/props/items/{lampIndex}/bit",
+                            $"指示灯 {key} 需要绑定整数故障字，位号须从 0 开始且小于变量位宽。");
+                }
             }
             foreach (var (slotKey, tagId) in node.TagBindings)
             {
                 var bindingPath = $"{path}/tagBindings/{Pointer(slotKey)}";
                 if (slotKey == "interlock" && IsBlankTagId(tagId))
                     Add("HMI_INTERLOCK_TARGET", bindingPath, "联锁信号编号不能为空白。");
-                if (!tags.TryGetValue(tagId, out var tag))
+                var entryKey = CommandConditions.IsEntryKey(slotKey);
+                if (!tags.TryGetValue(tagId, out var tag) && !entryKey)
                     Add("HMI006", bindingPath, $"Unknown tag '{tagId}'.");
-                if (rules is null) continue;
-
                 TagSlot? slot;
-                try { slot = rules.FindSlot(slotKey); }
+                try { slot = rules?.FindSlot(slotKey); }
                 catch (RegexMatchTimeoutException)
                 {
                     Add("HMI001", bindingPath, "Dynamic slot matching exceeded its time limit.");
                     continue;
                 }
+                if (tag is { Access: "wo" or "rw" } && CommandConditions.IsCommandSlot(slotKey, slot) &&
+                    node.TagBindings.TryGetValue("interlock", out var inhibit) && tags.TryGetValue(inhibit, out var block))
+                {
+                    if (tag.Permissives?.Any(id => tags.TryGetValue(id, out var permit) &&
+                            CommandConditions.SameSignal(permit, block, devices, project.LocalAmsNetId)) == true)
+                        Add("HMI_INTERLOCK_TARGET", bindingPath, $"「{inhibit}」与写入许可使用同一信号。");
+                    if (inhibit == tagId || Target(tag) is { } target && Target(block) is { } trip && target.Overlaps(trip))
+                        Add("HMI_INTERLOCK_TARGET", bindingPath, $"信号「{tagId}」不能用自身或同一物理地址作为画面联锁。");
+                }
+                if (rules is null) continue;
                 if (slot is null)
                     Add("HMI001", bindingPath, $"Slot '{slotKey}' is undeclared or matches multiple dynamic slots.");
+                else if (entryKey)
+                {
+                    if (slot.Direction != "read" || !slot.DataTypes.Contains("bool"))
+                        Add("HMI008", bindingPath, "入口条件槽位必须读取布尔信号。");
+                }
                 else if (tag is not null)
                 {
-                    if (slot.Direction == "write" && node.TagBindings.TryGetValue("interlock", out var gateId) &&
-                        tags.TryGetValue(gateId, out var gate) &&
-                        (gateId == tagId || Target(tag) is { } target && Target(gate) is { } trip && target.Overlaps(trip)))
-                        Add("HMI_INTERLOCK_TARGET", bindingPath, $"信号「{tagId}」不能用自身或同一物理地址作为画面联锁。");
                     if (!BindingTypeMatches(slot, tag))
                         Add("HMI007", bindingPath, $"Slot '{slotKey}' does not accept {tag.DataType}.");
                     if (!BindingAccessMatches(slot, tag))
@@ -496,6 +562,76 @@ public static partial class ProjectValidator
 
         void Add(string code, string propPath, string message) =>
             results.Add(Diagnostic.Error(code, file, propPath, message));
+    }
+
+    private static void ValidateScreenReferences(ProjectSnapshot project, ScreenNode node, string path, string file,
+        List<Diagnostic> results)
+    {
+        var screensById = project.Project.Data.Screens.DistinctBy(item => item.Id)
+            .ToDictionary(item => item.Id, StringComparer.Ordinal);
+
+        string? StringProp(string key) =>
+            node.Props.TryGetValue(key, out var value) && value.ValueKind == JsonValueKind.String
+                ? key is "targetScreen" or "targetPopup" ? project.ScreenReference(value.GetString()) : value.GetString()?.Trim()
+                : null;
+
+        void CheckTarget(string? targetId, bool expectPopup, string propName)
+        {
+            if (string.IsNullOrEmpty(targetId)) return;
+            var propPath = $"{path}/props/{Pointer(propName)}";
+            if (!screensById.TryGetValue(targetId, out var target))
+            {
+                results.Add(new("HMI_BROKEN_SCREEN_REF", "warn", file, propPath,
+                    $"目标{(expectPopup ? "业务弹窗" : "画面")}「{targetId}」不存在。"));
+                return;
+            }
+            if (expectPopup && !target.IsPopup)
+                results.Add(new("HMI_SCREEN_KIND_MISMATCH", "warn", file, propPath,
+                    $"「{targetId}」是主画面，不能以业务弹窗方式打开。"));
+            else if (!expectPopup && target.IsPopup)
+                results.Add(new("HMI_SCREEN_KIND_MISMATCH", "warn", file, propPath,
+                    $"「{targetId}」是业务弹窗，不能以主画面跳转方式打开。"));
+        }
+
+        switch (node.WidgetId)
+        {
+            case "nav-button":
+            {
+                var openMode = StringProp("openMode") ?? "screen";
+                if (openMode == "popup")
+                {
+                    var target = StringProp("targetPopup") ?? StringProp("targetScreen");
+                    CheckTarget(target, expectPopup: true, node.Props.ContainsKey("targetPopup") ? "targetPopup" : "targetScreen");
+                }
+                else
+                {
+                    CheckTarget(StringProp("targetScreen"), expectPopup: false, "targetScreen");
+                }
+                break;
+            }
+            case "push-button":
+            {
+                var action = StringProp("action") ?? "write";
+                if (action == "open-popup")
+                    CheckTarget(StringProp("targetPopup") ?? StringProp("targetScreen"), expectPopup: true,
+                        node.Props.ContainsKey("targetPopup") ? "targetPopup" : "targetScreen");
+                else if (action == "navigate")
+                    CheckTarget(StringProp("targetScreen"), expectPopup: false, "targetScreen");
+                break;
+            }
+            case "equipment-image":
+            case "state-equipment":
+            case "vfd-converter":
+            {
+                var clickAction = StringProp("clickAction") ?? "none";
+                if (clickAction == "open-popup")
+                    CheckTarget(StringProp("targetPopup") ?? StringProp("targetScreen"), expectPopup: true,
+                        node.Props.ContainsKey("targetPopup") ? "targetPopup" : "targetScreen");
+                else if (clickAction == "navigate")
+                    CheckTarget(StringProp("targetScreen"), expectPopup: false, "targetScreen");
+                break;
+            }
+        }
     }
 
     private static string Pointer(string name) => name.Replace("~", "~0").Replace("/", "~1");

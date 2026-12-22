@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FaceplateProps, TagQuality, TagRuntimeValue, TagValue, WidgetRenderProps } from '../contracts'
-import { getWidgetManifest } from '../core/widgetRegistry'
+import { getWidgetManifest, widgetDefaults } from '../core/widgetRegistry'
 import { realtimeStore } from '../services/realtimeStore'
 import { apiClient, getAssetUrl } from '../services/apiClient'
 import { authStore } from '../services/authStore'
@@ -269,6 +269,21 @@ describe('selector-switch', () => {
 })
 
 describe('nav-button', () => {
+  it('sends the original index ID, including surrounding spaces', () => {
+    const captured: string[] = []
+    window.addEventListener('hmi:navigate', e => {
+      captured.push((e as CustomEvent<{screenId:string}>).detail.screenId)
+    }, { once:true })
+    let tree: ReactNode = null
+    function View() {
+      tree = NavButton(widget({props: {label:'详情', targetScreen:' alarm '}}))
+      return tree
+    }
+    renderToStaticMarkup(<View/>)
+    handlerOf(tree,'onClick')({})
+    expect(captured).toEqual([' alarm '])
+  })
+
   it('dispatches hmi:navigate on click in run mode', () => {
     const captured: string[] = []
     window.addEventListener('hmi:navigate', (event) => {
@@ -551,6 +566,14 @@ describe('analog-gauge', () => {
 })
 
 describe('state-equipment', () => {
+  it('starts without project-specific image paths on an empty canvas', () => {
+    const props = widgetDefaults(getWidgetManifest('state-equipment')!)
+    for (const slot of ['src0', 'src1', 'src2', 'src3']) expect(props).not.toHaveProperty(slot)
+    const markup = renderWidget(StateEquipment, widget({ props, mode: 'edit' }))
+    expect(markup).toContain('未选择状态图')
+    expect(markup).not.toContain('<img')
+  })
+
   const sources = {
     src0: 'fameview/devices/变频(0).png',
     src1: 'fameview/devices/变频(1).png',
@@ -1200,6 +1223,19 @@ describe('command-panel new write modes', () => {
 
     expect(view.props.writeCommand).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['blocked_interlock', 'rejected_auth', 'rejected_stale_binding'] as const)(
+    '撤回网关拒绝的分合闸组确认 %s', async result => {
+      const view = mountCommandPanel('switch-pair')
+      vi.mocked(view.props.writeCommand).mockResolvedValue({ ok: false, result, code: 'BLOCKED_INTERLOCK', message: '拒绝', requestId: 'rejected' })
+      view.render().click('合闸')
+      view.render().click('确认下发')
+      await flush()
+      const html = view.render().markup
+      expect(html).toContain('rejected')
+      expect(html).not.toContain('确认下发')
+    },
+  )
 
   it('switch-pair 按反馈状态只允许相反动作并写入对应写点', async () => {
     const openView = mountCommandPanel('switch-pair')

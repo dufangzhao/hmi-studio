@@ -1,0 +1,122 @@
+.hmi-led-matrix {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--hmi-surface);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.hmi-led-matrix-title {
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--hmi-surface-elevated);
+  border-bottom: 1px solid var(--hmi-border);
+  flex-shrink: 0;
+}
+
+.hmi-led-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--led-cols, 2), minmax(0, 1fr));
+  align-content: start;
+  gap: 5px 8px;
+  padding: 6px 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.hmi-led-matrix-unmapped {
+  margin-inline-start: 8px;
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-led-matrix-item[data-alarm] .hmi-led-matrix-label {
+  color: var(--hmi-alarm-high);
+  font-weight: 700;
+}
+
+.hmi-led-matrix[data-compact='true'] .hmi-led-matrix-grid {
+  gap: 3px 6px;
+  padding: 4px 6px;
+}
+
+.hmi-led-matrix-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hmi-led-matrix[data-label-pos='left'] .hmi-led-matrix-item {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
+
+.hmi-led-matrix-lamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-unknown);
+  font-family: var(--hmi-font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.hmi-led-matrix-lamp[data-tone='good'] {
+  background: var(--hmi-good);
+  border-color: var(--hmi-good);
+}
+
+.hmi-led-matrix-lamp[data-tone='alarm'] {
+  background: var(--hmi-alarm-high);
+  border-color: var(--hmi-alarm-high);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hmi-alarm-high) 28%, transparent);
+}
+
+.hmi-led-matrix-lamp[data-tone='warn'] {
+  background: var(--hmi-alarm-medium, var(--hmi-alarm-warn));
+  border-color: var(--hmi-alarm-medium, var(--hmi-alarm-warn));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hmi-alarm-medium, var(--hmi-alarm-warn)) 24%, transparent);
+}
+
+.hmi-led-matrix-lamp[data-tone='accent'] {
+  background: var(--hmi-accent);
+  border-color: var(--hmi-accent);
+}
+
+.hmi-led-matrix-lamp[data-tone='off'],
+.hmi-led-matrix-lamp[data-tone='muted'] {
+  background: var(--hmi-surface-elevated);
+  border-color: var(--hmi-deenergized);
+  box-shadow: none;
+}
+
+.hmi-led-matrix-lamp[data-unknown='true'],
+.hmi-led-matrix-lamp[data-tone='unknown'] {
+  background: color-mix(in srgb, var(--hmi-unknown) 14%, transparent);
+  border: 1.5px dashed var(--hmi-unknown);
+  color: var(--hmi-unknown);
+  box-shadow: none;
+}
+
+.hmi-led-matrix-label {
+  font-size: 11px;
+  color: var(--hmi-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

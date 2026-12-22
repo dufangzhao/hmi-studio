@@ -48,8 +48,14 @@ public sealed class SqliteAlarmStore(SqliteDatabase database) : IAlarmStore
         var scope = filter.Scope == "active" ? "state <> 'cleared' AND " : "";
         return ReadAsync(Select + " WHERE " + scope + """
             ($priority IS NULL OR priority=$priority) AND ($tag IS NULL OR tag_id=$tag)
+            AND ($id IS NULL OR id=$id) AND ($state IS NULL OR state=$state)
+            AND ($from IS NULL OR raised_at_ms >= $from) AND ($to IS NULL OR raised_at_ms <= $to)
+            AND ($filter IS NULL OR instr(lower(tag_id), lower($filter)) > 0
+                                 OR instr(lower(message), lower($filter)) > 0)
             ORDER BY raised_at_ms DESC, id DESC LIMIT $limit
-            """.Insert(0, " "), cancellationToken, ("$priority", filter.Priority), ("$tag", filter.TagId), ("$limit", filter.Limit));
+            """.Insert(0, " "), cancellationToken, ("$priority", filter.Priority), ("$tag", filter.TagId),
+            ("$filter", filter.GroupFilter), ("$limit", filter.Limit), ("$id", filter.Id), ("$state", filter.State),
+            ("$from", filter.FromMs), ("$to", filter.ToMs));
     }
 
     private ValueTask<IReadOnlyList<AlarmEvent>> ReadAsync(string sql, CancellationToken ct,

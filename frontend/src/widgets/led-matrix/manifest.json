@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "1.0",
+  "id": "led-matrix",
+  "version": "1.0.0",
+  "name": "状态灯阵",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 260, "height": 140 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "title": { "type": "string", "title": "灯阵标题", "default": "故障与保护信号" },
+    "columns": { "type": "number", "title": "列数 (1-6)", "default": 2 },
+    "labelPosition": { "type": "enum", "title": "文字位置", "options": ["right", "left"], "default": "right" },
+    "compact": { "type": "boolean", "title": "紧凑模式", "default": true },
+    "items": {
+      "type": "array",
+      "title": "指示灯列表",
+      "default": [
+        { "key": "led1", "label": "过流故障", "onTone": "alarm", "offTone": "good", "invert": false },
+        { "key": "led2", "label": "过压故障", "onTone": "alarm", "offTone": "good", "invert": false },
+        { "key": "led3", "label": "欠压故障", "onTone": "alarm", "offTone": "good", "invert": false },
+        { "key": "led4", "label": "过温故障", "onTone": "alarm", "offTone": "good", "invert": false }
+      ]
+    }
+  },
+  "tagSlots": {},
+  "dynamicSlots": {
+    "^led([1-9]|[12][0-9]|3[0-2])$": {
+      "label": "状态灯点位",
+      "dataTypes": ["bool", "int16", "uint16", "int32", "uint32"],
+      "direction": "read",
+      "required": false
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-alarm-medium",
+    "--hmi-accent",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

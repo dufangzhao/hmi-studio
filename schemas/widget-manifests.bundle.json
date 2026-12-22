@@ -3,6 +3,90 @@
   "widgets": [
     {
       "schemaVersion": "1.0",
+      "id": "alarm-panel",
+      "version": "1.0.0",
+      "name": "嵌入式报警表",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 720,
+        "height": 360
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "title": {
+          "type": "string",
+          "title": "面板标题",
+          "default": "实时报警记录"
+        },
+        "scope": {
+          "type": "enum",
+          "title": "显示范围",
+          "options": [
+            "active",
+            "all"
+          ],
+          "default": "active"
+        },
+        "priorityFilter": {
+          "type": "enum",
+          "title": "默认优先级筛选",
+          "options": [
+            "all",
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ],
+          "default": "all"
+        },
+        "groupFilter": {
+          "type": "string",
+          "title": "分组关键字过滤",
+          "default": ""
+        },
+        "maxRows": {
+          "type": "number",
+          "title": "最大行数",
+          "default": 50
+        },
+        "showAckActions": {
+          "type": "boolean",
+          "title": "显示确认按钮",
+          "default": true
+        },
+        "compact": {
+          "type": "boolean",
+          "title": "紧凑行高",
+          "default": true
+        }
+      },
+      "tagSlots": {},
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-critical",
+        "--hmi-alarm-high",
+        "--hmi-alarm-medium",
+        "--hmi-alarm-low",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "analog-gauge",
       "version": "1.0.0",
       "name": "指针仪表",
@@ -120,6 +204,116 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "bar-gauge",
+      "version": "1.0.0",
+      "name": "棒图/液位条",
+      "category": "display",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 160,
+        "height": 48
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "标签",
+          "default": "液位"
+        },
+        "unit": {
+          "type": "string",
+          "title": "单位",
+          "default": "%"
+        },
+        "min": {
+          "type": "number",
+          "title": "量程下限",
+          "default": 0
+        },
+        "max": {
+          "type": "number",
+          "title": "量程上限",
+          "default": 100
+        },
+        "decimals": {
+          "type": "number",
+          "title": "小数位",
+          "default": 1
+        },
+        "orientation": {
+          "type": "enum",
+          "title": "方向",
+          "options": [
+            "horizontal",
+            "vertical"
+          ],
+          "default": "horizontal"
+        },
+        "showTicks": {
+          "type": "boolean",
+          "title": "显示刻度",
+          "default": true
+        },
+        "showPercent": {
+          "type": "boolean",
+          "title": "显示百分比",
+          "default": false
+        },
+        "warnHigh": {
+          "type": "number",
+          "title": "高预警值"
+        },
+        "alarmHigh": {
+          "type": "number",
+          "title": "高报警值"
+        },
+        "warnLow": {
+          "type": "number",
+          "title": "低预警值"
+        },
+        "alarmLow": {
+          "type": "number",
+          "title": "低报警值"
+        }
+      },
+      "tagSlots": {
+        "value": {
+          "label": "数值测点",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-medium",
+        "--hmi-alarm-high",
+        "--hmi-accent",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "breaker-qf",
       "version": "1.0.0",
       "name": "断路器 (QF)",
@@ -157,6 +351,16 @@
           "type": "string",
           "title": "联锁提示",
           "default": "禁止并网"
+        },
+        "simulationFeedback": {
+          "type": "enum",
+          "title": "仿真位置反馈",
+          "options": [
+            "bound",
+            "manual",
+            "legacy"
+          ],
+          "default": "legacy"
         }
       },
       "tagSlots": {
@@ -186,6 +390,24 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
           "dataTypes": [
             "bool"
           ],
@@ -235,6 +457,115 @@
         "--hmi-font-mono",
         "--hmi-font-sans",
         "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "bus-junction",
+      "version": "1.0.0",
+      "name": "节点/回路标识",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 32,
+        "height": 32
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "variant": {
+          "type": "enum",
+          "title": "形态",
+          "options": [
+            "junction",
+            "marker"
+          ],
+          "default": "junction"
+        },
+        "label": {
+          "type": "string",
+          "title": "回路编号",
+          "default": "k1"
+        },
+        "subLabel": {
+          "type": "string",
+          "title": "补充说明",
+          "default": ""
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示标签",
+          "default": true
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "right",
+          "side": "right",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "left",
+          "side": "left",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "right"
+            ],
+            [
+              "top",
+              "bottom"
+            ],
+            [
+              "top",
+              "left"
+            ],
+            [
+              "right",
+              "bottom"
+            ],
+            [
+              "right",
+              "left"
+            ],
+            [
+              "bottom",
+              "left"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
       ]
     },
     {
@@ -656,6 +987,16 @@
           "type": "string",
           "title": "联锁提示",
           "default": "禁止并网"
+        },
+        "simulationFeedback": {
+          "type": "enum",
+          "title": "仿真位置反馈",
+          "options": [
+            "bound",
+            "manual",
+            "legacy"
+          ],
+          "default": "legacy"
         }
       },
       "tagSlots": {
@@ -685,6 +1026,24 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
           "dataTypes": [
             "bool"
           ],
@@ -775,6 +1134,16 @@
           "type": "string",
           "title": "联锁提示",
           "default": "禁止并网"
+        },
+        "simulationFeedback": {
+          "type": "enum",
+          "title": "仿真位置反馈",
+          "options": [
+            "bound",
+            "manual",
+            "legacy"
+          ],
+          "default": "legacy"
         }
       },
       "tagSlots": {
@@ -804,6 +1173,24 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
           "dataTypes": [
             "bool"
           ],
@@ -935,6 +1322,16 @@
             "pill"
           ],
           "default": "md"
+        },
+        "simulationFeedback": {
+          "type": "enum",
+          "title": "仿真位置反馈",
+          "options": [
+            "bound",
+            "manual",
+            "legacy"
+          ],
+          "default": "legacy"
         }
       },
       "tagSlots": {
@@ -964,6 +1361,24 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
           "dataTypes": [
             "bool"
           ],
@@ -1103,6 +1518,26 @@
           "type": "array",
           "title": "叠加层",
           "default": []
+        },
+        "clickAction": {
+          "type": "enum",
+          "title": "点击动作",
+          "options": [
+            "none",
+            "open-popup",
+            "navigate"
+          ],
+          "default": "none"
+        },
+        "targetPopup": {
+          "type": "string",
+          "title": "目标弹窗",
+          "default": ""
+        },
+        "targetScreen": {
+          "type": "string",
+          "title": "目标画面",
+          "default": ""
         }
       },
       "tagSlots": {
@@ -1994,6 +2429,213 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "instrument-transformer",
+      "version": "1.0.0",
+      "name": "互感器 (CT/PT)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 52,
+        "height": 64
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "CT1"
+        },
+        "kind": {
+          "type": "enum",
+          "title": "互感器类型",
+          "options": [
+            "ct",
+            "pt"
+          ],
+          "default": "ct"
+        },
+        "ratio": {
+          "type": "string",
+          "title": "变比",
+          "default": ""
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "运行状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "led-matrix",
+      "version": "1.0.0",
+      "name": "状态灯阵",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 260,
+        "height": 140
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "title": {
+          "type": "string",
+          "title": "灯阵标题",
+          "default": "故障与保护信号"
+        },
+        "columns": {
+          "type": "number",
+          "title": "列数 (1-6)",
+          "default": 2
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "文字位置",
+          "options": [
+            "right",
+            "left"
+          ],
+          "default": "right"
+        },
+        "compact": {
+          "type": "boolean",
+          "title": "紧凑模式",
+          "default": true
+        },
+        "items": {
+          "type": "array",
+          "title": "指示灯列表",
+          "default": [
+            {
+              "key": "led1",
+              "label": "过流故障",
+              "onTone": "alarm",
+              "offTone": "good",
+              "invert": false
+            },
+            {
+              "key": "led2",
+              "label": "过压故障",
+              "onTone": "alarm",
+              "offTone": "good",
+              "invert": false
+            },
+            {
+              "key": "led3",
+              "label": "欠压故障",
+              "onTone": "alarm",
+              "offTone": "good",
+              "invert": false
+            },
+            {
+              "key": "led4",
+              "label": "过温故障",
+              "onTone": "alarm",
+              "offTone": "good",
+              "invert": false
+            }
+          ]
+        }
+      },
+      "tagSlots": {},
+      "dynamicSlots": {
+        "^led([1-9]|[12][0-9]|3[0-2])$": {
+          "label": "状态灯点位",
+          "dataTypes": [
+            "bool",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-high",
+        "--hmi-alarm-medium",
+        "--hmi-accent",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "motor",
       "version": "1.0.0",
       "name": "电动机 (M)",
@@ -2169,6 +2811,102 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "multi-state-text",
+      "version": "1.0.0",
+      "name": "多状态文本",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 136,
+        "height": 34
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "前缀标签",
+          "default": "运行状态"
+        },
+        "fallbackText": {
+          "type": "string",
+          "title": "未命中回退文案",
+          "default": "未知"
+        },
+        "align": {
+          "type": "enum",
+          "title": "对齐方式",
+          "options": [
+            "left",
+            "center",
+            "right"
+          ],
+          "default": "center"
+        },
+        "mappings": {
+          "type": "array",
+          "title": "状态映射表",
+          "default": [
+            {
+              "match": "0",
+              "text": "停机",
+              "tone": "neutral"
+            },
+            {
+              "match": "1",
+              "text": "运行中",
+              "tone": "good"
+            },
+            {
+              "match": "2",
+              "text": "预充磁",
+              "tone": "warn"
+            },
+            {
+              "match": "3",
+              "text": "故障",
+              "tone": "alarm"
+            }
+          ]
+        }
+      },
+      "tagSlots": {
+        "state": {
+          "label": "状态点位",
+          "dataTypes": [
+            "bool",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "string"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-medium",
+        "--hmi-alarm-high",
+        "--hmi-accent",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-font-sans",
+        "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "nav-button",
       "version": "1.0.0",
       "name": "画面导航",
@@ -2186,9 +2924,23 @@
           "title": "按钮文字",
           "default": "画面导航"
         },
+        "openMode": {
+          "type": "enum",
+          "title": "打开方式",
+          "options": [
+            "screen",
+            "popup"
+          ],
+          "default": "screen"
+        },
         "targetScreen": {
           "type": "string",
-          "title": "目标画面 ID",
+          "title": "目标画面",
+          "default": ""
+        },
+        "targetPopup": {
+          "type": "string",
+          "title": "目标弹窗",
           "default": ""
         },
         "variant": {
@@ -2291,6 +3043,44 @@
           "type": "boolean",
           "title": "紧凑模式",
           "default": false
+        },
+        "format": {
+          "type": "enum",
+          "title": "显示格式",
+          "options": [
+            "decimal",
+            "integer",
+            "hex"
+          ],
+          "default": "decimal"
+        },
+        "valueTone": {
+          "type": "enum",
+          "title": "数值色调",
+          "options": [
+            "auto",
+            "good",
+            "accent",
+            "warn",
+            "alarm"
+          ],
+          "default": "auto"
+        },
+        "warnHigh": {
+          "type": "number",
+          "title": "高预警值"
+        },
+        "alarmHigh": {
+          "type": "number",
+          "title": "高报警值"
+        },
+        "warnLow": {
+          "type": "number",
+          "title": "低预警值"
+        },
+        "alarmLow": {
+          "type": "number",
+          "title": "低报警值"
         }
       },
       "tagSlots": {
@@ -2456,6 +3246,24 @@
           "required": false
         }
       },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
       "ports": [],
       "topology": {
         "role": "none"
@@ -2608,6 +3416,36 @@
           "type": "string",
           "title": "确认文案",
           "default": "确认执行该操作？"
+        },
+        "action": {
+          "type": "enum",
+          "title": "点击动作",
+          "options": [
+            "write",
+            "navigate",
+            "open-popup"
+          ],
+          "default": "write"
+        },
+        "targetScreen": {
+          "type": "string",
+          "title": "目标画面",
+          "default": ""
+        },
+        "targetPopup": {
+          "type": "string",
+          "title": "目标弹窗",
+          "default": ""
+        },
+        "writeValue": {
+          "type": "boolean",
+          "title": "写入布尔值",
+          "default": true
+        },
+        "directConfirm": {
+          "type": "boolean",
+          "title": "点击直弹二次确认",
+          "default": false
         }
       },
       "tagSlots": {
@@ -2617,7 +3455,7 @@
             "bool"
           ],
           "direction": "write",
-          "required": true
+          "required": false
         },
         "feedback": {
           "label": "动作反馈",
@@ -2629,6 +3467,24 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
           "dataTypes": [
             "bool"
           ],
@@ -2753,6 +3609,24 @@
           "required": false
         }
       },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
       "ports": [],
       "topology": {
         "role": "none"
@@ -2789,28 +3663,24 @@
       "propsSchema": {
         "src0": {
           "type": "asset",
-          "title": "状态 0 图片",
-          "default": "fameview/devices/变频(0).png"
+          "title": "状态 0 图片"
         },
         "src1": {
           "type": "asset",
-          "title": "状态 1 图片",
-          "default": "fameview/devices/变频(1).png"
+          "title": "状态 1 图片"
         },
         "src2": {
           "type": "asset",
-          "title": "状态 2 图片",
-          "default": "fameview/devices/变频(2).png"
+          "title": "状态 2 图片"
         },
         "src3": {
           "type": "asset",
-          "title": "状态 3 图片",
-          "default": ""
+          "title": "状态 3 图片"
         },
         "label": {
           "type": "string",
           "title": "设备名称",
-          "default": "变频器"
+          "default": "设备"
         },
         "subtitle": {
           "type": "string",
@@ -2835,6 +3705,26 @@
           "type": "string",
           "title": "缺图占位",
           "default": "设备图缺失"
+        },
+        "clickAction": {
+          "type": "enum",
+          "title": "点击动作",
+          "options": [
+            "none",
+            "open-popup",
+            "navigate"
+          ],
+          "default": "none"
+        },
+        "targetPopup": {
+          "type": "string",
+          "title": "目标弹窗",
+          "default": ""
+        },
+        "targetScreen": {
+          "type": "string",
+          "title": "目标画面",
+          "default": ""
         }
       },
       "tagSlots": {
@@ -3364,6 +4254,16 @@
             "pill"
           ],
           "default": "md"
+        },
+        "simulationFeedback": {
+          "type": "enum",
+          "title": "仿真位置反馈",
+          "options": [
+            "bound",
+            "manual",
+            "legacy"
+          ],
+          "default": "legacy"
         }
       },
       "tagSlots": {
@@ -3393,6 +4293,24 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
           "dataTypes": [
             "bool"
           ],
@@ -3475,12 +4393,12 @@
         },
         "voltageTolerance": {
           "type": "number",
-          "title": "压差允许值",
+          "title": "压差允许值（V）",
           "default": 5
         },
         "frequencyTolerance": {
           "type": "number",
-          "title": "频差允许值",
+          "title": "频差允许值（Hz）",
           "default": 0.2
         },
         "phaseTolerance": {
@@ -3567,6 +4485,14 @@
           ],
           "direction": "read",
           "required": true
+        },
+        "permissive": {
+          "label": "外部合闸许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
         }
       },
       "ports": [],
@@ -3616,6 +4542,232 @@
         "--hmi-radius-md",
         "--hmi-radius-lg",
         "--hmi-shadow-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "telemetry-card",
+      "version": "1.0.0",
+      "name": "多参量监测卡",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 220,
+        "height": 240
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "title": {
+          "type": "string",
+          "title": "卡片标题",
+          "default": "1# 风机"
+        },
+        "subtitle": {
+          "type": "string",
+          "title": "副标题",
+          "default": ""
+        },
+        "columns": {
+          "type": "enum",
+          "title": "列数",
+          "options": [
+            "1",
+            "2"
+          ],
+          "default": "1"
+        },
+        "compact": {
+          "type": "boolean",
+          "title": "紧凑行高",
+          "default": true
+        },
+        "rows": {
+          "type": "array",
+          "title": "监测行列表",
+          "default": [
+            {
+              "key": "row1",
+              "label": "电流",
+              "unit": "A",
+              "decimals": 1,
+              "format": "decimal",
+              "valueTone": "good"
+            },
+            {
+              "key": "row2",
+              "label": "电压",
+              "unit": "V",
+              "decimals": 1,
+              "format": "decimal",
+              "valueTone": "alarm"
+            },
+            {
+              "key": "row3",
+              "label": "有功功率",
+              "unit": "kW",
+              "decimals": 1,
+              "format": "decimal",
+              "valueTone": "accent"
+            }
+          ]
+        }
+      },
+      "tagSlots": {},
+      "dynamicSlots": {
+        "^row([1-9]|[12][0-9]|3[0-2])$": {
+          "label": "行测点",
+          "dataTypes": [
+            "bool",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64",
+            "string"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-high",
+        "--hmi-alarm-medium",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "telemetry-table",
+      "version": "1.0.0",
+      "name": "多行列监测表",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 360,
+        "height": 180
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "title": {
+          "type": "string",
+          "title": "表格标题",
+          "default": "三相电参量监测"
+        },
+        "showHeader": {
+          "type": "boolean",
+          "title": "显示表头",
+          "default": true
+        },
+        "rowHeaderTitle": {
+          "type": "string",
+          "title": "行首标题",
+          "default": "相别"
+        },
+        "striped": {
+          "type": "boolean",
+          "title": "斑马纹",
+          "default": true
+        },
+        "compact": {
+          "type": "boolean",
+          "title": "紧凑行高",
+          "default": true
+        },
+        "rows": {
+          "type": "array",
+          "title": "行定义",
+          "default": [
+            {
+              "label": "A 相"
+            },
+            {
+              "label": "B 相"
+            },
+            {
+              "label": "C 相"
+            }
+          ]
+        },
+        "columns": {
+          "type": "array",
+          "title": "列定义",
+          "default": [
+            {
+              "title": "电压",
+              "unit": "kV",
+              "decimals": 2,
+              "align": "right",
+              "format": "decimal"
+            },
+            {
+              "title": "电流",
+              "unit": "A",
+              "decimals": 1,
+              "align": "right",
+              "format": "decimal"
+            },
+            {
+              "title": "频率",
+              "unit": "Hz",
+              "decimals": 2,
+              "align": "right",
+              "format": "decimal"
+            }
+          ]
+        }
+      },
+      "tagSlots": {},
+      "dynamicSlots": {
+        "^cell_r([1-9]|1[0-9]|20)_c([1-9]|1[0-2])$": {
+          "label": "单元格测点",
+          "dataTypes": [
+            "bool",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64",
+            "string"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-unknown",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
         "--hmi-font-mono",
         "--hmi-font-sans"
       ]
@@ -3916,6 +5068,24 @@
           "required": false
         }
       },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
       "ports": [],
       "topology": {
         "role": "none"
@@ -4078,6 +5248,214 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "transformer-3w",
+      "version": "1.0.0",
+      "name": "三绕组变压器",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 112,
+        "height": 112
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "T01"
+        },
+        "ratio": {
+          "type": "string",
+          "title": "变比",
+          "default": "35kV/3.1kV/0.4kV"
+        },
+        "rating": {
+          "type": "string",
+          "title": "容量",
+          "default": ""
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "left"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "带电状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottomLeft",
+          "side": "bottom",
+          "offset": 0.28,
+          "electrical": true
+        },
+        {
+          "id": "bottomRight",
+          "side": "bottom",
+          "offset": 0.72,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "switch",
+        "conduction": {
+          "mode": "conditional",
+          "whenSlot": "status",
+          "equals": true,
+          "pairs": [
+            [
+              "top",
+              "bottomLeft"
+            ],
+            [
+              "top",
+              "bottomRight"
+            ],
+            [
+              "bottomLeft",
+              "bottomRight"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "trend-panel",
+      "version": "1.0.0",
+      "name": "嵌入式趋势图",
+      "category": "display",
+      "renderKind": "composite",
+      "defaultSize": {
+        "width": 520,
+        "height": 280
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "title": {
+          "type": "string",
+          "title": "曲线标题",
+          "default": "实时趋势监测"
+        },
+        "windowMinutes": {
+          "type": "number",
+          "title": "时间窗（分钟）",
+          "default": 15
+        },
+        "showLegend": {
+          "type": "boolean",
+          "title": "显示图例",
+          "default": true
+        },
+        "showToolbar": {
+          "type": "boolean",
+          "title": "显示时间窗工具条",
+          "default": true
+        },
+        "yMin": {
+          "type": "number",
+          "title": "Y轴下限"
+        },
+        "yMax": {
+          "type": "number",
+          "title": "Y轴上限"
+        },
+        "series": {
+          "type": "array",
+          "title": "曲线系列定义",
+          "default": [
+            {
+              "key": "series1",
+              "label": "曲线 1",
+              "unit": "",
+              "tone": "accent"
+            },
+            {
+              "key": "series2",
+              "label": "曲线 2",
+              "unit": "",
+              "tone": "good"
+            }
+          ]
+        }
+      },
+      "tagSlots": {},
+      "dynamicSlots": {
+        "^series[1-8]$": {
+          "label": "曲线遥测点",
+          "dataTypes": [
+            "int16",
+            "uint16",
+            "int32",
+            "uint32",
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-accent",
+        "--hmi-good",
+        "--hmi-alarm-medium",
+        "--hmi-alarm-high",
+        "--hmi-energized",
+        "--hmi-radius-sm",
+        "--hmi-radius-md",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "trend-sparkline",
       "version": "1.0.0",
       "name": "迷你趋势",
@@ -4224,6 +5602,252 @@
         "--hmi-radius-md",
         "--hmi-radius-lg",
         "--hmi-shadow-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "vfd-converter",
+      "version": "1.0.0",
+      "name": "变频器符号",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 72,
+        "height": 76
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "INU1"
+        },
+        "rating": {
+          "type": "string",
+          "title": "额定参数",
+          "default": ""
+        },
+        "showFrequency": {
+          "type": "boolean",
+          "title": "显示输出频率",
+          "default": true
+        },
+        "clickAction": {
+          "type": "enum",
+          "title": "点击动作",
+          "options": [
+            "none",
+            "open-popup",
+            "navigate"
+          ],
+          "default": "none"
+        },
+        "targetPopup": {
+          "type": "string",
+          "title": "目标弹窗",
+          "default": ""
+        },
+        "targetScreen": {
+          "type": "string",
+          "title": "目标画面",
+          "default": ""
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        },
+        "simulateDrive": {
+          "type": "boolean",
+          "title": "启用变频器仿真",
+          "default": false
+        },
+        "simMaxHz": {
+          "type": "number",
+          "title": "模拟满频（Hz）",
+          "default": 50
+        },
+        "simMaxVoltage": {
+          "type": "number",
+          "title": "满频电压（V）",
+          "default": 380
+        },
+        "simMaxCurrent": {
+          "type": "number",
+          "title": "满频电流（A）",
+          "default": 90
+        },
+        "simMaxPower": {
+          "type": "number",
+          "title": "满频功率（kW）",
+          "default": 9
+        }
+      },
+      "tagSlots": {
+        "running": {
+          "label": "运行状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "fault": {
+          "label": "故障信号",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "frequency": {
+          "label": "输出频率",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "uint16"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simStart": {
+          "label": "启动信号",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simStop": {
+          "label": "停止信号",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simReset": {
+          "label": "复位信号",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simEmergency": {
+          "label": "模拟急停信号",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simReference": {
+          "label": "频率给定",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simFaultWord": {
+          "label": "故障字",
+          "dataTypes": [
+            "uint16"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simState": {
+          "label": "状态码",
+          "dataTypes": [
+            "uint16"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simVoltage": {
+          "label": "输出电压",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simCurrent": {
+          "label": "输出电流",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "simPower": {
+          "label": "输出功率",
+          "dataTypes": [
+            "float32",
+            "float64"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-good",
+        "--hmi-alarm-high",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-accent",
         "--hmi-font-mono",
         "--hmi-font-sans"
       ]

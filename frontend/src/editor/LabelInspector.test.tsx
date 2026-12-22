@@ -97,8 +97,8 @@ describe('dedicated label page routing', () => {
     const breaker = nodeFor({}, { widgetId: 'breaker-qf', tagBindings: { cmdOpen: '原始信号.分闸' } })
     const markup = inspector(breaker, breakerManifest)
     expect(markup).toContain('变量绑定')
-    expect(markup).toContain('aria-label="搜索变量"')
-    expect(markup).toContain('按变量编号、名称或分组搜索')
+    expect(markup).toContain('aria-expanded="false"')
+    expect(markup).toContain('打开后搜索变量')
     expect(markup).toContain('aria-label="合闸反馈 绑定变量"')
     expect(markup).toContain('必填，请选择变量')
     expect(markup).toContain('未绑定变量')
@@ -119,9 +119,9 @@ describe('dedicated label page routing', () => {
     expect(markup).not.toMatch(/失焦后按|扩展绑定字段的名称格式|\^temp\[1-6\]/)
   })
 
-  it('keeps the save and reload requirement visible in screen settings', () => {
+  it('distinguishes the live page frame from the saved grid', () => {
     const markup = inspector(null, null)
-    expect(markup).toContain('画布尺寸与网格在保存并重新加载后生效')
+    expect(markup).toContain('边框内为运行画面。网格在保存后更新。')
     expect(markup).not.toContain('Undo 栈')
   })
 

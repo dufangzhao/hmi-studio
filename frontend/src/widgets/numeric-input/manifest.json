@@ -56,6 +56,10 @@
     },
     "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
+  "dynamicSlots": {
+    "^entryPermit[1-8]$": { "label": "本控件许可", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "^entryBlock[1-8]$": { "label": "本控件联锁", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
   "ports": [],
   "topology": { "role": "none" },
   "faceplate": "command-panel",

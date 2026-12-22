@@ -13,6 +13,21 @@ public sealed record ProjectSnapshot(string Directory, ProjectFile<ProjectDefini
 {
     // Supplied by the host, never by the project file.
     public string? LocalAmsNetId { get; init; }
+
+    public string? ScreenReference(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return Project.Data.Screens.Any(entry => entry.Id == raw) ? raw : raw.Trim();
+    }
+
+    // Renaming a screen only changes its index entry. File titles may predate the rename.
+    public string ScreenTitle(ScreenDefinition screen) =>
+        Project.Data.Screens.FirstOrDefault(entry => entry.Id == screen.Id)?.Title ?? screen.Title;
+
+    internal ProjectSnapshot WithScreen(ProjectFile<ScreenDefinition> screen) =>
+        ReferenceEquals(Screens.GetValueOrDefault(screen.Data.Id), screen) ? this :
+        this with { Screens = new Dictionary<string, ProjectFile<ScreenDefinition>>(Screens, StringComparer.Ordinal)
+            { [screen.Data.Id] = screen } };
 }
 
 public sealed record ProjectLoad(ProjectSnapshot? Snapshot, DiagnosticsReport Report);

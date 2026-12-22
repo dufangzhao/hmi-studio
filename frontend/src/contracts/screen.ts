@@ -8,7 +8,11 @@ export interface Size {
   height: number
 }
 
+export type OperationMode = 'operate' | 'monitor' | 'conditional'
+
 export interface ScreenNode extends Point, Size {
+  equipmentId?: string
+  operationMode?: OperationMode
   id: string
   widgetId: string
   rotation?: number
@@ -21,6 +25,7 @@ export interface ScreenNode extends Point, Size {
 }
 
 export type EdgeKind = 'bus' | 'cable' | 'dashed' | 'signal'
+export type EdgeArrow = 'none' | 'end' | 'start' | 'both'
 
 export interface EdgeEndpoint {
   nodeId: string
@@ -35,6 +40,7 @@ export interface ScreenEdge {
   voltageLevel?: string
   vertices?: Point[]
   label?: string
+  arrow?: EdgeArrow
 }
 
 export interface ScreenJson {

@@ -8,6 +8,7 @@ import {
   buildAutoMapping,
   buildMappingIssues,
   buildMappingWarnings,
+  buildPolicyMappingBlockers,
   detectHeaderContext,
   headersOf,
   IMPORT_FIELDS,
@@ -182,7 +183,10 @@ export function TagImportWizard(props: TagImportWizardProps) {
     () => detectHeaderContext(parsed?.sheets ?? [], parsed?.sheetIndex ?? 0, headers),
     [parsed, headers],
   )
-  const mappingIssues = useMemo(() => buildMappingIssues(headers, mapping), [headers, mapping])
+  const mappingIssues = useMemo(() => [
+    ...buildMappingIssues(headers, mapping),
+    ...buildPolicyMappingBlockers(parsed?.rows ?? [], headerRowIndex, mapping),
+  ], [parsed, headers, headerRowIndex, mapping])
   const mappingWarnings = useMemo(
     () => buildMappingWarnings(headers, mapping, headerContext),
     [headers, mapping, headerContext],

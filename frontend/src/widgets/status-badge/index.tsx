@@ -26,7 +26,7 @@ export default function StatusBadge({ props, values }: WidgetRenderProps) {
   const blink = booleanValue(props, 'blink', false)
   const showIcon = booleanValue(props, 'showIcon', true)
   const runtime = values.state
-  const reliable = runtime !== undefined && isQualityReliable(runtime.quality)
+  const reliable = runtime !== undefined && isQualityReliable(runtime.quality) && typeof runtime.value === 'boolean'
   const on = reliable && runtime.value === true
   const tone = on ? onTone : offTone
   const labelText = reliable ? (on ? onText : offText) : '未知'

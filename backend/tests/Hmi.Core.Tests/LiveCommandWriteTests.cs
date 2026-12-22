@@ -383,6 +383,123 @@ public sealed class LiveCommandWriteTests
         Assert.True((await first).Ok);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CannotRequireOppositeStatesFromOneAdsSignal(bool screenBlock)
+    {
+        using var f = new SampleProject();
+        var fake = new FakeAds();
+        await using var app = AdsApp(f, fake, configure: catalog => catalog with
+        {
+            Tags = catalog.Tags.Select(t => t.Id switch {
+                Close => t with { Permissives = [Status] },
+                Status => t with { Address = catalog.Tags.Single(g => g.Id == (screenBlock ? Interlock : Trip)).Address },
+                _ => t }).ToArray()
+        });
+        Assert.Contains(f.Load().Report.Diagnostics, d => d.Code == "HMI_INTERLOCK_TARGET");
+        if (screenBlock)
+        {
+            var snapshot = f.Snapshot();
+            var noBundle = snapshot with { Widgets = snapshot.Widgets with { Data = new("1.0", []) } };
+            Assert.Contains(ProjectValidator.ValidateScreen(noBundle, noBundle.Screens["main"]),
+                d => d.Code == "HMI_INTERLOCK_TARGET" && d.Path.EndsWith("/cmdClose", StringComparison.Ordinal));
+        }
+        var session = Session(app);
+        var device = await SeedAds(session);
+        await AdsReading(session, device, Value(Status, true, "good"));
+        var result = await Write(session, new(Close, ToJson(true), true, "main", "qf"));
+        Assert.Equal("BLOCKED_INTERLOCK", result.Code);
+        Assert.DoesNotContain(fake.Events, e => e.StartsWith("send:"));
+    }
+
+    [Fact]
+    public async Task RemotePermissionMustStillBeValidAfterDevicePreparation()
+    {
+        using var fixture = new SampleProject();
+        var fake = new FakeAds();
+        await using var app = AdsApp(fixture, fake, configure: catalog => catalog with
+        {
+            Tags = catalog.Tags.Select(t => t.Id == Close ? t with { Permissives = [Status] } : t).ToArray()
+        });
+        var session = Session(app);
+        var device = await SeedAds(session);
+        var request = new WriteCommand(Close, ToJson(true), true, "main", "qf");
+        Assert.Equal("BLOCKED_INTERLOCK", (await Write(session, request)).Code);
+        await AdsReading(session, device, Value(Status, true, "good"));
+        fake.OnHandle = _ => AdsReading(session, device, Value(Status, false, "good"));
+        var result = await Write(session, request);
+        Assert.Equal("BLOCKED_INTERLOCK", result.Code);
+        Assert.Equal(Status, result.InterlockTag);
+        Assert.Contains("release:17", fake.Events);
+        Assert.DoesNotContain(fake.Events, e => e.StartsWith("send:"));
+    }
+
+    [Theory]
+    [InlineData("entryPermit8", true)]
+    [InlineData("entryBlock1", false)]
+    public async Task SavedEntryIsCheckedBeforeAndAfterFakeDevicePreparation(string key, bool required)
+    {
+        using var f = new SampleProject();
+        f.Save(BundleFile, Bundle with { Widgets = Bundle.Widgets.Select(w => w.Id == "breaker"
+            ? EntryConditionTests.WithEntrySlots(w) : w).ToArray() });
+        f.Edit(ScreenFile, page => page["nodes"]![1]!["tagBindings"]![key] = Status);
+        var fake = new FakeAds();
+        await using var app = AdsApp(f, fake);
+        var session = Session(app);
+        var device = await SeedAds(session);
+        var command = new WriteCommand(Close, ToJson(true), true, "main", "qf");
+        Assert.Equal("STALE_NODE_BINDING", (await Write(session, command with { ScreenId = null, NodeId = null })).Code);
+        await AdsReading(session, device, Value(Status, !required, "good"));
+        Assert.Equal(Status, (await Write(session, command)).InterlockTag);
+        Assert.Empty(fake.Events);
+        await AdsReading(session, device, Value(Status, required, "good"));
+        fake.OnHandle = _ => AdsReading(session, device, Value(Status, !required, "good"));
+        var denied = await Write(session, command);
+        Assert.Equal("BLOCKED_INTERLOCK", denied.Code);
+        Assert.Equal(Status, denied.InterlockTag);
+        Assert.Contains("release:17", fake.Events);
+        Assert.DoesNotContain(fake.Events, e => e.StartsWith("send:"));
+        Assert.Contains(await Audit(app), e => e.RequestId == denied.RequestId && e.Action == "command.write" &&
+            e.Result == "blocked_interlock" && e.InterlockTag == Status);
+    }
+
+    [Fact]
+    public async Task MonitorIsRecheckedAfterFakeDevicePreparationAndRejectsLaterDirectCommands()
+    {
+        using var f = new SampleProject();
+        f.Save(BundleFile, Bundle with { Widgets = Bundle.Widgets.Select(w =>
+            w.Id == "breaker" ? w with { Id = "breaker-qf" } : w).ToArray() });
+        f.Edit(ScreenFile, page =>
+        {
+            page["nodes"]![1]!["widgetId"] = "breaker-qf";
+            page["nodes"]![1]!["operationMode"] = "operate";
+        });
+        var fake = new FakeAds();
+        await using var app = AdsApp(f, fake);
+        var session = Session(app);
+        await SeedAds(session);
+        fake.OnHandle = async _ =>
+        {
+            f.Edit(ScreenFile, page =>
+            {
+                page["nodes"]![1]!["operationMode"] = "monitor";
+                page["revision"] = Screen.Revision + 1;
+            });
+            await session.ReloadAsync();
+        };
+        var request = new WriteCommand(Close, ToJson(true), true, "main", "qf");
+        Assert.Equal("STALE_NODE_BINDING", (await Write(session, request)).Code);
+        Assert.Contains("release:17", fake.Events);
+        Assert.DoesNotContain(fake.Events, e => e.StartsWith("send:"));
+        fake.Events.Clear();
+        Assert.Equal("STALE_NODE_BINDING", (await Write(session, request)).Code);
+        Assert.Equal("STALE_NODE_BINDING", (await Write(session, request with { ScreenId = null, NodeId = null })).Code);
+        Assert.Empty(fake.Events);
+        var audit = await Audit(app);
+        Assert.Equal(3, audit.Count(e => e.Action == "command.write" && e.Result == "rejected_stale_binding"));
+    }
+
     [Fact]
     public async Task InterlockOrRevokedLoginDuringPreparationPreventsSendAndReleasesHandle()
     {

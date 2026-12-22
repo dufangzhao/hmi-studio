@@ -1,3 +1,5 @@
+import type { EquipmentControls } from './EquipmentBinding'
+import type { ScreenIndexEntry } from '../contracts'
 import type { ReactNode, RefObject } from 'react'
 import type { CanvasEditorState, EdgePatch, NodePatch } from '../canvas/HmiCanvas'
 import type { CanvasBatchPatch, CanvasCommand } from '../canvas/selectionEditing'
@@ -8,17 +10,22 @@ import type { Notify } from '../app/toast'
 import { ButtonTitleTooltips } from '../components/Tooltip'
 import { BatchInspector } from './BatchInspector'
 import { EditorToolbar } from './EditorToolbar'
-import { Inspector } from './Inspector'
+import { Inspector, type ProjectConfigProps } from './Inspector'
 import { useVariableDrop } from './useVariableDrop'
 import type { VariableDrag } from './useVariableDrop'
 import { WidgetLibrary } from './WidgetLibrary'
+import type { LibraryTab } from './WidgetLibrary'
 import './editor.css'
 
 /** 编辑态右侧栏：属性检查器 / AI 助手，二者共用同一栏位避免双侧栏挤压画布。 */
 export type EditorRightPanel = 'props' | 'ai'
 
-export interface EditorShellProps {
+export interface EditorShellProps extends ProjectConfigProps {
   screen: ScreenJson
+  equipment?: EquipmentControls
+  onManageScreens?: () => void
+  screenEntries?: readonly ScreenIndexEntry[]
+  simulator?: boolean
   /** 当前画布实时草稿节点（含未保存新增/组合/拆组）；仅用于检查器展示与成员查询，不改保存基线。 */
   draftNodes?: readonly ScreenNode[]
   revision: number
@@ -46,6 +53,11 @@ export interface EditorShellProps {
   onClearLabelSelection?: () => void
   /** AI 助手内容；仅在 `rightPanel === 'ai'` 且 `aiAvailable` 时挂载。 */
   aiPanel?: ReactNode
+  /** 左侧栏当前标签（传入 `projectPanel` 时支持在 工程 / 控件 / 变量 间受控切换）。 */
+  libraryTab?: LibraryTab
+  onLibraryTabChange?: (tab: LibraryTab) => void
+  /** 左侧栏「工程」目录树内容。 */
+  projectPanel?: ReactNode
   onAddWidget: (widgetId: string) => void
   onDropWidget: (widgetId: string, client: Point) => void
   onAddVariable?: (tagId: string, client?: Point) => void
@@ -61,6 +73,8 @@ export interface EditorShellProps {
   onZoomToFit: () => void
   onInsertText: () => void
   onCommand: (command: CanvasCommand) => void
+  onOpenBatchClone?: () => void
+  onOpenShortcutHelp?: () => void
   /** 组成员清单/右键菜单进入单成员聚焦编辑。 */
   onInspectMember?: (nodeId: string) => void
   /** 单节点聚焦时返回整组选中。 */
@@ -72,9 +86,11 @@ export interface EditorShellProps {
   onUpdateNode: (patch: NodePatch) => void
   onUpdateEdge: (patch: EdgePatch) => void
   onBindTag: (slotKey: string, tagId: string | null) => void
+  onPolicy?: (tagId: string) => void
   onSwapWidget: (widgetId: string) => WidgetSwapResult | undefined
   onMetaChange: (patch: ScreenMetaDraft) => void
   onNotify: Notify
+  onOpenAssetPicker?: (onPick: (relativePath: string) => void) => void
 }
 
 function selectedNodesOf(nodes: readonly ScreenNode[], ids: readonly string[] | undefined): ScreenNode[] {
@@ -106,6 +122,9 @@ export function EditorShell(props: EditorShellProps) {
     <div className="hmi-editor" data-panel={panel}>
       <WidgetLibrary
         tags={props.tags}
+        tab={props.libraryTab}
+        onTabChange={props.onLibraryTabChange}
+        projectPanel={props.projectPanel}
         onAdd={props.onAddWidget}
         onAddVariable={props.onAddVariable}
         onVariableDrag={drop.onVariableDrag}
@@ -129,6 +148,8 @@ export function EditorShell(props: EditorShellProps) {
           onZoomToFit={props.onZoomToFit}
           onInsertText={props.onInsertText}
           onCommand={props.onCommand}
+          onOpenBatchClone={props.onOpenBatchClone}
+          onOpenShortcutHelp={props.onOpenShortcutHelp}
           picking={props.picking === true}
         />
         <div
@@ -148,7 +169,7 @@ export function EditorShell(props: EditorShellProps) {
         {panel === 'props' && (
           <div className="hmi-editor__right-head">
             <span className="hmi-panel-title">属性检查器</span>
-            <span className="hmi-muted tabular-nums">{inspected}</span>
+            <span className="hmi-muted hmi-editor__right-kind">{inspected}</span>
           </div>
         )}
         {panel === 'ai'
@@ -169,6 +190,15 @@ export function EditorShell(props: EditorShellProps) {
             <div className="hmi-editor__right-body">
               <ButtonTitleTooltips>
                 <Inspector
+                  screenEntries={props.screenEntries}
+                  defaultScreenId={props.defaultScreenId}
+                  onSetDefaultScreen={props.onSetDefaultScreen}
+                  projectDefaultTheme={props.projectDefaultTheme}
+                  onChangeProjectDefaultTheme={props.onChangeProjectDefaultTheme}
+                  projectConfigBusy={props.projectConfigBusy}
+                  onManageScreens={props.onManageScreens}
+                  equipment={props.equipment}
+                  simulator={props.simulator}
                   screen={inspectorScreen}
                   revision={props.revision}
                   edges={props.edges}
@@ -186,9 +216,11 @@ export function EditorShell(props: EditorShellProps) {
                   onUpdateNode={props.onUpdateNode}
                   onUpdateEdge={props.onUpdateEdge}
                   onBind={props.onBindTag}
+                  onPolicy={props.onPolicy}
                   onSwap={props.onSwapWidget}
                   onMetaChange={props.onMetaChange}
                   onNotify={props.onNotify}
+                  onOpenAssetPicker={props.onOpenAssetPicker}
                 />
               </ButtonTitleTooltips>
             </div>

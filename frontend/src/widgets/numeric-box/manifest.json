@@ -13,7 +13,13 @@
     "unit": { "type": "string", "title": "单位", "default": "" },
     "decimals": { "type": "number", "title": "小数位", "default": 1 },
     "align": { "type": "enum", "title": "数值对齐", "options": ["left", "center", "right"], "default": "center" },
-    "compact": { "type": "boolean", "title": "紧凑模式", "default": false }
+    "compact": { "type": "boolean", "title": "紧凑模式", "default": false },
+    "format": { "type": "enum", "title": "显示格式", "options": ["decimal", "integer", "hex"], "default": "decimal" },
+    "valueTone": { "type": "enum", "title": "数值色调", "options": ["auto", "good", "accent", "warn", "alarm"], "default": "auto" },
+    "warnHigh": { "type": "number", "title": "高预警值" },
+    "alarmHigh": { "type": "number", "title": "高报警值" },
+    "warnLow": { "type": "number", "title": "低预警值" },
+    "alarmLow": { "type": "number", "title": "低报警值" }
   },
   "tagSlots": {
     "value": {

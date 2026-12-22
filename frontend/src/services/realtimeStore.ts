@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { AlarmEvent, TagRuntimeValue, TopologyState, WsServerFrame } from '../contracts'
 import { isQualityReliable } from '../core/quality'
+import { invalidateAlarmHistory } from './alarmHistoryRevision'
 import type { ConnectionStatus, WsClient } from './wsClient'
 
 type Listener = () => void
@@ -30,7 +31,9 @@ export function trendSegment(value: StoredTag | undefined) {
 
 /** 报警按 `id` 去重：`alarm_event` 是增改语义，同一条状态迁移只保留最新一份。 */
 function sameAlarm(left: AlarmEvent, right: AlarmEvent): boolean {
-  return left.state === right.state && left.ackedAtMs === right.ackedAtMs &&
+  return left.id === right.id && left.tagId === right.tagId && left.ruleType === right.ruleType &&
+    left.raisedAtMs === right.raisedAtMs && left.threshold === right.threshold && left.ackedBy === right.ackedBy &&
+    left.state === right.state && left.ackedAtMs === right.ackedAtMs &&
     left.returnedAtMs === right.returnedAtMs && left.message === right.message &&
     left.priority === right.priority && left.triggerValue === right.triggerValue
 }
@@ -148,7 +151,8 @@ export class RealtimeStore {
       if (sameAlarm(this.alarms[existing], alarm)) return
       this.alarms = this.alarms.map((item) => item.id === alarm.id ? alarm : item)
     } else {
-      this.alarms = [...this.alarms, alarm]
+      // The initial snapshot is newest first. A capped panel must also show newly raised alarms.
+      this.alarms = [alarm, ...this.alarms].sort((a, b) => b.raisedAtMs - a.raisedAtMs || b.id - a.id)
     }
     this.alarmListeners.forEach((listener) => listener())
   }
@@ -181,6 +185,8 @@ export class RealtimeStore {
 }
 
 export const realtimeStore = new RealtimeStore()
+// A different client may have acknowledged or cleared an event.
+realtimeStore.subscribeAlarms(invalidateAlarmHistory)
 
 export function useTagValues(
   bindings: Readonly<Record<string, string>>,

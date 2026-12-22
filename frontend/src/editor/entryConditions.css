@@ -1,0 +1,59 @@
+.hmi-entry-rules {
+  padding: 10px;
+  background: var(--hmi-surface-elevated);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+}
+.hmi-entry-rules summary, .hmi-simulation-settings summary {
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hmi-entry-rules summary span { float: right; color: var(--hmi-accent); }
+.hmi-entry-rules > div, .hmi-simulation-settings .hmi-binding__head { margin-top: 12px; }
+.hmi-entry-rules small { color: var(--hmi-text-muted); }
+.hmi-entry-rules .hmi-input { width: 100%; margin-top: 6px; }
+.hmi-entry-rule {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 3px;
+  border-bottom: 1px solid var(--hmi-border);
+}
+.hmi-entry-rule span { overflow-wrap: anywhere; }
+.hmi-entry-rule button { flex: none; }
+.hmi-simulation-settings .hmi-switch { margin-left: auto; }
+.hmi-simulation-settings small { display: block; margin-top: 6px; }
+
+
+.hmi-equipment-bind, .hmi-operation-mode {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  min-width: 0;
+}
+.hmi-equipment-bind { margin-bottom: 0; }
+.hmi-equipment-bind .hmi-binding__head, .hmi-operation-mode .hmi-binding__head {
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+}
+.hmi-equipment-bind .hmi-input, .hmi-operation-mode .hmi-input { width: 100%; min-width: 0; }
+.hmi-equipment-bind .hmi-binding__row { min-width: 0; }
+.hmi-equipment-bind .hmi-icon-btn {
+  flex: none;
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+}
+.hmi-binding-confirm, .hmi-equipment-shared { font-size: 12px; overflow-wrap: anywhere; line-height: 1.6; }
+.hmi-binding-confirm, .hmi-operation-mode [role="alert"] { color: var(--hmi-alarm-warn); }
+.hmi-binding-confirm .hmi-btn { margin: 6px 4px 0 0; }
+.hmi-equipment-shared summary { cursor: pointer; color: var(--hmi-accent); }
+.hmi-equipment-shared > div { border-top: 1px solid var(--hmi-border); margin-top: 3px; padding-top: 4px; }
+.hmi-equipment-shared small { margin-inline-start: 5px; color: var(--hmi-text-muted); }

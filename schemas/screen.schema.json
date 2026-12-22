@@ -26,13 +26,47 @@
     "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } }
   },
   "$defs": {
+    "writeWidget": {
+      "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "earth-switch", "switch-pair", "push-button", "toggle-switch", "selector-switch", "numeric-input"]
+    },
+    "withoutEntryConditions": {
+      "propertyNames": { "not": { "pattern": "^entry(Permit|Block)[1-8]$" } }
+    },
     "node": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "widgetId", "x", "y", "width", "height", "props", "tagBindings"],
+      "dependentSchemas": {
+        "equipmentId": {
+          "properties": { "widgetId": { "anyOf": [{ "$ref": "#/$defs/writeWidget" }, { "const": "vfd-converter" }] } }
+        },
+        "operationMode": {
+          "properties": { "widgetId": { "$ref": "#/$defs/writeWidget" } },
+          "allOf": [
+            {
+              "if": { "properties": { "operationMode": { "const": "conditional" } } },
+              "then": { "properties": { "tagBindings": { "not": { "$ref": "#/$defs/withoutEntryConditions" } } } }
+            },
+            {
+              "if": { "properties": { "operationMode": { "const": "operate" } } },
+              "then": { "properties": { "tagBindings": { "$ref": "#/$defs/withoutEntryConditions" } } }
+            }
+          ]
+        }
+      },
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "widgetId": { "type": "string", "minLength": 1, "description": "引用控件 manifest 的 id。" },
+        "equipmentId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "not": { "pattern": "[^a-z0-9_-]" },
+          "description": "引用工程设备。tagBindings 中对应的标准变量必须与该设备完全一致。"
+        },
+        "operationMode": {
+          "enum": ["operate", "monitor", "conditional"],
+          "description": "仅适用于可写控件。省略时有入口条件则按条件操作，否则允许操作。仅监视时保留原条件。"
+        },
         "x": { "type": "number" },
         "y": { "type": "number" },
         "width": { "type": "number", "exclusiveMinimum": 0 },
@@ -82,7 +116,8 @@
             }
           }
         },
-        "label": { "type": "string" }
+        "label": { "type": "string" },
+        "arrow": { "enum": ["none", "end", "start", "both"], "default": "none", "description": "连线端点箭头样式。" }
       }
     },
     "endpoint": {

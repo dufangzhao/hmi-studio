@@ -17,13 +17,23 @@
       "options": ["top", "left", "right", "bottom"],
       "default": "top"
     },
-    "interlockText": { "type": "string", "title": "联锁提示", "default": "禁止并网" }
+    "interlockText": { "type": "string", "title": "联锁提示", "default": "禁止并网" },
+    "simulationFeedback": {
+      "type": "enum",
+      "title": "仿真位置反馈",
+      "options": ["bound", "manual", "legacy"],
+      "default": "legacy"
+    }
   },
   "tagSlots": {
     "status": { "label": "合闸反馈", "dataTypes": ["bool"], "direction": "read", "required": true },
     "cmdClose": { "label": "合闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
     "cmdOpen": { "label": "分闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
     "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "dynamicSlots": {
+    "^entryPermit[1-8]$": { "label": "本控件许可", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "^entryBlock[1-8]$": { "label": "本控件联锁", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
   "ports": [
     { "id": "top", "side": "top", "offset": 0.5, "electrical": true },

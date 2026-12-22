@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0",
+  "id": "multi-state-text",
+  "version": "1.0.0",
+  "name": "多状态文本",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 136, "height": 34 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "前缀标签", "default": "运行状态" },
+    "fallbackText": { "type": "string", "title": "未命中回退文案", "default": "未知" },
+    "align": { "type": "enum", "title": "对齐方式", "options": ["left", "center", "right"], "default": "center" },
+    "mappings": {
+      "type": "array",
+      "title": "状态映射表",
+      "default": [
+        { "match": "0", "text": "停机", "tone": "neutral" },
+        { "match": "1", "text": "运行中", "tone": "good" },
+        { "match": "2", "text": "预充磁", "tone": "warn" },
+        { "match": "3", "text": "故障", "tone": "alarm" }
+      ]
+    }
+  },
+  "tagSlots": {
+    "state": {
+      "label": "状态点位",
+      "dataTypes": ["bool", "int16", "uint16", "int32", "uint32", "string"],
+      "direction": "read",
+      "required": true
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-good",
+    "--hmi-alarm-medium",
+    "--hmi-alarm-high",
+    "--hmi-accent",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

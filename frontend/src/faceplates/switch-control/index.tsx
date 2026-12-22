@@ -1,4 +1,6 @@
+import { operationRestriction } from '../../core/operationMode'
 import { useEffect, useId, useRef, useState } from 'react'
+import { isOpenSelectTarget } from '../../components/selectInteraction'
 import { Tooltip } from '../../components/Tooltip'
 import type { CommandWriteResponse, FaceplateProps } from '../../contracts'
 import { roleAllows } from '../../contracts'
@@ -6,6 +8,8 @@ import { isInterlockActive, isQualityReliable } from '../../core/quality'
 import { HmiApiError } from '../../services/apiClient'
 import { useAuth } from '../../services/authStore'
 import { useConnectionStatus } from '../../services/realtimeStore'
+import { ControlConditions, useControlChecks } from '../ControlConditions'
+import { positionReceipt, switchContext, SwitchPositionNotice, type PositionReceipt } from '../SwitchPositionNotice'
 import { auditCodeLabel, auditResultLabel, roleLabel } from '../../panels/format'
 import './faceplate.css'
 
@@ -35,6 +39,7 @@ interface SwitchControlProps extends FaceplateProps {
 }
 
 interface Feedback {
+  position?: PositionReceipt
   kind: 'success' | 'blocked' | 'error' | 'state_unknown'
   message: string
   requestId?: string
@@ -109,7 +114,7 @@ function authKeyOf(auth: ReturnType<typeof useAuth>): string {
  * 操作被禁止或确认目标发生变更时撤回 Step 2。
  */
 export default function SwitchControl({
-  screenId, node, manifest, values, readonly, reloading = false, requireVersionContext = false,
+  screenId, node, manifest, values, controlCatalog, readonly: pageReadonly, reloading = false, requireVersionContext = false,
   expectedTagsEtag, expectedScreenRevision,
   onClose, writeCommand,
 }: SwitchControlProps) {
@@ -120,10 +125,12 @@ export default function SwitchControl({
   const submitting = useRef(false)
   const titleId = useId()
   const disconnected = useConnectionStatus() !== 'connected'
+  const restriction = operationRestriction(node)
+  const readonly = pageReadonly || !!restriction
   const auth = useAuth()
   const authKey = authKeyOf(auth)
   const authPending = !auth.ready
-  const canControl = roleAllows(auth.user?.role, 'operator')
+  const canControl = auth.authenticated && !auth.sessionExpired && roleAllows(auth.user?.role, 'operator')
   // 身份未就绪与无权限均保守阻断；身份就绪且有角色时再展示无权引导。
   const authBlocked = authPending || !canControl
   const authHint = auth.user
@@ -135,6 +142,7 @@ export default function SwitchControl({
   const versionContextMissing = requireVersionContext && (!hasTagsEtag || !hasScreenRevision)
 
   const nodeLabel = label(node)
+  const context = switchContext(screenId, node, authKey, expectedTagsEtag, expectedScreenRevision)
   const { cmdClose, cmdOpen, interlock: interlockTag, status: statusTag } = node.tagBindings
   // 同一个布尔点同时绑定合闸与分闸时按单点位语义：合闸写 true、分闸写 false；双点位保持各自写 true。
   const singleCoil = cmdClose !== undefined && cmdOpen !== undefined && cmdClose === cmdOpen
@@ -144,7 +152,11 @@ export default function SwitchControl({
   const closed = reliable ? (status.value as boolean) : undefined
   const interlockBound = interlockTag !== undefined
   const interlockActive = isInterlockActive(values.interlock, interlockBound)
-  const blocked = disconnected || reloading || interlockActive || readonly || authBlocked || versionContextMissing
+  const policy = useControlChecks(node.tagBindings, controlCatalog, auth.user?.role)
+  const closeReason = policy.cmdClose?.reason
+  const openReason = policy.cmdOpen?.reason
+  const actionBlocked = step?.action === 'close' ? !!closeReason : step?.action === 'open' && !!openReason
+  const blocked = disconnected || reloading || interlockActive || readonly || authBlocked || versionContextMissing || actionBlocked
   const warning = reloading
     ? '画面正在热重载，暂不可下发'
     : versionContextMissing
@@ -152,7 +164,7 @@ export default function SwitchControl({
       : disconnected
         ? '实时通讯已断开，禁止远程操作'
         : interlockActive
-          ? warningTitle(interlockBound, values.interlock)
+          ? warningTitle(interlockBound, values.interlock, node.props.interlockText)
           : authPending
             ? '正在校验身份，暂不可下发'
             : undefined
@@ -173,12 +185,14 @@ export default function SwitchControl({
    * 闭包里的状态可能已经过期。只缓存校验状态，不参与渲染结果。
    */
   const latestRef = useRef({
+    step,
     blocked, reloading, authReady: auth.ready, versionContextMissing,
     confirmationContextChanged, confirmationChanged,
     node, cmdCloseTag: cmdClose, cmdOpenTag: cmdOpen, interlockTag, nodeLabel,
     screenId, authKey, expectedTagsEtag, expectedScreenRevision,
   })
   latestRef.current = {
+    step,
     blocked, reloading, authReady: auth.ready, versionContextMissing,
     confirmationContextChanged, confirmationChanged,
     node, cmdCloseTag: cmdClose, cmdOpenTag: cmdOpen, interlockTag, nodeLabel,
@@ -198,10 +212,21 @@ export default function SwitchControl({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        onClose()
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (isOpenSelectTarget(event.target)) return
+      if (typeof document !== 'undefined') {
+        const self = dialog.current
+        if (self) {
+          const modals = Array.from(document.querySelectorAll(
+            'dialog[open], [role="alertdialog"][aria-modal="true"], [role="dialog"][aria-modal="true"]',
+          ))
+          // 若开关面板之上已弹出登录框/确认框/趋势图等顶层模态窗，让最上层先关。
+          if (modals.some((el) => el !== self && !self.contains(el) && !el.classList.contains('hmi-popup-dialog'))) return
+        }
       }
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -212,7 +237,9 @@ export default function SwitchControl({
   }, [])
 
   function startConfirmation(action: Action, tagId: string | undefined) {
+    if (action === 'close' ? closeReason : openReason) return
     if (blocked || pending || submitting.current || tagId === undefined) return
+    setFeedback(null)
     const value = action === 'open' && singleCoil ? false : true
     setStep({
       action, tagId, value, interlockTag, nodeId: node.id, nodeLabel, screenId,
@@ -227,6 +254,7 @@ export default function SwitchControl({
   async function submit() {
     if (!step || pending || submitting.current) return
     const current = latestRef.current
+    if (current.step !== step) return
     if (current.confirmationContextChanged || current.versionContextMissing) {
       setStep(null)
       setFeedback(current.versionContextMissing ? configNotReadyFeedback() : contextChangedFeedback())
@@ -260,8 +288,11 @@ export default function SwitchControl({
         ...(step.frozenScreenRevision !== null ? { expectedScreenRevision: step.frozenScreenRevision } : {}),
       })
       const outcome = describe(response, step.action)
+      if (response.ok) outcome.position = positionReceipt(context, node, step.action === 'close', status, response)
       setFeedback(outcome)
-      if (response.ok || outcome.kind === 'state_unknown' || isTerminalWriteCode(response.code)) setStep(null)
+      if (response.ok || outcome.kind === 'state_unknown' || isTerminalWriteCode(response.code) ||
+        response.result === 'blocked_interlock' || response.result === 'rejected_auth' ||
+        response.result === 'rejected_stale_binding') setStep(null)
     } catch (error) {
       const failure = describeFailure(error)
       setFeedback({
@@ -270,7 +301,7 @@ export default function SwitchControl({
         requestId: failure.requestId,
         at: clock(Date.now()),
       })
-      if (failure.clearStep) setStep(null)
+      if (failure.clearStep || error instanceof HmiApiError && [401, 403, 409].includes(error.status)) setStep(null)
     } finally {
       submitting.current = false
       setPending(false)
@@ -289,7 +320,7 @@ export default function SwitchControl({
         <header className="hmi-faceplate-header">
           <div className="hmi-faceplate-title">
             <span className="hmi-faceplate-tag" id={titleId}>{nodeLabel}</span>
-            <span className="hmi-faceplate-kind">{kindText[manifest.id] ?? manifest.name}</span>
+            <span className="hmi-faceplate-kind">{(node.equipmentId && controlCatalog?.equipmentNames?.get(node.equipmentId)) || (kindText[manifest.id] ?? manifest.name)}</span>
           </div>
           <button type="button" className="hmi-faceplate-close" aria-label="关闭" onClick={onClose}>×</button>
         </header>
@@ -340,20 +371,21 @@ export default function SwitchControl({
             </div>
           </div>}
 
+          {!restriction && <ControlConditions policy={policy} />}
           {readonly
-            ? <p className="hmi-faceplate-note">当前为只读模式，仅可查看状态。</p>
+            ? <p className="hmi-faceplate-note">{restriction ?? '当前为只读模式，仅可查看状态。'}</p>
             : auth.ready && !canControl
               ? <p className="hmi-faceplate-note">控制指令已锁定：登录操作员及以上账号后自动解锁。</p>
               : step === null
                 ? <div className="hmi-faceplate-actions">
                     <ActionButton
-                      tone="close" label="合闸" disabled={blocked || pending || cmdClose === undefined}
-                      title={disabledReason(warning, cmdClose, '合闸')}
+                      tone="close" label="合闸" disabled={blocked || pending || !!closeReason || cmdClose === undefined}
+                      title={disabledReason(warning ?? closeReason, cmdClose, '合闸')}
                       onClick={() => startConfirmation('close', cmdClose)}
                     />
                     <ActionButton
-                      tone="open" label="分闸" disabled={blocked || pending || cmdOpen === undefined}
-                      title={disabledReason(warning, cmdOpen, '分闸')}
+                      tone="open" label="分闸" disabled={blocked || pending || !!openReason || cmdOpen === undefined}
+                      title={disabledReason(warning ?? openReason, cmdOpen, '分闸')}
                       onClick={() => startConfirmation('open', cmdOpen)}
                     />
                   </div>
@@ -380,13 +412,14 @@ export default function SwitchControl({
                     </div>
                   </div>}
 
-          {feedback && (
+          {feedback && (!feedback.position || (feedback.position.context === context && !disconnected && !reloading && !readonly)) && (
             <div
               className="hmi-faceplate-result"
-              data-kind={feedback.kind}
+              data-kind={feedback.position ? 'position' : feedback.kind}
               role={feedback.kind === 'state_unknown' ? 'alert' : 'status'}
             >
               {feedback.message}
+              {feedback.position && <SwitchPositionNotice key={feedback.requestId} receipt={feedback.position} sample={status} />}
               {feedback.requestId && <> · <code>{feedback.requestId}</code></>}
               <br />
               <code>{feedback.at}</code>
@@ -426,9 +459,11 @@ function disabledReason(warning: string | undefined, tagId: string | undefined, 
   return `下发${action}指令`
 }
 
-function warningTitle(interlockBound: boolean, interlock: FaceplateProps['values'][string]): string {
+function warningTitle(interlockBound: boolean, interlock: FaceplateProps['values'][string], label: unknown): string {
   if (!interlockBound) return '联锁点未绑定，禁止远程操作'
-  if (interlock?.value === true && isQualityReliable(interlock.quality)) return '联锁生效：禁止并网'
+  if (interlock?.value === true && isQualityReliable(interlock.quality)) {
+    return '联锁生效：' + (typeof label === 'string' && label.trim() ? label : '禁止并网')
+  }
   return '联锁点通讯异常，禁止远程操作'
 }
 
@@ -462,7 +497,7 @@ function describe(response: CommandWriteResponse, action: Action): Feedback {
       kind: 'blocked',
       message: response.code === 'AUTH_REQUIRED'
         ? `未登录：请先登录操作员及以上账号后再下发控制指令（${diagnostic}）${detail}`
-        : `无权下发控制指令：当前账号角色不足（${diagnostic}），需要操作员及以上${detail}`,
+        : `无权下发控制指令：当前账号角色不足（${diagnostic}）${detail}`,
       requestId: response.requestId,
       at,
     }

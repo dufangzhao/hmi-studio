@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0",
+  "id": "telemetry-card",
+  "version": "1.0.0",
+  "name": "多参量监测卡",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 220, "height": 240 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "title": { "type": "string", "title": "卡片标题", "default": "1# 风机" },
+    "subtitle": { "type": "string", "title": "副标题", "default": "" },
+    "columns": { "type": "enum", "title": "列数", "options": ["1", "2"], "default": "1" },
+    "compact": { "type": "boolean", "title": "紧凑行高", "default": true },
+    "rows": {
+      "type": "array",
+      "title": "监测行列表",
+      "default": [
+        { "key": "row1", "label": "电流", "unit": "A", "decimals": 1, "format": "decimal", "valueTone": "good" },
+        { "key": "row2", "label": "电压", "unit": "V", "decimals": 1, "format": "decimal", "valueTone": "alarm" },
+        { "key": "row3", "label": "有功功率", "unit": "kW", "decimals": 1, "format": "decimal", "valueTone": "accent" }
+      ]
+    }
+  },
+  "tagSlots": {},
+  "dynamicSlots": {
+    "^row([1-9]|[12][0-9]|3[0-2])$": {
+      "label": "行测点",
+      "dataTypes": ["bool", "int16", "uint16", "int32", "uint32", "float32", "float64", "string"],
+      "direction": "read",
+      "required": false
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-high",
+    "--hmi-alarm-medium",
+    "--hmi-unknown",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

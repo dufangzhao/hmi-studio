@@ -120,13 +120,22 @@ public sealed class AlarmEngine(IAlarmStore store, TimeProvider? clock = null)
         finally { _gate.Release(); }
     }
 
-    public async Task<IReadOnlyList<AlarmEvent>> AckAllAsync(AuthPrincipal principal, string clientIp, CancellationToken ct = default)
+    public Task<IReadOnlyList<AlarmEvent>> AckAllAsync(AuthPrincipal principal, string clientIp, CancellationToken ct = default) =>
+        AckPendingAsync(null, principal, clientIp, ct);
+
+    public Task<IReadOnlyList<AlarmEvent>> AckSelectedAsync(IReadOnlySet<long> ids, AuthPrincipal principal,
+        string clientIp, CancellationToken ct = default) =>
+        AckPendingAsync(ids ?? throw new ArgumentNullException(nameof(ids)), principal, clientIp, ct);
+
+    private async Task<IReadOnlyList<AlarmEvent>> AckPendingAsync(IReadOnlySet<long>? ids, AuthPrincipal principal,
+        string clientIp, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
             await EnsureLoadedAsync(ct);
-            var candidates = _events.Values.Where(alarm => alarm.State is "active_unack" or "returned_unack")
+            var candidates = _events.Values.Where(alarm => (ids is null || ids.Contains(alarm.Id)) &&
+                    alarm.State is "active_unack" or "returned_unack")
                 .OrderBy(alarm => alarm.Id).ToArray();
             return await AcknowledgeAsync(candidates, principal, clientIp, ct);
         }

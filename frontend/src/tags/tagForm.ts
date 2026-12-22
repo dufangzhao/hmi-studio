@@ -2,7 +2,7 @@ import type { AdsAddress, AdsTestRequest, TagAccess, TagDataType, TagQuality, Ta
 import { classifyS7Address, parseInteger, parseModbusOffset, parseOptionalNumber } from './tagAddress'
 import type {
   EditableDevice, EditableTag, ModbusArea, ModbusAddress, ModbusByteOrder, ModbusRawType,
-  ModbusWriteFunc, TagPatch,
+  ModbusWriteFunc, TagPatch, WriteRole,
 } from './tagDraft'
 import { applyTagPatch, canonicalJson, deviceDefaults, isBlankTagId, switchDeviceProtocol, trimBlankText } from './tagDraft'
 import { isRegisterArea, modbusAddressProblems, registerWidth } from './modbusMapping'
@@ -60,6 +60,10 @@ export interface TagFormState {
   writeLimitMin: string
   writeLimitMax: string
   writeLimitStep: string
+  minWriteRole: WriteRole
+  /** 精确编号数组：避免含首尾空格、逗号或分号的编号在 join/parse 时被误截。 */
+  permissives: string[]
+  interlocks: string[]
   interlocksText: string
 }
 
@@ -74,6 +78,7 @@ function initialValueText(value: TagValue | undefined): string {
 }
 
 export function tagFormFromTag(tag: EditableTag): TagFormState {
+  const interlocks = tag.interlocks ? [...tag.interlocks] : []
   return {
     name: tag.name,
     group: tag.group ?? '',
@@ -120,7 +125,10 @@ export function tagFormFromTag(tag: EditableTag): TagFormState {
     writeLimitMin: text(tag.writeLimits?.min),
     writeLimitMax: text(tag.writeLimits?.max),
     writeLimitStep: text(tag.writeLimits?.step),
-    interlocksText: (tag.interlocks ?? []).join(', '),
+    minWriteRole: tag.minWriteRole ?? 'operator',
+    permissives: tag.permissives ? [...tag.permissives] : [],
+    interlocks,
+    interlocksText: interlocks.join(', '),
   }
 }
 
@@ -153,9 +161,32 @@ export function isInterlockCandidate(candidate: EditableTag, targetTagId: string
     && !isBlankTagId(candidate.id)
 }
 
+/** 许可条件只接受当前工程内其它只读布尔信号。 */
+export function isPermissiveCandidate(candidate: EditableTag, targetTagId: string): boolean {
+  return candidate.id !== targetTagId
+    && candidate.dataType === 'bool'
+    && candidate.access === 'ro'
+    && !isBlankTagId(candidate.id)
+}
+
+/**
+ * 表单中的精确联锁编号：文本未改动时直接使用保存的数组，避免 `join(', ')` 后再解析把
+ * 含首尾空格、逗号或分号的编号截断；手工改写文本时沿用既有分隔解析规则。
+ */
+export function formInterlocks(form: Pick<TagFormState, 'interlocks' | 'interlocksText'>): string[] {
+  return form.interlocksText === form.interlocks.join(', ')
+    ? [...form.interlocks]
+    : parseInterlockIds(form.interlocksText)
+}
+
+function sameIds(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index])
+}
+
 export type WritePolicyTag = Pick<
   EditableTag,
-  'id' | 'dataType' | 'access' | 'deviceId' | 'allowWrite' | 'writeLimits' | 'interlocks' | 'address'
+  'id' | 'dataType' | 'access' | 'deviceId' | 'allowWrite' | 'writeLimits' | 'minWriteRole' | 'permissives'
+  | 'interlocks' | 'address'
 >
 
 export interface WritePolicyIssue extends FormIssue {
@@ -215,9 +246,11 @@ export function hasLiveWritePolicy(
   return false
 }
 
+const WRITE_ROLES = new Set<WriteRole>(['operator', 'engineer', 'admin'])
+
 /**
  * 受控写入策略校验（Diagnostics.cs 第 120–160 / 230–250 行前端镜像）：
- * writeLimits 结构/数值、allowWrite 授权前提与 interlocks 引用约束。
+ * writeLimits 结构/数值、最低操作角色、许可条件与联锁引用约束。
  */
 export function validateWritePolicy(
   tag: WritePolicyTag,
@@ -281,6 +314,14 @@ export function validateWritePolicy(
     }
   }
 
+  if (tag.minWriteRole !== undefined && !WRITE_ROLES.has(tag.minWriteRole)) {
+    issues.push({
+      field: 'minWriteRole',
+      code: 'HMI_WRITE_POLICY',
+      message: '最低操作角色无效，只能是操作员、工程师或管理员。',
+    })
+  }
+
   if (tag.interlocks !== undefined && tag.interlocks !== null) {
     for (let index = 0; index < tag.interlocks.length; index++) {
       const id = tag.interlocks[index]
@@ -303,6 +344,48 @@ export function validateWritePolicy(
         issues.push({ field, code: 'HMI006', message: `找不到联锁信号「${id}」。` })
       } else if (gate.tag && (gate.tag.dataType !== 'bool' || gate.tag.access === 'wo')) {
         issues.push({ field, code: 'HMI008', message: `联锁信号「${id}」必须是可读取的布尔信号。` })
+      }
+    }
+  }
+
+  if (tag.permissives !== undefined && tag.permissives !== null) {
+    if (!Array.isArray(tag.permissives)) {
+      issues.push({
+        field: 'permissives',
+        code: 'HMI_WRITE_POLICY',
+        message: '许可条件必须是信号编号列表。',
+      })
+    } else {
+      const interlockIds = new Set(tag.interlocks ?? [])
+      for (let index = 0; index < tag.permissives.length; index++) {
+        const id = tag.permissives[index]
+        const field = `permissives.${index}`
+        if (typeof id !== 'string' || isBlankTagId(id)) {
+          issues.push({ field, code: 'HMI006', message: `找不到许可条件「${String(id)}」。` })
+          continue
+        }
+        if (id === tag.id) {
+          issues.push({
+            field,
+            code: 'HMI_PERMISSIVE_TARGET',
+            message: `信号「${tag.id}」不能将自身作为许可条件。`,
+          })
+          continue
+        }
+        if (interlockIds.has(id)) {
+          issues.push({
+            field,
+            code: 'HMI_WRITE_POLICY_CONFLICT',
+            message: `信号「${id}」不能同时作为联锁点位和许可条件。`,
+          })
+        }
+        if (tags === undefined) continue
+        const gate = lookupTag(tags, id)
+        if (!gate.found) {
+          issues.push({ field, code: 'HMI006', message: `找不到许可条件「${id}」。` })
+        } else if (gate.tag && (gate.tag.dataType !== 'bool' || gate.tag.access !== 'ro')) {
+          issues.push({ field, code: 'HMI008', message: `许可条件「${id}」必须是只读布尔信号。` })
+        }
       }
     }
   }
@@ -654,9 +737,9 @@ export function patchFromForm(
     if (!deadband.ok) errors.push({ field: 'alarm.deadband', message: deadband.message ?? '报警死区无效。' })
     else if (deadband.value !== null && deadband.value < 0) errors.push({ field: 'alarm.deadband', message: '报警死区不能为负数。' })
     else if (!numberEqual(original?.deadband, deadband.value)) alarmPatch.deadband = deadband.value
-    const delay = parseOptionalNumber(form.alarmDelaySec, '报警延时')
-    if (!delay.ok) errors.push({ field: 'alarm.delaySec', message: delay.message ?? '报警延时无效。' })
-    else if (delay.value !== null && delay.value < 0) errors.push({ field: 'alarm.delaySec', message: '报警延时不能为负数。' })
+    const delay = parseOptionalNumber(form.alarmDelaySec, '报警条件持续时间（秒）')
+    if (!delay.ok) errors.push({ field: 'alarm.delaySec', message: delay.message ?? '报警条件持续时间（秒）无效。' })
+    else if (delay.value !== null && delay.value < 0) errors.push({ field: 'alarm.delaySec', message: '报警条件持续时间（秒）不能为负数。' })
     else if (!numberEqual(original?.delaySec, delay.value)) alarmPatch.delaySec = delay.value
     if ((original?.priority ?? '') !== form.alarmPriority) alarmPatch.priority = form.alarmPriority || undefined
     if ((original?.sound ?? '') !== form.alarmSound.trim()) alarmPatch.sound = form.alarmSound.trim() || null
@@ -743,11 +826,20 @@ export function patchFromForm(
     if (Object.keys(limitsPatch).length > 0) patch.writeLimits = limitsPatch
   }
 
-  const parsedInterlocks = parseInterlockIds(form.interlocksText)
+  const originalRole = tag.minWriteRole ?? 'operator'
+  if (form.minWriteRole !== originalRole) {
+    patch.minWriteRole = form.minWriteRole === 'operator' ? null : form.minWriteRole
+  }
+
+  const parsedPermissives = form.permissives ? [...form.permissives] : []
+  const originalPermissives = tag.permissives ?? []
+  if (!sameIds(parsedPermissives, originalPermissives)) {
+    patch.permissives = parsedPermissives.length > 0 ? parsedPermissives : null
+  }
+
+  const parsedInterlocks = formInterlocks(form)
   const originalInterlocks = tag.interlocks ?? []
-  const interlocksEqual = parsedInterlocks.length === originalInterlocks.length &&
-    parsedInterlocks.every((id, index) => id === originalInterlocks[index])
-  if (!interlocksEqual) {
+  if (!sameIds(parsedInterlocks, originalInterlocks)) {
     patch.interlocks = parsedInterlocks.length > 0 ? parsedInterlocks : null
   }
 
@@ -759,6 +851,8 @@ export function patchFromForm(
     deviceId: form.deviceId,
     allowWrite: form.allowWrite ? true : undefined,
     writeLimits: limitsParseOk && hasDesiredLimits ? desiredLimits : undefined,
+    minWriteRole: form.minWriteRole,
+    permissives: parsedPermissives.length > 0 ? parsedPermissives : undefined,
     interlocks: parsedInterlocks.length > 0 ? parsedInterlocks : undefined,
   }
   const policyIssues = validateWritePolicy(policyTag, device, context?.tags)

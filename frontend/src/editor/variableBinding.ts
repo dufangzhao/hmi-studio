@@ -1,7 +1,9 @@
+import { equipmentSlots } from '../core/equipment'
+import { isEntryCondition } from '../core/entryConditions'
 import type { ScreenNode, TagDefinition, WidgetManifest, WidgetSlot } from '../contracts'
 import { getWidgetManifest, resolveWidgetSlot } from '../core/widgetRegistry'
 import { readEquipmentOverlays } from '../widgets/_shared/equipmentFigure'
-import { isTagCompatible } from './tagFilter'
+import { acceptsDriveTag, isTagCompatible } from './tagFilter'
 import { variableWidget } from './variableWidget'
 
 export interface VariableBindingOption {
@@ -43,7 +45,7 @@ function registeredTag(
 }
 
 function isInterlockKey(key: string): boolean {
-  return key.toLowerCase() === 'interlock'
+  return isEntryCondition(key) || key.toLowerCase() === 'interlock'
 }
 
 function manifestStringDefault(manifest: WidgetManifest, key: string): string | undefined {
@@ -224,9 +226,10 @@ export function bindingOptions(
 
   const options: VariableBindingOption[] = []
   for (const { key, dynamic } of candidateKeys(node, manifest)) {
+    if (node.equipmentId && equipmentSlots(node.widgetId).includes(key)) continue
     const slot = resolveWidgetSlot(manifest, key)
     if (!slot || slot.direction !== 'read' || isInterlockKey(key)) continue
-    if (!isTagCompatible(realTag, slot)) continue
+    if (!isTagCompatible(realTag, slot) || !acceptsDriveTag(node, key, realTag)) continue
 
     const currentId = currentBindingId(node, key)
     const option: VariableBindingOption = { key, label: optionLabel(slot, key, dynamic) }
@@ -255,9 +258,10 @@ export function bindVariableToNode(
   if (!manifest) return undefined
   const resolved = resolveBindingSlot(manifest, node, key)
   if (!resolved) return undefined
+  if (node.equipmentId && equipmentSlots(node.widgetId).includes(key)) return undefined
   const { slot } = resolved
   if (slot.direction !== 'read' || isInterlockKey(key)) return undefined
-  if (!isTagCompatible(realTag, slot)) return undefined
+  if (!isTagCompatible(realTag, slot) || !acceptsDriveTag(node, key, realTag)) return undefined
 
   const currentId = currentBindingId(node, key)
   if (currentId === realTag.id) return node

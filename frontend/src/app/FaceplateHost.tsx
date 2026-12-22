@@ -1,8 +1,11 @@
-import { Suspense, lazy, useEffect, useMemo } from 'react'
+import { operationRestriction } from '../core/operationMode'
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react'
+import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { FaceplateProps, ScreenJson, ScreenNode, TagDataType, WidgetManifest } from '../contracts'
 import { getFaceplate, getWidgetManifest } from '../core/widgetRegistry'
 import { apiClient } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
+import { isPublishedWorkspaceScope, readCurrentWorkspaceLocation } from '../services/workspaceScope'
 import { IconClose, IconWarning } from '../app/icons'
 
 /**
@@ -22,6 +25,7 @@ export interface OpenFaceplate {
 export const TREND_FACEPLATE_ID = 'trend-chart'
 
 interface FaceplateHostProps {
+  controlCatalog?: FaceplateProps['controlCatalog']
   open: OpenFaceplate | null
   screen: ScreenJson
   /** 当前工程点表的真实数据类型，命令弹窗据此校验数值写入。 */
@@ -39,7 +43,7 @@ interface FaceplateHostProps {
 }
 
 export function FaceplateHost({
-  open, screen, tagTypes, readonly, reloading = false,
+  open, screen, tagTypes, controlCatalog, readonly, reloading = false,
   expectedTagsEtag = null, expectedScreenRevision = null, requireVersionContext = false,
   onClose, onNotify,
 }: FaceplateHostProps) {
@@ -52,12 +56,31 @@ export function FaceplateHost({
     typeof tagId === 'string' && tagId.length > 0 ? { tagId, nodeId, label } : null,
   [tagId, nodeId, label])
 
+  const backdropRef = useRef<HTMLDivElement>(null)
+  const active = Boolean(open && node && manifest && open.faceplateId !== TREND_FACEPLATE_ID)
+
   useEffect(() => {
-    if (!open || open.faceplateId === TREND_FACEPLATE_ID) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    if (!active) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (isOpenSelectTarget(event.target)) return
+      if (typeof document !== 'undefined') {
+        const hostEl = backdropRef.current
+        if (hostEl) {
+          const modals = Array.from(document.querySelectorAll(
+            'dialog[open], [role="alertdialog"][aria-modal="true"], [role="dialog"][aria-modal="true"]',
+          ))
+          // 若当前 Faceplate 之上仍有独立顶层模态框（如登录框、确认框、趋势图），交由最上层优先关闭。
+          if (modals.some((el) => !hostEl.contains(el) && !el.classList.contains('hmi-popup-dialog'))) return
+        }
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [active, onClose])
 
   if (!open || !node || !manifest) return null
 
@@ -79,14 +102,16 @@ export function FaceplateHost({
   }
 
   const Component = getFaceplate(faceplateId)
+  const workspaceScope = readCurrentWorkspaceLocation()
+  const effectiveReadonly = readonly || !!operationRestriction(node) || workspaceScope.kind === 'invalid' || isPublishedWorkspaceScope(workspaceScope)
 
   return (
-    <div className="hmi-modal-backdrop" role="presentation" onMouseDown={(event) => {
+    <div ref={backdropRef} className="hmi-modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
     }}>
       {Component
         ? <FaceplateBoundary {...{
-          Component, screen, node, manifest, tagTypes, readonly, reloading,
+          Component, screen, node, manifest, tagTypes, controlCatalog, readonly: effectiveReadonly, reloading,
           expectedTagsEtag, expectedScreenRevision, requireVersionContext, onClose,
         }} />
         : <FallbackFaceplate faceplateId={faceplateId} node={node} manifest={manifest} onClose={onClose} />}
@@ -95,6 +120,7 @@ export function FaceplateHost({
 }
 
 export function FaceplateBoundary(props: {
+  controlCatalog?: FaceplateProps['controlCatalog']
   Component: React.ComponentType<FaceplateProps>
   screen: ScreenJson
   node: ScreenNode
@@ -123,6 +149,7 @@ export function FaceplateBoundary(props: {
       manifest={manifest}
       values={values}
       tagTypes={tagTypes}
+      controlCatalog={props.controlCatalog}
       readonly={readonly}
       reloading={reloading}
       expectedTagsEtag={expectedTagsEtag}

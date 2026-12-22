@@ -16,8 +16,16 @@
 }
 
 .hmi-widget-host {
+  position: relative;
   width: 100%;
   height: 100%;
+}
+
+/* Separate widget outlines from quieter inspector dividers. Inherit these
+   tokens into SVG and HTML controls without changing electrical state colors. */
+[data-hmi-theme='engineering-light'] .hmi-widget-host {
+  --hmi-border: color-mix(in srgb, var(--hmi-text-muted) 56%, var(--hmi-surface));
+  --hmi-border-strong: color-mix(in srgb, var(--hmi-text-muted) 76%, var(--hmi-surface));
 }
 
 .hmi-widget-host[data-faceplate] {
@@ -28,6 +36,12 @@
   outline: 1.5px solid var(--hmi-accent);
   outline-offset: 3px;
   box-shadow: 0 0 0 5px var(--hmi-accent-soft);
+}
+
+.x6-node[data-alarm-location="true"] .hmi-widget-host {
+  outline: 3px solid var(--hmi-accent);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 10px var(--hmi-accent-soft);
 }
 
 .hmi-smart-guides {
@@ -562,3 +576,56 @@
     font-size: 10px;
   }
 }
+
+
+/* X6 world coordinates projected into the unscaled viewport. Keep clipped items selectable. */
+.hmi-edit-page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+  box-sizing: border-box;
+  outline: 1.5px solid var(--hmi-border-strong);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--hmi-text-primary) 6%, var(--hmi-bg-shell) 94%);
+}
+
+.hmi-edit-size {
+  position: absolute;
+  bottom: 5px;
+  left: 8px;
+  z-index: 3;
+  font: 500 11px/1.4 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--hmi-text-muted);
+  padding: 2px 7px;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-alpha);
+  pointer-events: none;
+}
+
+.hmi-edit-size[data-outside="true"] {
+  color: var(--hmi-alarm-warn);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+
+/* The corner lock is independent of the switch contacts, wires and quality marker. */
+.hmi-operation-lock {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 18px;
+  height: 18px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: var(--hmi-surface);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--hmi-alarm-warn);
+  box-shadow: 0 0 0 1px var(--hmi-surface);
+  cursor: help;
+}
+.hmi-operation-lock[data-monitor="true"] { color: var(--hmi-text-muted); }
+.hmi-operation-lock svg { pointer-events: none; }

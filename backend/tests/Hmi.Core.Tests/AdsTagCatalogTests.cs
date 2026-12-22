@@ -972,34 +972,46 @@ public sealed class AdsTagCatalogTests
     }
 
     [Fact]
-    public void Dec12MwDemoLoadsWithZeroErrorsAndZeroAdsRegression()
+    public void BlankProjectStartsEmptyAndAcceptsLegacyCatalogWithoutAds()
     {
-        var (demoDir, manifestsPath) = LocateDemoProject();
-        var load = ProjectLoader.Load(demoDir, manifestsPath);
+        var root = LocateProjectRoot();
+        var load = ProjectLoader.Load(Path.Combine(root, "projects", "blank"),
+            Path.Combine(root, "schemas", "widget-manifests.bundle.json"));
         Assert.NotNull(load.Snapshot);
         Assert.True(load.Report.Valid, string.Join(Environment.NewLine, load.Report.Diagnostics));
         Assert.Equal(0, load.Report.ErrorCount);
-        Assert.All(load.Snapshot.Tags.Data.Devices, device => Assert.Null(device.Ads));
-        Assert.All(load.Snapshot.Tags.Data.Tags, tag => Assert.Null(tag.Address?.Ads));
+        Assert.Equal("simulator", load.Snapshot.Project.Data.DataSourceMode);
+        Assert.Empty(load.Snapshot.Tags.Data.Tags);
+        var source = Assert.Single(load.Snapshot.Tags.Data.Devices);
+        Assert.True(source.Enabled);
+        Assert.Equal("simulator", source.Protocol);
+        var main = Assert.Single(load.Snapshot.Screens.Values).Data;
+        Assert.Equal(load.Snapshot.Project.Data.DefaultScreen, main.Id);
+        Assert.Empty(main.Nodes);
+        Assert.Empty(main.Edges);
 
-        var candidateReport = ProjectValidator.ValidateTagCandidate(load.Snapshot, load.Snapshot.Tags, ct: Ct);
+        var legacy = ProjectLoader.Parse<TagCatalog>(
+            File.ReadAllBytes(Path.Combine(root, "docs", "examples", "legacy-210-tags.json")), "tags.json");
+        Assert.Equal(210, legacy.Data.Tags.Count);
+        Assert.All(legacy.Data.Devices, device => Assert.Null(device.Ads));
+        Assert.All(legacy.Data.Tags, tag => Assert.Null(tag.Address?.Ads));
+        var candidateReport = ProjectValidator.ValidateTagCandidate(load.Snapshot, legacy, ct: Ct);
         Assert.True(candidateReport.Valid);
         Assert.Equal(0, candidateReport.ErrorCount);
     }
 
-    private static (string DemoDir, string ManifestsPath) LocateDemoProject()
+    private static string LocateProjectRoot()
     {
         foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
         {
             for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
             {
-                var demoDir = Path.Combine(dir.FullName, "projects", "dec-12mw-demo");
+                var blank = Path.Combine(dir.FullName, "projects", "blank", "project.json");
                 var manifests = Path.Combine(dir.FullName, "schemas", "widget-manifests.bundle.json");
-                if (File.Exists(Path.Combine(demoDir, "project.json")) && File.Exists(manifests))
-                    return (demoDir, manifests);
+                if (File.Exists(blank) && File.Exists(manifests)) return dir.FullName;
             }
         }
-        throw new DirectoryNotFoundException("Could not locate projects/dec-12mw-demo and schemas/widget-manifests.bundle.json.");
+        throw new DirectoryNotFoundException("Could not locate projects/blank and schemas/widget-manifests.bundle.json.");
     }
 
     private static async Task<DiagnosticsReport> Preview(HttpClient client, JsonObject catalog)

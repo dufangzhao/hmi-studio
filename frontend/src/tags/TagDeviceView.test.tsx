@@ -966,3 +966,50 @@ it('允许 PLC 离线时直接保存连接，取消不会创建数据源', () =>
     expect(props.onCreate).not.toHaveBeenCalled()
   } finally { page.dispose() }
 })
+
+it('确认保存新数据源时不再出现重建替换按钮或草稿替换说明', () => {
+  const props = viewProps(null)
+  props.mode = 'new'
+  props.devices = props.devices.filter(device => device.id !== 'meter-mb-1')
+  const page = mountDeviceForm(props)
+  try {
+    findElement<{ onChange: (event: unknown) => void }>(page.form(), el =>
+      el.type === 'input' && el.props['aria-label'] === '数据源编号')!.props.onChange({ target: { value: 'meter-mb-1' } })
+    findElement<{ onChange: (event: unknown) => void }>(page.form(), el =>
+      el.type === 'select' && el.props['aria-label'] === '数据源协议')!.props.onChange({ target: { value: 'simulator' } })
+    buttonByText(page.form(), '下一步：确认保存').onClick()
+    const html = page.html()
+    expect(html).toContain('只保存本数据源和所选变量。其他草稿保持不变。')
+    expect(html).toContain('仅保存配置')
+    expect(html).toContain('保存并开始采集')
+    expect(html).not.toContain('替换并')
+    expect(html).not.toContain('将替换刚删除的同编号数据源')
+  } finally { page.dispose() }
+})
+
+it('草稿变量仍属于数据源时禁用删除，没有变量引用时允许删除', () => {
+  const props = viewProps('meter-mb-1')
+  const onDelete = vi.fn()
+  props.onDelete = onDelete
+  props.tags = [{ ...props.tags[0], id: 'MB.Tag', deviceId: 'meter-mb-1' }]
+  const disabled = mountDeviceForm(props)
+  try {
+    const deleteButton = findElement<{ disabled?: boolean }>(disabled.form(),
+      el => el.type === 'button' && el.props['aria-label'] === '删除数据源')!
+    expect(deleteButton.props.disabled).toBe(true)
+    expect(disabled.html()).toContain('被 1 个变量引用，不能删除')
+  } finally { disabled.dispose() }
+
+  const enabledProps = viewProps('meter-mb-1')
+  const enabledDelete = vi.fn()
+  enabledProps.onDelete = enabledDelete
+  enabledProps.tags = []
+  const enabled = mountDeviceForm(enabledProps)
+  try {
+    const deleteButton = findElement<{ disabled?: boolean; onClick: () => void }>(enabled.form(),
+      el => el.type === 'button' && el.props['aria-label'] === '删除数据源')!
+    expect(deleteButton.props.disabled).toBe(false)
+    deleteButton.props.onClick()
+    expect(enabledDelete).toHaveBeenCalledTimes(1)
+  } finally { enabled.dispose() }
+})

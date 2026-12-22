@@ -4,6 +4,7 @@ import type {
   ParsedTagRow,
 } from './types'
 import { cellText } from './values'
+import { isPolicyFieldKey, POLICY_COLUMN_LABELS } from './policy'
 
 /**
  * 支持的列含义与中英文别名。顺序即界面分组顺序；西门子 PLCTags 的
@@ -149,8 +150,8 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
     aliases: ['报警死区', '报警回差', 'alarmdeadband'],
   },
   {
-    key: 'alarmDelaySec', label: '报警延时秒', group: '报警',
-    aliases: ['报警延时', '报警延时秒', '延时秒', '报警延迟', 'alarmdelay', 'alarmdelaysec', 'delaysec'],
+    key: 'alarmDelaySec', label: '报警条件持续时间（秒）', group: '报警',
+    aliases: ['报警条件持续时间（秒）', '报警延时', '报警延时秒', '延时秒', '报警延迟', 'alarmdelay', 'alarmdelaysec', 'delaysec'],
   },
   {
     key: 'alarmPriority', label: '报警级别', group: '报警',
@@ -185,6 +186,21 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
   { key: 'adsStringLength', label: 'ADS 字符串长度', group: '通信地址', aliases: ['ADS 字符串长度', 'stringLength'] },
   { key: 'adsSourceIndexGroup', label: 'ADS 源索引组', group: '通信地址', aliases: ['ADS 源索引组', 'sourceIndexGroup'] },
   { key: 'adsSourceIndexOffset', label: 'ADS 源索引偏移', group: '通信地址', aliases: ['ADS 源索引偏移', 'sourceIndexOffset'] },
+  {
+    key: 'minWriteRole', label: POLICY_COLUMN_LABELS.minWriteRole, group: '基础信息',
+    hint: '最低操作角色：operator、engineer 或 admin；空白保持原值，不能通过导入降低已有要求。',
+    aliases: ['最低操作角色', '最低写入角色', '最低角色', 'minWriteRole', 'minwriterole', 'writerole'],
+  },
+  {
+    key: 'permissives', label: POLICY_COLUMN_LABELS.permissives, group: '基础信息',
+    hint: '许可条件：JSON 字符串数组，例如 [" remote,1 ","PERM.2"]；编号原文保留，空白保持原值，不能通过导入删减旧许可。',
+    aliases: ['许可条件', '许可信号', '许可点位', 'permissives', 'permissive'],
+  },
+  {
+    key: 'interlocks', label: POLICY_COLUMN_LABELS.interlocks, group: '基础信息',
+    hint: '联锁点位：JSON 字符串数组，例如 ["BLOCK.1","BLOCK.2"]；编号原文保留，空白保持原值，不能通过导入删减旧联锁。',
+    aliases: ['联锁点位', '联锁信号', '联锁', 'interlocks', 'interlock'],
+  },
 ]
 
 export const IMPORT_FIELD_LABEL = Object.fromEntries(
@@ -313,6 +329,37 @@ export function buildMappingIssues(
   if (!byField.has('id')) {
     issues.push('缺少「变量编号」映射：请把表中唯一的编号列指给「变量编号」。')
   }
+  return issues
+}
+
+/**
+ * 导出的标准 CSV/XLSX 含最低操作角色、许可条件、联锁点位列。若这些列存在却没有
+ * 映射到对应字段（被忽略或改映射到别的字段），导入会静默丢失保护设置，整批阻断。
+ */
+export function buildPolicyMappingBlockers(
+  rows: readonly ParsedTagRow[],
+  headerRowIndex: number,
+  mapping: Readonly<Record<number, ImportFieldKey | null>>,
+  sheets: readonly string[] = [],
+  sheetIndex = 0,
+): string[] {
+  const headers = headersOf(rows, headerRowIndex)
+  const context = detectHeaderContext(sheets, sheetIndex, headers)
+  const issues: string[] = []
+  headers.forEach((header, column) => {
+    const expected = resolveImportField(header, context)
+    if (!expected || !isPolicyFieldKey(expected)) return
+    if ((mapping[column] ?? null) === expected) return
+    const current = mapping[column] ?? null
+    const mapped = current
+      ? `当前映射为「${IMPORT_FIELD_LABEL[current]}」`
+      : '当前被忽略'
+    const label = POLICY_COLUMN_LABELS[expected]
+    issues.push(
+      `第 ${column + 1} 列「${columnLabel(headers, column)}」是标准「${label}」列，但${mapped}；`
+      + `请把它映射为「${label}」，否则不会导入已有保护设置。`,
+    )
+  })
   return issues
 }
 

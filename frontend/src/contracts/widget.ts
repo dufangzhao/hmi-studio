@@ -1,6 +1,6 @@
 import type { CommandWriteRequest, CommandWriteResponse } from './transport'
 import type { NodeTopologyState, ScreenNode, Size } from './screen'
-import type { TagDataType, TagRuntimeValue, TagValue } from './tags'
+import type { ControlCatalog, TagDataType, TagDefinition, TagRuntimeValue, TagValue } from './tags'
 
 export type WidgetProp =
   | { type: 'string' | 'color' | 'asset'; title: string; default?: string }
@@ -80,11 +80,15 @@ export interface WidgetManifest {
 }
 
 export interface WidgetRenderProps extends Size {
+  controlCatalog?: ControlCatalog
+  controlReadonly?: boolean
   nodeId: string
   mode: 'run' | 'edit'
   props: Record<string, unknown>
   values: Record<string, TagRuntimeValue | undefined>
   tagBindings?: Readonly<Record<string, string>>
+  /** 当前工程点表（tagId → TagDefinition），供需要读取工程单位等元数据的控件同步响应点表变化。 */
+  tagsMap?: ReadonlyMap<string, TagDefinition>
   topology: NodeTopologyState
   /** 编辑时是已启用的点，运行时是实际接有连线的点。 */
   visiblePorts?: readonly WidgetPort[]
@@ -93,6 +97,7 @@ export interface WidgetRenderProps extends Size {
 }
 
 export interface FaceplateProps {
+  controlCatalog?: ControlCatalog
   screenId: string
   node: ScreenNode
   manifest: WidgetManifest

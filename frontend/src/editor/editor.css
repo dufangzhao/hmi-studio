@@ -3,14 +3,15 @@
 }
 
 .hmi-editor__center .hmi-editor-toolbar {
-  gap: 8px;
+  gap: 6px;
+  padding: 0 9px;
   scrollbar-width: thin;
   scrollbar-color: var(--hmi-border) transparent;
 }
 
 .hmi-editor__center .hmi-editor-toolbar::-webkit-scrollbar {
   display: block;
-  height: 6px;
+  height: 5px;
 }
 
 .hmi-toolbar__group,
@@ -27,13 +28,67 @@
 
 .hmi-toolbar__group + .hmi-toolbar__group {
   border-left: 1px solid var(--hmi-border);
-  padding-left: 8px;
+  padding-left: 6px;
+}
+
+.hmi-toolbar__subsep {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--hmi-border);
+}
+
+.hmi-editor-toolbar .hmi-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.hmi-editor-toolbar .hmi-btn--save {
+  height: 28px;
+  padding: 0 10px;
+}
+
+.hmi-editor-toolbar .hmi-toolbar__snap {
+  height: 26px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.hmi-editor-toolbar .hmi-zoom-label {
+  min-width: 34px;
+  font-size: 11px;
+}
+
+.hmi-editor-toolbar .hmi-toolbar__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hmi-editor-toolbar .hmi-batch-clone__trigger,
+.hmi-editor-toolbar .hmi-toolbar__compact-btn {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
 }
 
 .hmi-editor-toolbar .hmi-toolbar__selection {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 112px;
+  height: 26px;
   margin-left: auto;
-  padding: 0 6px;
+  padding: 0 7px;
   font-size: 11px;
 }
 
@@ -45,9 +100,10 @@
 /* ---------- 排列下拉按钮与浮层菜单 ---------- */
 
 .hmi-editor-toolbar .hmi-arrange__trigger {
-  gap: 4px;
-  padding: 0 8px;
-  margin-left: 2px;
+  height: 26px;
+  gap: 3px;
+  padding: 0 7px;
+  margin-left: 1px;
 }
 
 .hmi-arrange__caret {
@@ -196,7 +252,10 @@
 }
 
 .hmi-batch__section {
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-lg);
   background: var(--hmi-surface);
@@ -208,11 +267,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 0;
 }
 
 .hmi-batch__head > .hmi-muted {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .hmi-batch__notice {
@@ -323,6 +382,23 @@
   background: var(--hmi-surface-muted);
 }
 
+.hmi-library__switch[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.hmi-library__switch[data-cols='3'] .hmi-library__tab {
+  gap: 3px;
+  padding: 0 4px;
+  font-size: 11.5px;
+}
+
+.hmi-library__switch[data-cols='3'] .hmi-library__count {
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9.5px;
+}
+
 .hmi-library__tab {
   display: inline-flex;
   align-items: center;
@@ -414,10 +490,10 @@
 }
 
 .hmi-varlib__card {
-  padding: 7px 8px;
+  padding: 8px 9px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-md);
-  background: var(--hmi-surface-elevated);
+  background: var(--hmi-surface);
   transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
 }
 
@@ -523,30 +599,68 @@
   font-size: 11px;
 }
 
-/* ---------- 容器宽度自适应（1440×900 / 1100×800 及窄屏） ---------- */
+/* ---------- 容器宽度自适应（1920 / 1600 / 1366×768 及窄屏零溢出） ---------- */
 
-@container editor (max-width: 920px) {
-  .hmi-toolbar__group .hmi-btn--ghost:not(.hmi-arrange__trigger) svg + span {
-    display: none;
+@container editor (min-width: 1180px) {
+  .hmi-editor-toolbar .hmi-toolbar__label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
   }
 
-  .hmi-toolbar__group .hmi-btn--ghost:not(.hmi-arrange__trigger) {
-    padding: 0 6px;
+  .hmi-editor-toolbar .hmi-batch-clone__trigger,
+  .hmi-editor-toolbar .hmi-toolbar__compact-btn {
+    width: auto;
+    padding: 0 8px;
+    gap: 4px;
+    border-radius: var(--hmi-radius-pill);
   }
+}
 
+@container editor (max-width: 880px) {
   .hmi-editor__center .hmi-editor-toolbar {
-    gap: 5px;
-    padding-inline: 8px;
+    gap: 4px;
+    padding-inline: 7px;
+  }
+
+  .hmi-toolbar__group {
+    gap: 1px;
   }
 
   .hmi-toolbar__group + .hmi-toolbar__group {
     padding-left: 5px;
   }
-}
 
-@container editor (max-width: 745px) {
-  .hmi-toolbar__group .hmi-badge {
+  .hmi-toolbar__rev,
+  .hmi-arrange__label {
     display: none;
+  }
+
+  .hmi-editor-toolbar .hmi-icon-btn,
+  .hmi-editor-toolbar .hmi-batch-clone__trigger,
+  .hmi-editor-toolbar .hmi-toolbar__compact-btn {
+    width: 25px;
+    height: 25px;
+  }
+
+  .hmi-editor-toolbar .hmi-arrange__trigger {
+    height: 25px;
+    padding: 0 5px;
+    gap: 2px;
+  }
+
+  .hmi-editor-toolbar .hmi-toolbar__snap {
+    height: 25px;
+    padding: 0 6px;
+  }
+
+  .hmi-editor-toolbar .hmi-toolbar__selection {
+    max-width: 96px;
+    padding: 0 6px;
   }
 }
 
@@ -612,12 +726,6 @@
 
   .hmi-toolbar__group .hmi-zoom-label {
     min-width: 31px;
-  }
-}
-
-@container editor (max-width: 400px) {
-  .hmi-arrange__label {
-    display: none;
   }
 }
 
@@ -786,4 +894,173 @@
   justify-content: center;
   height: 28px;
   font-size: 11px;
+}
+
+/* ---------- 检查器顶部信息卡与按需展开技术详情 ---------- */
+
+.hmi-inspector__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-inspector__identity-head {
+  margin-bottom: 0;
+  align-items: center;
+}
+
+.hmi-inspector__identity-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hmi-inspector__caption {
+  font: 500 11.5px/1.3 var(--hmi-font-sans);
+  color: var(--hmi-accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-inspector__identity-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.hmi-inspector__tech-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.hmi-inspector__tech-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface-muted);
+  font-size: 11px;
+}
+
+.hmi-inspector__tech-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hmi-inspector__tech-row > .hmi-muted {
+  flex: none;
+  width: 28px;
+  font-size: 10.5px;
+}
+
+.hmi-inspector__tech-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--hmi-font-mono);
+  font-size: 10.5px;
+  color: var(--hmi-text-primary);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.hmi-inspector__copy-btn {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.hmi-inspector__screen-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hmi-editor__right-kind {
+  font: 500 11.5px/16px var(--hmi-font-sans);
+}
+
+.hmi-inspector__screen-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 500 12.5px/1.4 var(--hmi-font-sans);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.hmi-inspector__screen-name svg {
+  flex: none;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-inspector__screen-name:hover,
+.hmi-inspector__screen-name:focus-visible {
+  border-color: var(--hmi-accent);
+  color: var(--hmi-accent);
+  outline: none;
+}
+
+.hmi-inspector__screen-name:hover svg,
+.hmi-inspector__screen-name:focus-visible svg {
+  color: var(--hmi-accent);
+}
+
+.hmi-inspector__default-screen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 500 12px/1.4 var(--hmi-font-sans);
+}
+
+.hmi-inspector__default-screen svg {
+  color: var(--hmi-accent);
+}
+
+.hmi-inspector__screen-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-inspector__raw-bindings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hmi-border);
+}
+
+.hmi-inspector__raw-toggle {
+  justify-content: space-between;
+  width: 100%;
+}
+
+/* 默认视觉收纳英文属性键，仅在展开技术详情时展示。 */
+.hmi-inspector .hmi-form:not([data-show-keys='true']) .hmi-form__key {
+  display: none;
 }

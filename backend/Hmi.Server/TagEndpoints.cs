@@ -12,11 +12,11 @@ internal static class TagEndpoints
 {
     private const int MaxRequestBytes = TagSheetParser.MaxFileBytes + 64 * 1024;
 
-    public static void MapTagImport(this RouteGroupBuilder api, ProjectSession session)
+    public static void MapTagImport(this RouteGroupBuilder api)
     {
         api.MapPost("/tags/import/parse", ParseAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/tags/export/plcopen", ExportPlcOpenAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
-        api.MapPost("/tags/validate", (HttpRequest request) => ValidateAsync(request, session))
+        api.MapPost("/tags/validate", (HttpRequest request, ProjectRequest project) => ValidateAsync(request, project.Session))
             .RequireRole(HmiRoles.Engineer, devOnly: true);
     }
 

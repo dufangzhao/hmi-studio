@@ -125,3 +125,136 @@ it('keeps run focus and right-click dispatch independent of X6 selection and edi
   controller.abort()
   expect(container.fire('click')).toBe(false)
 })
+
+it('lets popup links handle a deliberate click and Enter, but still captures drags and command buttons', () => {
+  class Target extends EventTarget {
+    ownerDocument = Object.assign(new EventTarget(), { activeElement: null })
+    contains() { return true }
+    closest() { return { getAttribute: () => 'node' } }
+    fire(type: string, props = {}) {
+      return this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), start,
+        { button: 0, detail: 1 }, props))
+    }
+  }
+  vi.stubGlobal('Element', Target)
+  vi.stubGlobal('HTMLElement', Target)
+  const container = new Target()
+  const host = { dataset: {} as { faceplate?: string }, focus: vi.fn() }
+  const data = { widgetId: 'nav-button', props: { openMode: 'popup', targetPopup: 'popup-synchroscope' } }
+  const node = { id: 'node', isNode: () => true, getData: () => data }
+  const graph = {
+    container, getCellById: () => node, findViewByCell: () => ({ container: { querySelector: () => host } }),
+  } as unknown as Graph
+  const open = vi.fn()
+  const controller = new AbortController()
+  const faceplate = createFaceplateActivation(open)
+  bindRunInteractions(graph, { faceplate, focusedRunNodeId: null, viewListeners: new Set() }, () => ({}), controller.signal)
+  expect(container.fire('click')).toBe(true)
+  expect(container.fire('keydown', { key: 'Enter' })).toBe(true)
+  expect(container.fire('click', { detail: 2 })).toBe(false)
+  faceplate.press(start, node)
+  faceplate.release(end, node)
+  expect(container.fire('click')).toBe(false)
+  data.widgetId = 'push-button'
+  expect(container.fire('click')).toBe(false)
+  host.dataset.faceplate = 'command-panel'
+  expect(container.fire('click')).toBe(false)
+  expect(open).not.toHaveBeenCalled()
+  controller.abort()
+})
+
+it('passes reliable non-drag clicks for alarm-panel, equipment/vfd/nav/push-button links, and opens command-panel on directConfirm push-button click without breaking double-click switches', () => {
+  class Target extends EventTarget {
+    ownerDocument = Object.assign(new EventTarget(), { activeElement: null })
+    contains() { return true }
+    closest() { return { getAttribute: () => 'node' } }
+    fire(type: string, props = {}) {
+      return this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), start,
+        { button: 0, detail: 1 }, props))
+    }
+  }
+  vi.stubGlobal('Element', Target)
+  vi.stubGlobal('HTMLElement', Target)
+  const container = new Target()
+  const host = { dataset: {} as { faceplate?: string }, focus: vi.fn() }
+  let data: { widgetId: string; props: Record<string, unknown> } = {
+    widgetId: 'alarm-panel',
+    props: { title: '报警记录' },
+  }
+  const node = { id: 'node', isNode: () => true, getData: () => data }
+  const graph = {
+    container, getCellById: () => node, findViewByCell: () => ({ container: { querySelector: () => host } }),
+  } as unknown as Graph
+  const open = vi.fn()
+  const controller = new AbortController()
+  const faceplate = createFaceplateActivation(open)
+  bindRunInteractions(
+    graph,
+    { faceplate, focusedRunNodeId: null, viewListeners: new Set() },
+    () => ({ onOpenFaceplate: open }),
+    controller.signal,
+  )
+
+  // 1. alarm-panel：放行可靠单击与非重复 Enter/Space，拦截拖动与双击。
+  expect(container.fire('click')).toBe(true)
+  expect(container.fire('keydown', { key: 'Enter' })).toBe(true)
+  expect(container.fire('keydown', { key: ' ' })).toBe(true)
+  expect(container.fire('click', { detail: 2 })).toBe(false)
+  faceplate.press(start, node)
+  faceplate.release(end, node)
+  expect(container.fire('click')).toBe(false)
+
+  // 2. 弹窗与画面跳转控件（设备图/多态设备图/变频器/导航按钮/push-button 跳转与弹窗/bar-gauge）均放行可靠单击，拦截拖动。
+  const directLinks: Array<{ widgetId: string; props: Record<string, unknown> }> = [
+    { widgetId: 'equipment-image', props: { clickAction: 'open-popup', targetPopup: 'popup-vfd-inu1' } },
+    { widgetId: 'equipment-image', props: { clickAction: 'navigate', targetScreen: 'lv-switchgear' } },
+    { widgetId: 'state-equipment', props: { clickAction: 'open-popup', targetPopup: 'popup-vfd-inu1' } },
+    { widgetId: 'vfd-converter', props: { clickAction: 'open-popup', targetPopup: 'popup-vfd-inu1' } },
+    { widgetId: 'vfd-converter', props: { clickAction: 'navigate', targetScreen: 'main-power' } },
+    { widgetId: 'nav-button', props: { openMode: 'screen', targetScreen: 'alarm-center' } },
+    { widgetId: 'nav-button', props: { openMode: 'popup', targetPopup: 'popup-synchroscope' } },
+    { widgetId: 'push-button', props: { action: 'open-popup', targetPopup: 'popup-synchroscope' } },
+    { widgetId: 'push-button', props: { action: 'navigate', targetScreen: 'alarm-center' } },
+    { widgetId: 'bar-gauge', props: { label: '油位' } },
+  ]
+  for (const sample of directLinks) {
+    data = sample
+    host.dataset.faceplate = undefined
+    expect(container.fire('click'), `${sample.widgetId}:${JSON.stringify(sample.props)}`).toBe(true)
+    faceplate.press(start, node)
+    faceplate.release(end, node)
+    expect(container.fire('click'), `drag ${sample.widgetId}`).toBe(false)
+  }
+
+  // 3. directConfirm=true 的 push-button 单击打开受控 command-panel，拖动时不打开。
+  data = { widgetId: 'push-button', props: { action: 'write', directConfirm: true } }
+  host.dataset.faceplate = 'command-panel'
+  faceplate.press(start, node)
+  faceplate.release(end, node)
+  expect(container.fire('click')).toBe(false)
+  expect(open).not.toHaveBeenCalled()
+
+  faceplate.press(start, node)
+  faceplate.release(start, node)
+  expect(container.fire('click')).toBe(false)
+  expect(open).toHaveBeenCalledExactlyOnceWith('command-panel', 'node')
+
+  // 4. 普通开关与非 directConfirm 命令按钮仍保持双击打开，单击只聚焦不弹面板。
+  open.mockClear()
+  data = { widgetId: 'breaker-qf', props: { label: '1QF' } }
+  host.dataset.faceplate = 'switch-control'
+  expect(container.fire('click')).toBe(false)
+  expect(open).not.toHaveBeenCalled()
+  container.fire('dblclick', { detail: 2 })
+  expect(open).toHaveBeenCalledExactlyOnceWith('switch-control', 'node')
+
+  open.mockClear()
+  data = { widgetId: 'push-button', props: { action: 'write', directConfirm: false } }
+  host.dataset.faceplate = 'command-panel'
+  expect(container.fire('click')).toBe(false)
+  expect(open).not.toHaveBeenCalled()
+  container.fire('dblclick', { detail: 2 })
+  expect(open).toHaveBeenCalledExactlyOnceWith('command-panel', 'node')
+
+  controller.abort()
+})

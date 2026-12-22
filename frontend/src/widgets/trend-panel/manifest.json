@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0",
+  "id": "trend-panel",
+  "version": "1.0.0",
+  "name": "嵌入式趋势图",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 520, "height": 280 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "title": { "type": "string", "title": "曲线标题", "default": "实时趋势监测" },
+    "windowMinutes": { "type": "number", "title": "时间窗（分钟）", "default": 15 },
+    "showLegend": { "type": "boolean", "title": "显示图例", "default": true },
+    "showToolbar": { "type": "boolean", "title": "显示时间窗工具条", "default": true },
+    "yMin": { "type": "number", "title": "Y轴下限" },
+    "yMax": { "type": "number", "title": "Y轴上限" },
+    "series": {
+      "type": "array",
+      "title": "曲线系列定义",
+      "default": [
+        { "key": "series1", "label": "曲线 1", "unit": "", "tone": "accent" },
+        { "key": "series2", "label": "曲线 2", "unit": "", "tone": "good" }
+      ]
+    }
+  },
+  "tagSlots": {},
+  "dynamicSlots": {
+    "^series[1-8]$": {
+      "label": "曲线遥测点",
+      "dataTypes": ["int16", "uint16", "int32", "uint32", "float32", "float64"],
+      "direction": "read",
+      "required": false
+    }
+  },
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-medium",
+    "--hmi-alarm-high",
+    "--hmi-energized",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

@@ -17,7 +17,16 @@ import {
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi, tagTypeLabel } from '../tagType'
 import { canonicalJson, sameTagSource } from '../tagDraft'
 import { ADS_READ_LABEL } from './adsTree'
-import { resolveImportField, buildMappingIssues, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
+import { resolveImportField, buildMappingIssues, buildPolicyMappingBlockers, columnLabel, IMPORT_FIELD_LABEL, headersOf } from './columns'
+import {
+  isPolicySuperset,
+  parsePolicyIds,
+  parseWriteRole,
+  policyOverlapId,
+  samePolicyIds,
+  writeRoleRank,
+  type WriteRole,
+} from './policy'
 import type {
   ImportChange,
   ImportFieldKey,
@@ -104,6 +113,9 @@ interface WorkingTag {
   address?: WorkingAddress
   alarm?: WorkingAlarm
   history?: WorkingHistory
+  minWriteRole?: WriteRole
+  permissives?: string[]
+  interlocks?: string[]
 }
 
 export interface TagImportPreviewInput {
@@ -139,7 +151,10 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
   const defaults = lockedDeviceId ? { ...input.defaults, deviceId: lockedDeviceId } : input.defaults ?? {}
   const header = rows[headerRowIndex]
   const headers = headersOf(rows, headerRowIndex)
-  const blockers = buildMappingIssues(headers, mapping)
+  const blockers = [
+    ...buildMappingIssues(headers, mapping),
+    ...buildPolicyMappingBlockers(rows, headerRowIndex, mapping),
+  ]
   const ownerColumns = headers.flatMap((label, index) =>
     resolveImportField(label, { siemensPlcTags: false }) === 'deviceId' ? [index] : [])
   if (!header) blockers.push('请选择有效的表头行。')
@@ -450,6 +465,8 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         tag.access = parsed.value
       }
     }
+
+    applyWritePolicy()
 
     const deviceRaw = source('deviceId')
     if (deviceRaw !== undefined) {
@@ -1090,7 +1107,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       }
       for (const [field, key, label] of [
         ['alarmDeadband', 'deadband', '报警死区'],
-        ['alarmDelaySec', 'delaySec', '报警延时'],
+        ['alarmDelaySec', 'delaySec', '报警条件持续时间（秒）'],
       ] as const) {
         const raw = source(field)
         if (raw === undefined) continue
@@ -1233,6 +1250,92 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       }
       if (result.errors.length === 0) tag.history = history as TagHistory
     }
+
+    function applyWritePolicy(): void {
+      const roleRaw = source('minWriteRole')
+      if (roleRaw !== undefined) {
+        const parsed = parseWriteRole(roleRaw)
+        if (!parsed.ok) {
+          addIssue('error', 'INVALID_MIN_WRITE_ROLE', parsed.message, 'minWriteRole')
+        } else if (!existing) {
+          tag.minWriteRole = parsed.value
+          pushChange('minWriteRole', undefined, parsed.value)
+        } else {
+          const current = existing.minWriteRole ?? 'operator'
+          const next = parsed.value
+          if (writeRoleRank(next) < writeRoleRank(current)) {
+            addIssue(
+              'error',
+              'MIN_WRITE_ROLE_DOWNGRADE',
+              `不能通过导入把「${id}」的最低操作角色从 ${current} 降低到 ${next}；`
+              + '如确需调整，请到变量属性中人工核对并修改。',
+              'minWriteRole',
+            )
+          } else if (writeRoleRank(next) > writeRoleRank(current)) {
+            tag.minWriteRole = next
+            pushChange('minWriteRole', existing.minWriteRole ?? 'operator', next)
+          } else if (existing.minWriteRole !== undefined) {
+            // 相同且原本显式保存时保持字段；原缺省 operator 不因显式写回 operator 变成“修改”。
+            tag.minWriteRole = next
+          }
+        }
+      }
+
+      const permissivesRaw = source('permissives')
+      const interlocksRaw = source('interlocks')
+      let incomingPermissives: string[] | undefined
+      let incomingInterlocks: string[] | undefined
+      if (permissivesRaw !== undefined) {
+        const parsed = parsePolicyIds(permissivesRaw, IMPORT_FIELD_LABEL.permissives)
+        if (!parsed.ok) addIssue('error', 'INVALID_PERMISSIVES', parsed.message, 'permissives')
+        else incomingPermissives = parsed.value
+      }
+      if (interlocksRaw !== undefined) {
+        const parsed = parsePolicyIds(interlocksRaw, IMPORT_FIELD_LABEL.interlocks)
+        if (!parsed.ok) addIssue('error', 'INVALID_INTERLOCKS', parsed.message, 'interlocks')
+        else incomingInterlocks = parsed.value
+      }
+      applyConditionList('permissives', incomingPermissives)
+      applyConditionList('interlocks', incomingInterlocks)
+
+      const overlap = policyOverlapId(tag.permissives, tag.interlocks)
+      if (overlap !== undefined) {
+        addIssue(
+          'error',
+          'POLICY_CONDITION_CONFLICT',
+          `编号 ${JSON.stringify(overlap)} 不能同时作为许可条件和联锁点位；请到变量属性中人工核对并修正。`,
+          'permissives',
+        )
+      }
+    }
+
+    function applyConditionList(field: 'permissives' | 'interlocks', incoming: string[] | undefined): void {
+      if (incoming === undefined) return
+      const label = IMPORT_FIELD_LABEL[field]
+      if (!existing) {
+        if (incoming.length > 0) {
+          tag[field] = incoming
+          pushChange(field, undefined, incoming)
+        }
+        return
+      }
+      const before = existing[field]
+      const previous = before ?? []
+      if (!isPolicySuperset(incoming, previous)) {
+        addIssue(
+          'error',
+          field === 'permissives' ? 'PERMISSIVES_REMOVAL_BLOCKED' : 'INTERLOCKS_REMOVAL_BLOCKED',
+          `不能通过导入删减「${id}」已有的${label}；表格中的${label}必须包含原有全部编号。`
+          + '如确需调整，请到变量属性中人工核对并修改。',
+          field,
+        )
+        return
+      }
+      if (before !== undefined && samePolicyIds(incoming, previous)) return
+      if (incoming.length === 0) return
+      tag[field] = incoming
+      pushChange(field, before, incoming)
+    }
   }
 
   function revertCommit(id: string): void {
@@ -1329,7 +1432,9 @@ export function reconcileImportedWritePolicy(
   const accessBecameRo = existing.access !== 'ro' && committed.access === 'ro'
   const controlChanged = addressChanged || deviceChanged || dataTypeChanged || accessBecameRo
 
-  if (Array.isArray(existing.interlocks)) {
+  if (Array.isArray(committed.interlocks)) {
+    policy.interlocks = structuredClone(committed.interlocks)
+  } else if (Array.isArray(existing.interlocks)) {
     policy.interlocks = structuredClone(existing.interlocks)
   }
 
@@ -1400,7 +1505,10 @@ function commitTag(
     access: tag.access,
     deviceId: tag.deviceId,
   }
-  for (const key of ['group', 'unit', 'format', 'initialValue', 'initialQuality', 'address', 'alarm', 'history'] as const) {
+  for (const key of [
+    'group', 'unit', 'format', 'initialValue', 'initialQuality', 'address', 'alarm', 'history',
+    'minWriteRole', 'permissives', 'interlocks',
+  ] as const) {
     if (tag[key] !== undefined) output[key] = tag[key]
   }
   const committed = output as unknown as TagDefinition
@@ -1411,6 +1519,12 @@ function commitTag(
     if (policy.allowWrite !== undefined) committed.allowWrite = policy.allowWrite
     if (policy.writeLimits !== undefined) committed.writeLimits = policy.writeLimits
     if (policy.interlocks !== undefined) committed.interlocks = policy.interlocks
+    if (committed.permissives === undefined && existing.permissives !== undefined) {
+      committed.permissives = structuredClone(existing.permissives)
+    }
+    if (committed.minWriteRole === undefined && existing.minWriteRole !== undefined) {
+      committed.minWriteRole = existing.minWriteRole
+    }
   }
   if (existing?.sourceMeta && sameTagSource(existing, committed)) {
     committed.sourceMeta = structuredClone(existing.sourceMeta)

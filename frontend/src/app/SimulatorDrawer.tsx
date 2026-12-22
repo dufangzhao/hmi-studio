@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Tooltip } from '../components/Tooltip'
-import type { TagDefinition, TagQuality, TagRuntimeValue } from '../contracts'
+import type { ControlCatalog, TagDefinition, TagQuality, TagRuntimeValue } from '../contracts'
 import { apiClient } from '../services/apiClient'
 import { formatTagValue } from '../core/quality'
 import { formatAdsTypeDisplay } from '../tags/tagType'
@@ -15,16 +15,19 @@ const QUALITY_OPTIONS: { quality: TagQuality; label: string; hint: string }[] = 
 ]
 
 interface SimulatorDrawerProps {
+  controlCatalog?: ControlCatalog
   tags: readonly TagDefinition[]
   values: Readonly<Record<string, TagRuntimeValue | undefined>>
   drift: boolean
+  driftCount?: number
+  onOpenDevice?: (id: string) => void
   driftPending: boolean
   onDriftChange: (enabled: boolean) => void
   onClose: () => void
   onNotify: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
 }
 
-export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChange, onClose, onNotify }: SimulatorDrawerProps) {
+export function SimulatorDrawer({ tags, values, drift, driftCount, driftPending, onDriftChange, onClose, onNotify, controlCatalog, onOpenDevice }: SimulatorDrawerProps) {
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<string>('__all__')
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
@@ -43,6 +46,8 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
       return tag.id.toLowerCase().includes(needle) || tag.name.toLowerCase().includes(needle)
     })
   }, [tags, group, query])
+  const paused = controlCatalog?.devices.filter(device => !device.enabled &&
+    rows.some(t => t.deviceId === device.id)) ?? []
 
   async function push(tag: TagDefinition, patch: { value?: TagDefinition['initialValue']; quality?: TagQuality }) {
     setBusy((current) => new Set(current).add(tag.id))
@@ -73,7 +78,7 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
       <div className="hmi-drift">
         <span className="hmi-drift__label">
           <strong>模拟遥测微波动</strong>
-          <span>每秒在初值 ±1.5% 内平滑正弦微调，仅影响模拟量，不改变开关与联锁</span>
+          <span>{drift && driftCount !== undefined ? `${driftCount} 个变量参与 · ` : ''}只读数值按初值 ±1.5% 波动</span>
         </span>
         <Tooltip content={drift ? '关闭演示微波动' : '开启演示微波动以生成动态曲线'}>
           <button
@@ -92,6 +97,14 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
         </Tooltip>
       </div>
 
+      {paused.map(d => <div key={d.id} className="hmi-drift hmi-drift--paused">
+        <span>{d.id} 已暂停采集，读数不会波动</span>
+        {onOpenDevice && <button type="button" className="hmi-btn hmi-btn--tiny"
+          title="打开数据源设置，选择恢复采集" onClick={() => onOpenDevice(d.id)}>管理数据源</button>}
+      </div>)}
+      {drift && driftCount === 0 && !paused.length && <div className="hmi-drift hmi-drift--paused" role="status">
+        暂无可波动的测点。请检查数值初值、读写权限和信号质量。
+      </div>}
       <div className="hmi-drawer__filters">
         <label className="hmi-search">
           <IconSearch size={13} />
@@ -130,11 +143,14 @@ export function SimulatorDrawer({ tags, values, drift, driftPending, onDriftChan
         {rows.length === 0 ? <p className="hmi-muted hmi-drawer__empty">没有匹配的变量。</p> : null}
         {rows.map((tag) => {
           const runtime = values[tag.id]
-          const disabled = busy.has(tag.id)
+          const protectedCommand = tag.access !== 'ro' && !!(tag.minWriteRole || tag.permissives?.length || tag.interlocks?.length ||
+            controlCatalog?.screenBlocks.has(tag.id) || controlCatalog?.entryProtectedCommands?.has(tag.id) || controlCatalog?.verified === false)
+          const disabled = busy.has(tag.id) || protectedCommand
           return (
             <div key={tag.id} className="hmi-sim-row" data-quality={runtime?.quality ?? 'bad'}>
               <div className="hmi-sim-row__head">
                 <span className="hmi-sim-row__name" title={tag.name}>{tag.name}</span>
+                {protectedCommand && <span className="hmi-badge">请从画面操作</span>}
                 <span className="hmi-badge hmi-badge--micro">{formatAdsTypeDisplay(tag.dataType, tag.address?.ads?.rawType)}</span>
               </div>
               <div className="hmi-sim-row__id tabular-nums" title={tag.id}>{tag.id}</div>

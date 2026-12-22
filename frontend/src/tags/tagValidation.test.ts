@@ -1120,3 +1120,97 @@ describe('Modbus 寄存器按位解析校验', () => {
     }))
   })
 })
+
+describe('Phase 12 写入角色与许可条件校验', () => {
+  function restrictedCatalog(): CatalogDraft {
+    const catalog = catalogFromVersion(tagsVersion())
+    // 停用数据源不会自动解除许可条件或联锁绑定。
+    catalog.devices[0] = { ...catalog.devices[0], enabled: false }
+    catalog.tags[0] = {
+      ...catalog.tags[0],
+      access: 'rw',
+      allowWrite: true,
+      writeLimits: { min: 0, max: 100 },
+      minWriteRole: 'engineer',
+      permissives: [' T02.PressureOk ', 'T02.Permit2'],
+      interlocks: ['T02.Gate'],
+    }
+    catalog.tags.push(
+      { ...catalog.tags[1], id: ' T02.PressureOk ', name: '带空格许可', access: 'ro' },
+      { ...catalog.tags[1], id: 'T02.Permit2', name: '第二许可', access: 'ro' },
+      { ...catalog.tags[1], id: 'T02.Gate', name: '联锁正常', access: 'ro' },
+    )
+    return catalog
+  }
+
+  it('accepts minWriteRole and exact read-only bool permissives even on a disabled source', () => {
+    const catalog = restrictedCatalog()
+    const issues = validateCatalog(catalog)
+    expect(issues.filter((issue) => issue.severity === 'error')).toEqual([])
+  })
+
+  it('rejects invalid minWriteRole and self, missing, non-ro-bool or overlapping permissives', () => {
+    const invalidRole = restrictedCatalog()
+    invalidRole.tags[0].minWriteRole = 'guest' as never
+    expect(validateCatalog(invalidRole)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI_WRITE_POLICY',
+      tagId: 'T02.Temp1',
+      field: 'minWriteRole',
+    }))
+
+    const self = restrictedCatalog()
+    self.tags[0].permissives = ['T02.Temp1']
+    expect(validateCatalog(self)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI_PERMISSIVE_TARGET',
+      tagId: 'T02.Temp1',
+      field: 'permissives.0',
+    }))
+
+    for (const [permissives, code] of [
+      [['T02.Missing'], 'HMI006'],
+      [['   '], 'HMI006'],
+      [['GEN.Speed'], 'HMI008'],
+    ] as const) {
+      const catalog = restrictedCatalog()
+      catalog.tags[0].permissives = [...permissives]
+      expect(validateCatalog(catalog)).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code,
+        tagId: 'T02.Temp1',
+        field: 'permissives.0',
+      }))
+    }
+
+    const exactMissing = restrictedCatalog()
+    exactMissing.tags = exactMissing.tags.filter((tag) => tag.id !== ' T02.PressureOk ')
+    exactMissing.tags[0].permissives = [' T02.PressureOk ']
+    expect(validateCatalog(exactMissing)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI006',
+      tagId: 'T02.Temp1',
+      field: 'permissives.0',
+      message: expect.stringContaining(' T02.PressureOk '),
+    }))
+
+    const rwBool = restrictedCatalog()
+    rwBool.tags.find((tag) => tag.id === 'T02.Permit2')!.access = 'rw'
+    expect(validateCatalog(rwBool)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI008',
+      tagId: 'T02.Temp1',
+      field: 'permissives.1',
+      message: expect.stringContaining('只读布尔'),
+    }))
+
+    const overlap = restrictedCatalog()
+    overlap.tags[0].interlocks = ['T02.Permit2']
+    expect(validateCatalog(overlap)).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'HMI_WRITE_POLICY_CONFLICT',
+      tagId: 'T02.Temp1',
+      field: 'permissives.1',
+    }))
+  })
+})

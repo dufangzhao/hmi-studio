@@ -10,7 +10,7 @@ export const HMI_NODE_SHAPE = 'hmi-widget'
 export type CanvasMode = 'run' | 'edit'
 export type ManifestLookup = ReadonlyMap<string, WidgetManifest>
 
-type EdgeData = Pick<ScreenEdge, 'kind' | 'voltageLevel' | 'label'> & { screenEdgeId?: string }
+type EdgeData = Pick<ScreenEdge, 'kind' | 'voltageLevel' | 'label' | 'arrow'> & { screenEdgeId?: string }
 export interface HmiNodeCell extends NodeMetadata {
   id: string
   shape: typeof HMI_NODE_SHAPE
@@ -41,16 +41,18 @@ export function topologyColor(state: ElectricalState): string {
   return `var(--hmi-${state})`
 }
 
-export function edgeLineAttrs(kind: EdgeKind, state: ElectricalState) {
+export function edgeLineAttrs(kind: EdgeKind, state: ElectricalState, arrow?: ScreenEdge['arrow']) {
   const style = edgeStyles[kind]
+  const color = topologyColor(state)
+  const marker = { name: 'block', width: 6, height: 6, fill: color, stroke: 'none' }
+  const hasStart = arrow === 'start' || arrow === 'both'
+  const hasEnd = arrow === 'end' || arrow === 'both' || (arrow === undefined && kind === 'signal')
   return {
-    stroke: topologyColor(state),
+    stroke: color,
     strokeWidth: style.width,
     strokeDasharray: state === 'unknown' ? '6 4' : style.dash,
-    sourceMarker: null,
-    targetMarker: kind === 'signal'
-      ? { name: 'block', width: 6, height: 6, fill: topologyColor(state), stroke: 'none' }
-      : null,
+    sourceMarker: hasStart ? marker : null,
+    targetMarker: hasEnd ? marker : null,
     pointerEvents: 'none',
   }
 }
@@ -173,7 +175,7 @@ export function edgePresentation(data: EdgeData, state: ElectricalState, layout?
     router: layout?.router ?? orthogonalRouter,
     connector: { name: 'rounded', args: { radius: edgeStyles[data.kind].radius } },
     attrs: {
-      line: edgeLineAttrs(data.kind, state),
+      line: edgeLineAttrs(data.kind, state, data.arrow),
       lines: { connection: true, fill: 'none', strokeLinejoin: 'round' },
       wrap: { cursor: 'pointer', stroke: 'transparent', strokeWidth: 12, pointerEvents: 'stroke' },
       selection: {
@@ -203,11 +205,12 @@ export function edgeLabels(data: EdgeData, raiseLabel = false): NonNullable<HmiE
 }
 
 export function edgeToX6Cell(edge: ScreenEdge, state: ElectricalState, layout?: ReturnType<typeof edgeLayout>): HmiEdgeCell {
-  const { kind, voltageLevel, label } = edge
+  const { kind, voltageLevel, label, arrow } = edge
   const data: EdgeData = {
     kind,
     ...(voltageLevel !== undefined ? { voltageLevel } : {}),
     ...(label !== undefined ? { label } : {}),
+    ...(arrow !== undefined ? { arrow } : {}),
   }
   return {
     id: edge.id,

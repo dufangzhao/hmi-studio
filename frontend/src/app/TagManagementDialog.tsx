@@ -7,6 +7,9 @@ import type { TagManagerProps } from '../tags/TagManager'
 import { useTagSnapshot } from './useTagSnapshot'
 
 interface TagManagementDialogProps {
+  initialTagId?: string
+  initialDeviceId?: string
+  controlCatalog?: TagManagerProps['controlCatalog']
   signal: AbortSignal
   dataSourceMode: DataSourceMode
   observedTagsEtag: string | null
@@ -20,6 +23,8 @@ interface TagManagementDialogProps {
 }
 
 export function TagManagementDialog({
+  initialTagId, initialDeviceId,
+  controlCatalog,
   signal, dataSourceMode, observedTagsEtag, tagIds, draftScreen, readDraftScreen, readCatalog, saveCatalog,
   onAccessDenied, onClose,
 }: TagManagementDialogProps) {
@@ -75,6 +80,9 @@ export function TagManagementDialog({
 
   return (
     <TagManager
+      initialTagId={initialTagId}
+      initialDeviceId={initialDeviceId}
+      controlCatalog={controlCatalog}
       initial={initial}
       signal={signal}
       dataSourceMode={dataSourceMode}

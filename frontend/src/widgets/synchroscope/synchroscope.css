@@ -1,0 +1,62 @@
+.hmi-synchroscope {
+  container-type: inline-size;
+}
+
+.hmi-synchroscope .hmi-synchroscope__head,
+.hmi-synchroscope__permit {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 4px;
+}
+
+.hmi-synchroscope .hmi-synchroscope__state,
+.hmi-synchroscope .hmi-synchroscope__label,
+.hmi-synchroscope .hmi-synchroscope__reading-label,
+.hmi-synchroscope__permit {
+  font-size: clamp(10px, 4.6cqw, 14px);
+}
+
+.hmi-synchroscope .hmi-synchroscope__readings {
+  gap: 3px;
+  margin-bottom: 3px;
+}
+
+.hmi-synchroscope .hmi-synchroscope__reading {
+  flex: 1 1 0;
+}
+
+.hmi-synchroscope .hmi-synchroscope__reading-value {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: clamp(10px, 4.5cqw, 15px);
+}
+
+.hmi-synchroscope__limit {
+  font-size: clamp(9px, 3.6cqw, 12px);
+  color: var(--hmi-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hmi-synchroscope__reading[data-over] > span,
+.hmi-synchroscope__permit[data-warning] strong {
+  color: var(--hmi-alarm-high);
+  font-weight: 700;
+}
+
+.hmi-synchroscope__permit {
+  justify-content: space-between;
+  border-top: 1px solid var(--hmi-border);
+  padding: 4px 2px 0;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-synchroscope[data-permission="denied"] .hmi-synchroscope__permit strong {
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-synchroscope[data-permission="granted"] .hmi-synchroscope__permit:not([data-warning]) strong {
+  color: var(--hmi-good);
+}

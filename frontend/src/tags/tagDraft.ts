@@ -24,6 +24,8 @@ export interface EditableDevice {
   ads?: Partial<AdsDevice>
 }
 
+export type WriteRole = 'operator' | 'engineer' | 'admin'
+
 /** 可编辑信号：`initialValue` 使用完整的 `TagValue`，保存前由校验保证与 `dataType` 一致。 */
 export interface EditableTag {
   id: string
@@ -42,6 +44,8 @@ export interface EditableTag {
   history?: TagHistory
   allowWrite?: boolean
   writeLimits?: { min?: number; max?: number; step?: number }
+  minWriteRole?: WriteRole
+  permissives?: string[]
   interlocks?: string[]
 }
 
@@ -119,6 +123,8 @@ export interface TagPatch {
   history?: TagHistoryPatch | null
   allowWrite?: boolean | null
   writeLimits?: { min?: number | null; max?: number | null; step?: number | null } | null
+  minWriteRole?: WriteRole | null
+  permissives?: string[] | null
   interlocks?: string[] | null
 }
 
@@ -225,7 +231,7 @@ export function createTag(
 export function copyTag(source: EditableTag, id: string): EditableTag {
   const copy = clone(source)
   delete copy.sourceMeta
-  // 复制点位不得继承真机写入授权；操作员必须在新点位显式重新开启。
+  // 复制点位不得继承真机写入授权；角色限制、许可条件、限幅与联锁等受限策略随副本保留，不默认降低权限。
   delete copy.allowWrite
   return { ...copy, id: id.trim(), name: `${source.name}（副本）` }
 }
@@ -248,6 +254,60 @@ export function upsertDevice(devices: readonly EditableDevice[], device: Editabl
 
 export function removeTag(tags: readonly EditableTag[], id: string): EditableTag[] {
   return tags.filter((tag) => tag.id !== id)
+}
+
+/** 批量删除只按原始编号精确匹配，不做裁剪、大小写折叠或别名替换。 */
+export function removeTags(tags: readonly EditableTag[], ids: Iterable<string>): EditableTag[] {
+  const removed = new Set(ids)
+  if (removed.size === 0) return tags.slice()
+  return tags.filter((tag) => !removed.has(tag.id))
+}
+
+export interface DeviceDeletePlan {
+  /** 基线中属于该数据源、但在草稿中已被明确删除的变量编号（按基线顺序）。 */
+  removedTagIds: string[]
+  /** 草稿中仍属于该数据源的变量编号（按草稿顺序）；存在时不能删除数据源。 */
+  draftTagIds: string[]
+  /** 基线中属于该数据源、在草稿中已改绑到其他数据源但尚未保存的变量编号。 */
+  reboundTagIds: string[]
+}
+
+/**
+ * 计算删除数据源的提交范围：只允许删除磁盘基线中的目标数据源，
+ * 以及草稿中已明确删除的所属变量；草稿里仍属于该源的变量或尚未保存的改绑都会阻止删除。
+ */
+export function planDeviceDelete(
+  base: CatalogDraft,
+  draft: CatalogDraft,
+  deviceId: string,
+): DeviceDeletePlan {
+  const draftById = new Map(draft.tags.map((tag) => [tag.id, tag]))
+  const removedTagIds: string[] = []
+  const reboundTagIds: string[] = []
+  for (const tag of base.tags) {
+    if (tag.deviceId !== deviceId) continue
+    const draftTag = draftById.get(tag.id)
+    if (!draftTag) removedTagIds.push(tag.id)
+    else if (draftTag.deviceId !== deviceId) reboundTagIds.push(tag.id)
+  }
+  const draftTagIds = draft.tags.filter((tag) => tag.deviceId === deviceId).map((tag) => tag.id)
+  return { removedTagIds, draftTagIds, reboundTagIds }
+}
+
+/** 仅从磁盘基线移除目标数据源和明确已删除的所属变量，不夹带其他草稿修改。 */
+export function deleteDeviceCandidate(
+  base: CatalogDraft,
+  deviceId: string,
+  removedTagIds: readonly string[] = [],
+): CatalogDraft {
+  const removed = new Set(removedTagIds)
+  return {
+    ...base,
+    devices: removeDevice(base.devices, deviceId),
+    tags: removed.size === 0
+      ? base.tags.slice()
+      : base.tags.filter((tag) => !(removed.has(tag.id) && tag.deviceId === deviceId)),
+  }
 }
 
 export function removeDevice(devices: readonly EditableDevice[], id: string): EditableDevice[] {
@@ -499,6 +559,14 @@ export function applyTagPatch(tag: EditableTag, patch: TagPatch): EditableTag {
       if (Object.keys(merged).length > 0) next.writeLimits = merged
       else delete next.writeLimits
     }
+  }
+  if ('minWriteRole' in patch && patch.minWriteRole !== undefined) {
+    if (patch.minWriteRole === null) delete next.minWriteRole
+    else next.minWriteRole = patch.minWriteRole
+  }
+  if ('permissives' in patch && patch.permissives !== undefined) {
+    if (patch.permissives === null) delete next.permissives
+    else next.permissives = [...patch.permissives]
   }
   if ('interlocks' in patch && patch.interlocks !== undefined) {
     if (patch.interlocks === null) delete next.interlocks

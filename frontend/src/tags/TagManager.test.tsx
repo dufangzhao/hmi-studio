@@ -2,14 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   AdsPreviewRequest, AdsPreviewResponse, AdsSymbolsRequest, AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
-  DeviceDefinition, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest, ModbusPlanResponse,
+  DeviceDefinition, DiagnosticsReport, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest, ModbusPlanResponse,
   TagRefsResponse, TagsJson, TagsVersion,
 } from '../contracts'
 import { HmiApiError } from '../services/apiClient'
 import { Tooltip } from '../components/Tooltip'
 import * as selectInteraction from '../components/selectInteraction'
 import { createHookRenderer, findElement } from '../test/renderHooks'
-import { applyModbusPlanToDraft, TagManager } from './TagManager'
+import { applyModbusPlanToDraft, TagManager, type TagManagerProps } from './TagManager'
 import { TagDeviceView, type TagDeviceViewProps } from './TagDeviceView'
 import { TagCreateForm, TagSignalDetail, type TagCreateFormProps, type TagSignalDetailProps } from './TagSignalDetail'
 import { TagSignalTable, type TagSignalTableProps } from './TagSignalTable'
@@ -200,7 +200,7 @@ describe('tag manager window', () => {
     expect(html).toContain('<dialog')
     expect(html).toContain('aria-modal="true"')
     expect(html).toContain('点表管理')
-    expect(html).toContain('变量、数据源与地址草稿')
+    expect(html).toContain('变量修改在保存后生效')
     expect(html).toContain('全表 3 个变量 · 3 个数据源')
     expect(html).toContain('已与磁盘版本一致')
     expect(html).toContain('T02 上层油温')
@@ -578,6 +578,53 @@ describe('数据源独立保存和文件范围', () => {
       expect(table().selectedId).toBe('GEN.Backup')
       expect(table().draftCount).toBe(4)
       expect(onSave).not.toHaveBeenCalled()
+    } finally { form.unmount(); renderer.unmount() }
+  })
+
+  it('复制受限写入信号时保留角色限制、许可条件与精确编号', () => {
+    const renderer = createHookRenderer()
+    const props = managerProps()
+    const restricted = {
+      ...props.initial.tags.tags[2],
+      id: 'GEN.Restricted',
+      name: '受限转速',
+      access: 'rw' as const,
+      allowWrite: true,
+      writeLimits: { min: 0, max: 100 },
+      minWriteRole: 'admin' as const,
+      permissives: [' T02.PressureOk '],
+      interlocks: ['T02.PressureOk'],
+    }
+    props.initial.tags.tags.push(
+      restricted,
+      { ...props.initial.tags.tags[1], id: ' T02.PressureOk ', name: '带空格允许' },
+    )
+    const draw = () => renderer.render(() => TagManager(props))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    const form = createHookRenderer()
+    try {
+      table().onSelect('GEN.Restricted')
+      table().onCopy()
+      const formProps = () => findElement<TagCreateFormProps>(draw(), el => el.type === TagCreateForm)!.props
+      const initialFormProps = formProps()
+      const input = findElement<{ value: string; onChange: (event: { target: { value: string } }) => void }>(
+        form.render(() => TagCreateForm(initialFormProps)),
+        el => el.type === 'input' && Boolean(el.props.autoFocus),
+      )!.props
+      input.onChange({ target: { value: 'GEN.Restricted2' } })
+      const updatedFormProps = formProps()
+      managerButton(form.render(() => TagCreateForm(updatedFormProps)), '创建副本').onClick()
+      const detail = findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props
+      expect(detail.tag).toMatchObject({
+        id: 'GEN.Restricted2',
+        access: 'rw',
+        minWriteRole: 'admin',
+        permissives: [' T02.PressureOk '],
+        interlocks: ['T02.PressureOk'],
+        writeLimits: { min: 0, max: 100 },
+      })
+      expect(detail.tag).not.toHaveProperty('allowWrite')
+      expect(table().draftCount).toBe(6)
     } finally { form.unmount(); renderer.unmount() }
   })
 
@@ -1176,6 +1223,955 @@ describe('数据源独立保存和文件范围', () => {
       expect(table().page.page).toBe(2)
     } finally {
       renderer.unmount()
+    }
+  })
+})
+
+async function flushAsync() {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function propsWithoutScreen(): TagManagerProps {
+  return { ...managerProps(), draftScreen: undefined }
+}
+
+describe('变量表批量删除', () => {
+  function mountBatch(initial: TagManagerProps = managerProps()) {
+    const renderer = createHookRenderer()
+    const props = initial
+    const validate = vi.fn<(catalog: TagsJson, signal: AbortSignal) => Promise<DiagnosticsReport>>(
+      (catalog, signal) => props.validate(catalog, signal),
+    )
+    const getRefs = vi.fn<(id: string, signal?: AbortSignal) => Promise<TagRefsResponse>>(
+      (id, signal) => props.getRefs(id, signal),
+    )
+    const onSave = vi.fn(props.onSave)
+    const draw = () => renderer.render(() => TagManager({ ...props, validate, getRefs, onSave }))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    const detail = () => findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props
+    const button = (name: string) => managerButton(draw(), name)
+    return { renderer, props, draw, table, detail, button, validate, getRefs, onSave }
+  }
+
+  it('支持跨页勾选，切换筛选会剔除隐藏项，并与联锁挑选模式互斥', () => {
+    const initial = propsWithoutScreen()
+    initial.initial.tags.tags = [
+      ...Array.from({ length: 27 }, (_, i) => ({
+        id: `B.${String(i).padStart(2, '0')}`, name: `普通数值 ${i}`, dataType: 'float32' as const,
+        access: 'ro' as const, deviceId: 'sim-1',
+      })),
+      { id: 'Ctrl.Target', name: '控制目标', dataType: 'bool', access: 'rw', deviceId: 'sim-1' },
+      { id: 'Ctrl.Gate', name: '联锁门', dataType: 'bool', access: 'ro', deviceId: 'sim-1' },
+    ]
+    const { renderer, draw, table, detail } = mountBatch(initial)
+    try {
+      table().onPageSize(25)
+      table().onPage(1)
+      draw()
+      table().onBatchToggle!('B.00')
+      table().onPage(2)
+      draw()
+      expect(table().page.page).toBe(2)
+      expect([...table().batchSelectedIds!]).toEqual(['B.00'])
+      table().onBatchToggle!('Ctrl.Gate')
+      draw()
+      expect(renderToStaticMarkup(draw())).toContain('已选 2')
+
+      // 搜索隐藏 B.00 后只保留仍可见的 Ctrl.Gate
+      table().onFilters({ ...EMPTY_TAG_FILTERS, query: 'Ctrl.Gate' })
+      draw()
+      expect(table().page.items.map((tag) => tag.id)).toEqual(['Ctrl.Gate'])
+      expect([...table().batchSelectedIds!]).toEqual(['Ctrl.Gate'])
+      expect(renderToStaticMarkup(draw())).toContain('已选 1')
+
+      // 清空选择
+      table().onBatchClear!()
+      draw()
+      expect(table().batchSelectedIds!.size).toBe(0)
+
+      // 进入联锁挑选模式会清空并隐藏批量勾选，退出后保持空
+      table().onFilters(EMPTY_TAG_FILTERS)
+      draw()
+      table().onBatchToggle!('Ctrl.Gate')
+      table().onSelect('Ctrl.Target')
+      draw()
+      detail().interlockPicker!.onStart([])
+      draw()
+      expect(table().interlockPick?.targetTagId).toBe('Ctrl.Target')
+      expect(table().batchSelectedIds).toBeUndefined()
+      expect(renderToStaticMarkup(draw())).not.toContain('批量删除')
+      expect(renderToStaticMarkup(draw())).toContain('选择联锁 Ctrl.Gate')
+      table().interlockPick!.onDone()
+      draw()
+      expect(table().batchSelectedIds!.size).toBe(0)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('二次确认后只从草稿删除，不自动保存；保存仍走原确认流程', async () => {
+    const { renderer, props, draw, table, button, validate, onSave } = mountBatch()
+    try {
+      table().onBatchToggle!('GEN.Speed')
+      table().onBatchToggle!('T02.PressureOk')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      const html = renderToStaticMarkup(draw())
+      expect(html).toContain('确认批量删除变量')
+      expect(html).toContain('GEN.Speed')
+      expect(html).toContain('T02.PressureOk')
+      expect(html).toContain('不会自动保存')
+      expect(table().tags).toHaveLength(3)
+      expect(onSave).not.toHaveBeenCalled()
+
+      button('取消').onClick()
+      expect(renderToStaticMarkup(draw())).not.toContain('确认批量删除变量')
+      expect(table().tags).toHaveLength(3)
+
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(validate).toHaveBeenCalledTimes(2)
+      expect(validate.mock.calls[1][0].tags.map((tag) => tag.id)).toEqual(['T02.Temp1'])
+      button('确认删除 2 个变量').onClick()
+      await flushAsync()
+      expect(table().tags.map((tag) => tag.id)).toEqual(['T02.Temp1'])
+      expect(table().batchSelectedIds!.size).toBe(0)
+      expect(onSave).not.toHaveBeenCalled()
+      expect(renderToStaticMarkup(draw())).toContain('已从草稿删除 2 个变量')
+      expect(renderToStaticMarkup(draw())).toContain('未保存 · 2 项')
+
+      button('保存…').onClick()
+      await flushAsync()
+      expect(renderToStaticMarkup(draw())).toContain('保存确认')
+      button('确认保存完整点表').onClick()
+      await flushAsync()
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave.mock.calls[0][0].tags.map((tag: { id: string }) => tag.id)).toEqual(['T02.Temp1'])
+      expect(props.initial.tags.tags).toHaveLength(3)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('保护当前画面草稿、磁盘画面引用以及其余变量的许可/联锁与心跳依赖', async () => {
+    const initial = managerProps()
+    const heartbeatDevice: DeviceDefinition = {
+      id: 'meter-mb-1', protocol: 'modbus-tcp', enabled: true,
+      modbus: { host: '127.0.0.1', port: 502, unitId: 1, heartbeat: { tagId: 'GEN.Speed', timeoutMs: 3000 } },
+    }
+    initial.initial.tags.devices = initial.initial.tags.devices.map((device) =>
+      device.id === 'meter-mb-1' ? heartbeatDevice : device)
+    initial.initial.tags.tags = [
+      ...initial.initial.tags.tags,
+      {
+        id: 'Ctrl.Use', name: '控制', dataType: 'bool', access: 'rw', deviceId: 'sim-1',
+        permissives: ['T02.PressureOk'], interlocks: ['GEN.Speed'],
+      },
+      { id: ' T02.PressureOk ', name: '带空格编号', dataType: 'bool', access: 'ro', deviceId: 'sim-1' },
+      { id: 'Z.Free', name: '无引用变量', dataType: 'float32', access: 'ro', deviceId: 'sim-1' },
+    ]
+    const { renderer, draw, table, button, getRefs, validate, onSave } = mountBatch(initial)
+    const text = () => renderToStaticMarkup(draw())
+    try {
+      // 当前画面草稿引用 T02.Temp1：不读取磁盘引用也不进入确认
+      table().onBatchToggle!('T02.Temp1')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('当前画面引用')
+      expect(text()).not.toContain('确认批量删除变量')
+      expect(getRefs).not.toHaveBeenCalled()
+      expect(validate).not.toHaveBeenCalled()
+
+      // 磁盘画面引用
+      getRefs.mockImplementation(async (id: string) => id === 'Z.Free'
+        ? {
+            tagId: id, alarmConfigured: false, alarmEnabled: false,
+            nodeRefs: [{ screenId: 'main', screenTitle: '主画面', nodeId: 'n1', widgetId: 'numeric-box', label: '转速', slotKey: 'value' }],
+          }
+        : { tagId: id, alarmConfigured: false, alarmEnabled: false, nodeRefs: [] })
+      table().onBatchClear!()
+      table().onBatchToggle!('Z.Free')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('仍被画面引用')
+      expect(text()).not.toContain('确认批量删除变量')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+
+      // 许可条件引用（按精确原始编号）
+      table().onBatchClear!()
+      table().onBatchToggle!('T02.PressureOk')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('许可条件仍引用 T02.PressureOk')
+      expect(text()).not.toContain('确认批量删除变量')
+
+      // 带空格的同形编号是另一个变量，不应被误拦截
+      getRefs.mockImplementation(async (id: string) => ({ tagId: id, nodeRefs: [], alarmConfigured: false, alarmEnabled: false }))
+      table().onBatchClear!()
+      table().onBatchToggle!(' T02.PressureOk ')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('确认批量删除变量')
+      button('取消').onClick()
+
+      // 联锁与心跳依赖同时保护 GEN.Speed
+      table().onBatchClear!()
+      table().onBatchToggle!('GEN.Speed')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('联锁仍引用 GEN.Speed')
+      expect(text()).toContain('心跳变量仍引用 GEN.Speed')
+      expect(text()).not.toContain('确认批量删除变量')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('读取引用失败、服务端校验失败或确认期间变化都不会删除', async () => {
+    const initial = propsWithoutScreen()
+    const { renderer, draw, table, button, getRefs, validate, onSave } = mountBatch(initial)
+    const text = () => renderToStaticMarkup(draw())
+    try {
+      // 读取失败不能删
+      getRefs.mockRejectedValueOnce(new Error('network down'))
+      table().onBatchToggle!('GEN.Speed')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('无法读取画面引用，已阻止批量删除')
+      expect(text()).not.toContain('确认批量删除变量')
+      expect(validate).not.toHaveBeenCalled()
+
+      // 服务端批量校验失败不能删
+      getRefs.mockResolvedValue({ tagId: 'GEN.Speed', nodeRefs: [], alarmConfigured: false, alarmEnabled: false })
+      validate.mockResolvedValueOnce({
+        valid: false, errorCount: 1, warningCount: 0,
+        diagnostics: [{ code: 'HMI006', severity: 'error', message: '删除后引用缺失', file: 'tags.json', path: '/tags/0' }],
+      })
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('批量删除未通过校验，未删除任何变量')
+      expect(text()).toContain('删除后引用缺失')
+      expect(text()).not.toContain('确认批量删除变量')
+
+      // 确认期间点表变化：取消确认，不删除
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(text()).toContain('确认批量删除变量')
+      table().onSelect('T02.Temp1')
+      draw()
+      findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props.onApply({ name: '确认期间改名' })
+      draw()
+      expect(text()).not.toContain('确认批量删除变量')
+      expect(table().tags.map((tag) => tag.id)).toEqual(['T02.Temp1', 'T02.PressureOk', 'GEN.Speed'])
+      expect(onSave).not.toHaveBeenCalled()
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('确认复核期间引用变化或画面草稿变化时会中止删除', async () => {
+    let releaseConfirmRefs!: (value: TagRefsResponse) => void
+    let calls = 0
+    const getRefs = vi.fn(async (id: string): Promise<TagRefsResponse> => {
+      calls += 1
+      if (id === 'GEN.Speed' && calls > 1) {
+        return new Promise<TagRefsResponse>((resolve) => { releaseConfirmRefs = resolve })
+      }
+      return { tagId: id, nodeRefs: [], alarmConfigured: false, alarmEnabled: false }
+    })
+    const renderer = createHookRenderer()
+    const props = propsWithoutScreen()
+    const validate = vi.fn<(catalog: TagsJson, signal: AbortSignal) => Promise<DiagnosticsReport>>(
+      (catalog, signal) => props.validate(catalog, signal),
+    )
+    const onSave = vi.fn(props.onSave)
+    const draw = () => renderer.render(() => TagManager({ ...props, getRefs, validate, onSave }))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    try {
+      table().onBatchToggle!('GEN.Speed')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      expect(renderToStaticMarkup(draw())).toContain('确认批量删除变量')
+      managerButton(draw(), '确认删除 1 个变量').onClick()
+      await flushAsync()
+      // 确认复核读取引用期间草稿变化
+      table().onSelect('T02.Temp1')
+      draw()
+      findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props.onApply({ name: '复核期间改名' })
+      draw()
+      releaseConfirmRefs({ tagId: 'GEN.Speed', nodeRefs: [], alarmConfigured: false, alarmEnabled: false })
+      await flushAsync()
+      expect(renderToStaticMarkup(draw())).not.toContain('确认批量删除变量')
+      expect(renderToStaticMarkup(draw())).toContain('确认期间点表或画面草稿有变化')
+      expect(table().tags.some((tag) => tag.id === 'GEN.Speed')).toBe(true)
+      expect(onSave).not.toHaveBeenCalled()
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('批量引用查询保持有界并发', async () => {
+    const props = propsWithoutScreen()
+    props.initial.tags.tags = Array.from({ length: 12 }, (_, i) => ({
+      id: `B.${String(i).padStart(2, '0')}`, name: `批量 ${i}`, dataType: 'float32' as const,
+      access: 'ro' as const, deviceId: 'sim-1',
+    }))
+    let active = 0
+    let peak = 0
+    const getRefs = vi.fn(async (id: string) => {
+      active += 1
+      peak = Math.max(peak, active)
+      await new Promise((resolve) => setTimeout(resolve, 2))
+      active -= 1
+      return { tagId: id, nodeRefs: [], alarmConfigured: false, alarmEnabled: false }
+    })
+    const renderer = createHookRenderer()
+    const draw = () => renderer.render(() => TagManager({ ...props, getRefs }))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    try {
+      table().onBatchTogglePage!(table().page.items.map((tag) => tag.id), true)
+      draw()
+      await table().onBatchDelete!()
+      expect(peak).toBeLessThanOrEqual(4)
+      expect(peak).toBeGreaterThan(1)
+      expect(renderToStaticMarkup(draw())).toContain('确认批量删除变量')
+      expect(renderToStaticMarkup(draw())).toContain('确认删除 12 个变量')
+    } finally {
+      renderer.unmount()
+    }
+  })
+})
+
+describe('删除数据源立即保存', () => {
+  function mountDelete(initial: TagManagerProps = managerProps()) {
+    const renderer = createHookRenderer()
+    const props = initial
+    const validate = vi.fn<(catalog: TagsJson, signal: AbortSignal) => Promise<DiagnosticsReport>>(
+      (catalog, signal) => props.validate(catalog, signal),
+    )
+    const getRefs = vi.fn<(id: string, signal?: AbortSignal) => Promise<TagRefsResponse>>(
+      (id, signal) => props.getRefs(id, signal),
+    )
+    const onSave = vi.fn<(catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>>(
+      async (catalog) => ({ etag: '"saved"', tags: { ...catalog, values: {} } }),
+    )
+    const draw = () => renderer.render(() => TagManager({ ...props, validate, getRefs, onSave }))
+    const view = () => findElement<TagDeviceViewProps>(draw(), el => el.type === TagDeviceView)!.props
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    const detail = () => findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)!.props
+    const text = () => renderToStaticMarkup(draw())
+    const button = (name: string) => managerButton(draw(), name)
+    const openDevices = () => {
+      button('数据源').onClick()
+      draw()
+    }
+    const selectDevice = (id: string) => {
+      view().onSelect(id)
+      draw()
+    }
+    const deleteDevice = (id: string) => {
+      selectDevice(id)
+      view().onDelete()
+      draw()
+    }
+    const confirmDelete = async () => {
+      button('确认删除').onClick()
+      await flushAsync()
+      draw()
+    }
+    return {
+      renderer, props, draw, view, table, detail, text, button, openDevices, selectDevice, deleteDevice, confirmDelete,
+      validate, getRefs, onSave,
+    }
+  }
+
+  it('拒绝同时删除旧工程里两个同编号数据源', () => {
+    const props = managerProps()
+    const list = props.initial.tags.devices
+    list.push({ ...list.find(d => d.id === 'meter-mb-1')! })
+    const { renderer, openDevices, deleteDevice, text, validate, onSave } = mountDelete(props)
+    try {
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('无法唯一确定数据源')
+      expect(text()).not.toContain('确认删除数据源')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('确认后立即校验并保存，成功立即消失并可按正常新建流程复用同号', async () => {
+    const { renderer, props, draw, view, text, openDevices, deleteDevice, confirmDelete, validate, getRefs, onSave } = mountDelete()
+    try {
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('确认删除数据源')
+      expect(text()).toContain('将立即保存并即时生效')
+      expect(text()).not.toContain('保存后才会影响工程')
+      await confirmDelete()
+
+      expect(getRefs).not.toHaveBeenCalled()
+      expect(validate).toHaveBeenCalledTimes(1)
+      const payload = validate.mock.calls[0][0]
+      expect(payload.devices.map(device => device.id)).toEqual(['sim-1', 'plc-s7-1'])
+      expect(payload.tags).toEqual(props.initial.tags.tags)
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave.mock.calls[0][0]).toEqual(payload)
+      expect(onSave.mock.calls[0][1]).toBe(props.initial.etag)
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+      expect(view().selectedId).toBeNull()
+      expect(text()).toContain('已删除并即时生效')
+      expect(text()).toContain('2 个数据源')
+
+      // 同号按正常新建流程校验并保存，沿用删除成功后的新版本。
+      view().onAdd()
+      const created = { id: 'meter-mb-1', protocol: 'simulator' as const, enabled: false, pollIntervalMs: 500 }
+      await view().onCreate(created)
+      draw()
+      expect(validate).toHaveBeenCalledTimes(2)
+      expect(onSave).toHaveBeenCalledTimes(2)
+      expect(onSave.mock.calls[1][1]).toBe('"saved"')
+      expect(onSave.mock.calls[1][0].devices.filter(device => device.id === 'meter-mb-1')).toEqual([created])
+      expect(view().devices.filter(device => device.id === 'meter-mb-1')).toEqual([created])
+      expect(view().selectedId).toBe('meter-mb-1')
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('草稿已删除所属变量时说明同时删除数量并即时生效，仅提交目标源和这些变量', async () => {
+    const props = managerProps()
+    props.initial.tags.tags.push(
+      { id: 'MB.Old1', name: '旧变量1', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1' },
+      { id: 'MB.Old2', name: '旧变量2', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1' },
+    )
+    const { renderer, draw, view, table, detail, text, button, openDevices, deleteDevice, confirmDelete, validate, getRefs, onSave } = mountDelete(props)
+    try {
+      table().onBatchToggle!('MB.Old1')
+      table().onBatchToggle!('MB.Old2')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      button('确认删除 2 个变量').onClick()
+      await flushAsync()
+      draw()
+      expect(table().tags.some(tag => tag.id === 'MB.Old1')).toBe(false)
+
+      // 其他未保存草稿修改不能随删除数据源一起提交，但成功后必须保留。
+      table().onSelect('T02.Temp1')
+      draw()
+      detail().onApply({ name: '改名油温' })
+      draw()
+      validate.mockClear()
+      getRefs.mockClear()
+      onSave.mockClear()
+
+      openDevices()
+      deleteDevice('meter-mb-1')
+      const confirmText = text()
+      expect(confirmText).toContain('确认删除数据源')
+      expect(confirmText).toContain('同时删除草稿中已删除的 2 个变量')
+      expect(confirmText).toContain('MB.Old1')
+      expect(confirmText).toContain('MB.Old2')
+      expect(confirmText).toContain('立即保存并即时生效')
+      await confirmDelete()
+
+      expect(getRefs.mock.calls.map(call => call[0]).sort()).toEqual(['MB.Old1', 'MB.Old2'])
+      expect(validate).toHaveBeenCalledTimes(1)
+      const payload = validate.mock.calls[0][0]
+      expect(payload.devices.map(device => device.id)).toEqual(['sim-1', 'plc-s7-1'])
+      expect(payload.tags.map(tag => tag.id)).toEqual(['T02.Temp1', 'T02.PressureOk', 'GEN.Speed'])
+      expect(payload.tags.find(tag => tag.id === 'T02.Temp1')?.name).toBe('T02 上层油温')
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave.mock.calls[0][0]).toEqual(payload)
+      expect(onSave.mock.calls[0][1]).toBe(props.initial.etag)
+
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+      expect(view().tags.find(tag => tag.id === 'T02.Temp1')?.name).toBe('改名油温')
+      expect(view().tags.some(tag => tag.id === 'MB.Old1' || tag.id === 'MB.Old2')).toBe(false)
+      expect(text()).toContain('已删除并即时生效')
+      expect(text()).toContain('同时删除 2 个变量')
+      expect(text()).toContain('未保存 · 1 项')
+
+      // 后续完整保存仍使用删除响应后的版本，并带上保留的无关草稿修改。
+      button('保存…').onClick()
+      await flushAsync()
+      button('确认保存完整点表').onClick()
+      await flushAsync()
+      draw()
+      expect(onSave).toHaveBeenCalledTimes(2)
+      expect(onSave.mock.calls[1][1]).toBe('"saved"')
+      expect(onSave.mock.calls[1][0].tags.find(tag => tag.id === 'T02.Temp1')?.name).toBe('改名油温')
+      expect(onSave.mock.calls[1][0].devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+      expect(onSave.mock.calls[1][0].tags.some(tag => tag.id === 'MB.Old1' || tag.id === 'MB.Old2')).toBe(false)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('草稿仍有变量属于该数据源时继续禁止删除', async () => {
+    const props = managerProps()
+    props.initial.tags.tags.push(
+      { id: 'MB.Old', name: '旧变量', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1' },
+    )
+    const { renderer, draw, view, text, openDevices, deleteDevice, validate, getRefs, onSave } = mountDelete(props)
+    try {
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('被 1 个变量引用，不能删除')
+      expect(text()).not.toContain('确认删除数据源')
+      expect(validate).not.toHaveBeenCalled()
+      expect(getRefs).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('草稿新增的变量仍属于该数据源时同样禁止删除', async () => {
+    const { renderer, draw, view, table, text, openDevices, deleteDevice, validate, onSave } = mountDelete()
+    try {
+      table().onAdd()
+      draw()
+      const created = {
+        id: 'MB.Draft', name: '草稿变量', dataType: 'float32' as const, access: 'ro' as const, deviceId: 'meter-mb-1',
+      }
+      findElement<TagCreateFormProps>(draw(), el => el.type === TagCreateForm)!.props.onCreate(created)
+      draw()
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('被 1 个变量引用，不能删除')
+      expect(text()).not.toContain('确认删除数据源')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('已保存变量改绑但未保存时要求先保存，保存后可按正常流程删除数据源', async () => {
+    const props = managerProps()
+    props.initial.tags.tags.push(
+      { id: 'MB.Old', name: '旧变量', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1' },
+    )
+    const {
+      renderer, draw, view, table, detail, text, button, openDevices, deleteDevice, confirmDelete, validate, onSave,
+    } = mountDelete(props)
+    try {
+      table().onSelect('MB.Old')
+      draw()
+      detail().onApply({ deviceId: 'sim-1' })
+      draw()
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('已改绑到其他数据源但尚未保存')
+      expect(text()).toContain('请先保存')
+      expect(text()).not.toContain('确认删除数据源')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+
+      button('保存…').onClick()
+      await flushAsync()
+      button('确认保存完整点表').onClick()
+      await flushAsync()
+      draw()
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onSave.mock.calls[0][0].tags.find(tag => tag.id === 'MB.Old')?.deviceId).toBe('sim-1')
+
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('确认删除数据源')
+      expect(text()).toContain('将立即保存并即时生效')
+      await confirmDelete()
+      expect(onSave).toHaveBeenCalledTimes(2)
+      expect(onSave.mock.calls[1][1]).toBe('"saved"')
+      expect(onSave.mock.calls[1][0].devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+      expect(onSave.mock.calls[1][0].tags.find(tag => tag.id === 'MB.Old')?.deviceId).toBe('sim-1')
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('画面引用、草稿画面引用或读取失败时阻止删除并原样保留', async () => {
+    const props = managerProps()
+    props.initial.tags.tags.push(
+      { id: 'MB.Old', name: '旧变量', dataType: 'float32', access: 'ro', deviceId: 'meter-mb-1' },
+    )
+    const {
+      renderer, draw, view, table, text, button, openDevices, deleteDevice, confirmDelete, validate, getRefs, onSave,
+    } = mountDelete(props)
+    try {
+      table().onBatchToggle!('MB.Old')
+      draw()
+      table().onBatchDelete!()
+      await flushAsync()
+      button('确认删除 1 个变量').onClick()
+      await flushAsync()
+      draw()
+      expect(table().tags.some(tag => tag.id === 'MB.Old')).toBe(false)
+      validate.mockClear()
+      getRefs.mockClear()
+      onSave.mockClear()
+
+      getRefs.mockImplementation(async (id) => id === 'MB.Old'
+        ? {
+            tagId: id, alarmConfigured: false, alarmEnabled: false,
+            nodeRefs: [{ screenId: 'main', screenTitle: '主画面', nodeId: 'n1', widgetId: 'numeric-box', label: '旧变量', slotKey: 'value' }],
+          }
+        : { tagId: id, alarmConfigured: false, alarmEnabled: false, nodeRefs: [] })
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('同时删除草稿中已删除的 1 个变量')
+      await confirmDelete()
+      expect(text()).toContain('仍被画面引用')
+      expect(text()).toContain('未删除')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+
+      getRefs.mockRejectedValueOnce(new Error('network down'))
+      deleteDevice('meter-mb-1')
+      await confirmDelete()
+      expect(text()).toContain('无法读取画面引用，已阻止删除数据源')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+
+      getRefs.mockResolvedValue({ tagId: 'MB.Old', alarmConfigured: false, alarmEnabled: false, nodeRefs: [] })
+      props.draftScreen = {
+        ...props.draftScreen!,
+        nodes: [
+          ...props.draftScreen!.nodes,
+          { ...props.draftScreen!.nodes[0], id: 'n-old', tagBindings: { value: 'MB.Old' } },
+        ],
+      }
+      deleteDevice('meter-mb-1')
+      await confirmDelete()
+      expect(text()).toContain('当前画面引用')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('剩余变量联锁引用已删变量时阻止删除，目标数据源自身心跳随源删除不误拦', async () => {
+    const props = managerProps()
+    props.initial.tags.devices = [
+      { id: 'sim-1', protocol: 'simulator', enabled: true, pollIntervalMs: 500 },
+      {
+        id: 'meter-mb-1', protocol: 'modbus-tcp', enabled: false, pollIntervalMs: 1000,
+        modbus: { host: '192.168.1.20', port: 502, unitId: 1 },
+      },
+    ]
+    props.initial.tags.tags = [
+      { id: 'MB.Old', name: '旧联锁', dataType: 'bool', access: 'ro', deviceId: 'meter-mb-1' },
+      { id: 'Cmd', name: '命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1', interlocks: ['MB.Old'] },
+    ]
+    const first = mountDelete(props)
+    try {
+      first.button('导入变量').onClick()
+      const wizard = findElement<TagImportWizardProps>(first.draw(), el => el.type === TagImportWizard)!.props
+      const candidate = structuredClone(wizard.catalog)
+      candidate.tags = candidate.tags.filter(tag => tag.id !== 'MB.Old')
+      wizard.onApply(candidate)
+      first.draw()
+      first.openDevices()
+      first.deleteDevice('meter-mb-1')
+      expect(first.text()).toContain('确认删除数据源')
+      await first.confirmDelete()
+      expect(first.text()).toContain('联锁仍引用 MB.Old')
+      expect(first.validate).not.toHaveBeenCalled()
+      expect(first.onSave).not.toHaveBeenCalled()
+      expect(first.view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+    } finally {
+      first.renderer.unmount()
+    }
+
+    const heartbeatProps = managerProps()
+    heartbeatProps.initial.tags.devices = [
+      { id: 'sim-1', protocol: 'simulator', enabled: true, pollIntervalMs: 500 },
+      {
+        id: 'meter-mb-1', protocol: 'modbus-tcp', enabled: true, pollIntervalMs: 1000,
+        modbus: { host: '192.168.1.20', port: 502, unitId: 1, heartbeat: { tagId: 'MB.HB', timeoutMs: 3000 } },
+      },
+    ]
+    heartbeatProps.initial.tags.tags = [
+      { id: 'MB.HB', name: '心跳', dataType: 'bool', access: 'ro', deviceId: 'meter-mb-1' },
+    ]
+    const second = mountDelete(heartbeatProps)
+    try {
+      second.button('导入变量').onClick()
+      const wizard = findElement<TagImportWizardProps>(second.draw(), el => el.type === TagImportWizard)!.props
+      const candidate = structuredClone(wizard.catalog)
+      candidate.tags = []
+      wizard.onApply(candidate)
+      second.draw()
+      second.openDevices()
+      second.deleteDevice('meter-mb-1')
+      expect(second.text()).toContain('同时删除草稿中已删除的 1 个变量')
+      await second.confirmDelete()
+      expect(second.validate).toHaveBeenCalledTimes(1)
+      expect(second.onSave).toHaveBeenCalledTimes(1)
+      expect(second.onSave.mock.calls[0][0].devices.map(device => device.id)).toEqual(['sim-1'])
+      expect(second.onSave.mock.calls[0][0].tags).toEqual([])
+      expect(second.view().devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+    } finally {
+      second.renderer.unmount()
+    }
+  })
+
+  it('服务端校验失败、版本冲突或保存失败时数据源和草稿原样保留', async () => {
+    const { renderer, props, view, text, openDevices, deleteDevice, confirmDelete, validate, onSave } = mountDelete()
+    try {
+      openDevices()
+      deleteDevice('meter-mb-1')
+      validate.mockResolvedValueOnce({
+        valid: false, errorCount: 1, warningCount: 0,
+        diagnostics: [{ code: 'HMI006', severity: 'error', message: '设备仍被画面引用。', file: 'tags.json', path: '/tags' }],
+      })
+      await confirmDelete()
+      expect(text()).toContain('未删除，校验未通过')
+      expect(text()).toContain('仍被画面引用')
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+      expect(text()).toContain('3 个数据源')
+
+      onSave.mockRejectedValueOnce(new HmiApiError(409, { code: 'REVISION_CONFLICT' }))
+      deleteDevice('meter-mb-1')
+      await confirmDelete()
+      expect(text()).toContain('本地草稿已保留')
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+      expect(text()).toContain('3 个数据源')
+
+      onSave.mockRejectedValueOnce(new Error('disk full'))
+      deleteDevice('meter-mb-1')
+      await confirmDelete()
+      expect(text()).toContain('失败，草稿和工程保持原样')
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+
+      deleteDevice('meter-mb-1')
+      await confirmDelete()
+      expect(onSave).toHaveBeenLastCalledWith(expect.any(Object), props.initial.etag, expect.any(AbortSignal))
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('异步保存期间的新草稿修改不被迟到响应覆盖，并沿用新版本', async () => {
+    const { renderer, draw, view, text, button, openDevices, deleteDevice, validate, onSave } = mountDelete()
+    try {
+      let finish!: (value: TagsVersion) => void
+      onSave.mockImplementationOnce(() => new Promise<TagsVersion>(resolve => { finish = resolve }))
+      openDevices()
+      deleteDevice('meter-mb-1')
+      button('确认删除').onClick()
+      await flushAsync()
+      expect(validate).toHaveBeenCalledTimes(1)
+      expect(onSave).toHaveBeenCalledTimes(1)
+      const savedPayload = onSave.mock.calls[0][0]
+
+      view().onApply({ ...view().devices[0], pollIntervalMs: 777 })
+      draw()
+      finish({ etag: '"after-delete"', tags: { ...savedPayload, values: {} } })
+      await flushAsync()
+      draw()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+      expect(view().devices.find(device => device.id === 'sim-1')?.pollIntervalMs).toBe(777)
+      expect(text()).toContain('未保存 · 1 项')
+
+      button('保存…').onClick()
+      await flushAsync()
+      button('确认保存完整点表').onClick()
+      await flushAsync()
+      draw()
+      expect(onSave).toHaveBeenCalledTimes(2)
+      expect(onSave.mock.calls[1][1]).toBe('"after-delete"')
+      expect(onSave.mock.calls[1][0].devices.find(device => device.id === 'sim-1')?.pollIntervalMs).toBe(777)
+      expect(onSave.mock.calls[1][0].devices.some(device => device.id === 'meter-mb-1')).toBe(false)
+    } finally {
+      renderer.unmount()
+    }
+  })
+
+  it('最后一个数据源可删除，清空时仍调用现有后端校验；校验拒绝时原样保留', async () => {
+    const props = propsWithoutScreen()
+    props.initial = managerProps().initial
+    props.initial.tags.devices = [{ id: 'only-1', protocol: 'simulator', enabled: true, pollIntervalMs: 500 }]
+    props.initial.tags.tags = []
+    const first = mountDelete(props)
+    try {
+      first.openDevices()
+      first.deleteDevice('only-1')
+      expect(first.text()).toContain('确认删除数据源')
+      await first.confirmDelete()
+      expect(first.validate).toHaveBeenCalledTimes(1)
+      expect(first.validate.mock.calls[0][0]).toEqual({ schemaVersion: '1.0', devices: [], tags: [] })
+      expect(first.onSave).toHaveBeenCalledTimes(1)
+      expect(first.onSave.mock.calls[0][0]).toEqual({ schemaVersion: '1.0', devices: [], tags: [] })
+      expect(first.view().devices).toEqual([])
+      expect(first.text()).toContain('0 个数据源')
+
+      first.view().onAdd()
+      const created = { id: 'only-1', protocol: 'simulator' as const, enabled: false, pollIntervalMs: 500 }
+      await first.view().onCreate(created)
+      expect(first.onSave).toHaveBeenCalledTimes(2)
+      expect(first.onSave.mock.calls[1][1]).toBe('"saved"')
+    } finally {
+      first.renderer.unmount()
+    }
+
+    const rejectedProps = propsWithoutScreen()
+    rejectedProps.initial = managerProps().initial
+    rejectedProps.initial.tags.devices = [{ id: 'only-1', protocol: 'simulator', enabled: true, pollIntervalMs: 500 }]
+    rejectedProps.initial.tags.tags = []
+    const second = mountDelete(rejectedProps)
+    try {
+      second.validate.mockResolvedValueOnce({
+        valid: false, errorCount: 1, warningCount: 0,
+        diagnostics: [{ code: 'HMI001', severity: 'error', message: '工程至少需要保留一个数据源。', file: 'tags.json', path: '/devices' }],
+      })
+      second.openDevices()
+      second.deleteDevice('only-1')
+      await second.confirmDelete()
+      expect(second.onSave).not.toHaveBeenCalled()
+      expect(second.view().devices).toEqual(rejectedProps.initial.tags.devices)
+      expect(second.text()).toContain('未删除，校验未通过')
+      expect(second.text()).toContain('工程至少需要保留一个数据源')
+    } finally {
+      second.renderer.unmount()
+    }
+  })
+
+  it('取消删除确认不会调用校验或保存', () => {
+    const { renderer, view, text, button, openDevices, deleteDevice, validate, onSave } = mountDelete()
+    try {
+      openDevices()
+      deleteDevice('meter-mb-1')
+      expect(text()).toContain('确认删除数据源')
+      button('取消').onClick()
+      expect(text()).not.toContain('确认删除数据源')
+      expect(validate).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+      expect(view().devices.some(device => device.id === 'meter-mb-1')).toBe(true)
+    } finally {
+      renderer.unmount()
+    }
+  })
+})
+
+describe('从控件直达命令策略 initialTagId', () => {
+  it('按原始编号精确匹配，跳到对应页并选中右侧变量属性', () => {
+    const base = propsWithoutScreen()
+    base.initial.tags.tags = [
+      ...Array.from({ length: 55 }, (_, i) => ({
+        id: `B.${String(i).padStart(2, '0')}`, name: `普通 ${i}`, dataType: 'float32' as const,
+        access: 'ro' as const, deviceId: 'sim-1',
+      })),
+      { id: 'Ctrl.Write', name: '控制命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1' },
+      { id: 'Ctrl.Padded ', name: '带空格命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1' },
+    ]
+    const renderer = createHookRenderer()
+    const props = { ...base, initialTagId: 'Ctrl.Write' }
+    const draw = () => renderer.render(() => TagManager(props))
+    const table = () => findElement<TagSignalTableProps>(draw(), el => el.type === TagSignalTable)!.props
+    const detail = () => findElement<TagSignalDetailProps>(draw(), el => el.type === TagSignalDetail)?.props
+    const split = () => findElement<{ hidden: boolean }>(draw(), el => el.props.className === 'hmi-tagmanager__split')!.props
+    try {
+      draw()
+      expect(table().selectedId).toBe('Ctrl.Write')
+      expect(table().page.page).toBe(2)
+      expect(table().page.items.some((tag) => tag.id === 'Ctrl.Write')).toBe(true)
+      expect(detail()?.tag.id).toBe('Ctrl.Write')
+      expect(split().hidden).toBe(false)
+      expect(renderToStaticMarkup(draw())).toContain('受控写入策略')
+    } finally {
+      renderer.unmount()
+    }
+
+    // 非精确匹配（大小写不同）不选中任何变量
+    const renderer2 = createHookRenderer()
+    const props2 = { ...base, initialTagId: 'ctrl.write' }
+    try {
+      const tree = renderer2.render(() => TagManager(props2))
+      const tableProps = findElement<TagSignalTableProps>(tree, el => el.type === TagSignalTable)!.props
+      expect(tableProps.selectedId).toBeNull()
+      expect(tableProps.page.page).toBe(1)
+      expect(renderToStaticMarkup(tree)).toContain('选择变量后可查看读数和配置。')
+    } finally {
+      renderer2.unmount()
+    }
+
+    // 精确匹配带空格的原始编号
+    const renderer3 = createHookRenderer()
+    const props3 = { ...base, initialTagId: 'Ctrl.Padded ' }
+    try {
+      const tree = renderer3.render(() => TagManager(props3))
+      const tableProps = findElement<TagSignalTableProps>(tree, el => el.type === TagSignalTable)!.props
+      expect(tableProps.selectedId).toBe('Ctrl.Padded ')
+      expect(tableProps.page.page).toBe(2)
+      expect(findElement<TagSignalDetailProps>(tree, el => el.type === TagSignalDetail)?.props.tag.id).toBe('Ctrl.Padded ')
+    } finally {
+      renderer3.unmount()
+    }
+  })
+
+  it('尽量定位并高亮右侧受控写入策略区域', () => {
+    const props = propsWithoutScreen()
+    props.initial.tags.tags = [
+      { id: 'Ctrl.Write', name: '控制命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1' },
+    ]
+    const renderer = createHookRenderer()
+    const baseProps = { ...props, initialTagId: 'Ctrl.Write' }
+    const section = {
+      attributes: new Map<string, string>(),
+      setAttribute(name: string, value: string) { this.attributes.set(name, value) },
+      querySelector(selector: string) {
+        return selector === '.hmi-section-title' ? { textContent: '受控写入策略' } : null
+      },
+      scrollIntoView: vi.fn(),
+    }
+    const detail = {
+      querySelectorAll(selector: string) {
+        return selector === '.hmi-tagmanager__section' ? [section] : []
+      },
+    }
+    const dialog = {
+      open: false,
+      setAttribute() {},
+      querySelector: () => detail,
+    }
+    vi.stubGlobal('document', {
+      activeElement: null,
+      addEventListener() {},
+      removeEventListener() {},
+    })
+    try {
+      const tree = renderer.render(() => TagManager(baseProps), (rendered) => {
+        const dialogEl = findElement<{ ref: { current: unknown } }>(rendered, el => el.type === 'dialog')!
+        ;(dialogEl as unknown as { ref: { current: unknown } }).ref.current = dialog
+      })
+      expect(tree).toBeDefined()
+      expect(section.attributes.get('data-locate')).toBe('write-policy')
+      expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+    } finally {
+      renderer.unmount()
+      vi.unstubAllGlobals()
     }
   })
 })

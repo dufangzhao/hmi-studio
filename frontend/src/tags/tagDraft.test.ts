@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { EditableDevice } from './tagDraft'
+import type { EditableDevice, EditableTag } from './tagDraft'
 import {
-  applyTagPatch, catalogFromVersion, copyTag, createTag, deviceDefaults, diffCatalog, formatDeviceEndpoint,
-  hasTagId, isBlankTagId, isCatalogDirty, protocolLabel, removeDevice, removeTag, suggestCopyId, switchDeviceProtocol,
-  tagsUsingDevice, toTagsJson, trimBlankText, upsertTag,
+  applyTagPatch, catalogFromVersion, copyTag, createTag, deleteDeviceCandidate, deviceDefaults, diffCatalog,
+  formatDeviceEndpoint, hasTagId, isBlankTagId, isCatalogDirty, planDeviceDelete, protocolLabel, removeDevice,
+  removeTag, removeTags, suggestCopyId, switchDeviceProtocol, tagsUsingDevice, toTagsJson, trimBlankText, upsertTag,
 } from './tagDraft'
 import { doubleTag, tempTag, tagsVersion } from './tagFixtures'
 
@@ -397,5 +397,147 @@ describe('Phase 11 write policy draft fields', () => {
     expect(copy.writeLimits).toEqual({ min: 0, max: 80, step: 0.5 })
     expect(copy.interlocks).toEqual(['T02.PressureOk'])
     expect(authorized.allowWrite).toBe(true)
+  })
+})
+
+describe('受控写入角色与许可条件草稿', () => {
+  const restricted: EditableTag = {
+    ...tempTag,
+    access: 'rw',
+    allowWrite: true,
+    writeLimits: { min: 0, max: 100 },
+    minWriteRole: 'admin',
+    permissives: [' T02.Ok ', 'T02.A,B; C'],
+    interlocks: [' T02.PressureOk '],
+  }
+
+  it('sets, preserves and clears minWriteRole and permissives without touching siblings', () => {
+    const renamed = applyTagPatch(restricted, { name: '改名' })
+    expect(renamed).toMatchObject({
+      name: '改名',
+      minWriteRole: 'admin',
+      permissives: [' T02.Ok ', 'T02.A,B; C'],
+      interlocks: [' T02.PressureOk '],
+      writeLimits: { min: 0, max: 100 },
+    })
+    expect(renamed.permissives).not.toBe(restricted.permissives)
+    expect(restricted.permissives).toEqual([' T02.Ok ', 'T02.A,B; C'])
+
+    const updated = applyTagPatch(restricted, {
+      minWriteRole: 'engineer',
+      permissives: [' T02.Ok ', 'T02.New;Gate'],
+    })
+    expect(updated.minWriteRole).toBe('engineer')
+    expect(updated.permissives).toEqual([' T02.Ok ', 'T02.New;Gate'])
+    expect(updated.interlocks).toEqual([' T02.PressureOk '])
+    expect(restricted.minWriteRole).toBe('admin')
+
+    const cleared = applyTagPatch(updated, { minWriteRole: null, permissives: null })
+    expect(cleared).not.toHaveProperty('minWriteRole')
+    expect(cleared).not.toHaveProperty('permissives')
+    expect(cleared.interlocks).toEqual([' T02.PressureOk '])
+    expect(cleared.writeLimits).toEqual({ min: 0, max: 100 })
+  })
+
+  it('retains restricted role, permissives and exact IDs when copying, while new tags start without policy', () => {
+    const copy = copyTag(restricted, ' T02.TempCopy ')
+    expect(copy.id).toBe('T02.TempCopy')
+    expect(copy.minWriteRole).toBe('admin')
+    expect(copy.permissives).toEqual([' T02.Ok ', 'T02.A,B; C'])
+    expect(copy.interlocks).toEqual([' T02.PressureOk '])
+    expect(copy.writeLimits).toEqual({ min: 0, max: 100 })
+    expect(copy).not.toHaveProperty('allowWrite')
+
+    const created = createTag({ id: 'NEW.Ro', deviceId: 'sim-1' })
+    expect(created.access).toBe('ro')
+    expect(created).not.toHaveProperty('allowWrite')
+    expect(created).not.toHaveProperty('writeLimits')
+    expect(created).not.toHaveProperty('minWriteRole')
+    expect(created).not.toHaveProperty('permissives')
+    expect(created).not.toHaveProperty('interlocks')
+  })
+
+  it('serializes exact IDs and counts policy changes as draft modifications', () => {
+    const base = catalogFromVersion(tagsVersion())
+    const next = catalogFromVersion(tagsVersion())
+    next.tags[0] = applyTagPatch(base.tags[0], {
+      minWriteRole: 'engineer',
+      permissives: [' T02.PressureOk '],
+      interlocks: ['GEN.Speed,1'],
+    })
+    expect(diffCatalog(base, next).modifiedTags).toEqual([base.tags[0].id])
+    expect(isCatalogDirty(next, base)).toBe(true)
+    const saved = toTagsJson(next)
+    expect(saved.tags[0]).toMatchObject({
+      minWriteRole: 'engineer',
+      permissives: [' T02.PressureOk '],
+      interlocks: ['GEN.Speed,1'],
+    })
+    expect(JSON.stringify(saved)).toContain('" T02.PressureOk "')
+    const restored = catalogFromVersion({ etag: '"x"', tags: { ...saved, values: {} } })
+    expect(restored.tags[0]).toEqual(next.tags[0])
+  })
+})
+
+describe('批量删除与数据源删除计划', () => {
+  it('removes tags by exact raw id only', () => {
+    const tags = [
+      { ...tempTag, id: 'A' },
+      { ...tempTag, id: ' A ' },
+      { ...tempTag, id: 'a' },
+    ] as EditableTag[]
+    expect(removeTags(tags, ['A']).map((tag) => tag.id)).toEqual([' A ', 'a'])
+    expect(removeTags(tags, [' A ', 'a']).map((tag) => tag.id)).toEqual(['A'])
+    expect(removeTags(tags, []).map((tag) => tag.id)).toEqual(['A', ' A ', 'a'])
+    expect(tags).toHaveLength(3)
+  })
+
+  it('plans device deletion from the saved base and draft without mutating either', () => {
+    const base = catalogFromVersion(tagsVersion())
+    base.tags.push(
+      { ...tempTag, id: 'MB.Deleted', name: '草稿已删', deviceId: 'meter-mb-1' },
+      { ...tempTag, id: 'MB.Keep', name: '仍在草稿', deviceId: 'meter-mb-1' },
+      { ...tempTag, id: 'MB.Rebound', name: '未保存改绑', deviceId: 'meter-mb-1' },
+    )
+    const draft = structuredClone(base)
+    draft.tags = draft.tags
+      .filter((tag) => tag.id !== 'MB.Deleted')
+      .map((tag) => tag.id === 'MB.Rebound' ? { ...tag, deviceId: 'sim-1' } : tag)
+    const plan = planDeviceDelete(base, draft, 'meter-mb-1')
+    expect(plan.removedTagIds).toEqual(['MB.Deleted'])
+    expect(plan.draftTagIds).toEqual(['MB.Keep'])
+    expect(plan.reboundTagIds).toEqual(['MB.Rebound'])
+
+    const candidate = deleteDeviceCandidate(base, 'meter-mb-1', plan.removedTagIds)
+    expect(candidate.devices.map((device) => device.id)).toEqual(['sim-1', 'plc-s7-1'])
+    expect(candidate.tags.some((tag) => tag.id === 'MB.Deleted')).toBe(false)
+    expect(candidate.tags.find((tag) => tag.id === 'MB.Keep')).toEqual(base.tags.find((tag) => tag.id === 'MB.Keep'))
+    expect(candidate.tags.find((tag) => tag.id === 'MB.Rebound')).toEqual(base.tags.find((tag) => tag.id === 'MB.Rebound'))
+    expect(base.devices.some((device) => device.id === 'meter-mb-1')).toBe(true)
+    expect(base.tags.some((tag) => tag.id === 'MB.Deleted')).toBe(true)
+  })
+
+  it('only removes explicitly deleted tags that belong to the target device', () => {
+    const base = catalogFromVersion(tagsVersion())
+    base.tags.push(
+      { ...tempTag, id: 'MB.Deleted', deviceId: 'meter-mb-1' },
+      { ...tempTag, id: 'OTHER.Deleted', deviceId: 'sim-1' },
+    )
+    const candidate = deleteDeviceCandidate(base, 'meter-mb-1', ['MB.Deleted', 'OTHER.Deleted'])
+    expect(candidate.devices.map((device) => device.id)).toEqual(['sim-1', 'plc-s7-1'])
+    expect(candidate.tags.some((tag) => tag.id === 'MB.Deleted')).toBe(false)
+    expect(candidate.tags.some((tag) => tag.id === 'OTHER.Deleted')).toBe(true)
+  })
+
+  it('reports draft-added tags on the target device and allows an empty device plan', () => {
+    const base = catalogFromVersion(tagsVersion())
+    const draft = structuredClone(base)
+    draft.tags.push({ ...tempTag, id: 'MB.NewDraft', deviceId: 'meter-mb-1' })
+    expect(planDeviceDelete(base, draft, 'meter-mb-1')).toEqual({
+      removedTagIds: [], draftTagIds: ['MB.NewDraft'], reboundTagIds: [],
+    })
+    expect(planDeviceDelete(base, base, 'plc-s7-1')).toEqual({
+      removedTagIds: [], draftTagIds: [], reboundTagIds: [],
+    })
   })
 })

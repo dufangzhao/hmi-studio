@@ -146,6 +146,110 @@ export function IconDuplicate(props: IconProps) {
   )
 }
 
+/** 批量复制阵列图标：左上源模板 + 其余阵列副本，与单次创建副本区分。 */
+export function IconBatchClone(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2" y="2" width="4.8" height="4.8" rx="1" fill="currentColor" fillOpacity="0.22" />
+      <rect x="9.2" y="2" width="4.8" height="4.8" rx="1" />
+      <rect x="2" y="9.2" width="4.8" height="4.8" rx="1" />
+      <rect x="9.2" y="9.2" width="4.8" height="4.8" rx="1" strokeDasharray="2 1.5" />
+    </Glyph>
+  )
+}
+
+/** 画面与弹窗管理：带顶栏的分层窗口。 */
+export function IconScreens(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2" y="3" width="10" height="8" rx="1.4" />
+      <path d="M2 5.8h10" />
+      <path d="M5.5 13h7a1.5 1.5 0 0 0 1.5-1.5v-5" />
+    </Glyph>
+  )
+}
+
+/** 工程图片素材库：简明画框与山景。 */
+export function IconImage(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <circle cx="5.6" cy="6" r="1.1" />
+      <path d="M2.5 11.4l3.2-3 2.4 2.2 2-1.8 3.4 2.6" />
+    </Glyph>
+  )
+}
+
+/** 个人工程：独立文件夹工作区。 */
+export function IconFolder(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.4 1.6h5.2A1.2 1.2 0 0 1 14 5.8v6A1.2 1.2 0 0 1 12.8 13H3.2A1.2 1.2 0 0 1 2 11.8z" />
+    </Glyph>
+  )
+}
+
+/** 键盘快捷键速查：简洁键帽轮廓。 */
+export function IconKeyboard(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="1.8" y="3.5" width="12.4" height="9" rx="1.5" />
+      <path d="M4.5 6.5h1M7.5 6.5h1M10.5 6.5h1M5 9.8h6" />
+    </Glyph>
+  )
+}
+
+/** 上传 / 导入备份：与 IconDownload 对称。 */
+export function IconUpload(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 10V2.8" />
+      <path d="M5 5.5l3-3 3 3" />
+      <path d="M2.8 12.8h10.4" />
+    </Glyph>
+  )
+}
+
+/** 发布快照：向上的发布框与核验感。 */
+export function IconPublish(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 10.5V3.2" />
+      <path d="M5.2 6l2.8-2.8L10.8 6" />
+      <path d="M3 10.2v2a1.2 1.2 0 0 0 1.2 1.2h7.6a1.2 1.2 0 0 0 1.2-1.2v-2" />
+    </Glyph>
+  )
+}
+
+/** 历史版本：逆时针时钟。 */
+export function IconHistory(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 8a5 5 0 1 0 1.5-3.6L3 5.8" />
+      <path d="M3 3v2.8h2.8" />
+      <path d="M8 5.2V8l2 1.2" />
+    </Glyph>
+  )
+}
+
+/** 向上折叠/排序箭头：与 IconChevronDown 对称。 */
+export function IconChevronUp(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3.5 10L8 5.5 12.5 10" />
+    </Glyph>
+  )
+}
+
+/** 设为默认星标。 */
+export function IconStar(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 2.2l1.8 3.6 4 .6-2.9 2.8.7 4L8 11.3 4.4 13.2l.7-4-2.9-2.8 4-.6z" />
+    </Glyph>
+  )
+}
+
 export function IconGrid(props: IconProps) {
   return (
     <Glyph {...props}>
@@ -597,6 +701,55 @@ export function IconSendToBack(props: IconProps) {
       <rect x="6.6" y="6.6" width="7.2" height="7.2" rx="1" />
       <path d="M4.5 9.4H3a.8.8 0 0 1-.8-.8V3a.8.8 0 0 1 .8-.8h5.6a.8.8 0 0 1 .8.8v1.5" />
       <path d="M8.6 10.2h3.2" />
+    </Glyph>
+  )
+}
+
+export function IconEquipment(props: IconProps) {
+  return <Glyph {...props}>
+    <rect x="2" y="1.5" width="12" height="12.5" rx="2"/>
+    <path d="M2 8h12M5 4.75h.1M8 4.75h3M5 11h.1M8 11h3"/>
+  </Glyph>
+}
+
+/** 左侧工程目录边栏切换图标。 */
+export function IconSidebar(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.6" />
+      <path d="M6.2 2.5v11" />
+    </Glyph>
+  )
+}
+
+/** 更多操作三点菜单图标。 */
+export function IconMore(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none" />
+      <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none" />
+    </Glyph>
+  )
+}
+
+/** 业务弹窗画面图标。 */
+export function IconPopup(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M2 6h12" />
+      <rect x="5" y="7.8" width="6" height="3.2" rx="0.6" />
+    </Glyph>
+  )
+}
+
+/** 工程设置图标。 */
+export function IconSettings(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="8" cy="8" r="2.3" />
+      <path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1" />
     </Glyph>
   )
 }

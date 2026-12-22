@@ -8,7 +8,7 @@ import { buildTagImportPreview } from './merge'
 import type { ParsedTagRow, ParsedTagSheet } from './types'
 
 function readProject(): TagsJson {
-  const raw = readFileSync(new URL('../../../../projects/dec-12mw-demo/tags.json', import.meta.url), 'utf8')
+  const raw = readFileSync(new URL('../../../../docs/examples/legacy-210-tags.json', import.meta.url), 'utf8')
   return JSON.parse(raw) as TagsJson
 }
 

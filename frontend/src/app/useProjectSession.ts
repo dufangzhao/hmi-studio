@@ -3,9 +3,12 @@ import { ScreenConflictError } from '../contracts'
 import type {
   DiagnosticItem, ProjectResponse, ScreenJson, ScreenVersion, TagDefinition, TagsJson, TagsResponse, TagsVersion,
 } from '../contracts'
+import { setTagsMapUnitsVerified } from '../core/tagCatalogFreshness'
+import { resolveDestination } from '../core/screenTarget'
 import { apiClient, HmiApiError, MissingTagsEtagError } from '../services/apiClient'
 import { realtimeStore } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
+import { readCurrentWorkspaceLocation } from '../services/workspaceScope'
 import { createScreenSync, sameEtag } from './screenSync'
 import type { ReloadHint, ScreenBaseline } from './screenSync'
 
@@ -30,12 +33,29 @@ async function loadTagsVersion(): Promise<{ tags: TagsResponse; etag: string | n
   }
 }
 
+interface RefreshProjectOptions {
+  clearOnFailure?: boolean
+  loadMissing?: boolean
+  shouldContinue?: () => boolean
+}
+
+type ScreenRead = { kind: 'switch'; token?: object } | { kind: 'reload' }
+
 export interface ProjectSession {
+  controlRulesVerified: boolean
   loading: boolean
   error: string | null
+  errorStatus: number | null
   authRequired: boolean
   switching: boolean
+  isSwitching: () => boolean
+  screenBusy: boolean
+  isScreenBusy: () => boolean
   project: ProjectResponse | null
+  readProject: () => ProjectResponse | null
+  projectAcceptSeq: number
+  readProjectAcceptSeq: () => number
+  readLoadingScreenId: () => string | null
   tags: TagsResponse | null
   /** Latest known tag catalog version from a GET or reload notification. */
   tagsEtag: string | null
@@ -56,14 +76,25 @@ export interface ProjectSession {
   /** 非脏态下被外部变更自动热重载的累计次数，供壳层弹轻量 Toast。 */
   autoSyncCount: number
   retry: () => void
-  switchScreen: (screenId: string) => Promise<boolean>
+  switchScreen: (
+    screenId: string,
+    guardEditSeq?: number,
+    shouldContinue?: () => boolean,
+    switchToken?: object,
+  ) => Promise<boolean>
+  cancelScreenSwitch: (expectedToken: object) => void
   reloadScreen: () => Promise<boolean>
   refreshTags: () => Promise<void>
   readTagCatalog: (signal: AbortSignal) => Promise<TagsVersion>
   saveTagCatalog: (catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>
-  refreshProject: () => Promise<'ok' | 'unauthorized' | 'error'>
+  refreshProject: (options?: RefreshProjectOptions) => Promise<'ok' | 'unauthorized' | 'error' | 'stale'>
+  clearForAccessLoss: (reason: 'unauthorized' | 'forbidden', message?: string) => void
+  cancelPendingScreenOps: () => void
+  readSessionGeneration: () => number
   beginSave: (saveStartSeq: number) => { etag: string; revision: number } | undefined
-  endSave: (version?: ScreenVersion) => boolean
+  currentSaveToken: () => object | undefined
+  isSaveActive: (token: object | undefined) => boolean
+  endSave: (version?: ScreenVersion, token?: object) => boolean
   dismissPendingReload: () => void
   dismissReloadError: () => void
 }
@@ -72,11 +103,28 @@ interface SessionOptions {
   requestedScreenId: string | null
   readEdits: () => { editSeq: number; dirty: boolean }
   onAdoptScreen: (screen: ScreenJson) => void
+  onProjectAccepted?: (project: ProjectResponse) => void
 }
 
-export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen }: SessionOptions): ProjectSession {
-  const [project, setProject] = useState<ProjectResponse | null>(null)
+export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen, onProjectAccepted }: SessionOptions): ProjectSession {
+  const [project, setProjectState] = useState<ProjectResponse | null>(null)
+  const projectRef = useRef<ProjectResponse | null>(null)
+  const [projectAcceptSeq, setProjectAcceptSeq] = useState(0)
+  const projectAcceptSeqRef = useRef(0)
+  const setProject = useCallback((next: ProjectResponse | null) => {
+    projectRef.current = next
+    setProjectState(next)
+    if (next !== null) {
+      projectAcceptSeqRef.current += 1
+      setProjectAcceptSeq(projectAcceptSeqRef.current)
+      // React 可能合并多次渲染。每次接受工程时同步通知，保留中间发生的删除和恢复。
+      onProjectAccepted?.(next)
+    }
+  }, [onProjectAccepted])
+  const readProject = useCallback(() => projectRef.current, [])
+  const readProjectAcceptSeq = useCallback(() => projectAcceptSeqRef.current, [])
   const [tags, setTags] = useState<TagsResponse | null>(null)
+  const tagsRef = useRef<TagsResponse | null>(null)
   const [tagsEtag, setTagsEtag] = useState<string | null>(null)
   const tagsEtagRef = useRef<string | null>(null)
   const [baseline, setBaseline] = useState<ScreenBaseline | null>(null)
@@ -84,11 +132,19 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   const [observedScreenEtag, setObservedScreenEtag] = useState<string | null>(null)
   const observedScreenEtagRef = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [authRequired, setAuthRequired] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [switching, setSwitching] = useState(false)
+  const [screenRead, setScreenReadState] = useState<ScreenRead | null>(null)
+  const screenReadRef = useRef<ScreenRead | null>(null)
+  const setScreenRead = useCallback((next: ScreenRead | null) => {
+    screenReadRef.current = next
+    setScreenReadState(next)
+  }, [])
+  const sessionGenerationRef = useRef(0)
+  const readSessionGeneration = useCallback(() => sessionGenerationRef.current, [])
+  const [controlRulesVerified, setControlRulesVerified] = useState(false)
   const [reloadingScreen, setReloadingScreen] = useState(false)
-  const reloadingSeq = useRef(0)
   const [pendingReload, setPendingReload] = useState<ReloadHint | null>(null)
   const [reloadError, setReloadError] = useState<ProjectReloadError | null>(null)
   const [reconnectUnverified, setReconnectUnverified] = useState(false)
@@ -115,10 +171,16 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       getScreen: apiClient.getScreen,
       readEdits,
       setBaseline(next, replaceDraft) {
+        const changedScreen = baselineRef.current?.screen.id !== next.screen.id
         baselineRef.current = next
         observeScreenEtag(next.etag)
         if (replaceDraft) onAdoptScreen(next.screen)
         setBaseline(next)
+        // 与 loadScreen 的最后一次有效性检查、采用画面在同一次同步调用中完成。
+        if (changedScreen) {
+          setReloadError(null)
+          wsClient.subscribeScreen(next.screen.id)
+        }
       },
       setPendingReload(hint) {
         if (hint) observeScreenEtag(hint.etag)
@@ -126,18 +188,53 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
       },
       onAutoSync: () => setAutoSyncCount((count) => count + 1),
       setReconnectUnverified,
+      setReloadingScreen,
     })
   }
   const sync = syncRef.current
+  const readLoadingScreenId = useCallback(() => sync.loadingScreenId(), [sync])
+  const isSwitching = useCallback(() => screenReadRef.current?.kind === 'switch', [])
+  const isScreenBusy = useCallback(() => screenReadRef.current !== null || sync.isBusy(), [sync])
 
   const tagReads = useRef({ issued: 0, accepted: 0 })
+  const tagTrustEpoch = useRef(0)
   const projectRefresh = useRef(0)
+  const initializedRef = useRef(false)
+  const subscriptionReady = useRef(false)
+  const tagsMapRef = useRef<ReadonlyMap<string, TagDefinition>>(new Map())
+  const tagsUnitsVerifiedRef = useRef(false)
+  const publishedTagsEtagRef = useRef<string | null>(null)
+
+  const invalidateTagUnits = useCallback(() => {
+    // 断线、重连、新版本通知与清理均推进核验代次，使更早发起的保存在途响应无权恢复可信单位。
+    tagTrustEpoch.current += 1
+    tagsUnitsVerifiedRef.current = false
+    setTagsMapUnitsVerified(tagsMapRef.current, false)
+  }, [])
+
   const publishTags = useCallback((request: number, next: { tags: TagsResponse; etag: string | null }) => {
     if (request <= tagReads.current.accepted) return false
+    // 已观测到更新的点表版本通知时，若返回仍是已被取代的旧 ETag，不得当成新版本恢复单位可信度。
+    const observed = tagsEtagRef.current
+    const published = publishedTagsEtagRef.current
+    if (
+      next.etag !== null &&
+      observed !== null &&
+      published !== null &&
+      !sameEtag(observed, published) &&
+      sameEtag(next.etag, published)
+    ) {
+      return false
+    }
     tagReads.current.accepted = request
+    tagsUnitsVerifiedRef.current = true
+    publishedTagsEtagRef.current = next.etag
     // 点表本体与版本凭据必须来自同一次读取：头部 ETag 可用时同步写入 tagsEtag 字段，
     // 避免读取方在 `tags` 与 `tagsEtag` 之间看到不同版本的组合。
-    setTags(next.etag === null ? next.tags : { ...next.tags, tagsEtag: next.etag })
+    // 每次发布构造新对象引用，保证重连核验返回相同 ETag 时也能产出已核验的新 tagsMap。
+    const nextTags = next.etag === null ? { ...next.tags } : { ...next.tags, tagsEtag: next.etag }
+    tagsRef.current = nextTags
+    setTags(nextTags)
     observeTagsEtag(next.etag)
     return true
   }, [observeTagsEtag])
@@ -165,10 +262,13 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
   }, [publishTags])
 
   const saveTagCatalog = useCallback(async (catalog: TagsJson, etag: string, signal: AbortSignal) => {
+    const saveEpoch = tagTrustEpoch.current
     const observedBeforeSave = tagsEtagRef.current
     const saved = await apiClient.saveTagCatalog(catalog, etag, signal)
     signal.throwIfAborted()
     const version = { tags: { ...saved.tags, values: {} }, etag: saved.etag }
+    // 保存发起后若发生断线、重连、新版本更新或会话清理，迟到的旧 PUT 响应不得恢复单位可信度或覆盖新点表。
+    if (tagTrustEpoch.current !== saveEpoch) return version
     const observed = tagsEtagRef.current
     // A newer notice or read can arrive after the write and before its HTTP response.
     // Keep that observation in the app, but give the dialog the version it actually saved.
@@ -178,113 +278,248 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     return version
   }, [publishTags])
 
-  const refreshProject = useCallback(async (): Promise<'ok' | 'unauthorized' | 'error'> => {
+  const cancelPendingScreenOps = useCallback(() => {
+    sessionGenerationRef.current += 1
+    setScreenRead(null)
+    sync.cancelInFlightOperations()
+  }, [setScreenRead, sync])
+
+  const clearSessionData = useCallback(() => {
+    sessionGenerationRef.current += 1
+    setScreenRead(null)
+    sync.resetSession()
+    tagReads.current.accepted = tagReads.current.issued
+    publishedTagsEtagRef.current = null
+    invalidateTagUnits()
+    initializedRef.current = false
+    subscriptionReady.current = false
+    setControlRulesVerified(false)
+    setProject(null)
+    tagsRef.current = null
+    setTags(null)
+    observeTagsEtag(null)
+    baselineRef.current = null
+    setBaseline(null)
+    observeScreenEtag(null)
+    setPendingReload(null)
+    wsClient.disconnect()
+  }, [invalidateTagUnits, observeScreenEtag, observeTagsEtag, setProject, setScreenRead, sync])
+
+  const clearForAccessLoss = useCallback((reason: 'unauthorized' | 'forbidden', message?: string) => {
+    projectRefresh.current += 1
+    clearSessionData()
+    setLoading(false)
+    if (reason === 'unauthorized') {
+      setError(null)
+      setErrorStatus(401)
+      setAuthRequired(true)
+    } else {
+      setAuthRequired(false)
+      setErrorStatus(403)
+      setError(message ?? '当前账号无权访问该工程（个人工程仅所属工程师或管理员可访问）。')
+    }
+  }, [clearSessionData])
+
+  const refreshProject = useCallback(async (
+    options?: RefreshProjectOptions,
+  ): Promise<'ok' | 'unauthorized' | 'error' | 'stale'> => {
+    const scope = readCurrentWorkspaceLocation()
+    if (scope.kind === 'invalid') {
+      projectRefresh.current += 1
+      clearSessionData()
+      setLoading(false)
+      setAuthRequired(false)
+      setError(scope.reason)
+      setErrorStatus(400)
+      return 'error'
+    }
     const request = ++projectRefresh.current
+    // 请求所属操作可能已失去权限。必须在发布工程前检查，否则会间接触发诊断和自动切屏。
+    const isStale = () => request !== projectRefresh.current || options?.shouldContinue?.() === false
     try {
       const next = await apiClient.getProject()
-      if (request === projectRefresh.current) {
+      if (isStale()) return 'stale'
+      if (options?.loadMissing && (!baselineRef.current || !tagsRef.current)) {
+        const screens = next.project.screens
+        const initialId = resolveDestination(screens, requestedScreenId) ?? next.project.defaultScreen
+        const tagsRequest = ++tagReads.current.issued
+        const [tagsVersion, version] = await Promise.all([
+          loadTagsVersion(),
+          apiClient.getScreen(initialId),
+        ])
+        if (isStale()) return 'stale'
         setProject(next)
+        publishTags(tagsRequest, tagsVersion)
+        sync.adoptScreen(version)
+        initializedRef.current = true
+        setControlRulesVerified(subscriptionReady.current)
         setAuthRequired(false)
+        setError(null)
+        setErrorStatus(null)
+        setLoading(false)
+        return 'ok'
       }
+      setProject(next)
+      setControlRulesVerified(subscriptionReady.current)
+      setAuthRequired(false)
+      setError(null)
+      setErrorStatus(null)
       return 'ok'
     } catch (cause) {
-      if (request === projectRefresh.current && cause instanceof HmiApiError && cause.status === 401) {
-        tagReads.current.accepted = tagReads.current.issued
-        setProject(null)
-        setTags(null)
-        observeTagsEtag(null)
-        baselineRef.current = null
-        setBaseline(null)
-        observeScreenEtag(null)
+      if (isStale()) return 'stale'
+      if (cause instanceof HmiApiError && cause.status === 401) {
+        clearSessionData()
+        setLoading(false)
         setError(null)
+        setErrorStatus(401)
         setAuthRequired(true)
-        wsClient.disconnect()
         return 'unauthorized'
+      }
+      if (scope.kind === 'workspace' &&
+        (options?.clearOnFailure === true || (cause instanceof HmiApiError && (cause.status === 403 || cause.status === 404)))) {
+        // 个人工程权限被收回、跨账号切号核验失败（含 500/网络异常）或版本不存在时立即退出缓存视图，防止残留他人工程数据。
+        clearSessionData()
+        setLoading(false)
+        setAuthRequired(false)
+        setError(describeError(cause))
+        setErrorStatus(cause instanceof HmiApiError ? cause.status : null)
+        return 'error'
       }
       return 'error'
     }
-  }, [observeScreenEtag, observeTagsEtag])
+  }, [clearSessionData, publishTags, requestedScreenId, setProject, sync])
 
   useEffect(() => {
     let cancelled = false
-    let initialized = false
     let needsReconnectSync = false
+    initializedRef.current = false
+    subscriptionReady.current = false
+    setControlRulesVerified(false)
+    const scope = readCurrentWorkspaceLocation()
+    if (scope.kind === 'invalid') {
+      clearSessionData()
+      setAuthRequired(false)
+      setError(scope.reason)
+      setErrorStatus(400)
+      setLoading(false)
+      return
+    }
     const offStatus = wsClient.onConnectionStatus((status) => {
-      if (!initialized) return
-      if (status === 'reconnecting' || status === 'disconnected') needsReconnectSync = true
-      if (status !== 'connected' || !needsReconnectSync) return
+      if (!initializedRef.current) return
+      if (status === 'reconnecting' || status === 'disconnected') {
+        subscriptionReady.current = false
+        projectRefresh.current += 1
+        setControlRulesVerified(false)
+        needsReconnectSync = true
+        // 断线期间可能错过点表变更通知：立即作废更早在途读取并停用旧单位，不清空旧变量列表与草稿。
+        tagReads.current.accepted = tagReads.current.issued
+        invalidateTagUnits()
+      }
+    })
+    // The server registers the subscription before sending its first tag snapshot.
+    // An open socket alone leaves a gap in which a different screen can gain an inhibit.
+    const offSnapshot = wsClient.onFrame(frame => {
+      if (!initializedRef.current || subscriptionReady.current || frame.type !== 'tag_snapshot') return
+      subscriptionReady.current = true
+      tagReads.current.accepted = tagReads.current.issued
+      invalidateTagUnits()
+      if (needsReconnectSync) void sync.onReconnect()
       needsReconnectSync = false
-      void sync.onReconnect()
       void refreshProject()
       void refreshTags()
     })
     const unbind = realtimeStore.bind(wsClient)
     setLoading(true)
     setError(null)
+    setErrorStatus(null)
     setAuthRequired(false)
 
     void (async () => {
+      const bootRequest = ++projectRefresh.current
       try {
         const projectResponse = await apiClient.getProject()
-        if (cancelled) return
+        if (cancelled || projectRefresh.current !== bootRequest) return
         const screens = projectResponse.project.screens
-        const initialId = requestedScreenId && screens.some(({ id }) => id === requestedScreenId)
-          ? requestedScreenId
-          : projectResponse.project.defaultScreen
+        const initialId = resolveDestination(screens, requestedScreenId) ?? projectResponse.project.defaultScreen
         const tagsRequest = ++tagReads.current.issued
         const [tagsVersion, version] = await Promise.all([
           loadTagsVersion(),
           apiClient.getScreen(initialId),
         ])
-        if (cancelled) return
+        if (cancelled || projectRefresh.current !== bootRequest) return
         setProject(projectResponse)
         publishTags(tagsRequest, tagsVersion)
         sync.adoptScreen(version)
-        wsClient.subscribeScreen(initialId)
-        initialized = true
+        initializedRef.current = true
         wsClient.connect()
       } catch (cause) {
-        if (cancelled) return
+        if (cancelled || projectRefresh.current !== bootRequest) return
         if (cause instanceof HmiApiError && cause.status === 401) {
+          setErrorStatus(401)
           setAuthRequired(true)
           wsClient.disconnect()
         } else {
+          setErrorStatus(cause instanceof HmiApiError ? cause.status : null)
           setError(describeError(cause))
         }
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled && projectRefresh.current === bootRequest) setLoading(false)
       }
     })()
 
     return () => {
       cancelled = true
       offStatus()
+      offSnapshot()
+      initializedRef.current = false
+      subscriptionReady.current = false
       sync.cancelAutoReloads()
       tagReads.current.accepted = tagReads.current.issued
+      publishedTagsEtagRef.current = null
+      invalidateTagUnits()
       projectRefresh.current += 1
       unbind()
       wsClient.disconnect()
     }
-  }, [requestedScreenId, attempt, publishTags, refreshProject, refreshTags, sync])
+  }, [requestedScreenId, attempt, clearSessionData, invalidateTagUnits, publishTags, refreshProject, refreshTags, setProject, sync])
 
-  const reloadScreen = useCallback(async () => {
-    const screenId = sync.activeScreenId()
-    if (!screenId) return false
-    return sync.loadScreen(screenId)
-  }, [sync])
-
-  const switchScreen = useCallback(async (screenId: string) => {
-    if (screenId === sync.activeScreenId()) return true
-    setSwitching(true)
+  // 手动重载和切屏共用忙碌状态。失败也要通知界面，旧读取不能清除新请求。
+  const loadScreen = useCallback(async (
+    read: ScreenRead,
+    screenId: string,
+    guardEditSeq?: number,
+    shouldContinue?: () => boolean,
+  ) => {
+    if (isScreenBusy() || shouldContinue?.() === false) return false
+    setScreenRead(read)
     try {
-      if (!await sync.loadScreen(screenId)) return false
-      setReloadError(null)
-      wsClient.subscribeScreen(screenId)
-      return true
+      return await sync.loadScreen(screenId, guardEditSeq, shouldContinue)
     } finally {
-      setSwitching(false)
+      if (screenReadRef.current === read) setScreenRead(null)
     }
-  }, [sync])
+  }, [isScreenBusy, setScreenRead, sync])
+
+  const reloadScreen = useCallback(() => {
+    const screenId = sync.activeScreenId()
+    return screenId ? loadScreen({ kind: 'reload' }, screenId) : Promise.resolve(false)
+  }, [loadScreen, sync])
+
+  const cancelScreenSwitch = useCallback((expectedToken: object) => {
+    const read = screenReadRef.current
+    if (read?.kind !== 'switch' || read.token !== expectedToken || sync.loadingScreenId() === null) return
+    setScreenRead(null)
+    sync.cancelLoading()
+  }, [setScreenRead, sync])
+
+  const switchScreen = useCallback((
+    screenId: string,
+    guardEditSeq?: number,
+    shouldContinue?: () => boolean,
+    switchToken?: object,
+  ) => {
+    if (screenId === sync.activeScreenId()) return Promise.resolve(true)
+    return loadScreen({ kind: 'switch', token: switchToken }, screenId, guardEditSeq, shouldContinue)
+  }, [loadScreen, sync])
 
   const dismissPendingReload = useCallback(() => setPendingReload(null), [])
   const dismissReloadError = useCallback(() => setReloadError(null), [])
@@ -303,46 +538,51 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     // 任何一次合法重载都意味着磁盘重新可用，坏 JSON 诊断条自动消除。
     setReloadError(null)
     const payload = frame.payload
+    // Even a different screen can change the inhibits on this screen's commands.
+    if (payload.scope === 'screen' || payload.scope === 'project' || payload.scope === 'tags') {
+      setControlRulesVerified(false)
+      void refreshProject()
+    }
     if (payload.scope === 'screen') {
       const active = payload.screenId === baselineRef.current?.screen.id
       if (active && typeof payload.etag === 'string') observeScreenEtag(payload.etag)
-      const freshActive = active && baselineRef.current !== null &&
-        typeof payload.etag === 'string' && !sameEtag(payload.etag, baselineRef.current.etag)
-      if (!freshActive) {
-        void sync.onReload(payload)
-        return
-      }
-      // 拉取新版画面期间对 Faceplate 暴露 reloading，旧档位确认必须立即撤回。
-      const seq = ++reloadingSeq.current
-      setReloadingScreen(true)
-      void sync.onReload(payload).finally(() => {
-        if (reloadingSeq.current === seq) setReloadingScreen(false)
-      })
+      void sync.onReload(payload)
       return
     }
     if (payload.scope === 'tags') {
-      if (typeof payload.etag === 'string') {
+      const hasEtag = typeof payload.etag === 'string' && payload.etag.length > 0
+      const matchesPublished = hasEtag && publishedTagsEtagRef.current !== null &&
+        sameEtag(publishedTagsEtagRef.current, payload.etag)
+      if (!matchesPublished || !tagsUnitsVerifiedRef.current) {
+        // 新版本通知立即作废更早在途读取并使旧单位不可用于同期判断，同时保留旧变量列表与编辑草稿。
+        tagReads.current.accepted = tagReads.current.issued
+        invalidateTagUnits()
+      }
+      if (hasEtag) {
         const observed = tagsEtagRef.current
         if (!observed || !sameEtag(observed, payload.etag)) {
-          // 新版本通知立即推进版本凭据（阻断旧版本写入/拖放），并作废更早的在途读取；
-          // 点表本体由 refreshTags 的读取在 publishTags 中与响应 ETag 原子发布并保持一致。
-          tagReads.current.accepted = tagReads.current.issued
           observeTagsEtag(payload.etag)
         }
       }
       void refreshTags()
       return
     }
-    if (payload.scope === 'project') void refreshProject()
-  }), [observeScreenEtag, observeTagsEtag, refreshProject, refreshTags, sync])
+  }), [invalidateTagUnits, observeScreenEtag, observeTagsEtag, refreshProject, refreshTags, sync])
 
-  const tagsMap = useMemo(
-    () => new Map((tags?.tags ?? []).map((tag) => [tag.id, tag])),
-    [tags],
-  )
+  const tagsMap = useMemo(() => {
+    const map = new Map((tags?.tags ?? []).map((tag) => [tag.id, tag]))
+    setTagsMapUnitsVerified(map, tags !== null && tagsUnitsVerifiedRef.current)
+    return map
+  }, [tags])
+  tagsMapRef.current = tagsMap
 
   return {
-    loading, error, authRequired, switching, project, tags, tagsEtag, readTagsEtag, tagsMap,
+    loading, error, errorStatus, authRequired, project, readProject,
+    switching: screenRead?.kind === 'switch', isSwitching,
+    screenBusy: screenRead !== null || sync.isBusy(), isScreenBusy,
+    projectAcceptSeq, readProjectAcceptSeq, readLoadingScreenId,
+    tags, tagsEtag, readTagsEtag, tagsMap,
+    controlRulesVerified: controlRulesVerified && tagsUnitsVerifiedRef.current,
     screen: baseline?.screen ?? null,
     observedScreenEtag,
     readScreenVersions,
@@ -351,14 +591,20 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen 
     activeScreenId: baseline?.screen.id ?? null,
     reloadingScreen,
     pendingReload, reloadError, reconnectUnverified,
-    retry, switchScreen, reloadScreen, refreshTags, readTagCatalog, saveTagCatalog, refreshProject,
-    beginSave: sync.beginSave, endSave: sync.endSave,
+    retry, switchScreen, cancelScreenSwitch, reloadScreen, refreshTags, readTagCatalog, saveTagCatalog, refreshProject, clearForAccessLoss,
+    cancelPendingScreenOps, readSessionGeneration,
+    beginSave: sync.beginSave, currentSaveToken: sync.currentSaveToken, isSaveActive: sync.isSaveActive, endSave: sync.endSave,
     dismissPendingReload, dismissReloadError, autoSyncCount,
   }
 }
 
 export function describeError(cause: unknown): string {
   if (cause instanceof ScreenConflictError) return cause.message
+  if (cause instanceof HmiApiError) {
+    if (cause.serverMessage) return cause.serverMessage
+    if (cause.status === 403) return '当前账号无权访问该工程（个人工程仅所属工程师或管理员可访问）。'
+    if (cause.status === 404) return '未找到指定的工程或发布版本。'
+  }
   if (cause instanceof Error) return cause.message
   return String(cause)
 }

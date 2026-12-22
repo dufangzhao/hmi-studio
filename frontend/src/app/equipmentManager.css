@@ -1,0 +1,572 @@
+/* 设备管理弹窗样式：仅使用 --hmi-* 主题 Token，零硬编码颜色。 */
+
+.hmi-dialog.hmi-eqm-modal {
+  width: min(840px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(88vh, 860px);
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+.hmi-eqm-head {
+  gap: 8px;
+  padding-inline: 16px;
+}
+
+.hmi-eqm-head__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-eqm-head__sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hmi-text-muted);
+  font: 400 11px/1.4 var(--hmi-font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-eqm-close {
+  margin-left: auto;
+  flex: none;
+}
+
+.hmi-eqm-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hmi-eqm-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+  border-right: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-eqm-side__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.hmi-eqm-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  background: var(--hmi-surface);
+}
+
+.hmi-eqm-search input {
+  font-size: 12px;
+}
+
+.hmi-eqm-new {
+  flex: none;
+  height: 32px;
+  padding-inline: 10px;
+}
+
+.hmi-eqm-new[data-active='true'] {
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
+}
+
+.hmi-eqm-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.hmi-eqm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hmi-eqm-group__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  color: var(--hmi-text-muted);
+  font: 600 11px/16px var(--hmi-font-sans);
+}
+
+.hmi-eqm-group__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
+.hmi-eqm-group__count {
+  margin-left: auto;
+  font: 500 11px/1 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--hmi-text-muted);
+}
+
+.hmi-eqm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  font: 500 12px/1.4 var(--hmi-font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.hmi-eqm-item:hover:not(:disabled) {
+  border-color: var(--hmi-border-strong);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-eqm-item[data-active='true'] {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-accent-soft);
+  box-shadow: inset 3px 0 var(--hmi-accent);
+}
+
+.hmi-eqm-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.hmi-eqm-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hmi-eqm-item__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-eqm-item__uses {
+  flex: none;
+  color: var(--hmi-text-muted);
+  font: 500 11px/1.2 var(--hmi-font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hmi-eqm-item[data-active='true'] .hmi-eqm-item__uses {
+  color: var(--hmi-accent);
+}
+
+.hmi-eqm-empty {
+  margin: 8px 2px;
+  font-size: 12px;
+}
+
+.hmi-eqm-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+  background: var(--hmi-surface);
+}
+
+.hmi-eqm-editor__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hmi-eqm-editor__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hmi-eqm-draft-badge {
+  border-color: var(--hmi-accent);
+  color: var(--hmi-accent);
+}
+
+.hmi-eqm-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hmi-eqm-field {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.hmi-eqm-field__label {
+  color: var(--hmi-text-muted);
+  font: 600 12px/1.4 var(--hmi-font-sans);
+}
+
+.hmi-eqm-field .hmi-input {
+  height: 34px;
+  border-color: var(--hmi-border);
+  background: var(--hmi-surface);
+  font-size: 12.5px;
+}
+
+.hmi-eqm-field .hmi-input:focus {
+  border-color: var(--hmi-accent);
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
+}
+
+.hmi-eqm-field .hmi-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.hmi-eqm-req {
+  margin-left: 2px;
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-eqm-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+  font-size: 12px;
+}
+
+.hmi-eqm-usage[data-inuse='true'] {
+  border-color: color-mix(in srgb, var(--hmi-accent) 38%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-accent) 5%, var(--hmi-surface));
+}
+
+.hmi-eqm-usage__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-eqm-usage p {
+  margin: 0;
+}
+
+.hmi-eqm-usage__lock {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--hmi-text-primary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.hmi-eqm-usage__lock svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--hmi-alarm-warn);
+}
+
+.hmi-eqm-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-eqm-slots__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hmi-border);
+}
+
+.hmi-eqm-slots__head .hmi-muted {
+  font-size: 11px;
+}
+
+.hmi-eqm-hint {
+  margin: 0;
+  color: var(--hmi-alarm-warn);
+  font-size: 11.5px;
+}
+
+.hmi-eqm-slot {
+  display: grid;
+  grid-template-columns: minmax(130px, 190px) minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-eqm-slot[data-required='true'] {
+  border-left: 3px solid var(--hmi-accent);
+}
+
+.hmi-eqm-slot__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.hmi-eqm-slot__name {
+  color: var(--hmi-text-primary);
+  font: 600 12px/1.35 var(--hmi-font-sans);
+}
+
+.hmi-eqm-slot__control {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hmi-eqm-slot__control .hmi-input {
+  height: 32px;
+  background: var(--hmi-surface);
+  font-size: 12px;
+}
+
+.hmi-eqm-slot__control .hmi-input:focus {
+  border-color: var(--hmi-accent);
+  box-shadow: 0 0 0 3px var(--hmi-focus-ring);
+}
+
+.hmi-eqm-slot__control .hmi-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.hmi-eqm-slot__policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+}
+
+.hmi-eqm-slot__policy .hmi-btn {
+  height: 24px;
+}
+
+.hmi-eqm-errors {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  border: 1px solid var(--hmi-alarm-high);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.hmi-eqm-save-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--hmi-alarm-high);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.hmi-eqm-save-error svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.hmi-eqm-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  background: color-mix(in srgb, var(--hmi-alarm-high) 8%, var(--hmi-surface));
+}
+
+.hmi-eqm-confirm__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-eqm-confirm__text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.hmi-eqm-confirm__text strong {
+  color: var(--hmi-text-primary);
+  font-weight: 600;
+}
+
+.hmi-eqm-confirm__text span {
+  color: var(--hmi-text-muted);
+  font-size: 11px;
+}
+
+.hmi-eqm-confirm__ops {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.hmi-eqm-foot {
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid var(--hmi-border);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-eqm-foot .hmi-btn {
+  height: 32px;
+}
+
+.hmi-eqm-foot__spacer {
+  flex: 1 1 auto;
+}
+
+.hmi-eqm-modal :is(button, input, select):focus-visible {
+  outline: 2px solid var(--hmi-accent);
+  outline-offset: 1px;
+}
+
+@container (max-width: 640px) {
+  .hmi-eqm-body {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .hmi-eqm-side {
+    flex: none;
+    max-height: 220px;
+    border-right: 0;
+    border-bottom: 1px solid var(--hmi-border);
+  }
+
+  .hmi-eqm-editor {
+    flex: none;
+    overflow: visible;
+    padding: 12px 14px;
+  }
+
+  .hmi-eqm-field,
+  .hmi-eqm-slot {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .hmi-eqm-slot__label {
+    padding-top: 0;
+  }
+
+  .hmi-eqm-confirm,
+  .hmi-eqm-foot {
+    padding-inline: 12px;
+  }
+}
+
+@container (max-width: 440px) {
+  .hmi-eqm-head__sub {
+    display: none;
+  }
+
+  .hmi-eqm-side__head {
+    flex-wrap: wrap;
+  }
+
+  .hmi-eqm-search {
+    flex-basis: 100%;
+  }
+
+  .hmi-eqm-new {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .hmi-eqm-foot {
+    justify-content: stretch;
+  }
+
+  .hmi-eqm-foot__spacer {
+    display: none;
+  }
+
+  .hmi-eqm-foot .hmi-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .hmi-eqm-confirm__ops {
+    width: 100%;
+  }
+
+  .hmi-eqm-confirm__ops .hmi-btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
+.hmi-eqm-usage .hmi-eqm-usage__lock { color: var(--hmi-text-muted); }
+.hmi-eqm-modal .hmi-eqm-slot select:disabled { opacity: 1; color: var(--hmi-text-primary); }
+.hmi-eqm-modal .hmi-eqm-slot__policy button { margin-left: auto; }

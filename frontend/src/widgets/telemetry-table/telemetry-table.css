@@ -1,0 +1,99 @@
+.hmi-telemetry-table {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--hmi-surface);
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  color: var(--hmi-text-primary);
+  font-family: var(--hmi-font-sans);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.hmi-telemetry-table-title {
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--hmi-surface-elevated);
+  border-bottom: 1px solid var(--hmi-border);
+  flex-shrink: 0;
+}
+
+.hmi-telemetry-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.hmi-telemetry-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.hmi-telemetry-table th,
+.hmi-telemetry-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--hmi-border);
+  border-right: 1px solid var(--hmi-border);
+  white-space: nowrap;
+}
+
+.hmi-telemetry-table[data-compact='true'] th,
+.hmi-telemetry-table[data-compact='true'] td {
+  padding: 2px 5px;
+}
+
+.hmi-telemetry-table th:last-child,
+.hmi-telemetry-table td:last-child {
+  border-right: none;
+}
+
+.hmi-telemetry-table thead th {
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-muted);
+  font-weight: 600;
+  text-align: center;
+}
+
+.hmi-telemetry-table tbody tr[data-striped='true']:nth-child(even) {
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-telemetry-table-row-head {
+  font-weight: 600;
+  color: var(--hmi-text-muted);
+  text-align: left;
+}
+
+.hmi-telemetry-table-cell {
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--hmi-text-primary);
+}
+
+.hmi-telemetry-table-cell[data-align='left'] { text-align: left; }
+.hmi-telemetry-table-cell[data-align='center'] { text-align: center; }
+.hmi-telemetry-table-cell[data-align='right'] { text-align: right; }
+
+.hmi-telemetry-table-cell[data-quality='bad'],
+.hmi-telemetry-table-cell[data-quality='uncertain'] {
+  color: var(--hmi-unknown);
+}
+
+.hmi-telemetry-table-cell[data-clickable='true'] {
+  cursor: pointer;
+}
+
+.hmi-telemetry-table-cell[data-clickable='true']:hover {
+  color: var(--hmi-accent);
+  text-decoration: underline;
+}
+
+.hmi-telemetry-table-unit {
+  margin-left: 2px;
+  font-size: 10px;
+  color: var(--hmi-text-muted);
+}

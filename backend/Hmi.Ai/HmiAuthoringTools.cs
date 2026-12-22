@@ -161,9 +161,9 @@ internal sealed class HmiAuthoringTools(ProjectSnapshot project, string screenId
         {
             var candidate = Parse<TagCatalog>(catalog, project.Tags.File);
             diagnostics = ProjectValidator.ValidateTags(project, candidate);
-            if (draft is not null && removes.Count != 0)
-                diagnostics = diagnostics.Concat(ProjectValidator.ValidateTags(ProjectWithDraft(), candidate)
-                    .Where(diagnostic => diagnostic.Code == "HMI006")).Distinct().ToArray();
+            if (draft is not null)
+                diagnostics = diagnostics.Concat(ProjectValidator.ValidateTags(ProjectWithDraft(), candidate))
+                    .Distinct().ToArray();
         }
         catch (ProjectFileException error) { diagnostics = error.Diagnostics; }
 

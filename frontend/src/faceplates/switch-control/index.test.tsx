@@ -2,7 +2,8 @@ import { Children, isValidElement, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CommandWriteResponse, FaceplateProps } from '../../contracts'
+import type { CommandWriteResponse, FaceplateProps, TagDefinition } from '../../contracts'
+import { controlCatalog } from '../ControlConditions'
 import { getWidgetManifest } from '../../core/widgetRegistry'
 import { apiClient, HmiApiError } from '../../services/apiClient'
 import { authStore } from '../../services/authStore'
@@ -100,6 +101,19 @@ describe('switch-control', () => {
     vi.unstubAllGlobals()
   })
 
+  it('仅显示状态入口跟随独立反馈且不显示执行按钮', () => {
+    const view = mountFaceplate()
+    view.props.node = { ...view.props.node, operationMode: 'monitor' }
+    for (const value of [false,true]) {
+      view.props.values.status = { id: 'qf1.status', value, quality: 'good', tsMs: 1 }
+      const { markup } = view.render()
+      expect(markup).toContain(value ? '已合闸' : '已分闸')
+      expect(markup).toContain('仅显示状态')
+      expect(markup).not.toContain('hmi-faceplate-actions')
+      expect(markup).not.toContain('hmi-faceplate-confirm')
+    }
+  })
+
   it('只读模式保留实时状态并隐藏合闸和分闸按钮', () => {
     const view = mountFaceplate()
     view.props.readonly = true
@@ -120,6 +134,33 @@ describe('switch-control', () => {
     expect(markup).toMatch(/<button[^>]+data-tone="close"[^>]*>合闸<\/button>/)
     expect(markup).toMatch(/<button[^>]+data-tone="open"[^>]*>分闸<\/button>/)
     expect(markup).not.toContain('disabled')
+  })
+
+  it('checks independent action roles and withdraws an open confirmation when remote permission is lost', () => {
+    const view = mountFaceplate()
+    const tags: TagDefinition[] = [
+      { id: 'remote', name: '远方许可', deviceId: 'sim', dataType: 'bool', access: 'ro' },
+      { id: 'qf1.close', name: '合闸', deviceId: 'sim', dataType: 'bool', access: 'wo', minWriteRole: 'engineer', permissives: ['remote'] },
+      { id: 'qf1.open', name: '分闸', deviceId: 'sim', dataType: 'bool', access: 'wo', permissives: ['remote'] },
+    ]
+    view.props.controlCatalog = controlCatalog(new Map(tags.map(t => [t.id, t])), tags,
+      [{ id: 'sim', enabled: true, protocol: 'simulator' }], false)
+    const allow = (value: boolean) => realtimeStore.applyFrame({ type: 'tag_snapshot', tsMs: 1,
+      payload: { values: { remote: { id: 'remote', quality: 'simulated', value, tsMs: 1 } } } })
+    allow(true)
+    const first = view.render()
+    expect(first.markup).toContain('最低权限 · 工程师')
+    first.click('合闸')
+    expect(view.render().markup).not.toContain('确认执行合闸')
+    first.click('分闸')
+    expect(view.render().markup).toContain('确认执行分闸')
+    allow(false)
+    const withdrawn = view.render()
+    expect(withdrawn.markup).toContain('远方许可 · 未许可')
+    withdrawn.flushEffects()
+    allow(true)
+    expect(view.render().markup).not.toContain('确认执行分闸')
+    expect(view.props.writeCommand).not.toHaveBeenCalled()
   })
 
   it.each(['interlocked', 'disconnected'])('进入只读模式撤回确认并保留警示 (%s)', (condition) => {
@@ -273,6 +314,7 @@ describe('switch-control', () => {
       expect(markup).toContain(main)
       expect(markup).toContain(`（${label} · ${code}）`)
       expect(markup).toContain('req-branch')
+      expect(markup).not.toContain('确认执行分闸')
       // 英文原因只允许作为后缀出现，不能替代中文主文案。
       expect(markup).toContain(message)
       expect(markup.indexOf(main)).toBeLessThan(markup.indexOf(message))

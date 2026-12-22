@@ -938,6 +938,8 @@ describe('重导保留写入安全策略与自动撤权', () => {
           allowWrite: true,
           writeLimits: { min: -5, max: 250, step: 0.5 },
           interlocks: ['T02.PressureOk', 'T02.BlockOk'],
+          minWriteRole: 'engineer',
+          permissives: [' remote,1 '],
         },
       ],
     }
@@ -959,6 +961,9 @@ describe('重导保留写入安全策略与自动撤权', () => {
     expect(updated.interlocks).toEqual(['T02.PressureOk', 'T02.BlockOk'])
     expect(updated.writeLimits).not.toBe(original.writeLimits)
     expect(updated.interlocks).not.toBe(original.interlocks)
+    expect(updated.minWriteRole).toBe('engineer')
+    expect(updated.permissives).toEqual([' remote,1 '])
+    expect(updated.permissives).not.toBe(original.permissives)
     expect(catalog).toEqual(policyCatalog())
   })
 
@@ -1052,6 +1057,184 @@ describe('重导保留写入安全策略与自动撤权', () => {
     expect(tag(blockedType.catalog, 'T02.Temp1')).toMatchObject({
       dataType: 'float32', allowWrite: true, writeLimits: { min: -5, max: 250, step: 0.5 },
     })
+  })
+})
+
+describe('最低操作角色、许可条件与联锁点位导入', () => {
+  const policyHeaders = [
+    '信号编号', '信号名称', '数据类型', '读写权限', '设备编号',
+    '最低操作角色', '许可条件', '联锁点位',
+  ]
+
+  function restrictedCatalog(): TagsJson {
+    return {
+      schemaVersion: '1.0',
+      devices: [{ id: 'sim-1', protocol: 'simulator', enabled: true }],
+      tags: [{
+        id: 'CMD.1', name: '合闸命令', dataType: 'bool', access: 'rw', deviceId: 'sim-1',
+        allowWrite: true,
+        minWriteRole: 'engineer',
+        permissives: [' remote,1 ', 'PERM,2'],
+        interlocks: ['BLOCK.1', 'BLOCK.2'],
+      }],
+    }
+  }
+
+  function freshCatalog(): TagsJson {
+    return {
+      schemaVersion: '1.0',
+      devices: [{ id: 'sim-1', protocol: 'simulator', enabled: true }],
+      tags: [],
+    }
+  }
+
+  it('新增信号恢复角色、许可与联锁，保留逗号空格原文；空数组不落字段', () => {
+    const { preview } = run(freshCatalog(), policyHeaders, [
+      ['NEW.CMD', '新命令', 'bool', 'rw', 'sim-1', 'admin', '[" remote,1 ","Gate, 2"]', '["BLOCK.1","A B"]'],
+      ['NEW.NONE', '无限制', 'bool', 'rw', 'sim-1', '', '[]', '[]'],
+      ['NEW.OP', '显式缺省角色', 'bool', 'rw', 'sim-1', 'operator', '', ''],
+    ])
+    expect(preview.applicable).toBe(true)
+    expect(preview.errors).toEqual([])
+    expect(tag(preview.catalog, 'NEW.CMD')).toMatchObject({
+      minWriteRole: 'admin',
+      permissives: [' remote,1 ', 'Gate, 2'],
+      interlocks: ['BLOCK.1', 'A B'],
+    })
+    const none = tag(preview.catalog, 'NEW.NONE')!
+    expect(none).not.toHaveProperty('minWriteRole')
+    expect(none).not.toHaveProperty('permissives')
+    expect(none).not.toHaveProperty('interlocks')
+    expect(tag(preview.catalog, 'NEW.OP')?.minWriteRole).toBe('operator')
+  })
+
+  it('许可与联锁按编号原文比较，不因可见空格或逗号相同而误判冲突', () => {
+    const preview = run(freshCatalog(), policyHeaders, [
+      ['NEW.DISTINCT', '不同编号', 'bool', 'rw', 'sim-1', '', '[" remote,1 "]', '["remote,1"]'],
+    ]).preview
+    expect(preview.applicable).toBe(true)
+    expect(tag(preview.catalog, 'NEW.DISTINCT')?.permissives).toEqual([' remote,1 '])
+    expect(tag(preview.catalog, 'NEW.DISTINCT')?.interlocks).toEqual(['remote,1'])
+  })
+
+  it.each([
+    ['非法角色', 'viewer', '["A"]', '["B"]', 'INVALID_MIN_WRITE_ROLE'],
+    ['许可 JSON 非数组', '', '{"a":1}', '', 'INVALID_PERMISSIVES'],
+    ['许可含非字符串项', '', '["A",1]', '', 'INVALID_PERMISSIVES'],
+    ['许可空白编号', '', '["   "]', '', 'INVALID_PERMISSIVES'],
+    ['许可重复编号', '', '["A","A"]', '', 'INVALID_PERMISSIVES'],
+    ['许可非法 JSON', '', '[A]', '', 'INVALID_PERMISSIVES'],
+    ['联锁 JSON 非数组', '', '', '"BLOCK"', 'INVALID_INTERLOCKS'],
+    ['联锁含非字符串项', '', '', '["A",null]', 'INVALID_INTERLOCKS'],
+    ['联锁空白编号', '', '', '["\uFEFF"]', 'INVALID_INTERLOCKS'],
+    ['联锁重复编号', '', '', '["X","X"]', 'INVALID_INTERLOCKS'],
+    ['同一编号既许可又联锁', '', '["A, B"]', '["A, B"]', 'POLICY_CONDITION_CONFLICT'],
+  ])('%s时明确阻断且不写入候选点表', (_name, role, permissives, interlocks, code) => {
+    const { preview } = run(freshCatalog(), policyHeaders, [
+      ['NEW.BAD', '坏行', 'bool', 'rw', 'sim-1', role, permissives, interlocks],
+    ])
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors.map((issue) => issue.code)).toContain(code)
+    expect(preview.catalog.tags).toEqual([])
+  })
+
+  it('重导空白策略单元格保留原限制，allowWrite 语义不变', () => {
+    const catalog = restrictedCatalog()
+    const original = clone(catalog)
+    const { preview } = run(catalog, policyHeaders, [
+      ['CMD.1', '合闸命令（改）', 'bool', 'rw', 'sim-1', '', '', ''],
+    ])
+    expect(preview.applicable).toBe(true)
+    expect(preview.counts).toMatchObject({ modified: 1, errors: 0 })
+    const updated = tag(preview.catalog, 'CMD.1')!
+    expect(updated).toMatchObject({
+      name: '合闸命令（改）',
+      allowWrite: true,
+      minWriteRole: 'engineer',
+      permissives: [' remote,1 ', 'PERM,2'],
+      interlocks: ['BLOCK.1', 'BLOCK.2'],
+    })
+    expect(updated.permissives).not.toBe(original.tags[0].permissives)
+    expect(updated.interlocks).not.toBe(original.tags[0].interlocks)
+    expect(catalog).toEqual(original)
+  })
+
+  it('已有信号可提高角色并补充许可/联锁，显式降低或删减会阻断并提示变量属性', () => {
+    const escalation = run(restrictedCatalog(), policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', 'admin', '[" remote,1 ","PERM,2","PERM,3"]', '["BLOCK.1","BLOCK.2","BLOCK.3"]'],
+    ]).preview
+    expect(escalation.applicable).toBe(true)
+    expect(escalation.counts).toMatchObject({ modified: 1, errors: 0 })
+    expect(tag(escalation.catalog, 'CMD.1')).toMatchObject({
+      allowWrite: true,
+      minWriteRole: 'admin',
+      permissives: [' remote,1 ', 'PERM,2', 'PERM,3'],
+      interlocks: ['BLOCK.1', 'BLOCK.2', 'BLOCK.3'],
+    })
+
+    const catalog = restrictedCatalog()
+    const original = clone(catalog)
+    const downgrade = run(catalog, policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', 'operator', '', ''],
+    ]).preview
+    expect(downgrade.applicable).toBe(false)
+    const roleIssue = downgrade.errors.find((issue) => issue.code === 'MIN_WRITE_ROLE_DOWNGRADE')
+    expect(roleIssue?.message).toContain('变量属性')
+    expect(roleIssue?.message).toContain('engineer')
+    expect(roleIssue?.message).toContain('operator')
+    expect(downgrade.catalog.tags[0].minWriteRole).toBe('engineer')
+
+    const removePermissives = run(catalog, policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', '', '[" remote,1 "]', ''],
+    ]).preview
+    expect(removePermissives.applicable).toBe(false)
+    expect(removePermissives.errors.find((issue) => issue.code === 'PERMISSIVES_REMOVAL_BLOCKED')?.message)
+      .toContain('变量属性')
+    expect(removePermissives.catalog.tags[0].permissives).toEqual([' remote,1 ', 'PERM,2'])
+
+    const clearPermissives = run(catalog, policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', '', '[]', ''],
+    ]).preview
+    expect(clearPermissives.applicable).toBe(false)
+    expect(clearPermissives.errors.some((issue) => issue.code === 'PERMISSIVES_REMOVAL_BLOCKED')).toBe(true)
+
+    const removeInterlocks = run(catalog, policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', '', '', '["BLOCK.1"]'],
+    ]).preview
+    expect(removeInterlocks.applicable).toBe(false)
+    expect(removeInterlocks.errors.find((issue) => issue.code === 'INTERLOCKS_REMOVAL_BLOCKED')?.message)
+      .toContain('变量属性')
+    expect(removeInterlocks.catalog.tags[0].interlocks).toEqual(['BLOCK.1', 'BLOCK.2'])
+    expect(catalog).toEqual(original)
+  })
+
+  it('显式写回相同限制视为无变化；已有信号导入缺省 operator 不额外标记修改', () => {
+    const same = run(restrictedCatalog(), policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', 'engineer', '[" remote,1 ","PERM,2"]', '["BLOCK.1","BLOCK.2"]'],
+    ]).preview
+    expect(same.applicable).toBe(true)
+    expect(same.counts).toMatchObject({ unchanged: 1, modified: 0, errors: 0 })
+
+    const catalog = restrictedCatalog()
+    delete catalog.tags[0].minWriteRole
+    const explicitDefault = run(catalog, policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', 'operator', '', ''],
+    ]).preview
+    expect(explicitDefault.applicable).toBe(true)
+    expect(explicitDefault.counts).toMatchObject({ unchanged: 1, modified: 0, errors: 0 })
+    expect(tag(explicitDefault.catalog, 'CMD.1')).not.toHaveProperty('minWriteRole')
+  })
+
+  it('已有联锁与通过表格新增的许可编号相同时也阻断', () => {
+    const catalog = restrictedCatalog()
+    catalog.tags[0].permissives = ['PERM,2']
+    const { preview } = run(catalog, policyHeaders, [
+      ['CMD.1', '', 'bool', '', '', '', '["PERM,2","BLOCK.1"]', ''],
+    ])
+    expect(preview.applicable).toBe(false)
+    expect(preview.errors.find((issue) => issue.code === 'POLICY_CONDITION_CONFLICT')?.message)
+      .toContain('变量属性')
+    expect(preview.catalog.tags[0].permissives).toEqual(['PERM,2'])
   })
 })
 

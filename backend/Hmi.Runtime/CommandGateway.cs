@@ -72,7 +72,7 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
 
     internal async Task<WriteResult> WriteSessionAsync(ProjectSnapshot project, WriteCommand command, string? clientIp,
         string? invalidBody, AuthPrincipal? principal, CancellationToken requestAborted,
-        Func<ValueTask<AuthPrincipal?>>? currentPrincipal)
+        Func<ValueTask<AuthPrincipal?>>? currentPrincipal, bool unversionedScreen = false)
     {
         var requestId = Guid.NewGuid().ToString("N");
         var submitted = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -108,8 +108,12 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
             if (invalidBody is not null) return Reject("INVALID_COMMAND", invalidBody);
             if (!command.Confirmed) return Reject("CONFIRMATION_REQUIRED", "Explicit confirmation is required.");
             var physical = !simulated && _live is not null;
-            if (physical && !MatchesSnapshot(project, command) ||
-                (command.ScreenId is not null || command.NodeId is not null) && !HasCurrentNodeBinding(project, command))
+            var policy = CommandConditions.For(project);
+            var requiresEntry = command.TagId is { } id && policy.EntryProtectedCommands.Contains(id);
+            ScreenNode? entry = null;
+            if (unversionedScreen || (physical || requiresEntry) && !MatchesSnapshot(project, command) ||
+                (requiresEntry || command.ScreenId is not null || command.NodeId is not null) &&
+                !HasCurrentNodeBinding(project, command, requiresEntry, out entry))
                 return new(false, "rejected_stale_binding", requestId, "STALE_NODE_BINDING",
                     "点表或画面版本已变更或缺失，请重新核对控制目标。");
             if (physical && (command.ClientCommandId is null || ProjectValidator.IsBlankTagId(command.ClientCommandId)))
@@ -119,6 +123,27 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
             if (matches.Length == 0) return Reject("UNKNOWN_TAG", "The target tag does not exist.");
             if (matches.Length > 1) return Reject("AMBIGUOUS_TAG", "The target tag is defined more than once.");
             var tag = matches[0];
+            if (tag.MinWriteRole is { } minimum &&
+                (minimum is not (HmiRoles.Operator or HmiRoles.Engineer or HmiRoles.Admin) ||
+                 !HmiRoles.Allows(principal?.Role, minimum)))
+            {
+                var requirement = minimum switch
+                {
+                    HmiRoles.Engineer => "工程师及以上账号",
+                    HmiRoles.Admin => "管理员账号",
+                    _ => "有效的操作角色"
+                };
+                return new(false, "rejected_auth", requestId, "FORBIDDEN", $"操作「{tag.Name}」需要{requirement}。");
+            }
+            if (simulated && (tag.Permissives is { Count: > 0 } || tag.MinWriteRole is not null ||
+                command.ExpectedTagsEtag is not null || command.ExpectedScreenRevision.HasValue) &&
+                !MatchesSnapshot(project, command))
+                return new(false, "rejected_stale_binding", requestId, "STALE_NODE_BINDING",
+                    "请重新核对命令权限和许可条件。");
+            var drives = SimulatedDrives.For(project);
+            var drive = drives.Find(tag.Id);
+            if (drive is not null && (!simulated || drives.Errors.Count != 0))
+                return Reject("INVALID_DRIVE_SIMULATION", "变频器仿真绑定无效，不能下发。");
             if (tag.Access is not ("rw" or "wo")) return Reject("READ_ONLY", "The target tag is read-only.");
             if (!HmiJson.IsCompatible(tag.DataType, command.Value))
                 return Reject("INVALID_VALUE", $"Expected a non-null {tag.DataType} value.");
@@ -133,7 +158,10 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
                     return new(false, "rejected_duplicate", requestId, "DUPLICATE_COMMAND_ID",
                         "该操作编号已提交，禁止重复下发。");
             }
-            var interlocks = ResolveInterlocks(project, command, tag, physical);
+            if (simulated && project.Tags.Data.Devices.Where(d => d.Id == tag.DeviceId).Take(2).ToArray() is not
+                [{ Enabled: true }])
+                return Reject("INVALID_SIMULATION_FEEDBACK", "指令的数据源未启用或编号不唯一。");
+            var interlocks = ResolveInterlocks(project, command, tag, entry, physical);
             WriteResult? CheckInterlocks(Func<TagDefinition, bool>? current) =>
                 BlockedInterlock(interlocks, physical, requestId, current);
             if (!physical && tag.WriteLimits?.Allows(command.Value) == false)
@@ -141,8 +169,51 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
             if (!physical && CheckInterlocks(null) is { } blocked) return blocked;
             if (simulated)
             {
+                if (drive is not null)
+                {
+                    if (command.ScreenId != drive.Screen || command.NodeId is null || !MatchesSnapshot(project, command))
+                        return new(false, "rejected_stale_binding", requestId, "STALE_NODE_BINDING",
+                            "请在当前仿真画面重新核对变频器和命令。");
+                    var action = DriveModel.Commands.SingleOrDefault(slot => drive[slot] == tag.Id);
+                    if (action is null || entry?.WidgetId != (action == "simReference" ? "numeric-input" : "push-button") ||
+                        entry.TagBindings.GetValueOrDefault("cmd") != tag.Id)
+                        return Reject("INVALID_DRIVE_SIMULATION", "只能通过本画面的命令按钮或数值设定操作仿真变频器。");
+                    if (driver.WriteDrive(drive, action, command.Value, out rollback, out var now) is { } reason)
+                        return Reject("VFD_REJECTED", reason);
+                    return new(true, "ok", requestId, TagId: tag.Id, OldValue: oldValue, NewValue: command.Value,
+                        Quality: "simulated", TsMs: now);
+                }
+                (string Id, bool Closed)? feedback = null;
+                if (command.ScreenId is { } screenId && entry is { } node)
+                {
+                    var screen = project.Screens[screenId].Data;
+                    var mode = SimulatedSwitch.Mode(node);
+                    if ((mode != "legacy" || SimulatedSwitch.UsesCommand(node, tag.Id) &&
+                         (command.ExpectedScreenRevision.HasValue || command.ExpectedTagsEtag is not null))
+                        && !MatchesSnapshot(project, command))
+                        return new(false, "rejected_stale_binding", requestId, "STALE_NODE_BINDING",
+                            "画面或点表版本有变，请重新核对仿真反馈。");
+                    if (mode != "legacy")
+                    {
+                        if (SimulatedSwitch.Validate(project, screen, node) is { } issue)
+                            return Reject("INVALID_SIMULATION_FEEDBACK", issue);
+                        var close = node.TagBindings.GetValueOrDefault("cmdClose") == tag.Id;
+                        var open = node.TagBindings.GetValueOrDefault("cmdOpen") == tag.Id;
+                        if ((!open && !close) || tag.DataType != "bool" || (open != close && !command.Value.GetBoolean()))
+                            return Reject("INVALID_VALUE", "分合闸使用独立指令时只能写入 true。");
+                        if (mode == "bound")
+                        {
+                            var closed = close && open ? command.Value.GetBoolean() : close;
+                            feedback = (node.TagBindings["status"], closed);
+                        }
+                    }
+                    else feedback = LegacyFeedback(project, tag, command.Value);
+                }
+                else feedback = LegacyFeedback(project, tag, command.Value);
+                if (feedback is { } feedbackTarget && drives.Find(feedbackTarget.Id) is not null)
+                    return Reject("INVALID_SIMULATION_FEEDBACK", "开关不能改写变频器仿真信号。");
                 TagRuntimeValue value;
-                try { value = driver.Write(project.Tags.Data, tag.Id, command.Value, out rollback); }
+                try { value = driver.Write(tag.Id, command.Value, feedback, out rollback); }
                 catch (Exception error) when (error is IOException or InvalidOperationException)
                 {
                     return new(false, "driver_error", requestId, "DRIVER_ERROR", error.Message);
@@ -319,30 +390,55 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
         }
     }
 
+    private static (string Id, bool Closed)? LegacyFeedback(ProjectSnapshot project, TagDefinition tag, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.True) return null;
+        var separator = tag.Id.LastIndexOf('.');
+        if (separator <= 0 || tag.Id[(separator + 1)..] is not ("cmdClose" or "cmdOpen")) return null;
+        var status = tag.Id[..separator] + ".status";
+        // Legacy projects intentionally derive the sibling from the command name. An
+        // explicit mode must also suppress that convention for writes from other entry points.
+        if (project.Screens.Values.SelectMany(s => s.Data.Nodes)
+            .Any(n => SimulatedSwitch.UsesCommand(n, tag.Id) && SimulatedSwitch.Mode(n) != "legacy"))
+            return null;
+        if (project.Tags.Data.Tags.Where(t => t.Id == status).Take(2).ToArray() is not
+            [{ DataType: "bool", Access: "ro" } position] || position.DeviceId != tag.DeviceId ||
+            project.Tags.Data.Devices.Where(d => d.Id == tag.DeviceId).Take(2).ToArray() is not
+                [{ Enabled: true, Protocol: "simulator" }] || SimulatedSwitch.IsControlTarget(project, status))
+            return null;
+        return (status, tag.Id[(separator + 1)..] == "cmdClose");
+    }
+
     private static bool MatchesSnapshot(ProjectSnapshot project, WriteCommand command) =>
         (command.ExpectedTagsEtag == project.Tags.Etag || command.ExpectedTagsEtag == $"\"{project.Tags.Etag}\"") &&
         (command.ScreenId is null || project.Screens.TryGetValue(command.ScreenId, out var screen) &&
             command.ExpectedScreenRevision == screen.Data.Revision);
 
-    private WriteResult? BlockedInterlock(IEnumerable<(string Id, TagDefinition? Source)> interlocks, bool physical,
+    private readonly record struct Condition(string Id, TagDefinition? Source, bool Required);
+
+    private WriteResult? BlockedInterlock(IEnumerable<Condition> interlocks, bool physical,
         string requestId, Func<TagDefinition, bool>? current)
     {
         // The final call runs under the session lock, so no poll or reload can split these reads.
-        foreach (var (id, source) in interlocks)
+        foreach (var (id, source, required) in interlocks)
         {
             var interlock = source is not null ? store.Get(id) : null;
-            if (interlock is null || !HmiJson.IsUsableQuality(interlock.Quality) ||
-                physical && (interlock.Quality != "good" || current?.Invoke(source!) == false) ||
-                interlock.Value.ValueKind != JsonValueKind.False)
-                return new(false, "blocked_interlock", requestId, "BLOCKED_INTERLOCK",
-                    $"Interlock '{id}' is active or unavailable.", InterlockTag: id,
-                    InterlockValue: interlock?.Value ?? HmiJson.Null, InterlockQuality: interlock?.Quality ?? "bad");
+            var known = interlock is not null && HmiJson.IsUsableQuality(interlock.Quality) &&
+                interlock.Value.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+                (!physical || interlock.Quality == "good" && current?.Invoke(source!) != false);
+            if (known && interlock!.Value.GetBoolean() == required) continue;
+            var reason = !known ? "信号无效或尚未核验" : required ? "未给出许可" : "禁止条件已生效";
+            return new(false, "blocked_interlock", requestId, "BLOCKED_INTERLOCK",
+                $"「{source?.Name ?? id}」{reason}，禁止下发。", InterlockTag: id,
+                InterlockValue: interlock?.Value ?? HmiJson.Null, InterlockQuality: interlock?.Quality ?? "bad");
         }
         return null;
     }
 
-    private static bool HasCurrentNodeBinding(ProjectSnapshot project, WriteCommand command)
+    private static bool HasCurrentNodeBinding(ProjectSnapshot project, WriteCommand command, bool requiresEntry,
+        out ScreenNode? entry)
     {
+        entry = null;
         if (string.IsNullOrEmpty(command.ScreenId) || string.IsNullOrEmpty(command.NodeId) ||
             !project.Screens.TryGetValue(command.ScreenId, out var screen))
             return false;
@@ -350,15 +446,35 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
         var nodes = screen.Data.Nodes.Where(node => node.Id == command.NodeId).Take(2).ToArray();
         if (nodes.Length != 1) return false;
         var node = nodes[0];
+        if (node.OperationMode == "monitor" || !EquipmentCatalog.For(project).IsValid(node)) return false;
+        if (node.TagBindings.Keys.Any(key => CommandConditions.IsEntryKey(key) &&
+            CommandConditions.EntryRequirement(key) is null)) return false;
+        if (node.WidgetId == "push-button")
+        {
+            // Right-click and panel operations must match the same saved action.
+            // A previous cmd binding may still exist after changing the button to navigation.
+            if (node.Props.TryGetValue("action", out var action) &&
+                (action.ValueKind != JsonValueKind.String || action.GetString() != "write")) return false;
+            var expected = node.Props.TryGetValue("writeValue", out var configured)
+                ? configured.ValueKind : JsonValueKind.True;
+            if (expected is not (JsonValueKind.False or JsonValueKind.True) || command.Value.ValueKind != expected ||
+                !node.TagBindings.TryGetValue("cmd", out var target) || target != command.TagId) return false;
+        }
         if (command.InterlockTag is not null &&
             (!node.TagBindings.TryGetValue("interlock", out var interlock) || command.InterlockTag != interlock))
             return false;
 
-        var bindings = node.TagBindings.Where(binding => binding.Value == command.TagId);
+        entry = node;
+        var bindings = node.TagBindings.Where(binding => binding.Value == command.TagId &&
+            !CommandConditions.IsEntryKey(binding.Key));
         var widgets = project.Widgets.Data.Widgets;
         if (widgets.Count == 0)
+        {
+            var requireKnownSlot = requiresEntry || CommandConditions.RequiresEntry(node);
             return project.Project.Data.DataSourceMode == "simulator" &&
-                bindings.Any(binding => binding.Key is not ("status" or "interlock"));
+                bindings.Any(binding => requireKnownSlot ? EquipmentCatalog.IsCommand(node.WidgetId, binding.Key)
+                    : CommandConditions.IsCommandSlot(binding.Key, null));
+        }
 
         var manifests = widgets.Where(widget => widget.Id == node.WidgetId).Take(2).ToArray();
         if (manifests.Length != 1) return false;
@@ -367,14 +483,23 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
         catch (RegexMatchTimeoutException) { return false; }
     }
 
-    private static (string Id, TagDefinition? Source)[] ResolveInterlocks(ProjectSnapshot project, WriteCommand command,
-        TagDefinition tag, bool physical)
+    private static Condition[] ResolveInterlocks(ProjectSnapshot project, WriteCommand command,
+        TagDefinition tag, ScreenNode? entry, bool physical)
     {
-        var configured = project.Screens.Values.SelectMany(screen => screen.Data.Nodes)
-            .Where(node => node.TagBindings.Any(binding => binding.Key != "interlock" && binding.Value == tag.Id))
-            .Select(node => node.TagBindings.GetValueOrDefault("interlock"));
-        var ids = configured.Append(command.InterlockTag).OfType<string>().Concat(tag.Interlocks ?? [])
+        var configured = CommandConditions.ScreenBlocks(project).GetValueOrDefault(tag.Id) ?? [];
+        var blocks = configured.Append(command.InterlockTag).OfType<string>().Concat(tag.Interlocks ?? [])
             .ToHashSet(StringComparer.Ordinal);
+        var permits = (tag.Permissives ?? []).ToHashSet(StringComparer.Ordinal);
+        // Never take local conditions from the request, or from a different entry for this tag.
+        var local = new HashSet<string>(StringComparer.Ordinal);
+        if (entry is not null)
+            foreach (var (key, id) in entry.TagBindings)
+                if (CommandConditions.EntryRequirement(key) is { } required)
+                {
+                    local.Add(id);
+                    (required ? permits : blocks).Add(id);
+                }
+        var ids = blocks.Concat(permits).ToHashSet(StringComparer.Ordinal);
         if (ids.Count == 0) return [];
         var catalog = project.Tags.Data;
         var definitions = catalog.Tags.Where(item => ids.Contains(item.Id)).ToLookup(item => item.Id);
@@ -388,13 +513,19 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
         return ids.Select(id =>
         {
             var gates = definitions[id].Take(2).ToArray();
+            var permit = permits.Contains(id);
+            var readOnly = permit || local.Contains(id);
             if (ProjectValidator.IsBlankTagId(id) || id == tag.Id ||
                 gates is not [{ DataType: "bool", Access: "rw" or "ro" } gate] ||
-                physical && devices.GetValueOrDefault(gate.DeviceId) is not
-                    { Enabled: true, Protocol: "beckhoff-ads" or "modbus-tcp" } ||
+                readOnly && gate.Access != "ro" ||
+                permit && blocks.Any(block => definitions[block].Any(other =>
+                    CommandConditions.SameSignal(gate, other, devices, project.LocalAmsNetId))) ||
+                devices.GetValueOrDefault(gate.DeviceId) is not { Enabled: true } owner ||
+                physical && owner.Protocol is not ("beckhoff-ads" or "modbus-tcp") ||
+                !physical && readOnly && owner.Protocol != "simulator" ||
                 target is { } address && Target(gate) is { } trip && address.Overlaps(trip))
-                return (id, (TagDefinition?)null);
-            return (id, gate);
+                return new Condition(id, null, permit);
+            return new Condition(id, gate, permit);
         }).ToArray();
     }
 }

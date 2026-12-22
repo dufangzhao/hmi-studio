@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "1.0",
+  "id": "alarm-panel",
+  "version": "1.0.0",
+  "name": "嵌入式报警表",
+  "category": "display",
+  "renderKind": "composite",
+  "defaultSize": { "width": 720, "height": 360 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "title": { "type": "string", "title": "面板标题", "default": "实时报警记录" },
+    "scope": { "type": "enum", "title": "显示范围", "options": ["active", "all"], "default": "active" },
+    "priorityFilter": { "type": "enum", "title": "默认优先级筛选", "options": ["all", "critical", "high", "medium", "low"], "default": "all" },
+    "groupFilter": { "type": "string", "title": "分组关键字过滤", "default": "" },
+    "maxRows": { "type": "number", "title": "最大行数", "default": 50 },
+    "showAckActions": { "type": "boolean", "title": "显示确认按钮", "default": true },
+    "compact": { "type": "boolean", "title": "紧凑行高", "default": true }
+  },
+  "tagSlots": {},
+  "ports": [],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-accent",
+    "--hmi-good",
+    "--hmi-alarm-critical",
+    "--hmi-alarm-high",
+    "--hmi-alarm-medium",
+    "--hmi-alarm-low",
+    "--hmi-radius-sm",
+    "--hmi-radius-md",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

@@ -37,7 +37,7 @@ export default function GroupFrame({ props, mode }: WidgetRenderProps) {
               ))}
             </svg>
           )}
-          <strong className="hmi-group-frame__title" style={{ color: accent }}>{title}</strong>
+          <strong className="hmi-group-frame__title" style={{ color: toneColor(style.tone) ?? 'var(--hmi-text-primary)' }}>{title}</strong>
           {subtitle && <span className="hmi-group-frame__subtitle">{subtitle}</span>}
         </header>
       )}

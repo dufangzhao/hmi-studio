@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { EditableDevice, EditableTag } from './tagDraft'
 import { applyTagPatch, switchDeviceProtocol, toTagsJson } from './tagDraft'
 import {
-  deviceFormFromDevice, deviceFormWithProtocol, formHasChanges, hasLiveWritePolicy, newDeviceForm, parseAdsTestRequest,
-  parseDeviceForm, parseInterlockIds, patchFromForm, tagFormFromTag,
+  deviceFormFromDevice, deviceFormWithProtocol, formHasChanges, formInterlocks, hasLiveWritePolicy, newDeviceForm,
+  parseAdsTestRequest, parseDeviceForm, parseInterlockIds, patchFromForm, tagFormFromTag, validateWritePolicy,
 } from './tagForm'
 import { boolTag, doubleTag, modbusDevice, tempTag } from './tagFixtures'
 
@@ -1135,5 +1135,224 @@ describe('Modbus 寄存器按位解析表单', () => {
       }))
     }
     expect(hasLiveWritePolicy(modbusDevice, rwBitTag)).toBe(false)
+  })
+})
+
+describe('受控写入角色与许可条件表单', () => {
+  const simDevice = { protocol: 'simulator' as const }
+  const roBool: EditableTag = { ...boolTag, id: ' T02.Ok ', name: '带空格允许信号', access: 'ro' }
+  const roBoolSpecial: EditableTag = { ...boolTag, id: 'T02.A,B; C', name: '逗号分号信号', access: 'ro' }
+  const roBoolPlain: EditableTag = { ...boolTag, id: 'T02.Ok', name: '普通允许' }
+  const roGate: EditableTag = { ...boolTag, id: ' T02.Gate ', name: '带空格联锁', access: 'ro' }
+  const rwBool: EditableTag = { ...boolTag, id: 'T02.RwBool', name: '读写布尔', access: 'rw' }
+  const woBool: EditableTag = { ...boolTag, id: 'T02.WoBool', name: '只写布尔', access: 'wo' }
+  const roNumeric: EditableTag = { ...doubleTag, id: 'T02.RoNum', name: '只读数值', access: 'ro' }
+  const writable: EditableTag = {
+    ...tempTag,
+    access: 'rw',
+    allowWrite: true,
+    writeLimits: { min: 0, max: 100 },
+    minWriteRole: 'admin',
+    permissives: [' T02.Ok ', 'T02.A,B; C'],
+    interlocks: [' T02.Gate '],
+  }
+  const clean: EditableTag = { ...tempTag, access: 'rw', writeLimits: { min: 0, max: 100 } }
+
+  it('defaults minWriteRole to operator and round-trips exact role and permissive arrays untouched', () => {
+    const cleanForm = tagFormFromTag(clean)
+    expect(cleanForm).toMatchObject({
+      minWriteRole: 'operator',
+      permissives: [],
+      interlocks: [],
+      interlocksText: '',
+    })
+    expect(patchFromForm(cleanForm, clean, simDevice)).toMatchObject({ patch: {}, errors: [] })
+
+    const form = tagFormFromTag(writable)
+    expect(form).toMatchObject({
+      minWriteRole: 'admin',
+      permissives: [' T02.Ok ', 'T02.A,B; C'],
+      interlocks: [' T02.Gate '],
+      interlocksText: ' T02.Gate ',
+    })
+    const context = { tags: [writable, roBool, roBoolSpecial, roBoolPlain, roGate, rwBool, woBool, roNumeric] }
+    expect(patchFromForm(form, writable, simDevice, context)).toMatchObject({ patch: {}, errors: [] })
+    expect(formHasChanges(form, writable, simDevice, context)).toBe(false)
+
+    const renamed = patchFromForm({ ...form, name: '改名' }, writable, simDevice, context)
+    expect(renamed.errors).toEqual([])
+    expect(renamed.patch).toEqual({ name: '改名' })
+    expect(applyTagPatch(writable, renamed.patch)).toMatchObject({
+      minWriteRole: 'admin',
+      permissives: [' T02.Ok ', 'T02.A,B; C'],
+      interlocks: [' T02.Gate '],
+    })
+  })
+
+  it('patches role changes, restores default with null and leaves explicit operator untouched', () => {
+    const engineer = patchFromForm(
+      { ...tagFormFromTag(clean), minWriteRole: 'engineer' },
+      clean,
+      simDevice,
+      { tags: [clean] },
+    )
+    expect(engineer.errors).toEqual([])
+    expect(engineer.patch).toEqual({ minWriteRole: 'engineer' })
+    expect(formHasChanges({ ...tagFormFromTag(clean), minWriteRole: 'admin' }, clean, simDevice)).toBe(true)
+
+    const applied = applyTagPatch(clean, engineer.patch)
+    const downgraded = patchFromForm(
+      { ...tagFormFromTag(applied), minWriteRole: 'operator' },
+      applied,
+      simDevice,
+      { tags: [applied] },
+    )
+    expect(downgraded.errors).toEqual([])
+    expect(downgraded.patch).toEqual({ minWriteRole: null })
+    expect(applyTagPatch(applied, downgraded.patch)).not.toHaveProperty('minWriteRole')
+
+    const explicitOperator: EditableTag = { ...clean, minWriteRole: 'operator' }
+    expect(patchFromForm(tagFormFromTag(explicitOperator), explicitOperator, simDevice))
+      .toMatchObject({ patch: {}, errors: [] })
+  })
+
+  it('adds, updates and clears permissives with exact IDs and detects changes', () => {
+    const tags = [clean, roBool, roBoolSpecial]
+    const form = tagFormFromTag(clean)
+    const added = patchFromForm(
+      { ...form, permissives: [' T02.Ok ', 'T02.A,B; C'] },
+      clean,
+      simDevice,
+      { tags },
+    )
+    expect(added.errors).toEqual([])
+    expect(added.patch).toEqual({ permissives: [' T02.Ok ', 'T02.A,B; C'] })
+    expect(formHasChanges({ ...form, permissives: [' T02.Ok '] }, clean, simDevice, { tags })).toBe(true)
+
+    const applied = applyTagPatch(clean, added.patch)
+    expect(applied.permissives).toEqual([' T02.Ok ', 'T02.A,B; C'])
+    expect(patchFromForm(tagFormFromTag(applied), applied, simDevice, { tags }))
+      .toMatchObject({ patch: {}, errors: [] })
+    const removedOne = patchFromForm(
+      { ...tagFormFromTag(applied), permissives: ['T02.A,B; C'] },
+      applied,
+      simDevice,
+      { tags },
+    )
+    expect(removedOne.patch).toEqual({ permissives: ['T02.A,B; C'] })
+    const cleared = patchFromForm({ ...tagFormFromTag(applied), permissives: [] }, applied, simDevice, { tags })
+    expect(cleared.patch).toEqual({ permissives: null })
+  })
+
+  it('clears all write policy restrictions together without leaving role or permissives behind', () => {
+    const cleared = patchFromForm({
+      ...tagFormFromTag(writable),
+      allowWrite: false,
+      writeLimitMin: '',
+      writeLimitMax: '',
+      writeLimitStep: '',
+      minWriteRole: 'operator',
+      permissives: [],
+      interlocks: [],
+      interlocksText: '',
+    }, writable, simDevice, { tags: [writable, roBool, roBoolSpecial, roGate] })
+    expect(cleared.errors).toEqual([])
+    expect(cleared.patch).toEqual({
+      allowWrite: null,
+      writeLimits: null,
+      minWriteRole: null,
+      permissives: null,
+      interlocks: null,
+    })
+    const next = applyTagPatch(writable, cleared.patch)
+    for (const key of ['allowWrite', 'writeLimits', 'minWriteRole', 'permissives', 'interlocks'] as const) {
+      expect(next).not.toHaveProperty(key)
+    }
+  })
+
+  it('keeps exact interlock arrays for whitespace/comma/semicolon IDs unless the text is manually edited', () => {
+    const tricky: EditableTag = {
+      ...clean,
+      interlocks: [' T02.A,B; C ', ' T02.Next '],
+    }
+    const trickyGates: EditableTag[] = [' T02.A,B; C ', ' T02.Next ', ' T02.New '].map((id) => ({
+      ...boolTag, id, name: `联锁 ${id}`, access: 'ro' as const,
+    }))
+    const context = { tags: [tricky, ...trickyGates] }
+    const form = tagFormFromTag(tricky)
+    expect(form.interlocks).toEqual([' T02.A,B; C ', ' T02.Next '])
+    expect(form.interlocksText).toBe(' T02.A,B; C ,  T02.Next ')
+    expect(formInterlocks(form)).toEqual([' T02.A,B; C ', ' T02.Next '])
+    expect(patchFromForm({ ...form, name: '改名' }, tricky, simDevice, context).patch)
+      .toEqual({ name: '改名' })
+
+    const added = patchFromForm({
+      ...form,
+      interlocks: [...form.interlocks, ' T02.New '],
+      interlocksText: [...form.interlocks, ' T02.New '].join(', '),
+    }, tricky, simDevice, context)
+    expect(added.errors).toEqual([])
+    expect(added.patch).toEqual({ interlocks: [' T02.A,B; C ', ' T02.Next ', ' T02.New '] })
+
+    const manual = patchFromForm({ ...form, interlocksText: ' T02.A , T02.B; T02.A ' }, tricky, simDevice, context)
+    expect(manual.patch).toEqual({ interlocks: ['T02.A', 'T02.B'] })
+    const blank = patchFromForm({ ...form, interlocksText: ' , \n ' }, tricky, simDevice, context)
+    expect(blank.patch).toEqual({ interlocks: null })
+  })
+
+  it('rejects itself, missing, non-ro bool permissives and overlap with interlocks while keeping interlock semantics', () => {
+    const context = { tags: [clean, roBool, roBoolPlain, rwBool, woBool, roNumeric] }
+    const validate = (permissives: string[], interlocks?: string[], minWriteRole?: 'operator' | 'engineer' | 'admin') =>
+      validateWritePolicy({ ...clean, permissives, interlocks, minWriteRole }, simDevice, context.tags)
+
+    expect(validate([' T02.Ok ', 'T02.Ok'])).toEqual([])
+    expect(validate([' T02.Ok '], ['T02.RwBool'])).toEqual([])
+
+    const self = validate(['T02.Temp1'])
+    expect(self).toContainEqual(expect.objectContaining({
+      field: 'permissives.0', code: 'HMI_PERMISSIVE_TARGET',
+    }))
+
+    for (const id of ['T02.Missing', ' ', '\u0085']) {
+      expect(validate([id])).toContainEqual(expect.objectContaining({
+        field: 'permissives.0', code: 'HMI006', message: expect.stringContaining('许可条件'),
+      }))
+    }
+    for (const id of ['T02.RwBool', 'T02.WoBool', 'T02.RoNum']) {
+      expect(validate([id])).toContainEqual(expect.objectContaining({
+        field: 'permissives.0', code: 'HMI008', message: expect.stringContaining('只读布尔'),
+      }))
+    }
+    expect(validate(['T02.Ok'], ['T02.Ok'])).toContainEqual(expect.objectContaining({
+      field: 'permissives.0',
+      code: 'HMI_WRITE_POLICY_CONFLICT',
+      message: expect.stringContaining('不能同时作为联锁点位和许可条件'),
+    }))
+
+    // 编号精确匹配，不能把带空格的编号去空格后当作另一个点位。
+    expect(validate([' T02.Ok '], undefined, 'engineer')).toEqual([])
+    expect(validate(['T02.Ok '], undefined)).toContainEqual(expect.objectContaining({
+      field: 'permissives.0', code: 'HMI006',
+    }))
+    expect(validate([' T02.Ok '])).toEqual([])
+    expect(validateWritePolicy({ ...clean, permissives: [], minWriteRole: 'guest' as never }, simDevice, context.tags))
+      .toContainEqual(expect.objectContaining({ field: 'minWriteRole', code: 'HMI_WRITE_POLICY' }))
+  })
+
+  it('surfaces validation errors through patchFromForm/hasChanges instead of silently accepting bad permissives', () => {
+    const target: EditableTag = { ...clean, interlocks: [' T02.Ok '] }
+    const result = patchFromForm(
+      { ...tagFormFromTag(target), permissives: [' T02.Ok '] },
+      target,
+      simDevice,
+      { tags: [target, roBool, roBoolPlain] },
+    )
+    expect(result.errors).toContainEqual(expect.objectContaining({
+      field: 'permissives.0',
+      code: 'HMI_WRITE_POLICY_CONFLICT',
+    }))
+    expect(formHasChanges({ ...tagFormFromTag(target), permissives: ['T02.Missing'] }, target, simDevice, {
+      tags: [target, roBool],
+    })).toBe(true)
   })
 })

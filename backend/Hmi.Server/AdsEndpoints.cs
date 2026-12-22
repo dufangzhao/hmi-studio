@@ -23,13 +23,13 @@ internal static class AdsEndpoints
         "id", "name", "group", "access", "unit", "format", "initialValue", "initialQuality", "alarm", "history"
     ];
 
-    public static void MapAds(this RouteGroupBuilder api, ProjectSession session)
+    public static void MapAds(this RouteGroupBuilder api)
     {
         api.MapPost("/ads/test", TestAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/ads/symbols", SymbolsAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/ads/snapshot", SnapshotAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
         api.MapPost("/tags/import/twincat-symbols", TwinCatUpload.ReadAsync).RequireRole(HmiRoles.Engineer, devOnly: true);
-        api.MapPost("/tags/import/ads-preview", (HttpRequest request) => PreviewAsync(request, session))
+        api.MapPost("/tags/import/ads-preview", (HttpRequest request, ProjectRequest project) => PreviewAsync(request, project.Session))
             .RequireRole(HmiRoles.Engineer, devOnly: true);
     }
 

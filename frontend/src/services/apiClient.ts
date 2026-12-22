@@ -4,16 +4,24 @@ import type {
   AdsSymbolsResponse, AdsTestRequest, AdsTestResponse,
   AiChatRequest, AiChatResponse, AiConfigUpdate, AiConfigView, AiConnectionResult,
   AiModelsRequest, AiModelsResponse,
-  AlarmListResponse, AlarmQuery, AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
-  CommandWriteResponse, CreateUserRequest, DeviceStatusResponse, DiagnosticsReport, HistoryQuery, HistoryResponse, LoginRequest,
+  AlarmListResponse, AlarmQuery, AssetItem, AssetListResponse, AssetUploadResponse,
+  AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
+  CommandWriteResponse, CopyWorkspaceRequest, CreateScreenRequest, CreateScreenResponse, CreateUserRequest,
+  CreateWorkspaceRequest, DeleteScreenResponse,
+  DeviceStatusResponse, DiagnosticsReport, DuplicateScreenPreviewResponse, DuplicateScreenRequest, DuplicateScreenResponse,
+  HistoryQuery, HistoryResponse, LoginRequest,
   LoginResponse, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest, ModbusPlanResponse,
-  PlcopenExportFile, PlcopenExportRequest, ProjectResponse, SavedTagCatalog, ScreenConflict,
+  PlcopenExportFile, PlcopenExportRequest, ProjectJson, ProjectMutationResponse, ProjectResponse, SavedTagCatalog, ScreenConflict,
   ScreenJson, ScreenVersion, SimulatorDriftResponse,
   SimulatorSetRequest, TagRefsResponse, TagRuntimeValue, TagsJson, TagsResponse, TagsVersion, UpdateUserRequest,
-  TwinCatSnapshot, UserSummary, WidgetBundle,
+  TwinCatSnapshot, UserSummary, WidgetBundle, WorkspaceExportFile, WorkspaceListResponse, WorkspaceProjectSummary,
+  WorkspaceVersionSummary,
 } from '../contracts'
 import type { ParsedTagSheet } from '../tags/import'
 import { adsNetIdError } from '../tags/tagForm'
+import {
+  appendWorkspaceQuery, isPersonalWorkspaceScope, isPublishedWorkspaceScope,
+} from './workspaceScope'
 
 export class HmiApiError extends Error {
   constructor(readonly status: number, readonly detail: unknown) {
@@ -27,8 +35,64 @@ export class HmiApiError extends Error {
     return typeof detail?.code === 'string' ? detail.code : null
   }
 
+  /** 后端结构化可读说明（工作区、画面及业务校验接口返回的 `message`）。 */
+  get serverMessage(): string | null {
+    const detail = this.detail as { message?: unknown } | undefined
+    return typeof detail?.message === 'string' && detail.message.trim() ? detail.message.trim() : null
+  }
+
   get isAuthFailure(): boolean {
     return this.status === 401 || this.status === 403
+  }
+}
+
+function apiPathname(input: string): string {
+  const qIdx = input.indexOf('?')
+  return qIdx >= 0 ? input.slice(0, qIdx) : input
+}
+
+/** 身份、用户与工作区管理接口不附带 `?workspace`/`&version` 参数。 */
+function isGlobalApiPath(input: string): boolean {
+  const pathname = apiPathname(input)
+  return (
+    pathname === '/api/auth' || pathname.startsWith('/api/auth/') ||
+    pathname === '/api/users' || pathname.startsWith('/api/users/') ||
+    pathname === '/api/workspaces' || pathname.startsWith('/api/workspaces/')
+  )
+}
+
+function resolveApiUrl(input: string): string {
+  return isGlobalApiPath(input) ? input : appendWorkspaceQuery(input)
+}
+
+function assertNotPublished(action: string): void {
+  if (isPublishedWorkspaceScope()) {
+    throw new Error(`当前处于只读发布版本，禁止${action}。`)
+  }
+}
+
+function assertPersonalNoRealDevice(action: string): void {
+  if (isPersonalWorkspaceScope()) {
+    throw new Error(`个人工程仅支持仿真数据源，禁止${action}。`)
+  }
+}
+
+function assertPersonalCatalogAllowed(catalog: unknown): void {
+  if (!isPersonalWorkspaceScope() || !catalog || typeof catalog !== 'object') return
+  const devices = (catalog as { devices?: unknown }).devices
+  // 允许保留示例工程中已禁用（enabled=false）的协议预留，仅拒绝启用的非 simulator 真实设备。
+  if (Array.isArray(devices) && devices.some((d) =>
+    d && typeof d === 'object' &&
+    (d as { protocol?: unknown }).protocol !== 'simulator' &&
+    (d as { enabled?: unknown }).enabled === true,
+  )) {
+    throw new Error('个人工程仅支持启用仿真数据源（simulator），禁止启用真实设备。')
+  }
+}
+
+function assertPersonalNoAi(): void {
+  if (isPersonalWorkspaceScope()) {
+    throw new Error('个人工程不支持 AI 助手功能。')
   }
 }
 
@@ -54,11 +118,13 @@ export function onUnauthorized(listener: () => void): () => void {
  */
 async function request(input: string, init: RequestInit = {}): Promise<Response> {
   const sentWithCookieVersion = cookieVersion
-  const response = await fetch(input, { credentials: 'same-origin', ...init })
+  const targetUrl = resolveApiUrl(input)
+  const pathname = apiPathname(input)
+  const response = await fetch(targetUrl, { credentials: 'same-origin', ...init })
   init.signal?.throwIfAborted()
   // A successful login or logout has changed the browser's session cookie.
-  if (response.ok && (input === '/api/auth/login' || input === '/api/auth/logout')) cookieVersion += 1
-  if (response.status === 401 && input !== '/api/auth/login' && input !== '/api/auth/me') {
+  if (response.ok && (pathname === '/api/auth/login' || pathname === '/api/auth/logout')) cookieVersion += 1
+  if (response.status === 401 && pathname !== '/api/auth/login' && pathname !== '/api/auth/me') {
     requireCurrentCookie(sentWithCookieVersion)
     unauthorizedListeners.forEach((listener) => listener())
   }
@@ -166,6 +232,7 @@ export async function saveScreen(
   etag: string,
   options: { force?: boolean; expectedRevision?: number; action?: string } = {},
 ): Promise<ScreenVersion> {
+  assertNotPublished('保存画面')
   const { force = false, expectedRevision = screen.revision, action } = options
   const headers: Record<string, string> = { 'If-Match': etag }
   if (action) headers['X-Hmi-Action'] = action
@@ -185,6 +252,7 @@ export async function getDiagnostics(): Promise<DiagnosticsReport> {
 }
 
 export async function writeCommand(request_: CommandWriteRequest): Promise<CommandWriteResponse> {
+  assertNotPublished('下发控制指令')
   const response = await request('/api/commands/write', jsonBody('POST', request_))
   if (response.ok) return json(response)
   const detail = await response.json().catch(() => undefined)
@@ -203,6 +271,7 @@ export async function writeCommand(request_: CommandWriteRequest): Promise<Comma
 }
 
 export async function setSimulatorTag(request_: SimulatorSetRequest): Promise<TagRuntimeValue> {
+  assertNotPublished('修改仿真变量')
   const result = await json<{ value: TagRuntimeValue }>(
     await request('/api/simulator/set', jsonBody('POST', request_)),
   )
@@ -216,6 +285,7 @@ export async function getSimulatorDrift(): Promise<SimulatorDriftResponse> {
 
 /** 演示遥测微波动开关（`dev` + `simulator` + `engineer/admin`）。 */
 export async function setSimulatorDrift(enabled: boolean): Promise<SimulatorDriftResponse> {
+  assertNotPublished('切换仿真微波动')
   return json(await request('/api/simulator/drift', jsonBody('POST', { enabled })))
 }
 
@@ -246,6 +316,13 @@ export async function updateUser(id: number, patch: UpdateUserRequest): Promise<
 }
 
 /* ---------- 历史趋势 ---------- */
+
+export async function getTrendAnalysis(ids: readonly string[], fromMs: number, toMs: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ from: String(fromMs), to: String(toMs) })
+  for (const id of ids) params.append('tagId', id)
+  return json<{ tagsEtag: string; series: HistoryResponse[] }>(
+    await request(`/api/trend-analysis?${params}`, { signal, cache: 'no-store' }))
+}
 
 /**
  * 统一走查询参数 `tagId` 入口，兼容 `.` / `..` 等任意合法点位 ID
@@ -278,20 +355,34 @@ export async function queryAudit(query: AuditQuery = {}): Promise<AuditQueryResp
 /* ---------- 报警 ---------- */
 
 export async function listAlarms(query: AlarmQuery = {}): Promise<AlarmListResponse> {
+  const groupFilter = query.groupFilter?.trim()
+  const priority = query.priority === 'all' ? undefined : query.priority
   return json(await request(`/api/alarms${queryString({
     scope: query.scope,
-    priority: query.priority,
+    id: query.id,
+    state: query.state,
+    from: query.fromMs,
+    to: query.toMs,
+    priority,
     tagId: query.tagId,
+    groupFilter: groupFilter ? groupFilter : undefined,
     limit: query.limit,
   })}`))
 }
 
 export async function ackAlarm(id: number): Promise<{ alarm: import('../contracts').AlarmEvent }> {
+  assertNotPublished('确认报警')
   return json(await request(`/api/alarms/${encodeURIComponent(String(id))}/ack`, { method: 'POST' }))
 }
 
 export async function ackAllAlarms(): Promise<AckAllResponse> {
+  assertNotPublished('批量确认报警')
   return json(await request('/api/alarms/ack-all', { method: 'POST' }))
+}
+
+export async function ackSelectedAlarms(ids: readonly number[]): Promise<AckAllResponse> {
+  assertNotPublished('批量确认报警')
+  return json(await request('/api/alarms/ack-selected', jsonBody('POST', { ids })))
 }
 
 /* ---------- 点表 ---------- */
@@ -342,6 +433,8 @@ export function exportPlcopenTags(input: PlcopenExportRequest, signal: AbortSign
 export async function validateTagCatalog(
   catalog: TagsJson, draftScreen: ScreenJson | undefined, signal: AbortSignal,
 ): Promise<DiagnosticsReport> {
+  assertNotPublished('校验或修改点表')
+  assertPersonalCatalogAllowed(catalog)
   return json(await request('/api/tags/validate', { ...jsonBody('POST', { catalog, draftScreen }), signal }))
 }
 
@@ -417,6 +510,7 @@ export function readTwinCatFiles(files: readonly File[], signal: AbortSignal): P
 
 export function readAdsSnapshot(body: AdsTestRequest, signal: AbortSignal): Promise<TwinCatSnapshot> {
   return readTagFileResponse(signal, async () => {
+    assertPersonalNoRealDevice('连接在线 ADS 设备')
     const { amsNetId, adsPort, timeoutMs } = body
     const error = adsNetIdError(amsNetId)
     if (error) throw new Error(error)
@@ -449,6 +543,7 @@ function projectAdsSymbolsRequest(body: AdsSymbolsRequest): AdsSymbolsRequest {
  * 只读测试 ADS 目标连通性。后端强制白名单 `HMI_ADS_TARGETS`、工程师/管理员角色与 `dev` 模式。
  */
 export async function testAdsConnection(body: AdsTestRequest, signal: AbortSignal): Promise<AdsTestResponse> {
+  assertPersonalNoRealDevice('测试真实 ADS 设备连通性')
   return json(await request('/api/ads/test', { ...jsonBody('POST', projectAdsTestRequest(body)), signal }))
 }
 
@@ -456,6 +551,7 @@ export async function testAdsConnection(body: AdsTestRequest, signal: AbortSigna
  * 读取或按 `parentPath` 增量展开在线 ADS 变量树；请求体字段严格投影为 `AdsSymbolsRequest`。
  */
 export async function fetchAdsSymbols(body: AdsSymbolsRequest, signal: AbortSignal): Promise<AdsSymbolsResponse> {
+  assertPersonalNoRealDevice('读取真实 ADS 变量树')
   return json(await request('/api/ads/symbols', { ...jsonBody('POST', projectAdsSymbolsRequest(body)), signal }))
 }
 
@@ -488,6 +584,7 @@ function projectAdsPreviewRequest(body: AdsPreviewRequest): AdsPreviewRequest {
  * ADS 符号导入预览（不保存配置）。发送前显式剔除未定义的字段，并仅保留后端允许的 7 个符号属性。
  */
 export async function previewAdsImport(body: AdsPreviewRequest, signal: AbortSignal): Promise<AdsPreviewResponse> {
+  assertPersonalNoRealDevice('导入真实 ADS 设备变量')
   return json(await request('/api/tags/import/ads-preview', { ...jsonBody('POST', projectAdsPreviewRequest(body)), signal }))
 }
 
@@ -498,6 +595,7 @@ export async function planModbusAddresses(
   body: ModbusPlanRequest,
   signal?: AbortSignal,
 ): Promise<ModbusPlanResponse> {
+  assertPersonalNoRealDevice('规划真实 Modbus 设备地址')
   return json(await request('/api/modbus/plan', { ...jsonBody('POST', body), signal }))
 }
 
@@ -506,6 +604,7 @@ export async function generateModbusTwinCatCode(
   body: ModbusCodegenRequest,
   signal?: AbortSignal,
 ): Promise<ModbusCodegenResponse> {
+  assertPersonalNoRealDevice('生成真实 Modbus 映射代码')
   return json(await request('/api/modbus/codegen', { ...jsonBody('POST', body), signal }))
 }
 
@@ -514,6 +613,8 @@ export async function generateModbusTwinCatCode(
  * 冲突以 `HmiApiError(409)` + `REVISION_CONFLICT` 结构化返回，由调用方决定是否重载。
  */
 function putTags(tags: unknown, etag: string, action?: string, signal?: AbortSignal): Promise<Response> {
+  assertNotPublished('保存点表')
+  assertPersonalCatalogAllowed(tags)
   const headers: Record<string, string> = { 'If-Match': etag }
   if (action) headers['X-Hmi-Action'] = action
   return request('/api/tags', { ...jsonBody('PUT', tags, headers), signal })
@@ -534,18 +635,27 @@ export function getAssetUrl(path: string): string {
   if (segments.some((segment) => !segment || segment === '.' || segment === '..' || segment.includes('\\'))) {
     throw new TypeError('设备图路径须相对于工程 assets 目录。')
   }
-  return `/api/assets/${segments.map(encodeURIComponent).join('/')}`
+  return appendWorkspaceQuery(`/api/assets/${segments.map(encodeURIComponent).join('/')}`)
+}
+
+function normalizeAssetItem(item: AssetItem): AssetItem {
+  const url = item.url && item.url.startsWith('/api/assets/')
+    ? appendWorkspaceQuery(item.url)
+    : item.path ? getAssetUrl(item.path) : item.url
+  return url === item.url ? item : { ...item, url }
 }
 
 /* ---------- Phase 2B · AI 助手（`dev` + `engineer/admin`，`production` 一律 403） ---------- */
 
 /** 读取脱敏后的模型配置；明文 `apiKey` 永不回传浏览器。 */
 export async function getAiConfig(signal?: AbortSignal): Promise<AiConfigView> {
+  assertPersonalNoAi()
   return json(await request('/api/ai/config', { signal }))
 }
 
 /** 保存模型配置；留空 `apiKey` 由后端保留原密钥，`clearApiKey` 显式清除。 */
 export async function saveAiConfig(update: AiConfigUpdate, signal?: AbortSignal): Promise<AiConfigView> {
+  assertPersonalNoAi()
   return json(await request('/api/ai/config', { ...jsonBody('PUT', update), signal }))
 }
 
@@ -556,6 +666,7 @@ export async function saveAiConfig(update: AiConfigUpdate, signal?: AbortSignal)
  * 前端不接触服务商原始响应，失败统一由结构化状态码映射为中文提示。
  */
 export async function listAiModels(request_: AiModelsRequest, signal?: AbortSignal): Promise<AiModelsResponse> {
+  assertPersonalNoAi()
   return json(await request('/api/ai/models', { ...jsonBody('POST', request_), signal }))
 }
 
@@ -566,6 +677,7 @@ export async function listAiModels(request_: AiModelsRequest, signal?: AbortSign
  * 不传时用已保存配置。后端保证只返回状态与延迟，绝不回显密钥。
  */
 export async function testAiConnection(update?: AiConfigUpdate, signal?: AbortSignal): Promise<AiConnectionResult> {
+  assertPersonalNoAi()
   return json(await request('/api/ai/test', update === undefined
     ? { method: 'POST', signal }
     : { ...jsonBody('POST', update), signal }))
@@ -578,14 +690,214 @@ export async function testAiConnection(update?: AiConfigUpdate, signal?: AbortSi
  * `AbortError`，调用方据此静默收尾而不是当作接口失败提示。
  */
 export async function chatWithAi(request_: AiChatRequest, signal?: AbortSignal): Promise<AiChatResponse> {
+  assertPersonalNoAi()
   return json(await request('/api/ai/chat', { ...jsonBody('POST', request_), ...(signal ? { signal } : {}) }))
 }
 
+/* ---------- Phase 12 · 工程、画面与图片素材管理 ---------- */
+
+export async function saveProject(
+  project: ProjectJson,
+  etag: string,
+  signal?: AbortSignal,
+): Promise<ProjectMutationResponse> {
+  assertNotPublished('保存工程配置')
+  if (isPersonalWorkspaceScope() && project.dataSourceMode !== 'simulator') {
+    throw new Error('个人工程仅支持仿真数据源，不能切换为真实设备模式。')
+  }
+  return json(await request('/api/project', {
+    ...jsonBody('PUT', project, { 'If-Match': etag }),
+    signal,
+  }))
+}
+
+export async function createScreen(
+  body: CreateScreenRequest,
+  etag: string,
+  signal?: AbortSignal,
+): Promise<CreateScreenResponse> {
+  assertNotPublished('新建画面')
+  return json(await request('/api/screens', {
+    ...jsonBody('POST', body, { 'If-Match': etag }),
+    signal,
+  }))
+}
+
+export async function previewDuplicateScreen(
+  sourceId: string,
+  body: DuplicateScreenRequest,
+  signal?: AbortSignal,
+): Promise<DuplicateScreenPreviewResponse> {
+  assertNotPublished('预览复制画面')
+  const payload: DuplicateScreenRequest = {
+    ...body,
+    prefixReplace: body.prefixReplace
+      ? { includeLabels: true, ...body.prefixReplace, dryRun: true }
+      : { from: '', to: '', includeLabels: true, dryRun: true },
+  }
+  return json(await request(`${screenUrl(sourceId)}/duplicate`, {
+    ...jsonBody('POST', payload),
+    signal,
+  }))
+}
+
+export async function duplicateScreen(
+  sourceId: string,
+  body: DuplicateScreenRequest,
+  etag: string,
+  signal?: AbortSignal,
+): Promise<DuplicateScreenResponse> {
+  assertNotPublished('复制画面')
+  const payload: DuplicateScreenRequest = {
+    ...body,
+    prefixReplace: body.prefixReplace
+      ? { includeLabels: true, ...body.prefixReplace, dryRun: false }
+      : undefined,
+  }
+  return json(await request(`${screenUrl(sourceId)}/duplicate`, {
+    ...jsonBody('POST', payload, { 'If-Match': etag }),
+    signal,
+  }))
+}
+
+export async function deleteScreen(
+  screenId: string,
+  etag: string,
+  options: { force?: boolean; signal?: AbortSignal } = {},
+): Promise<DeleteScreenResponse> {
+  assertNotPublished('删除画面')
+  const { force = false, signal } = options
+  return json(await request(`${screenUrl(screenId)}${force ? '?force=true' : ''}`, {
+    method: 'DELETE',
+    headers: { 'If-Match': etag },
+    signal,
+  }))
+}
+
+export async function listAssets(signal?: AbortSignal): Promise<AssetListResponse> {
+  const result = await json<AssetListResponse>(await request('/api/assets', { cache: 'no-cache', signal }))
+  return { items: result.items.map(normalizeAssetItem) }
+}
+
+export async function uploadAsset(
+  file: File,
+  options: { folder?: string; overwrite?: boolean; signal?: AbortSignal } = {},
+): Promise<AssetUploadResponse> {
+  assertNotPublished('上传素材')
+  const form = new FormData()
+  form.append('file', file, file.name)
+  if (options.folder) form.append('folder', options.folder)
+  if (options.overwrite) form.append('overwrite', 'true')
+  const result = await json<AssetUploadResponse>(await request('/api/assets/upload', {
+    method: 'POST',
+    body: form,
+    signal: options.signal,
+  }))
+  return { item: normalizeAssetItem(result.item) }
+}
+
+export async function deleteAsset(
+  relativePath: string,
+  options: { force?: boolean; signal?: AbortSignal } = {},
+): Promise<{ deletedPath: string }> {
+  assertNotPublished('删除素材')
+  const segments = relativePath.replace(/^assets\//, '').split('/')
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..' || segment.includes('\\'))) {
+    throw new TypeError('素材路径不合法。')
+  }
+  const url = `/api/assets/${segments.map(encodeURIComponent).join('/')}${options.force ? '?force=true' : ''}`
+  return json(await request(url, { method: 'DELETE', signal: options.signal }))
+}
+
+/* ---------- Phase 12.1 · 个人工程与发布版本管理（全局接口，不附带 workspace 参数） ---------- */
+
+function parseDownloadFilename(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback
+  const utf8 = disposition.match(/(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;\r\n]+)/i)?.[1]
+  if (utf8) {
+    try {
+      const decoded = decodeURIComponent(utf8.trim().replace(/^"|"$/g, ''))
+      if (decoded) return decoded
+    } catch { /* fall back to filename= */ }
+  }
+  const plain = disposition.match(/(?:^|;)\s*filename\s*=\s*"?([^";\r\n]+)"?\s*(?:;|$)/i)?.[1]?.trim()
+  return plain || fallback
+}
+
+export async function listWorkspaces(signal?: AbortSignal): Promise<WorkspaceListResponse> {
+  return json(await request('/api/workspaces', { cache: 'no-cache', signal }))
+}
+
+export async function createWorkspace(
+  body: CreateWorkspaceRequest,
+  signal?: AbortSignal,
+): Promise<WorkspaceProjectSummary> {
+  return json(await request('/api/workspaces', { ...jsonBody('POST', body), signal }))
+}
+
+export async function publishWorkspace(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceVersionSummary> {
+  return json(await request(`/api/workspaces/${encodeURIComponent(workspaceId)}/publish`, {
+    method: 'POST',
+    signal,
+  }))
+}
+
+export async function copyWorkspace(
+  workspaceId: string,
+  body: CopyWorkspaceRequest,
+  signal?: AbortSignal,
+): Promise<WorkspaceProjectSummary> {
+  const payload: CopyWorkspaceRequest = body.version?.trim()
+    ? { name: body.name, version: body.version.trim() }
+    : { name: body.name }
+  return json(await request(`/api/workspaces/${encodeURIComponent(workspaceId)}/copy`, {
+    ...jsonBody('POST', payload),
+    signal,
+  }))
+}
+
+export async function exportWorkspace(
+  workspaceId: string,
+  options: { version?: string; signal?: AbortSignal } = {},
+): Promise<WorkspaceExportFile> {
+  const version = options.version?.trim()
+  const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/export${version ? queryString({ version }) : ''}`
+  const response = await request(url, { cache: 'no-store', signal: options.signal })
+  if (!response.ok) {
+    throw new HmiApiError(response.status, await response.json().catch(() => undefined))
+  }
+  const fallback = `workspace-${workspaceId.slice(0, 8)}${version ? `-${version.slice(0, 8)}` : ''}.zip`
+  return {
+    blob: await response.blob(),
+    filename: parseDownloadFilename(response.headers.get('Content-Disposition'), fallback),
+  }
+}
+
+export async function importWorkspace(
+  file: File,
+  options: { name?: string; signal?: AbortSignal } = {},
+): Promise<WorkspaceProjectSummary> {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  if (options.name?.trim()) form.append('name', options.name.trim())
+  return json(await request('/api/workspaces/import', {
+    method: 'POST',
+    body: form,
+    signal: options.signal,
+  }))
+}
+
 export const apiClient = {
-  getProject, getWidgets, getTags, getTagsVersion, getDeviceStatus, getTagRefs, getScreen, saveScreen, getDiagnostics,
+  getProject, saveProject, createScreen, previewDuplicateScreen, duplicateScreen, deleteScreen,
+  listAssets, uploadAsset, deleteAsset,
+  listWorkspaces, createWorkspace, publishWorkspace, copyWorkspace, exportWorkspace, importWorkspace,
+  getWidgets, getTags, getTagsVersion, getDeviceStatus, getTagRefs, getScreen, saveScreen, getDiagnostics,
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
-  getHistory, queryAudit, listAlarms, ackAlarm, ackAllAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,
+  getHistory, getTrendAnalysis, queryAudit, listAlarms, ackAlarm, ackAllAlarms, ackSelectedAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,
   validateTagCatalog, testAdsConnection, fetchAdsSymbols, previewAdsImport, readTwinCatFiles, readAdsSnapshot,
   planModbusAddresses, generateModbusTwinCatCode,
   getAiConfig, saveAiConfig, listAiModels, testAiConnection, chatWithAi,

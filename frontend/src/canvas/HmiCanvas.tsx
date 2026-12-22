@@ -1,3 +1,7 @@
+import { OperationLock } from './OperationLock'
+import { operationRestriction } from '../core/operationMode'
+import { screenTarget } from '../core/screenTarget'
+import { newWidgetExamples } from '../editor/newWidgetExamples'
 import {
   Graph, Selection, Transform, edgeToolPresets,
 } from '@antv/x6'
@@ -10,11 +14,14 @@ import type { CSSProperties } from 'react'
 import type {
   NodeTopologyState, Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, TopologyState, WidgetPort,
 } from '../contracts'
+import type { ControlCatalog } from '../contracts'
 import { parseConnectionPoints, supportsConnectionPoints } from '../core/connectionPoints'
 import { computeWidgetSwap } from '../core/swapWidget'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import { getWidgetComponent, getWidgetManifest, resolveBusbarPorts, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
 import { radiusValue, readStyle, resolveWidgetStyle, styleDefaults, toneColor } from '../widgets/_shared/style'
+import { telemetryCardDefaultRows } from '../widgets/telemetry-card'
+import { matchesLocation, type AlarmLocation } from '../panels/alarmTraceModel'
 import { realtimeStore, useTagValues } from '../services/realtimeStore'
 import type { RealtimeStore } from '../services/realtimeStore'
 import {
@@ -65,7 +72,7 @@ export interface CanvasEditorState {
 }
 
 export type NodePatch = Partial<Omit<ScreenNode, 'id' | 'widgetId'>>
-export type EdgePatch = Partial<Pick<ScreenEdge, 'kind' | 'label' | 'voltageLevel' | 'vertices'>>
+export type EdgePatch = Partial<Pick<ScreenEdge, 'kind' | 'label' | 'voltageLevel' | 'vertices' | 'arrow'>>
 
 export type CanvasContextMenuTarget =
   | { kind: 'blank'; clientX: number; clientY: number; canvasPoint: Point }
@@ -120,6 +127,8 @@ export interface HmiCanvasHandle {
 }
 
 export interface HmiCanvasProps {
+  controlCatalog?: ControlCatalog
+  controlReadonly?: boolean
   screen: ScreenJson
   mode: CanvasMode
   sessionVersion?: number
@@ -128,10 +137,15 @@ export interface HmiCanvasProps {
   aiPickedNodeIds?: readonly string[]
   onToggleAiPickNode?: (nodeId: string) => void
   embed?: boolean
+  /** 运行时按设计尺寸等比居中，保留画面四周的设计留白。 */
+  fitPage?: boolean
+  editSize?: ScreenJson['canvas']
   tagsMap?: ReadonlyMap<string, TagDefinition>
   store?: RealtimeStore
   onOpenFaceplate?: (faceplateId: string, nodeId: string) => void
   focusedRunNodeId?: string | null
+  alarmLocation?: AlarmLocation | null
+  onLocationMiss?: () => void
   onFocusRunNode?: (nodeId: string | null) => void
   onCanvasContextMenu?: (request: CanvasContextMenuTarget) => void
   onRunWidgetContextMenu?: (request: RunWidgetContextMenuRequest) => void
@@ -143,9 +157,12 @@ export interface HmiCanvasProps {
 }
 
 interface CanvasRuntime {
+  controlCatalog?: ControlCatalog
+  controlReadonly?: boolean
   screenId: string
   mode: CanvasMode
   store: RealtimeStore
+  tagsMap?: ReadonlyMap<string, TagDefinition>
   faceplate: ReturnType<typeof createFaceplateActivation>
   pickOrder: Map<string, number>
   focusedRunNodeId: string | null
@@ -208,21 +225,41 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
     },
     snapshot: () => runtime.mode === 'edit' && graph.isSelected(node),
     marker: () => runtime.mode === 'run' ? runtime.focusedRunNodeId === node.id : runtime.pickOrder.get(node.id),
+    tagsMap: () => runtime.tagsMap,
+    catalog: () => runtime.controlCatalog,
+    readonly: () => runtime.controlReadonly,
   }), [graph, node, runtime])
   const selected = useSyncExternalStore(selector.subscribe, selector.snapshot, selector.snapshot)
   const marker = useSyncExternalStore(selector.subscribeView, selector.marker, selector.marker)
-  const faceplate = manifest && (data.faceplateOverride ?? manifest.faceplate)
+  const tagsMap = useSyncExternalStore(selector.subscribeView, selector.tagsMap, selector.tagsMap)
+  const controlCatalog = useSyncExternalStore(selector.subscribeView, selector.catalog, selector.catalog)
+  const controlReadonly = useSyncExternalStore(selector.subscribeView, selector.readonly, selector.readonly)
+  const pushNonWriteAction = data.widgetId === 'push-button' &&
+    data.props.action !== undefined && data.props.action !== 'write'
+  const controlEntry = !pushNonWriteAction && !!manifest &&
+    Object.values(manifest.tagSlots).some(slot => slot.direction === 'write')
+  const manifestFaceplate = pushNonWriteAction ? null : manifest?.faceplate
+  const faceplate = manifest && (pushNonWriteAction ? null : (data.faceplateOverride ?? manifestFaceplate))
   const trendId = trendFaceplateId(runtime.mode, data, faceplate)
   const faceplateId = runtime.mode === 'run' ? (trendId ?? faceplate) : null
+  const navLink = runtime.mode === 'run' && !faceplateId ? resolveNavLink(data) : null
   const title = faceplateId === TREND_FACEPLATE_ID ? '左键聚焦 · 双击查看历史趋势'
-    : faceplateId ? '左键聚焦 · 右键快捷操作 · 双击打开面板'
-      : runtime.mode === 'run' && data.widgetId === 'nav-button' ? '左键聚焦 · 双击切换画面' : undefined
+    : faceplateId && isDirectConfirmCommand(data) ? '单击打开确认面板 · 右键快捷操作'
+      : faceplateId ? '左键聚焦 · 右键快捷操作 · 双击打开面板'
+        : navLink?.event === 'hmi:open-popup' ? '点击打开弹窗'
+          : navLink?.event === 'hmi:navigate' ? '点击切换画面' : undefined
   const support = useMemo(() => manifest ? resolveWidgetStyle(manifest) : undefined, [manifest])
-  const props = useMemo(() => ({
-    ...(manifest ? styleDefaults(manifest) : {}),
-    ...(manifest ? widgetDefaults(manifest) : {}),
-    ...data.props,
-  }), [manifest, data.props])
+  const props = useMemo(() => {
+    const merged: Record<string, unknown> = {
+      ...(manifest ? styleDefaults(manifest) : {}),
+      ...(manifest ? widgetDefaults(manifest) : {}),
+      ...data.props,
+    }
+    if (data.widgetId === 'telemetry-card' && data.props.rows === undefined) {
+      merged.rows = telemetryCardDefaultRows()
+    }
+    return merged
+  }, [manifest, data.widgetId, data.props])
   const style = readStyle(props)
   const explicitRadius = support?.radius.find((radius) => radius === data.props.radius)
   // 旧画面没保存圆角时沿用控件外观；显式保存的 md 和其他档位一样生效。
@@ -239,6 +276,7 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
 
   function open(id: string, target: string) {
     if (runtime.mode === 'run' && manifest) {
+      if (target === node.id && pushNonWriteAction) return
       runtime.faceplate.open(target === node.id ? (data.faceplateOverride ?? id) : id, target)
     }
   }
@@ -264,8 +302,12 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   >
     <Component
       {...size} nodeId={node.id} mode={runtime.mode} props={props} values={values} tagBindings={data.tagBindings}
-      topology={topology} visiblePorts={visiblePorts} selected={selected} onOpenFaceplate={open}
+      tagsMap={tagsMap} topology={topology} visiblePorts={visiblePorts} selected={selected} onOpenFaceplate={open}
+      controlCatalog={controlCatalog} controlReadonly={controlReadonly || !!operationRestriction(data)}
     />
+    {runtime.mode === 'run' && controlEntry &&
+      (data.operationMode === 'monitor' || data.tagBindings.cmd || data.tagBindings.cmdClose || data.tagBindings.cmdOpen) &&
+      <OperationLock node={data} catalog={controlCatalog} readonly={controlReadonly} />}
   </div>
 }
 
@@ -291,6 +333,7 @@ function editNode(
 
 export function applyNodePatch(current: ScreenNode, patch: NodePatch): ScreenNode {
   const next = { ...current, ...patch }
+  if (next.equipmentId === undefined) delete next.equipmentId
   if (current.locked === true && patch.locked !== false) {
     for (const key of ['x', 'y', 'width', 'height', 'rotation'] as const) {
       if (!Object.hasOwn(patch, key)) continue
@@ -303,9 +346,9 @@ export function applyNodePatch(current: ScreenNode, patch: NodePatch): ScreenNod
 
 function refreshTopology(graph: Graph, topology?: TopologyState): void {
   for (const edge of graph.getEdges()) {
-    const kind = edge.getData<HmiEdgeCell['data']>().kind
+    const edgeData = edge.getData<HmiEdgeCell['data']>()
     const state = topology?.edges[screenEdgeId(edge)] ?? 'unknown'
-    const attrs = edgeLineAttrs(kind, state)
+    const attrs = edgeLineAttrs(edgeData.kind, state, edgeData.arrow)
     if (edge.attr('line/stroke') !== attrs.stroke) edge.attr('line', attrs)
   }
   for (const node of graph.getNodes()) {
@@ -349,7 +392,15 @@ function showEdgeEditing(edge: Edge, selection: 'none' | 'single' | 'multiple'):
   }
 }
 
-function fit(graph: Graph): void {
+function fit(graph: Graph, page?: ScreenJson['canvas'], margin = 0): void {
+  if (page) {
+    const { clientWidth: width, clientHeight: height } = graph.container
+    if (!width || !height) return
+    const scale = Math.max(CANVAS_MIN_SCALE, Math.min((width - 2 * margin) / page.width, (height - 2 * margin) / page.height, margin ? 1 : CANVAS_MAX_SCALE))
+    graph.scale(scale, scale)
+    graph.translate((width - page.width * scale) / 2, (height - page.height * scale) / 2)
+    return
+  }
   if (graph.getCells().length && graph.options.width > 0 && graph.options.height > 0) {
     graph.zoomToFit({ padding: 12 })
     graph.centerContent()
@@ -411,9 +462,61 @@ export function editContextTarget(
   return { kind: 'node', ...point, nodeId: cell.id, groupId }
 }
 
+function resolveNavLink(node: ScreenNode): { event: 'hmi:open-popup' | 'hmi:navigate'; screenId: string } | null {
+  const { widgetId, props } = node
+  if (widgetId === 'nav-button') {
+    const openMode = props.openMode === 'popup' ? 'popup' : 'screen'
+    const screenId = openMode === 'popup'
+      ? (screenTarget(props.targetPopup) || screenTarget(props.targetScreen))
+      : screenTarget(props.targetScreen)
+    return screenId ? { event: openMode === 'popup' ? 'hmi:open-popup' : 'hmi:navigate', screenId } : null
+  }
+  if (widgetId === 'push-button') {
+    if (props.action === 'open-popup') {
+      const screenId = screenTarget(props.targetPopup) || screenTarget(props.targetScreen)
+      return screenId ? { event: 'hmi:open-popup', screenId } : null
+    }
+    if (props.action === 'navigate') {
+      const screenId = screenTarget(props.targetScreen)
+      return screenId ? { event: 'hmi:navigate', screenId } : null
+    }
+    return null
+  }
+  if (widgetId === 'vfd-converter' || widgetId === 'equipment-image' || widgetId === 'state-equipment') {
+    if (props.clickAction === 'open-popup') {
+      const screenId = screenTarget(props.targetPopup) || screenTarget(props.targetScreen)
+      return screenId ? { event: 'hmi:open-popup', screenId } : null
+    }
+    if (props.clickAction === 'navigate') {
+      const screenId = screenTarget(props.targetScreen)
+      return screenId ? { event: 'hmi:navigate', screenId } : null
+    }
+    return null
+  }
+  return null
+}
+
+function isDirectConfirmCommand({ widgetId, props }: ScreenNode): boolean {
+  if (widgetId !== 'push-button') return false
+  const action = props.action === undefined ? 'write' : props.action
+  return action === 'write' && props.directConfirm === true
+}
+
+const DIRECT_CLICK_DISPLAY_WIDGETS = new Set([
+  'alarm-panel', 'telemetry-card', 'telemetry-table', 'trend-panel', 'bar-gauge',
+])
+
+function isDirectClickWidget(data: ScreenNode): boolean {
+  return resolveNavLink(data) !== null || DIRECT_CLICK_DISPLAY_WIDGETS.has(data.widgetId)
+}
+
+function nodeDataOf(node: Node): ScreenNode | undefined {
+  return typeof node.getData === 'function' ? node.getData<ScreenNode>() : undefined
+}
+
 export function bindRunInteractions(
   graph: Graph, runtime: Pick<CanvasRuntime, 'faceplate' | 'focusedRunNodeId' | 'viewListeners'>,
-  props: () => Pick<HmiCanvasProps, 'onFocusRunNode' | 'onRunWidgetContextMenu'>, signal: AbortSignal,
+  props: () => Pick<HmiCanvasProps, 'onFocusRunNode' | 'onRunWidgetContextMenu' | 'onOpenFaceplate'>, signal: AbortSignal,
 ) {
   const { container } = graph
   const doc = container.ownerDocument
@@ -435,21 +538,14 @@ export function bindRunInteractions(
     focus(node.id)
     widgetOf(node)?.focus({ preventScroll: true })
   }
-  const activate = (node: Node) => {
-    const id = widgetOf(node)?.dataset.faceplate
-    if (id) faceplate.open(id, node.id)
-    else {
-      const data = node.getData<ScreenNode>()
-      const screenId = data.props.targetScreen
-      if (data.widgetId === 'nav-button' && typeof screenId === 'string' && screenId) {
-        window.dispatchEvent(new CustomEvent('hmi:navigate', { detail: { screenId } }))
-      }
-    }
-  }
   doc.addEventListener('mousedown', (event) => {
     if (event.button !== 0 && event.button !== 2) return
     const node = nodeAt(event.target)
-    if (node) event.preventDefault() // Focus only after a completed click, never on a drag.
+    const data = node ? nodeDataOf(node) : undefined
+    // 嵌入式告警/表格/卡片/趋势面板保留原生滚动与内部按钮按下反馈，仍由 faceplate.press/move/release 执行 5px 拖动拦截。
+    if (node && !(data && DIRECT_CLICK_DISPLAY_WIDGETS.has(data.widgetId))) {
+      event.preventDefault() // Focus only after a completed click, never on a drag.
+    }
     faceplate.press(event, node)
   }, capture)
   doc.addEventListener('mousemove', faceplate.move, capture)
@@ -461,12 +557,25 @@ export function bindRunInteractions(
     if (node) focus(node.id)
   }, capture)
   container.addEventListener('click', (event) => {
+    const node = nodeAt(event.target)
+    const valid = faceplate.captureClick(event, node)
+    const hostEl = node ? widgetOf(node) : null
+    const faceplateId = hostEl?.dataset.faceplate
+    const data = node ? nodeDataOf(node) : undefined
+    // 仅把通过拖动检查的可靠非拖动浏览/面板操作交给控件；直触确认按钮单击打开受控 command-panel，普通开关与命令保持双击。
+    if (valid && node && event.detail <= 1 && !faceplateId && data && isDirectClickWidget(data)) {
+      focus(node.id)
+      return
+    }
     event.preventDefault()
     event.stopPropagation()
-    const node = nodeAt(event.target)
-    if (!faceplate.captureClick(event, node)) return
-    if (node) focusNode(node)
-    else focus(null)
+    if (!valid) return
+    if (node) {
+      focusNode(node)
+      if (event.detail <= 1 && faceplateId && data && isDirectConfirmCommand(data)) {
+        props().onOpenFaceplate?.(faceplateId, node.id)
+      }
+    } else focus(null)
   }, capture)
   container.addEventListener('dblclick', (event) => {
     event.preventDefault()
@@ -474,7 +583,8 @@ export function bindRunInteractions(
     const node = nodeAt(event.target)
     if (!node || !faceplate.captureDoubleClick(event, node)) return
     focusNode(node)
-    activate(node)
+    const id = widgetOf(node)?.dataset.faceplate
+    if (id) faceplate.open(id, node.id)
   }, capture)
   container.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !event.isComposing) {
@@ -482,11 +592,31 @@ export function bindRunInteractions(
       return
     }
     if (event.key !== 'Enter' && event.key !== ' ') return
-    event.stopPropagation()
     const node = nodeAt(event.target)
-    if (!node || node.id !== runtime.focusedRunNodeId || !faceplate.captureKey(event)) return
+    if (!node || node.id !== runtime.focusedRunNodeId || !faceplate.captureKey(event)) {
+      if (node && event.repeat) event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    const hostEl = widgetOf(node)
+    const faceplateId = hostEl?.dataset.faceplate
+    const data = nodeDataOf(node)
+    if (!faceplateId && data && isDirectClickWidget(data)) {
+      // 内部交互控件（按钮、弹窗/导航入口、告警面板、趋势工具栏等）自行处理 Enter / 空格；
+      // 若焦点停留在宿主外壳上，则代为触发弹窗/导航跳转。
+      if (event.target === hostEl) {
+        const nav = resolveNavLink(data)
+        if (nav) {
+          event.stopPropagation()
+          event.preventDefault()
+          window.dispatchEvent(new CustomEvent(nav.event, { detail: { screenId: nav.screenId } }))
+        }
+      }
+      return
+    }
+    event.stopPropagation()
     event.preventDefault()
-    activate(node)
+    if (faceplateId) faceplate.open(faceplateId, node.id)
   }, capture)
   container.addEventListener('contextmenu', (event) => {
     event.preventDefault()
@@ -535,8 +665,9 @@ export function bindAiPicking(host: HTMLElement, toggle: (id: string) => void) {
 }
 
 export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function HmiCanvas(props, ref) {
-  const { screen, mode, embed = false, store = realtimeStore, className } = props
+  const { screen, mode, embed = false, fitPage = false, store = realtimeStore, className } = props
   const host = useRef<HTMLDivElement>(null)
+  const drawPage = useRef<() => void>()
   const overlay = useRef<OverlayHandle>(null)
   const active = useRef<ActiveCanvas>()
   const clipboard = useRef<CanvasClipboard>({ pastes: 0 })
@@ -601,6 +732,8 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     graph.getGridSize = () => (snapToGridEnabled ? gridSize() : 1)
     const runtime: CanvasRuntime = {
       screenId: screen.id, mode, store,
+      tagsMap: latest.current.tagsMap,
+      controlCatalog: latest.current.controlCatalog, controlReadonly: latest.current.controlReadonly,
       pickOrder: pickOrder(props.aiPickedNodeIds), focusedRunNodeId: editing ? null : props.focusedRunNodeId ?? null,
       viewListeners: new Set(),
       faceplate: createFaceplateActivation((id, nodeId) => latest.current.onOpenFaceplate?.(id, nodeId)),
@@ -631,6 +764,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         const single = selected.length === 1 ? selected[0] : undefined
         const nodes = selected.filter((cell) => cell.isNode())
         const label = session.labels?.selected
+        if (mutated || !state) drawPage.current?.()
         const draft = editing ? snapshot(screen, graph) : screen
         const serialized = editing ? stableJson(draft) : initial
         const next = {
@@ -797,10 +931,43 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-hmi-theme', 'style'] })
     }
 
+    let initialFit = editing
+    if (editing) {
+      const frame = document.createElement('div')
+      frame.className = 'hmi-edit-page'
+      frame.setAttribute('aria-hidden', 'true')
+      const caption = document.createElement('span')
+      caption.className = 'hmi-edit-size'
+      container.append(frame, caption)
+      const positionFrame = () => {
+        const page = latest.current.editSize ?? screen.canvas
+        const { a, d, e, f } = graph.matrix()
+        frame.style.transform = `translate(${e}px,${f}px)`
+        frame.style.width = `${page.width * a}px`
+        frame.style.height = `${page.height * d}px`
+      }
+      drawPage.current = () => {
+        positionFrame()
+        const page = latest.current.editSize ?? screen.canvas
+        const outside = graph.getNodes().filter(node => {
+          const box = node.getBBox().bbox(node.getAngle())
+          return box.x < -0.001 || box.y < -0.001 ||
+            box.x + box.width > page.width + 0.001 || box.y + box.height > page.height + 0.001
+        }).length
+        caption.textContent = `${page.width} × ${page.height} px` + (outside ? `   ·   ${outside} 个控件超出画面` : '')
+        caption.dataset.outside = String(outside > 0)
+      }
+      graph.on('scale', positionFrame)
+      graph.on('translate', positionFrame)
+    }
     const resize = () => {
       const { clientWidth: width, clientHeight: height } = hostElement
       graph.resize(width, height)
-      if (embed && width > 0 && height > 0) fit(graph)
+      if (initialFit && width > 0 && height > 0) {
+        initialFit = false
+        fit(graph, latest.current.editSize ?? screen.canvas, 32)
+      }
+      if ((embed || fitPage) && width > 0 && height > 0) fit(graph, fitPage ? screen.canvas : undefined)
     }
     const resizeObserver = new ResizeObserver(resize)
     resizeObserver.observe(hostElement)
@@ -809,6 +976,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
 
     return () => {
       disposed = true
+      drawPage.current = undefined
       active.current = undefined
       session.groups?.clear()
       inputListeners.abort()
@@ -820,7 +988,9 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       // React Shape owns separate React roots when mounted without the app portal.
       queueMicrotask(() => graph.dispose())
     }
-  }, [screen, mode, embed, store])
+  }, [screen, mode, embed, fitPage, store])
+
+  useLayoutEffect(() => { drawPage.current?.() }, [props.editSize?.width, props.editSize?.height])
 
   // 拾取只切换已有 Graph 的交互，不重建画布与撤销栈。
   useLayoutEffect(() => {
@@ -836,10 +1006,53 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
   }, [props.aiPickedNodeIds])
 
   useLayoutEffect(() => {
+    const runtime = active.current?.runtime
+    if (!runtime) return
+    runtime.tagsMap = props.tagsMap
+    runtime.controlCatalog = props.controlCatalog
+    runtime.controlReadonly = props.controlReadonly
+    runtime.viewListeners.forEach((listener) => listener())
+  }, [props.tagsMap, props.controlCatalog, props.controlReadonly])
+
+  useLayoutEffect(() => {
     if (mode === 'run' && props.focusedRunNodeId !== undefined) {
       active.current?.focusRun?.(props.focusedRunNodeId, false)
     }
   }, [mode, props.focusedRunNodeId])
+
+  // The marker is visual only. Never synthesize a click or give a control keyboard focus.
+  useEffect(() => {
+    const graph = active.current?.graph
+    const target = props.alarmLocation
+    if (!graph || !target || mode !== 'run') return
+    const cell = graph.getCellById(target.nodeId)
+    if (!cell?.isNode() || !matchesLocation(screen, target)) {
+      props.onLocationMiss?.()
+      return
+    }
+    let marked: Element | undefined
+    let frame = 0
+    let attempts = 0
+    const reveal = () => {
+      const element = graph.findViewByCell(cell)?.container
+      if (!element) {
+        if (++attempts < 30) frame = requestAnimationFrame(reveal)
+        else props.onLocationMiss?.()
+        return
+      }
+      const bounds = element.getBoundingClientRect()
+      const view = graph.container.getBoundingClientRect()
+      if (bounds.left < view.left || bounds.right > view.right || bounds.top < view.top || bounds.bottom > view.bottom)
+        graph.centerCell(cell)
+      marked = element
+      marked.setAttribute('data-alarm-location', 'true')
+    }
+    frame = requestAnimationFrame(reveal)
+    return () => {
+      cancelAnimationFrame(frame)
+      marked?.removeAttribute('data-alarm-location')
+    }
+  }, [screen, mode, props.alarmLocation, props.onLocationMiss])
 
   function editableSession() {
     const session = active.current
@@ -876,10 +1089,14 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       if (!session || !manifest) return
       const { graph, screen } = session
       const size = manifest.defaultSize
-      const point = pos ?? { x: (screen.canvas.width - size.width) / 2, y: (screen.canvas.height - size.height) / 2 }
+      const page = latest.current.editSize ?? screen.canvas
+      const point = pos ?? { x: (page.width - size.width) / 2, y: (page.height - size.height) / 2 }
+      const defaults = newWidgetExamples(widgetId, widgetDefaults(manifest))
+      if (manifest.propsSchema.simulationFeedback && latest.current.controlCatalog?.live === false)
+        defaults.simulationFeedback = 'bound'
       const node: ScreenNode = {
         id: newCellId('n'), widgetId, ...point, ...size,
-        props: widgetDefaults(manifest), tagBindings: {}, zIndex: 1,
+        props: defaults, tagBindings: {}, zIndex: 1,
       }
       session.labels?.clear()
       graph.resetSelection(graph.addNode(nodeToX6Cell(node, manifest, [], 'edit')))
@@ -976,7 +1193,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
         cell.replaceData(data)
         const style = edgePresentation(data, 'deenergized')
         cell.setConnector(style.connector)
-        cell.attr('line', edgeLineAttrs(data.kind, 'deenergized'))
+        cell.attr('line', edgeLineAttrs(data.kind, 'deenergized', data.arrow))
         if (vertices !== undefined) cell.setVertices(vertices)
       })
     },
@@ -990,6 +1207,8 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       const node = nodeFromX6Cell(cell.toJSON() as HmiNodeCell)
       const edges = snapshot(screen, graph).edges
       const result = computeWidgetSwap(node, getWidgetManifest(node.widgetId), manifest, latest.current.tagsMap ?? new Map(), edges)
+      if (manifest.propsSchema.simulationFeedback && !getWidgetManifest(node.widgetId)?.propsSchema.simulationFeedback &&
+        latest.current.controlCatalog?.live === false) result.nextNode.props.simulationFeedback = 'bound'
       graph.startBatch('swap-widget')
       try {
         const dropped = new Set(result.droppedEdgeIds)
@@ -1014,7 +1233,12 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       session.labels?.cancelInteraction()
       session.graph.redo()
     },
-    zoomToFit() { if (!latest.current.picking && active.current) fit(active.current.graph) },
+    zoomToFit() {
+      const current = active.current
+      if (latest.current.picking || !current) return
+      if (current.editing) fit(current.graph, latest.current.editSize ?? current.screen.canvas, 32)
+      else fit(current.graph, latest.current.fitPage ? current.screen.canvas : undefined)
+    },
     zoomIn() { if (!latest.current.picking) active.current?.graph.zoom(0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
     zoomOut() { if (!latest.current.picking) active.current?.graph.zoom(-0.1, { minScale: CANVAS_MIN_SCALE, maxScale: CANVAS_MAX_SCALE }) },
     toggleGrid() {

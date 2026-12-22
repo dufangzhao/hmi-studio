@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/shared/multi-agent-workflow.md", "reason": "多智能体分工、Wave/WP/Gate 闭环、目录互斥与门禁命令权威规范"}
+{"file": ".trellis/spec/shared/index.md", "reason": "跨层 JSON Schema 契约、控件清单、组合、设备连接点与 AI 选择规范"}
+{"file": ".trellis/spec/guides/index.md", "reason": "需求导向、适度工程、跨层联动与复用思考清单"}
+{"file": ".trellis/spec/backend/index.md", "reason": "C#/.NET 10 后端目录结构、SQLite 只增审计、错误处理与质量规范"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "React/TS/X6 前端控件契约、主题 Token、状态管理与组件质量规范"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-ai-hmi-phase1/research/legacy-fameview-and-landscape.md", "reason": "历史 12MW FameView 工程实测扫描与洁净室工程边界基准"}

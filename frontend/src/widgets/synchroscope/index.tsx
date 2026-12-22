@@ -1,202 +1,114 @@
-import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
-import { isQualityReliable } from '../../core/quality'
+import type { WidgetRenderProps } from '../../contracts'
+import { useTagsMapUnitsVerified } from '../../core/tagCatalogFreshness'
 import { booleanValue, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
+import { evaluateSync } from './measurements'
 import '../_shared/widgets.css'
+import './synchroscope.css'
 
-const SIZE = 220
-const CX = 110
-const CY = 110
-const OUTER_RADIUS = 88
-const INNER_RADIUS = 66
+export { resolveVoltageUnitScale } from './measurements'
 
-interface Reading {
-  bound: boolean
-  runtime: TagRuntimeValue | undefined
-  value: number | undefined
-}
-
-function readNumeric(values: WidgetRenderProps['values'], slot: string): Reading {
-  const bound = Object.hasOwn(values, slot)
-  const runtime = values[slot]
-  const value = bound && runtime !== undefined && isQualityReliable(runtime.quality) &&
-    typeof runtime.value === 'number' && Number.isFinite(runtime.value)
-    ? runtime.value
-    : undefined
-  return { bound, runtime, value }
-}
+const C = 110
+const R = 86
+const axisColor = 'var(--hmi-text-muted)'
 
 function polar(angle: number, radius: number): [number, number] {
   const radians = angle * Math.PI / 180
-  return [
-    Math.round((CX + radius * Math.sin(radians)) * 100) / 100,
-    Math.round((CY - radius * Math.cos(radians)) * 100) / 100,
-  ]
+  return [C + radius * Math.sin(radians), C - radius * Math.cos(radians)]
 }
 
-/**
- * 相差的最小角距离（0–180°），供同期阈值判定。
- *
- * 这里绝不做展示精度舍入：`10.004°` 不能在判定前被截成 `10.00°` 而误判为可同期。
- * 先归一化到 [0,360)，再取正向与反向的最小值；`-10°`、`350°` 都得到 `10°`，
- * `360°` 得到 `0°`，只有真实角距跨过阈值时才改变结论。读数格式化只发生在展示层。
- */
-function phaseDistance(value: number): number {
-  const normalized = ((value % 360) + 360) % 360
-  return Math.min(normalized, 360 - normalized)
-}
-
-/** 表盘标记角度：仅用于绘制旋转点，允许像素级舍入，不参与阈值判定。 */
-function markerAngle(value: number): number {
-  const normalized = ((value % 360) + 360) % 360
-  return Math.round(normalized * 100) / 100
-}
-
-function signed(value: number, decimals: number): string {
-  const text = value.toFixed(decimals)
-  return value > 0 ? `+${text}` : text
-}
-
-/**
- * 同期表：电网/机组双圈 + 相差旋转标记 + 压差/频差/相差读数。
- *
- * 只有三路读数全部质量可靠、且阈值配置有效时才计算同期结论；任一路缺失、
- * 坏质量或阈值非法都按未知态处理，绝不使用失联数据声称「可同期」。
- */
-export default function Synchroscope({ props, values, mode }: WidgetRenderProps) {
+export default function Synchroscope(input: WidgetRenderProps) {
+  const { props, tagsMap, mode } = input
   const label = text(props, 'label', '同期')
   const showReadings = booleanValue(props, 'showReadings', true)
   const style = readStyle(props)
-
-  const voltageTolerance = validTolerance(props.voltageTolerance, 5)
-  const frequencyTolerance = validTolerance(props.frequencyTolerance, 0.2)
-  const phaseTolerance = validTolerance(props.phaseTolerance, 10)
-  const tolerancesValid = voltageTolerance !== undefined && frequencyTolerance !== undefined &&
-    phaseTolerance !== undefined
-  const voltageToleranceValue = voltageTolerance ?? 0
-  const frequencyToleranceValue = frequencyTolerance ?? 0
-  const phaseToleranceValue = phaseTolerance ?? 0
-
-  const voltage = readNumeric(values, 'voltageDiff')
-  const frequency = readNumeric(values, 'frequencyDiff')
-  const phase = readNumeric(values, 'phaseDiff')
-  const allReliable = voltage.value !== undefined && frequency.value !== undefined && phase.value !== undefined
-  const inSync = tolerancesValid && allReliable &&
-    Math.abs(voltage.value!) <= voltageToleranceValue &&
-    Math.abs(frequency.value!) <= frequencyToleranceValue &&
-    phaseDistance(phase.value!) <= phaseToleranceValue
-  const state = !allReliable || !tolerancesValid ? 'unknown' : inSync ? 'in-sync' : 'out-of-sync'
-  const stateLabel = state === 'in-sync' ? '可同期' : state === 'out-of-sync' ? '不同期' : '数据未知'
-  const frameColor = state === 'in-sync'
-    ? 'var(--hmi-good)'
-    : state === 'out-of-sync' ? 'var(--hmi-alarm-warn)' : 'var(--hmi-unknown)'
-  const dash = state === 'unknown' ? '4 3' : undefined
-  const angle = phase.value !== undefined ? markerAngle(phase.value) : 0
-  const marker = state !== 'unknown' ? polar(angle, INNER_RADIUS) : undefined
-  const labelColor = toneColor(style.tone) ?? 'var(--hmi-text-muted)'
-
-  const readings = [
-    { slot: 'voltageDiff', label: '压差', unit: 'V', decimals: 2, reading: voltage },
-    { slot: 'frequencyDiff', label: '频差', unit: 'Hz', decimals: 2, reading: frequency },
-    { slot: 'phaseDiff', label: '相差', unit: '°', decimals: 1, reading: phase },
-  ]
-  const readingSummary = readings
-    .map(({ label: rowLabel, unit, decimals, reading }) =>
-      `${rowLabel} ${reading.value === undefined ? '----' : `${signed(reading.value, decimals)}${unit}`}`)
-    .join('，')
+  const verified = useTagsMapUnitsVerified(tagsMap)
+  const { readings, state, label: stateLabel, permit, conflict, permissionText, exceeded } = evaluateSync(input, verified)
+  const phase = readings[2]
+  const unknown = state === 'unknown'
+  const invalid = readings.filter(r => r.issue)
+  const clear = state === 'in-sync' && (permit === 'unbound' || permit === 'granted')
+  const color = unknown ? 'var(--hmi-unknown)' : clear ? 'var(--hmi-good)' :
+    exceeded.length ? 'var(--hmi-alarm-warn)' : 'var(--hmi-accent)'
+  const angle = phase.value ?? 0
+  const [x, y] = polar(angle, R - 7)
+  const unavailable = invalid.map(r => r.label).join('、') + (invalid.length === 1 ? invalid[0].issue : '未知')
+  const over = exceeded.length ? exceeded.join('、') + '超限' : ''
+  const info = unknown ? unavailable : over || '两侧相位差'
+  const summary = readings.map(r => r.label + (r.issue ?? (r.display + r.unit + (r.exceeded ? ' 超限' : '')))).join('，')
+  const title = readings.map(r =>
+    r.label + (r.limit === undefined ? '限值无效' : ' ≤ ' + r.limit + ' ' + r.unit) + (r.issue ? ' · ' + r.issue : '')
+  ).join('，')
 
   return (
     <div
       className="hmi-widget hmi-synchroscope"
       data-sync={state}
-      data-invalid-tolerance={tolerancesValid ? undefined : 'true'}
+      data-permission={permit}
+      data-conflict={conflict || undefined}
+      data-invalid-tolerance={readings.some(r => r.limit === undefined) || undefined}
+      data-invalid-unit={readings.some(r => r.issue === '单位不符') || undefined}
+      data-unit-unverified={!verified || undefined}
       data-run={mode === 'run'}
       {...styleData(style)}
-      style={{ borderColor: frameColor }}
-      aria-label={`${label}，${stateLabel}，${readingSummary}`}
-      title={`同期判据：压差 ≤ ${voltageToleranceValue} V，频差 ≤ ${frequencyToleranceValue} Hz，相差 ≤ ${phaseToleranceValue}°`}
+      style={{ borderColor: color }}
+      aria-label={`${label}，${stateLabel}，${summary}，外部许可${permissionText}`}
+      title={title + '。仪表仅比较测量值，外部许可独立读取。'}
     >
       <div className="hmi-synchroscope__head">
-        <span className="hmi-synchroscope__label" style={{ color: labelColor }}>{label}</span>
-        <span className="hmi-synchroscope__state" data-sync={state}>{stateLabel}</span>
+        <span className="hmi-synchroscope__label" style={{ color: toneColor(style.tone) ?? axisColor }}>{label}</span>
+        <span className="hmi-synchroscope__state" data-sync={state} style={{ color }}>{stateLabel}</span>
       </div>
-
-      <svg
-        className="hmi-synchroscope__dial" viewBox={`0 0 ${SIZE} ${SIZE}`} role="img"
-        aria-label={`${label} 双圈同期表，${stateLabel}`}
-      >
-        <circle
-          data-ring="grid" cx={CX} cy={CY} r={OUTER_RADIUS} fill="none"
-          stroke={frameColor} strokeWidth={2} strokeDasharray={dash}
-        />
-        <circle
-          data-ring="generator" cx={CX} cy={CY} r={INNER_RADIUS} fill="none"
-          stroke={frameColor} strokeWidth={1.4} strokeDasharray={dash}
-        />
-        {Array.from({ length: 12 }, (_, index) => {
-          const tickAngle = index * 30
-          const major = tickAngle % 90 === 0
-          const [x1, y1] = polar(tickAngle, OUTER_RADIUS - (major ? 10 : 5))
-          const [x2, y2] = polar(tickAngle, OUTER_RADIUS - 1)
-          return <line
-            key={tickAngle} x1={x1} y1={y1} x2={x2} y2={y2}
-            stroke={major ? frameColor : 'var(--hmi-text-muted)'} strokeWidth={major ? 1.6 : 1}
-          />
+      <svg className="hmi-synchroscope__dial" viewBox="0 0 220 220" role="img" aria-label={label + '，' + info + (unknown && over ? '，' + over : '')}>
+        <circle data-ring="grid" cx={C} cy={C} r={R} fill="none"
+          stroke={axisColor} strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray={unknown ? '4 3' : undefined} />
+        <circle data-ring="generator" cx={C} cy={C} r={R - 17} fill="none" stroke="var(--hmi-border)" />
+        {phase.limit !== undefined && phase.limit > 0 && !unknown && (
+          <circle cx={C} cy={C} r={R} fill="none" stroke="var(--hmi-accent)" strokeWidth={6}
+            pathLength={360} strokeDasharray={`${2 * phase.limit} 360`}
+            transform={`rotate(${-90 - phase.limit} ${C} ${C})`} />
+        )}
+        {Array.from({ length: 36 }, (_, i) => {
+          const major = i % 3 === 0
+          const [x1, y1] = polar(i * 10, R - (major ? 13 : 7))
+          const [x2, y2] = polar(i * 10, R - 3)
+          return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2}
+            stroke={i === 0 ? 'var(--hmi-accent)' : axisColor} strokeWidth={major ? 2 : 1} />
         })}
-        <line
-          data-target="true" x1={CX} y1={CY - OUTER_RADIUS} x2={CX} y2={CY - OUTER_RADIUS + 10}
-          stroke={frameColor} strokeWidth={2.4}
-        />
-        {marker !== undefined && (
-          <circle
-            data-sync-dot={state === 'in-sync' ? 'true' : undefined}
-            data-phase-marker={state === 'out-of-sync' ? 'true' : undefined}
-            cx={marker[0]} cy={marker[1]} r={4.2}
-            fill={state === 'in-sync' ? 'var(--hmi-good)' : 'var(--hmi-alarm-warn)'}
-            stroke="var(--hmi-surface)" strokeWidth={1.4}
-          />
-        )}
-        {state === 'unknown' && (
-          <text
-            x={CX} y={CY - 8} textAnchor="middle" fill="var(--hmi-unknown)"
-            fontFamily="var(--hmi-font-mono)" fontSize={22} fontWeight={700}
-          >?</text>
-        )}
-        <text
-          x={CX} y={CY + (state === 'unknown' ? 16 : 6)} textAnchor="middle"
-          fill={frameColor} fontFamily="var(--hmi-font-sans)" fontSize={12} fontWeight={700}
-        >{stateLabel}</text>
-        <text
-          x={CX} y={14} textAnchor="middle" fill="var(--hmi-text-muted)"
-          fontFamily="var(--hmi-font-sans)" fontSize={9}
-        >电网</text>
-        <text
-          x={CX} y={SIZE - 8} textAnchor="middle" fill="var(--hmi-text-muted)"
-          fontFamily="var(--hmi-font-sans)" fontSize={9}
-        >机组</text>
+        <g textAnchor="middle" fill={axisColor} fontSize="11" fontFamily="var(--hmi-font-mono)">
+          <text x={C} y="14">0°</text>
+          <text x="12" y="114">−90</text>
+          <text x="208" y="114">+90</text>
+          <text x={C} y="216">180°</text>
+        </g>
+        {!unknown && <g>
+          <path d="M110 18 L105 26 L115 26 Z" fill={color} transform={`rotate(${angle} 110 110)`} />
+          <circle data-sync-dot={clear || undefined} data-phase-marker={!clear || undefined}
+            cx={x} cy={y} r={5} fill={color} stroke="var(--hmi-surface)" strokeWidth={1.5} />
+        </g>}
+        <text x={C} y={unknown && over ? 96 : 111} fill="var(--hmi-text-primary)" fontFamily="var(--hmi-font-mono)"
+          textAnchor="middle" fontSize={Math.min(23, 180 / (phase.display.length + 1))} fontWeight={700}>
+          {unknown ? '?' : phase.display + '°'}
+        </text>
+        <text x={C} y={unknown && over ? 117 : 134} fill={color} fontSize={info.length > 8 ? 10 : 13} fontWeight={600}
+          fontFamily="var(--hmi-font-sans)" textAnchor="middle">{info}</text>
+        {unknown && over && <text x={C} y="137" textAnchor="middle" fontSize={12}
+          fill="var(--hmi-alarm-high)" fontFamily="var(--hmi-font-sans)" fontWeight={600}>{over}</text>}
       </svg>
-
-      {showReadings && (
-        <div className="hmi-synchroscope__readings">
-          {readings.map(({ slot, label: rowLabel, unit, decimals, reading }) => (
-            <div
-              key={slot} className="hmi-synchroscope__reading" data-slot={slot}
-              data-quality={reading.value === undefined ? 'bad' : reading.runtime?.quality ?? 'bad'}
-            >
-              <span className="hmi-synchroscope__reading-label">{rowLabel}</span>
-              <span className="hmi-synchroscope__reading-value">
-                {reading.value === undefined ? '----' : `${signed(reading.value, decimals)} ${unit}`}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      {showReadings && <div className="hmi-synchroscope__readings">
+        {readings.map(r => (
+          <div key={r.slot} className="hmi-synchroscope__reading" data-slot={r.slot}
+            data-quality={r.quality} data-over={r.exceeded || undefined}
+            title={r.label + ' ' + r.display + ' ' + r.unit + (r.limit !== undefined ? ' · 允许 ±' + r.limit + ' ' + r.unit : '')}>
+            <span className="hmi-synchroscope__reading-label">{r.label}{r.exceeded ? '超限' : ''}</span>
+            <span className="hmi-synchroscope__reading-value">{r.value === undefined ? '----' : r.display + ' ' + r.unit}</span>
+            <span className="hmi-synchroscope__limit">{r.limit === undefined ? '限值无效' : '±' + r.limit + ' ' + r.unit}</span>
+          </div>
+        ))}
+      </div>}
+      <div className="hmi-synchroscope__permit" data-warning={conflict || (permit === 'granted' && unknown) || undefined}>
+        <span>外部许可</span><strong>{permissionText}</strong>
+      </div>
     </div>
   )
-}
-
-/** 显式 NaN/Infinity/负数阈值属于配置错误，不得回退默认值后继续声称同期。 */
-function validTolerance(value: unknown, fallback: number): number | undefined {
-  if (value === undefined) return fallback
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }

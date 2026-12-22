@@ -12,9 +12,13 @@ import { HmiApiError } from '../services/apiClient'
 import { cycleDialogTab, focusFirst } from './dialogFocus'
 import type { CatalogDiff, CatalogDraft, EditableDevice, EditableTag, TagPatch } from './tagDraft'
 import {
-  accessLabel, applyTagPatch, catalogFromVersion, cloneCatalog, diffCatalog, diffTotal, isCatalogDirty, removeDevice, removeTag,
-  tagsUsingDevice, toTagsJson, upsertDevice, upsertTag,
+  accessLabel, applyTagPatch, canonicalJson, catalogFromVersion, cloneCatalog, deleteDeviceCandidate, diffCatalog,
+  diffTotal, isCatalogDirty, planDeviceDelete, removeDevice, removeTag, removeTags, toTagsJson, upsertDevice, upsertTag,
 } from './tagDraft'
+import {
+  BATCH_REF_CONCURRENCY, batchDeleteCandidate, describeBatchDeleteBlockers, findDraftScreenBlockers,
+  findLocalBatchDeleteBlockers, findTagDependencyBlockers, mapWithConcurrency, pruneExactSelection, uniqueExactIds,
+} from './tagBatchDelete'
 import type { PageSize, TagFilterState, TagSort, TagSortKey } from './tagFilters'
 import {
   DEFAULT_TAG_SORT, EMPTY_TAG_FILTERS, filterTags, groupOptions, paginate, sortTags, tagFilterCounts,
@@ -51,6 +55,7 @@ export type TagManagerParseFile = TagImportWizardProps['parseFile']
 export type TagManagerValidate = TagImportWizardProps['validate']
 
 export interface TagManagerProps {
+  controlCatalog?: import('../contracts').ControlCatalog
   initial: TagsVersion
   signal: AbortSignal
   dataSourceMode: DataSourceMode
@@ -79,6 +84,9 @@ export interface TagManagerProps {
   planModbus?: (body: ModbusPlanRequest, signal: AbortSignal) => Promise<ModbusPlanResponse>
   /** 可选倍福 TwinCAT GVL / ST 映射代码生成回调；无磁盘写入。 */
   generateModbusCode?: (body: ModbusCodegenRequest, signal: AbortSignal) => Promise<ModbusCodegenResponse>
+  /** 从控件直达命令策略时定位的变量编号（按原始编号精确匹配，打开后跳到所在页并选中变量属性）。 */
+  initialTagId?: string
+  initialDeviceId?: string
 }
 
 type View = 'signals' | 'devices' | 'import' | 'export' | 'modbus'
@@ -87,7 +95,18 @@ type Tone = 'info' | 'success' | 'warn' | 'error'
 interface Notice { tone: Tone; message: string }
 interface RefsState { loading: boolean; error: string | null }
 interface PendingSave { summary: string; issues: CatalogIssue[]; diagnostics: number; catalog: CatalogDraft; diff: CatalogDiff }
-interface DeleteConfirm { kind: 'tag' | 'device'; id: string }
+interface DeleteConfirm { kind: 'tag' | 'device'; id: string; removedTagIds: string[] }
+interface BatchDeleteConfirm {
+  ids: string[]
+  snapshot: CatalogDraft
+  draftScreenSignature: string
+  warnings: CatalogIssue[]
+}
+type BatchRefResult =
+  | { id: string; ok: true; data: TagRefsResponse }
+  | { id: string; ok: false; cause: unknown }
+
+const DEFAULT_TAG_PAGE_SIZE: PageSize = 50
 
 function errorMessage(cause: unknown): string {
   if (cause instanceof HmiApiError && cause.code === 'INVALID_TAGS') {
@@ -111,6 +130,15 @@ function isAbort(cause: unknown): boolean {
   return cause instanceof DOMException
     ? cause.name === 'AbortError'
     : Boolean(cause && typeof cause === 'object' && (cause as { name?: unknown }).name === 'AbortError')
+}
+
+function deviceDeleteConfirmMessage(id: string, removedTagIds: readonly string[]): string {
+  if (removedTagIds.length === 0) {
+    return `确认删除数据源 ${id}？将立即保存并即时生效，不影响其他未保存的草稿。`
+  }
+  const shown = removedTagIds.slice(0, 8).join('、')
+  const more = removedTagIds.length > 8 ? '…' : ''
+  return `确认删除数据源 ${id}？将立即保存并即时生效，同时删除草稿中已删除的 ${removedTagIds.length} 个变量（${shown}${more}）。其他未保存草稿不会被提交。`
 }
 
 function emptyDetail(): ReactElement {
@@ -155,20 +183,30 @@ export function applyModbusPlanToDraft(current: CatalogDraft, payload: ModbusPla
 
 export function TagManager(props: TagManagerProps) {
   const initial = useMemo(() => catalogFromVersion(props.initial), [props.initial])
+  const initialTagSelection = useMemo(() => {
+    const id = props.initialTagId
+    if (!id || !initial.tags.some((tag) => tag.id === id)) return null
+    const ordered = sortTags(filterTags(initial.tags, EMPTY_TAG_FILTERS, new Set()), DEFAULT_TAG_SORT, initial.devices)
+    const index = ordered.findIndex((tag) => tag.id === id)
+    return index < 0 ? null : { id, page: Math.floor(index / DEFAULT_TAG_PAGE_SIZE) + 1 }
+  }, [initial, props.initialTagId])
   const [base, setBase] = useState<CatalogDraft>(() => cloneCatalog(initial))
   const [catalog, setCatalog] = useState<CatalogDraft>(() => cloneCatalog(initial))
   const [etag, setEtag] = useState(props.initial.etag)
-  const [view, setView] = useState<View>('signals')
+  const [view, setView] = useState<View>(props.initialDeviceId ? 'devices' : 'signals')
   const [filters, setFilters] = useState<TagFilterState>(EMPTY_TAG_FILTERS)
   const [sort, setSort] = useState<TagSort>(DEFAULT_TAG_SORT)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<PageSize>(50)
-  const [selectedTagId, setSelectedTagId] = useState<string | null>(null)
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
+  const [page, setPage] = useState(() => initialTagSelection?.page ?? 1)
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_TAG_PAGE_SIZE)
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(() => initialTagSelection?.id ?? null)
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(props.initialDeviceId ?? null)
   const [editor, setEditor] = useState<EditorState>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirm | null>(null)
+  const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(() => new Set())
+  const [batchDeleteConfirm, setBatchDeleteConfirm] = useState<BatchDeleteConfirm | null>(null)
+  const [batchChecking, setBatchChecking] = useState(false)
   const [conflict, setConflict] = useState<string | null>(null)
   const [closeConfirm, setCloseConfirm] = useState(false)
   const [reloadConfirm, setReloadConfirm] = useState(false)
@@ -211,20 +249,25 @@ export function TagManager(props: TagManagerProps) {
   const searchRef = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
   const catalogRef = useRef(catalog)
+  const draftScreenRef = useRef(props.draftScreen)
   const etagRef = useRef(etag)
   const refsCache = useRef(new Map<string, TagRefsResponse>())
   const refsEpoch = useRef(0)
   const deleteEpoch = useRef(0)
+  const batchEpoch = useRef(0)
+  const batchAbort = useRef<AbortController | null>(null)
   const saveAbort = useRef<AbortController | null>(null)
   const reloadAbort = useRef<AbortController | null>(null)
   const closing = useRef(false)
   const getRefsRef = useRef(props.getRefs)
   getRefsRef.current = props.getRefs
   catalogRef.current = catalog
+  draftScreenRef.current = props.draftScreen
   etagRef.current = etag
 
   const dirty = useMemo(() => isCatalogDirty(catalog, base), [catalog, base])
   const diff = useMemo(() => diffCatalog(base, catalog), [base, catalog])
+  const unsavedSources = new Set([...diff.addedDevices, ...diff.modifiedDevices])
   const changedIds = useMemo(
     () => new Set([...diff.addedTags, ...diff.modifiedTags]),
     [diff],
@@ -257,6 +300,11 @@ export function TagManager(props: TagManagerProps) {
   const counts = useMemo(() => tagFilterCounts(tablePool), [tablePool])
   const visibleTagId = pageSlice.items.some(tag => tag.id === selectedTagId) ? selectedTagId : null
   const detailVisible = Boolean(visibleTagId || activeInterlockPicker)
+  const filteredIdSet = useMemo(() => new Set(filtered.map((tag) => tag.id)), [filtered])
+  const visibleBatchSelectedIds = useMemo(
+    () => pruneExactSelection(batchSelectedIds, filteredIdSet) as Set<string>,
+    [batchSelectedIds, filteredIdSet],
+  )
   // 导入向导只在草稿真正变化时换 catalog 引用；实时值刷新不会重置向导步骤。
   const importCatalog = useMemo(() => toTagsJson(catalog), [catalog])
 
@@ -281,7 +329,7 @@ export function TagManager(props: TagManagerProps) {
   const refsLoading = selectedTag ? refsState[selectedTag.id]?.loading ?? false : false
   const refsError = selectedTag ? refsState[selectedTag.id]?.error ?? null : null
 
-  const busy = saving || checking || reloading || deleteChecking
+  const busy = saving || checking || reloading || deleteChecking || batchChecking
   const fileView = view === 'import' || view === 'export'
   const adsImportAvailable = Boolean(props.fetchAdsSymbols && props.previewAdsImport)
   const twinCatSyncAvailable = Boolean(props.readTwinCatFiles)
@@ -298,13 +346,17 @@ export function TagManager(props: TagManagerProps) {
   const showTwinCatImportSource = twinCatSyncAvailable && (
     !fileDeviceId || fileDevice?.protocol === 'beckhoff-ads' || fileDevice?.protocol === 'simulator'
   )
-  const exportCatalog = useMemo(() => fileDeviceId === null ? importCatalog : {
-    ...importCatalog, devices: importCatalog.devices.filter(item => item.id === fileDeviceId),
-    tags: importCatalog.tags.filter(tag => tag.deviceId === fileDeviceId),
-  }, [fileDeviceId, importCatalog])
+  const exportCatalog = useMemo(() => {
+    // A portable table has no screens. Preserve their effective inhibits on the exported command.
+    const tags = importCatalog.tags.filter(tag => fileDeviceId === null || tag.deviceId === fileDeviceId).map(tag => {
+      const blocks = props.controlCatalog?.screenBlocks.get(tag.id)
+      return blocks?.length ? { ...tag, interlocks: [...new Set([...(tag.interlocks ?? []), ...blocks])] } : tag
+    })
+    return { ...importCatalog, tags, devices: importCatalog.devices.filter(item => fileDeviceId === null || item.id === fileDeviceId) }
+  }, [fileDeviceId, importCatalog, props.controlCatalog])
   const statusSource = {
     signal: props.signal, mode: props.dataSourceMode, etag, observedEtag: props.observedTagsEtag,
-    paused: busy || Boolean(pendingSave || deleteConfirm || conflict || closeConfirm || reloadConfirm),
+    paused: busy || Boolean(pendingSave || deleteConfirm || batchDeleteConfirm || conflict || closeConfirm || reloadConfirm),
     read: props.readDeviceStatus,
   }
   const fileStatus = useDeviceStatus({ ...statusSource, paused: statusSource.paused || view !== 'import' })
@@ -315,6 +367,7 @@ export function TagManager(props: TagManagerProps) {
     setCatalog((current) => updater(current))
     setPendingSave(null)
     setDeleteConfirm(null)
+    setBatchDeleteConfirm(null)
   }, [])
 
   const loadRefs = useCallback((tagId: string, force = false) => {
@@ -344,6 +397,8 @@ export function TagManager(props: TagManagerProps) {
       mounted.current = false
       refsEpoch.current += 1
       deleteEpoch.current += 1
+      batchEpoch.current += 1
+      batchAbort.current?.abort()
       saveAbort.current?.abort()
       reloadAbort.current?.abort()
     }
@@ -395,8 +450,57 @@ export function TagManager(props: TagManagerProps) {
     if (pageSlice.page !== page) setPage(pageSlice.page)
   }, [page, pageSlice.page])
 
+  // 筛选、搜索或草稿变化隐藏已勾选变量时，立即从批量选择中剔除，避免误删不可见变量。
+  useEffect(() => {
+    if (visibleBatchSelectedIds !== batchSelectedIds) setBatchSelectedIds(visibleBatchSelectedIds)
+  }, [visibleBatchSelectedIds, batchSelectedIds])
+
+  const previousInitialTagId = useRef(props.initialTagId)
+  useEffect(() => {
+    if (previousInitialTagId.current === props.initialTagId) return
+    previousInitialTagId.current = props.initialTagId
+    const id = props.initialTagId
+    if (!id) return
+    const snapshot = catalogRef.current
+    const tag = snapshot.tags.find((item) => item.id === id)
+    if (!tag) return
+    exitInterlockPicker(true)
+    setBatchSelectedIds(new Set())
+    cancelBatchDelete()
+    setView('signals')
+    setEditor(null)
+    setFilters(EMPTY_TAG_FILTERS)
+    setSelectedTagId(tag.id)
+    const index = sortTags(snapshot.tags, sort, snapshot.devices).findIndex((item) => item.id === tag.id)
+    setPage(index >= 0 ? Math.floor(index / pageSize) + 1 : 1)
+  }, [props.initialTagId, exitInterlockPicker, sort, pageSize])
+
+  // 从控件直达时，除选中变量外尽量滚动到「受控写入策略」并做轻量高亮。
+  const initialLocateDone = useRef<string | null>(null)
+  useEffect(() => {
+    const initialId = props.initialTagId
+    if (!initialId || view !== 'signals' || editor) return
+    if (initialLocateDone.current === initialId) return
+    if (selectedTagId !== initialId) {
+      if (selectedTagId !== null) initialLocateDone.current = initialId
+      return
+    }
+    const dialog = dialogRef.current
+    if (!dialog) return
+    initialLocateDone.current = initialId
+    const detail = dialog.querySelector('.hmi-tagmanager__detail-scroll')
+    const sections = detail ? Array.from(detail.querySelectorAll<HTMLElement>('.hmi-tagmanager__section')) : []
+    const target = sections.find((section) =>
+      section.querySelector('.hmi-section-title')?.textContent?.trim() === '受控写入策略')
+    if (!target) return
+    target.setAttribute('data-locate', 'write-policy')
+    target.scrollIntoView?.({ block: 'start' })
+  }, [props.initialTagId, selectedTagId, view, editor])
+
   const finishClose = useCallback(() => {
     closing.current = true
+    batchEpoch.current += 1
+    batchAbort.current?.abort()
     saveAbort.current?.abort()
     reloadAbort.current?.abort()
     props.onClose()
@@ -404,6 +508,14 @@ export function TagManager(props: TagManagerProps) {
 
   const requestClose = useCallback(() => {
     // Esc/关闭先收起最上层的窗口内确认条，再退出联锁选择模式，绝不直接丢弃草稿。
+    if (batchDeleteConfirm) {
+      if (!batchChecking) setBatchDeleteConfirm(null)
+      return
+    }
+    if (batchChecking) {
+      cancelBatchDelete()
+      return
+    }
     if (deleteConfirm) {
       setDeleteConfirm(null)
       return
@@ -433,7 +545,7 @@ export function TagManager(props: TagManagerProps) {
       return
     }
     finishClose()
-  }, [checking, closeConfirm, deleteConfirm, dirty, creating, exitInterlockPicker, finishClose, interlockPicker, notify, pendingSave, reloadConfirm, reloading, saving])
+  }, [batchChecking, batchDeleteConfirm, checking, closeConfirm, deleteConfirm, dirty, creating, exitInterlockPicker, finishClose, interlockPicker, notify, pendingSave, reloadConfirm, reloading, saving])
 
   const createTagAndSelect = (tag: EditableTag) => {
     updateCatalog((current) => ({ ...current, tags: upsertTag(current.tags, tag) }))
@@ -459,11 +571,28 @@ export function TagManager(props: TagManagerProps) {
     updateCatalog((current) => ({ ...current, tags: removeTag(current.tags, id) }))
     setDeleteConfirm(null)
     setSelectedTagId(null)
+    setBatchSelectedIds((current) => {
+      if (!current.has(id)) return current
+      const next = new Set(current)
+      next.delete(id)
+      return next
+    })
+    refsCache.current.delete(id)
     notify(`已从草稿删除 ${id}；保存后才会影响工程。`, 'info')
   }
 
   const startDeleteTag = async (id: string) => {
     if (busy) return
+    const dependencies = findTagDependencyBlockers(catalogRef.current, [id])
+    if (dependencies.length > 0) {
+      setSelectedTagId(id)
+      setPendingSave(null)
+      setNotice({
+        tone: 'error',
+        message: `${id} 不能删除：${describeBatchDeleteBlockers(dependencies)}。请先解除许可、联锁或心跳引用。`,
+      })
+      return
+    }
     const epoch = deleteEpoch.current + 1
     deleteEpoch.current = epoch
     setDeleteChecking(true)
@@ -483,7 +612,7 @@ export function TagManager(props: TagManagerProps) {
         })
         return
       }
-      setDeleteConfirm({ kind: 'tag', id })
+      setDeleteConfirm({ kind: 'tag', id, removedTagIds: [] })
     } catch (cause) {
       if (!mounted.current || deleteEpoch.current !== epoch) return
       notify(`无法读取画面引用，已阻止删除：${errorMessage(cause)}`, 'error')
@@ -492,21 +621,339 @@ export function TagManager(props: TagManagerProps) {
     }
   }
 
-  const startDeleteDevice = (id: string) => {
-    if (busy) return
-    const used = tagsUsingDevice(catalog.tags, id)
-    if (used.length > 0) {
-      notify(`${id} 被 ${used.length} 个变量引用，不能删除：${used.slice(0, 6).map((tag) => tag.id).join('、')}${used.length > 6 ? '…' : ''}`, 'error')
-      return
-    }
-    setDeleteConfirm({ kind: 'device', id })
+  function cancelBatchDelete() {
+    batchEpoch.current += 1
+    batchAbort.current?.abort()
+    batchAbort.current = null
+    setBatchChecking(false)
+    setBatchDeleteConfirm(null)
   }
 
-  const removeDeviceFromDraft = (id: string) => {
-    updateCatalog((current) => ({ ...current, devices: removeDevice(current.devices, id) }))
+  async function fetchBatchRefs(ids: readonly string[], signal: AbortSignal): Promise<BatchRefResult[]> {
+    return mapWithConcurrency(uniqueExactIds(ids), BATCH_REF_CONCURRENCY, async (id): Promise<BatchRefResult> => {
+      try {
+        const data = await getRefsRef.current(id, signal)
+        return { id, ok: true, data }
+      } catch (cause) {
+        return { id, ok: false, cause }
+      }
+    })
+  }
+
+  function batchRefBlockers(results: readonly BatchRefResult[], draftScreen: ScreenJson | undefined): string[] {
+    const blocked: string[] = []
+    for (const item of results) {
+      if (!item.ok) continue
+      refsCache.current.set(item.id, item.data)
+      const draft = screenReferencesForTag(draftScreen, item.id)
+      if (!isTagInUse(item.data, draft)) continue
+      blocked.push(`${item.id}（${mergeTagReferences(item.data, draft).length} 处画面引用）`)
+    }
+    return blocked
+  }
+
+  const startBatchDelete = async () => {
+    if (busy || props.signal.aborted || activeInterlockPicker) return
+    const snapshot = catalogRef.current
+    const draftSnapshot = draftScreenRef.current
+    const draftSignature = canonicalJson(draftSnapshot ?? null)
+    const ids = uniqueExactIds([...visibleBatchSelectedIds])
+    if (ids.length === 0) return
+    const missing = ids.filter((id) => !snapshot.tags.some((tag) => tag.id === id))
+    if (missing.length > 0) {
+      setBatchSelectedIds((current) => pruneExactSelection(current, filteredIdSet) as Set<string>)
+      notify(`已选变量已变化，请重新勾选后再删除：${missing.join('、')}`, 'warn')
+      return
+    }
+    const localBlockers = findLocalBatchDeleteBlockers(snapshot, draftSnapshot, ids)
+    if (localBlockers.length > 0) {
+      notify(`不能批量删除：${describeBatchDeleteBlockers(localBlockers)}。请先解除引用或取消勾选。`, 'error')
+      return
+    }
+    cancelBatchDelete()
+    const epoch = batchEpoch.current + 1
+    batchEpoch.current = epoch
+    const controller = new AbortController()
+    batchAbort.current = controller
+    setBatchChecking(true)
+    setNotice(null)
+    try {
+      const refsResults = await fetchBatchRefs(ids, controller.signal)
+      if (!mounted.current || controller.signal.aborted || batchEpoch.current !== epoch) return
+      const failure = refsResults.find((item) => !item.ok)
+      if (failure && !failure.ok) {
+        notify(`无法读取画面引用，已阻止批量删除：${errorMessage(failure.cause)}`, 'error')
+        return
+      }
+      const blocked = batchRefBlockers(refsResults, draftSnapshot)
+      if (blocked.length > 0) {
+        notify(`${blocked.length} 个变量仍被画面引用。请先解除绑定或取消勾选。\n${blocked.slice(0, 4).join('、')}${blocked.length > 4 ? '…' : ''}`, 'error')
+        return
+      }
+      if (catalogRef.current !== snapshot || canonicalJson(draftScreenRef.current ?? null) !== draftSignature) {
+        notify('检查期间点表或画面草稿有变化，请重新检查后再删除。', 'warn')
+        return
+      }
+      const candidate = batchDeleteCandidate(snapshot, ids)
+      const report = await props.validate(toTagsJson(candidate), controller.signal)
+      if (!mounted.current || controller.signal.aborted || batchEpoch.current !== epoch) return
+      if (catalogRef.current !== snapshot || canonicalJson(draftScreenRef.current ?? null) !== draftSignature) {
+        notify('检查期间点表或画面草稿有变化，请重新检查后再删除。', 'warn')
+        return
+      }
+      const issues = issuesFromDiagnostics(report.diagnostics)
+      const errors = issues.filter((issue) => issue.severity === 'error')
+      if (!report.valid || report.errorCount > 0 || errors.length > 0) {
+        const detail = errors[0] ? catalogIssueText(errors[0]) : '服务端判定删除后的点表无效。'
+        notify(`批量删除未通过校验，未删除任何变量：${detail}`, 'error')
+        return
+      }
+      setBatchDeleteConfirm({
+        ids,
+        snapshot,
+        draftScreenSignature: draftSignature,
+        warnings: issues.filter((issue) => issue.severity === 'warn'),
+      })
+    } catch (cause) {
+      if (controller.signal.aborted || isAbort(cause) || batchEpoch.current !== epoch) return
+      notify(`批量删除前检查失败，未删除任何变量：${errorMessage(cause)}`, 'error')
+    } finally {
+      if (batchAbort.current === controller) batchAbort.current = null
+      if (mounted.current && batchEpoch.current === epoch) setBatchChecking(false)
+    }
+  }
+
+  const confirmBatchDelete = async () => {
+    const pending = batchDeleteConfirm
+    if (!pending || busy || batchAbort.current) return
+    const currentDraftSignature = canonicalJson(draftScreenRef.current ?? null)
+    if (catalogRef.current !== pending.snapshot || currentDraftSignature !== pending.draftScreenSignature) {
+      setBatchDeleteConfirm(null)
+      notify('确认期间点表或画面草稿有变化，请重新检查后再删除。', 'warn')
+      return
+    }
+    const localBlockers = findLocalBatchDeleteBlockers(pending.snapshot, draftScreenRef.current, pending.ids)
+    if (localBlockers.length > 0) {
+      setBatchDeleteConfirm(null)
+      notify(`不能批量删除：${describeBatchDeleteBlockers(localBlockers)}。请先解除引用或取消勾选。`, 'error')
+      return
+    }
+    const epoch = batchEpoch.current + 1
+    batchEpoch.current = epoch
+    const controller = new AbortController()
+    batchAbort.current = controller
+    setBatchChecking(true)
+    try {
+      const refsResults = await fetchBatchRefs(pending.ids, controller.signal)
+      if (!mounted.current || controller.signal.aborted || batchEpoch.current !== epoch) return
+      const failure = refsResults.find((item) => !item.ok)
+      if (failure && !failure.ok) {
+        setBatchDeleteConfirm(null)
+        notify(`无法读取画面引用，已阻止批量删除：${errorMessage(failure.cause)}`, 'error')
+        return
+      }
+      const blocked = batchRefBlockers(refsResults, draftScreenRef.current)
+      if (blocked.length > 0) {
+        setBatchDeleteConfirm(null)
+        notify(`${blocked.length} 个变量仍被画面引用。请先解除绑定或取消勾选。\n${blocked.slice(0, 4).join('、')}${blocked.length > 4 ? '…' : ''}`, 'error')
+        return
+      }
+      if (catalogRef.current !== pending.snapshot || canonicalJson(draftScreenRef.current ?? null) !== pending.draftScreenSignature) {
+        setBatchDeleteConfirm(null)
+        notify('确认期间点表或画面草稿有变化，请重新检查后再删除。', 'warn')
+        return
+      }
+      applyBatchDelete(pending.ids)
+    } catch (cause) {
+      if (controller.signal.aborted || isAbort(cause) || batchEpoch.current !== epoch) return
+      setBatchDeleteConfirm(null)
+      notify(`批量删除复核失败，未删除任何变量：${errorMessage(cause)}`, 'error')
+    } finally {
+      if (batchAbort.current === controller) batchAbort.current = null
+      if (mounted.current && batchEpoch.current === epoch) setBatchChecking(false)
+    }
+  }
+
+  function applyBatchDelete(ids: readonly string[]) {
+    const removed = new Set(uniqueExactIds(ids))
+    updateCatalog((current) => ({ ...current, tags: removeTags(current.tags, removed) }))
+    setBatchDeleteConfirm(null)
+    setBatchSelectedIds((current) => {
+      if (![...current].some((id) => removed.has(id))) return current
+      const next = new Set(current)
+      for (const id of removed) next.delete(id)
+      return next
+    })
+    setSelectedTagId((current) => (current && removed.has(current) ? null : current))
+    setEditor((current) => (current?.kind === 'copy-tag' && removed.has(current.sourceId) ? null : current))
+    for (const id of removed) refsCache.current.delete(id)
+    setRefsState((current) => {
+      if (!Object.keys(current).some((id) => removed.has(id))) return current
+      const next = { ...current }
+      for (const id of removed) delete next[id]
+      return next
+    })
+    notify(`已从草稿删除 ${removed.size} 个变量；保存后才会影响工程。`, 'info')
+  }
+
+  const uniqueSource = (id: string) => {
+    if ([base, catalogRef.current].every(c => c.devices.filter(d => d.id === id).length === 1)) return true
     setDeleteConfirm(null)
-    setSelectedDeviceId(null)
-    notify(`已从草稿删除数据源 ${id}；保存后才会影响工程。`, 'info')
+    notify(`无法唯一确定数据源「${id}」，请检查编号是否重复或已删除。`, 'error')
+    return false
+  }
+
+  const startDeleteDevice = (id: string) => {
+    if (busy) return
+    if (!uniqueSource(id)) return
+    const plan = planDeviceDelete(base, catalogRef.current, id)
+    if (plan.draftTagIds.length > 0) {
+      const used = plan.draftTagIds
+      notify(`${id} 被 ${used.length} 个变量引用，不能删除：${used.slice(0, 6).join('、')}${used.length > 6 ? '…' : ''}`, 'error')
+      return
+    }
+    if (plan.reboundTagIds.length > 0) {
+      const rebound = plan.reboundTagIds
+      notify(
+        `变量 ${rebound.slice(0, 6).join('、')}${rebound.length > 6 ? '…' : ''} 已改绑到其他数据源但尚未保存，请先保存后再删除数据源 ${id}。`,
+        'warn',
+      )
+      return
+    }
+    setPendingSave(null)
+    setNotice(null)
+    setDeleteConfirm({ kind: 'device', id, removedTagIds: plan.removedTagIds })
+  }
+
+  const confirmDeleteDevice = async (id: string, confirmedRemovedIds: readonly string[]) => {
+    if (busy || saveAbort.current || props.signal.aborted) return
+    const baseSnapshot = base
+    const draftSnapshot = catalogRef.current
+    const draftScreen = draftScreenRef.current
+    const draftScreenSignature = canonicalJson(draftScreen ?? null)
+    if (!uniqueSource(id)) return
+    const plan = planDeviceDelete(baseSnapshot, draftSnapshot, id)
+    if (plan.draftTagIds.length > 0) {
+      setDeleteConfirm(null)
+      const used = plan.draftTagIds
+      notify(`${id} 被 ${used.length} 个变量引用，不能删除：${used.slice(0, 6).join('、')}${used.length > 6 ? '…' : ''}`, 'error')
+      return
+    }
+    if (plan.reboundTagIds.length > 0) {
+      setDeleteConfirm(null)
+      const rebound = plan.reboundTagIds
+      notify(
+        `变量 ${rebound.slice(0, 6).join('、')}${rebound.length > 6 ? '…' : ''} 已改绑到其他数据源但尚未保存，请先保存后再删除数据源 ${id}。`,
+        'warn',
+      )
+      return
+    }
+    if (plan.removedTagIds.length !== confirmedRemovedIds.length ||
+      plan.removedTagIds.some((tagId, index) => tagId !== confirmedRemovedIds[index])) {
+      setDeleteConfirm(null)
+      notify('草稿中的变量已变化，请重新确认后再删除数据源。', 'warn')
+      return
+    }
+    const removedIds = plan.removedTagIds
+    const candidate = deleteDeviceCandidate(baseSnapshot, id, removedIds)
+    const draftScreenBlockers = removedIds.length > 0 ? findDraftScreenBlockers(draftScreen, removedIds) : []
+    if (draftScreenBlockers.length > 0) {
+      setDeleteConfirm(null)
+      notify(`不能删除数据源 ${id}：${describeBatchDeleteBlockers(draftScreenBlockers)}。请先在画面中解除绑定。`, 'error')
+      return
+    }
+    const draftWithoutTarget: CatalogDraft = { ...draftSnapshot, devices: removeDevice(draftSnapshot.devices, id) }
+    const blockers = removedIds.length > 0
+      ? [...findTagDependencyBlockers(candidate, removedIds), ...findTagDependencyBlockers(draftWithoutTarget, removedIds)]
+        .filter((item, index, list) => list.findIndex(other =>
+          other.kind === item.kind && other.tagId === item.tagId && other.message === item.message) === index)
+      : []
+    if (blockers.length > 0) {
+      setDeleteConfirm(null)
+      notify(`不能删除数据源 ${id}：${describeBatchDeleteBlockers(blockers)}。请先解除许可、联锁或心跳引用。`, 'error')
+      return
+    }
+    const localError = validateCatalog(candidate).find(issue => issue.severity === 'error')
+    if (localError) {
+      setDeleteConfirm(null)
+      notify(`数据源 ${id} 未删除。请检查：${catalogIssueText(localError)}`, 'error')
+      return
+    }
+    const controller = new AbortController()
+    saveAbort.current = controller
+    setDeleteConfirm(null)
+    setPendingSave(null)
+    setSaving(true)
+    setNotice(null)
+    try {
+      if (removedIds.length > 0) {
+        const refsResults = await fetchBatchRefs(removedIds, controller.signal)
+        if (!mounted.current || controller.signal.aborted || props.signal.aborted) return
+        const failure = refsResults.find((item) => !item.ok)
+        if (failure && !failure.ok) {
+          notify(`无法读取画面引用，已阻止删除数据源 ${id}：${errorMessage(failure.cause)}`, 'error')
+          return
+        }
+        const blocked = batchRefBlockers(refsResults, draftScreen)
+        if (blocked.length > 0) {
+          notify(`数据源 ${id} 未删除：其变量仍被画面引用（${blocked.join('、')}）。请先在画面中解除绑定。`, 'error')
+          return
+        }
+      }
+      if (!mounted.current || controller.signal.aborted || props.signal.aborted) return
+      if (catalogRef.current !== draftSnapshot ||
+        canonicalJson(draftScreenRef.current ?? null) !== draftScreenSignature) {
+        notify('删除期间点表或画面草稿有变化，请重新确认后再删除。', 'warn')
+        return
+      }
+      const payload = toTagsJson(candidate)
+      const report = await props.validate(payload, controller.signal)
+      if (!mounted.current || controller.signal.aborted || props.signal.aborted) return
+      if (catalogRef.current !== draftSnapshot ||
+        canonicalJson(draftScreenRef.current ?? null) !== draftScreenSignature) {
+        notify('删除期间点表或画面草稿有变化，请重新确认后再删除。', 'warn')
+        return
+      }
+      const issues = issuesFromDiagnostics(report.diagnostics)
+      const errors = issues.filter((issue) => issue.severity === 'error')
+      if (!report.valid || report.errorCount > 0 || errors.length > 0) {
+        const detail = errors[0] ? catalogIssueText(errors[0]) : '服务端判定删除后的点表无效。'
+        notify(`数据源 ${id} 未删除，校验未通过：${detail}`, 'error')
+        return
+      }
+      const saved = await props.onSave(payload, etagRef.current, controller.signal)
+      if (!mounted.current || controller.signal.aborted || props.signal.aborted) return
+      const next = catalogFromVersion(saved)
+      setBase(cloneCatalog(next))
+      setEtag(saved.etag)
+      setCatalog(current => ({
+        ...current,
+        devices: removeDevice(current.devices, id),
+        tags: removedIds.length > 0 ? removeTags(current.tags, removedIds) : current.tags,
+      }))
+      setSelectedDeviceId(current => current === id ? null : current)
+      setSelectedTagId(current => current !== null && removedIds.includes(current) ? null : current)
+      setEditor(current => current?.kind === 'copy-tag' && removedIds.includes(current.sourceId) ? null : current)
+      setFilters(current => current.deviceId === id ? { ...current, deviceId: '' } : current)
+      setConflict(null)
+      setPendingSave(null)
+      refsCache.current.clear()
+      setRefsState({})
+      setRefsGeneration(current => current + 1)
+      notify(removedIds.length > 0
+        ? `数据源 ${id} 已删除并即时生效，同时删除 ${removedIds.length} 个变量。`
+        : `数据源 ${id} 已删除并即时生效。`, 'success')
+    } catch (cause) {
+      if (controller.signal.aborted || isAbort(cause)) return
+      if (isConflict(cause)) {
+        setConflict('点表已被其他会话或 AI 保存为新版本。本地草稿已保留，不会被覆盖。')
+      } else {
+        notify(`删除数据源 ${id} 失败，草稿和工程保持原样：${errorMessage(cause)}`, 'error')
+      }
+    } finally {
+      if (saveAbort.current === controller) saveAbort.current = null
+      if (mounted.current) setSaving(false)
+    }
   }
 
   const prepareSave = async () => {
@@ -684,6 +1131,8 @@ export function TagManager(props: TagManagerProps) {
       setConflict(null)
       setPendingSave(null)
       setDeleteConfirm(null)
+      cancelBatchDelete()
+      setBatchSelectedIds(new Set())
       setEditor(null)
       setInterlockPicker(null)
       refsCache.current.clear()
@@ -706,6 +1155,7 @@ export function TagManager(props: TagManagerProps) {
   const changeView = (next: View) => {
     if (busy || saveAbort.current || reloadAbort.current) return
     exitInterlockPicker(true)
+    cancelBatchDelete()
     setPendingSave(null)
     setView(next)
     setEditor(null)
@@ -757,6 +1207,8 @@ export function TagManager(props: TagManagerProps) {
 
   function applyImport(next: TagsJson, summary: string) {
     if (props.signal.aborted || saveAbort.current || reloadAbort.current) return
+    cancelBatchDelete()
+    setBatchSelectedIds(new Set())
     setCatalog(current => cloneCatalog({ ...current, tags: next.tags as EditableTag[] }))
     setPendingSave(null)
     setDeleteConfirm(null)
@@ -794,10 +1246,12 @@ export function TagManager(props: TagManagerProps) {
 
   function changePage(next: number) {
     cancelTagDelete()
+    cancelBatchDelete()
     setPage(next)
   }
 
   function changeFilters(next: TagFilterState) {
+    cancelBatchDelete()
     setFilters(next)
     changePage(1)
   }
@@ -836,7 +1290,7 @@ export function TagManager(props: TagManagerProps) {
       <header className="hmi-dialog__head hmi-tagmanager__head">
         <div className="hmi-tagmanager__brand">
           <span className="hmi-dialog__title" id="hmi-tagmanager-title">点表管理</span>
-          <span className="hmi-dialog__sub">变量、数据源与地址草稿 · 保存后写入工程</span>
+          <span className="hmi-dialog__sub">{view === 'devices' ? '新建、删除和启停数据源立即保存' : '变量修改在保存后生效'}</span>
         </div>
         <div className="hmi-tabs hmi-tagmanager__tabs" role="tablist" aria-label="点表视图">
           <button
@@ -937,6 +1391,32 @@ export function TagManager(props: TagManagerProps) {
               changedIds={changedIds}
               draftCount={catalog.tags.length}
               busy={busy}
+              batchSelectedIds={activeInterlockPicker ? undefined : visibleBatchSelectedIds}
+              onBatchToggle={activeInterlockPicker ? undefined : (id) => {
+                cancelBatchDelete()
+                setBatchSelectedIds((current) => {
+                  const next = new Set(current)
+                  if (next.has(id)) next.delete(id)
+                  else next.add(id)
+                  return next
+                })
+              }}
+              onBatchTogglePage={activeInterlockPicker ? undefined : (ids, select) => {
+                cancelBatchDelete()
+                setBatchSelectedIds((current) => {
+                  const next = new Set(current)
+                  for (const id of ids) {
+                    if (select) next.add(id)
+                    else next.delete(id)
+                  }
+                  return next
+                })
+              }}
+              onBatchClear={activeInterlockPicker ? undefined : () => {
+                cancelBatchDelete()
+                setBatchSelectedIds(new Set())
+              }}
+              onBatchDelete={activeInterlockPicker ? undefined : startBatchDelete}
               interlockPick={activeInterlockPicker && selectedTag ? {
                 targetTagId: selectedTag.id,
                 targetTagName: selectedTag.name,
@@ -1007,7 +1487,7 @@ export function TagManager(props: TagManagerProps) {
             <TagDeviceView
               devices={catalog.devices}
               tags={catalog.tags}
-              unsavedDeviceIds={[...diff.addedDevices, ...diff.modifiedDevices]}
+              unsavedDeviceIds={[...unsavedSources]}
               statusSource={statusSource}
               selectedId={selectedDeviceId}
               mode={editor?.kind === 'new-device' ? 'new' : selectedDevice ? 'existing' : null}
@@ -1025,6 +1505,10 @@ export function TagManager(props: TagManagerProps) {
               }}
               onCreate={(device, variables) => saveSource(device, variables, true)}
               onToggle={id => {
+                if (unsavedSources.has(id)) {
+                  notify('请先保存该数据源的变更，再切换采集状态。', 'warn')
+                  return
+                }
                 const device = base.devices.find(item => item.id === id)
                 if (device) return saveSource({ ...device, enabled: !device.enabled })
               }}
@@ -1146,6 +1630,7 @@ export function TagManager(props: TagManagerProps) {
         {view === 'export' && (
           <div className="hmi-tagmanager__import">
             <TagTwinCatExport
+              rulesPending={props.controlCatalog?.verified === false}
               catalog={exportCatalog}
               lockedDeviceId={fileDeviceId ?? undefined}
               signal={props.signal}
@@ -1225,6 +1710,8 @@ export function TagManager(props: TagManagerProps) {
                 onStart: (currentIds) => {
                   const candidates = catalog.tags.filter((item) => isInterlockCandidate(item, selectedTag.id))
                   const keepDevice = filters.deviceId && candidates.some((item) => item.deviceId === filters.deviceId)
+                  cancelBatchDelete()
+                  setBatchSelectedIds(new Set())
                   setInterlockPicker({
                     targetTagId: selectedTag.id,
                     selectedIds: [...currentIds],
@@ -1385,6 +1872,49 @@ export function TagManager(props: TagManagerProps) {
           })
         : null}
 
+      {batchDeleteConfirm
+        ? renderConfirmModal({
+            title: '确认批量删除变量',
+            ariaLabel: '确认批量删除',
+            role: 'alertdialog',
+            tone: 'danger',
+            icon: 'trash',
+            busy: batchChecking,
+            splitFooter: true,
+            message: `确认从草稿删除以下 ${batchDeleteConfirm.ids.length} 个变量？仅修改草稿，不会自动保存；保存时仍走原校验与确认。`,
+            onCancel: () => { if (!batchChecking) setBatchDeleteConfirm(null) },
+            children: (
+              <>
+                <ul className="hmi-tagmanager__batch-list" aria-label="待删除变量">
+                  {batchDeleteConfirm.ids.map((id) => <li key={id}><code>{id}</code></li>)}
+                </ul>
+                <IssueList issues={batchDeleteConfirm.warnings} tone="warn" />
+              </>
+            ),
+            footer: (
+              <>
+                <button
+                  type="button"
+                  className="hmi-btn"
+                  disabled={batchChecking}
+                  autoFocus
+                  onClick={() => { if (!batchChecking) setBatchDeleteConfirm(null) }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="hmi-btn hmi-btn--danger"
+                  disabled={batchChecking}
+                  onClick={() => void confirmBatchDelete()}
+                >
+                  {batchChecking ? '正在复核…' : `确认删除 ${batchDeleteConfirm.ids.length} 个变量`}
+                </button>
+              </>
+            ),
+          })
+        : null}
+
       {deleteConfirm
         ? renderConfirmModal({
             title: deleteConfirm.kind === 'tag' ? '确认删除变量' : '确认删除数据源',
@@ -1396,7 +1926,7 @@ export function TagManager(props: TagManagerProps) {
             splitFooter: true,
             message: deleteConfirm.kind === 'tag'
               ? `确认从草稿删除变量 ${deleteConfirm.id}？保存后才会影响工程。`
-              : `确认从草稿删除数据源 ${deleteConfirm.id}？保存后才会影响工程。`,
+              : deviceDeleteConfirmMessage(deleteConfirm.id, deleteConfirm.removedTagIds),
             onCancel: () => { if (!busy) setDeleteConfirm(null) },
             footer: (
               <>
@@ -1407,7 +1937,7 @@ export function TagManager(props: TagManagerProps) {
                   disabled={busy}
                   onClick={() => {
                     if (deleteConfirm.kind === 'tag') removeTagFromDraft(deleteConfirm.id)
-                    else removeDeviceFromDraft(deleteConfirm.id)
+                    else void confirmDeleteDevice(deleteConfirm.id, deleteConfirm.removedTagIds)
                   }}
                 >
                   确认删除

@@ -17,7 +17,7 @@ public static class TagRefFinder
             if (boundId != tagId) continue;
             var label = node.Props.TryGetValue("label", out var prop) && prop.ValueKind == JsonValueKind.String
                 ? prop.GetString()! : node.Id;
-            references.Add(new(screen.Id, screen.Title, node.Id, node.WidgetId, label, slot));
+            references.Add(new(screen.Id, project.ScreenTitle(screen), node.Id, node.WidgetId, label, slot));
         }
 
         var alarm = project.Tags.Data.Tags.FirstOrDefault(tag => tag.Id == tagId)?.Alarm;
