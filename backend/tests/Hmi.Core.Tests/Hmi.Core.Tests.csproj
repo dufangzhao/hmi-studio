@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <WarningsAsErrors>xUnit1051</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />

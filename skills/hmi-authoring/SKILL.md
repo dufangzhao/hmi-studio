@@ -20,7 +20,7 @@ description: 在本仓库的 AI 原生 Web HMI 平台中新增控件、编辑点
 | :--- | :--- | :--- |
 | 1 | `schemas/project.schema.json`、`tags.schema.json`、`screen.schema.json` | 工程 / 点表 / 画面的字段与枚举边界 |
 | 2 | `schemas/widget-manifest.schema.json` | 控件契约：`propsSchema`、`tagSlots`、`ports`、`topology` |
-| 3 | `docs/widget-reference.md` | 32 个控件的**实际**属性、槽位、端口、拓扑角色与 `style` 能力速查 |
+| 3 | `docs/widget-reference.md` | 全部内置控件的**实际**属性、槽位、端口、拓扑角色与 `style` 能力速查 |
 | 4 | `frontend/src/widgets/<id>/manifest.json` | 控件真实默认值（文档可能滞后，以 manifest 为准） |
 | 5 | 目标工程 `projects/<name>/` 现有 `project.json` / `tags.json` / `screens/*.json` | 复用既有 `group`、命名与坐标网格 |
 

@@ -8,6 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "build:server": "vite build --outDir ../backend/Hmi.Server/wwwroot --emptyOutDir",
+    "lint:arch": "node scripts/check-architecture.mjs",
+    "check": "node scripts/gen-widget-ref.mjs --check && node scripts/check-architecture.mjs && tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

@@ -20,7 +20,7 @@ description: 在本仓库的 AI 原生 Web HMI 平台中按 Manifest / props / s
 | 步骤 | 读取 | 用途 |
 | :--- | :--- | :--- |
 | 1 | `schemas/widget-manifest.schema.json` | Manifest 必填字段、`style` 能力枚举、槽位与拓扑约束 |
-| 2 | `docs/widget-reference.md` | 32 个控件的实际属性、槽位、端口、拓扑与 `style` 能力速查 |
+| 2 | `docs/widget-reference.md` | 全部内置控件的实际属性、槽位、端口、拓扑与 `style` 能力速查 |
 | 3 | `frontend/src/widgets/<id>/manifest.json` | 真实默认值与能力声明（文档可能滞后） |
 | 4 | `frontend/src/widgets/_shared/style.ts` | `readStyle` / `styleData` / `resolveWidgetStyle` / `styleFormProps` 的消费语义（能力、面板、默认值的唯一来源） |
 | 5 | 目标工程 `projects/<name>/` 的 `project.json` / `tags.json` / `screens/*.json` | 复用既有分组、命名、网格与绑定 |
@@ -179,7 +179,7 @@ dotnet build backend/HmiPlatform.sln -c Release --nologo; if ($LASTEXITCODE -ne 
 backend/Hmi.Cli/bin/Release/net10.0/hmi.dll check projects/<name> --manifests schemas/widget-manifests.bundle.json
 ```
 
-- 32 个 Manifest 必须逐份通过 Draft 2020-12 Schema 校验。
+- 全部控件 Manifest 必须逐份通过 Draft 2020-12 Schema 校验。
 - `hmi check` 要求 **0 error / 0 warn**；`--check` 生成物零漂移。
 - 控件单测至少覆盖：正常/未知/坏质量、空值、无效数值边界、联锁/只读/断线、绑定变化与热重载撤回、重复确认。
 - 区分源码单测 / 仿真数据 / 真实设备；未执行的层级标注“待验收”。
