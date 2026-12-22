@@ -1,6 +1,0 @@
-{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"独立验收前核查只读样本未修改、无越界改动及全套实测证据"}
-{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"复核PLC Stop/断线时质量码bad、报警保持、历史曲线断点与多协议隔离"}
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"复核Schema向后兼容、类型映射无静默截断及二次导入不覆盖人工编辑"}
-{"file":".trellis/spec/backend/index.md","reason":"复核HMI_ADS_TARGETS白名单、物理零写入及CommandGateway全分支拒绝"}
-{"file":".trellis/spec/frontend/index.md","reason":"复核大数据量变量树性能、明暗主题与live现场模式只读锁"}
-{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"核对100-5000点位基准与缩比台隔离副本实测结果真实无虚构"}

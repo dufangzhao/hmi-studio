@@ -1,2 +1,0 @@
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"复核bitOffset共享判定、无冲突规划与旧Modbus工程零回归"}
-{"file":".trellis/spec/backend/index.md","reason":"复核ST/GVL代码生成正确性与只读边界未越线"}

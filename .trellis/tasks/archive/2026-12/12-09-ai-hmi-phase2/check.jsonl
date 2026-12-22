@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/shared/multi-agent-workflow.md", "reason": "独立只读 Codex Gate 审查红线与门禁标准"}
-{"file": ".trellis/tasks/12-09-ai-hmi-phase2/prd.md", "reason": "Phase 2 可测试验收标准（AC-DB/HIST/AUDIT/ALARM/AUTH/AI）"}
-{"file": ".trellis/tasks/12-09-ai-hmi-phase2/design.md", "reason": "数据库触发器、RBAC 权限矩阵、AI 工具白名单与契约"}
-{"file": ".trellis/tasks/12-09-ai-hmi-phase2/implement.md", "reason": "Gate G-P2-1 / G-P2-2 / G-P2-3 必查清单"}
-{"file": "backend/Hmi.Runtime/CommandGateway.cs", "reason": "工业控制写点安全边界与审计回滚基准"}
-{"file": "backend/Hmi.Server/Program.cs", "reason": "服务端路由、开发态与生产态安全边界"}
-{"file": "frontend/src/contracts/transport.ts", "reason": "前后端 REST 与 WebSocket 传输契约"}

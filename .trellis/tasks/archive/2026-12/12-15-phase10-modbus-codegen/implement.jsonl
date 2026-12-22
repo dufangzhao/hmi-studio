@@ -1,4 +1,0 @@
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"核对Modbus地址冲突规则、数据类型展示与向后兼容性"}
-{"file":".trellis/spec/backend/index.md","reason":"核对后端校验引擎、解码器与代码生成边界"}
-{"file":".trellis/spec/frontend/index.md","reason":"核对点表编辑表单、批量地址分配交互与双端校验一致"}
-{"file":".trellis/tasks/12-15-twincat-ads-roadmap/design.md","reason":"对齐Schema bitOffset扩展与Phase 8多协议架构"}

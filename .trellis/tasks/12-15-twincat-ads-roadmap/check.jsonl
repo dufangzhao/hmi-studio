@@ -1,4 +1,0 @@
-{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"核查跨阶段分支、独立复验与只读样本防越界规则"}
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"核查全阶段点表向后兼容性与类型映射一致性"}
-{"file":".trellis/spec/backend/index.md","reason":"核查只读保护与全链路测试门禁"}
-{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"对照复杂工程 2938 测点规模与真实 ADS 环境特性验收各阶段规划"}

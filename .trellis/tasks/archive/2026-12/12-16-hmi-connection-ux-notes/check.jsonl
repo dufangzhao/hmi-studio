@@ -1,5 +1,0 @@
-{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"按现有任务分工和只读复审执行"}
-{"file":".trellis/spec/frontend/index.md","reason":"主题、交互、测试及表单约束"}
-{"file":".trellis/spec/shared/index.md","reason":"核对 AI 明确选择和编辑权限"}
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"保留旧点表、版本检查、权限和导入兼容"}
-{"file":".trellis/spec/guides/index.md","reason":"复用、最小改动和验收依据"}

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/shared/multi-agent-workflow.md", "reason": "独立只读审查首行 APPROVE/REQUEST_CHANGES 契约、门禁清单与红线核查"}
-{"file": ".trellis/spec/shared/index.md", "reason": "Schema 兼容性、dynamicSlots 规则、路径安全与跨层字段一致性核查"}
-{"file": ".trellis/spec/guides/index.md", "reason": "AI 交叉审查验证规则与防误报证据核验标准"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端安全边界、并发原子落盘、只增审计与异常防护审查标准"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端零硬编码 CSS 色值、质量 bad/uncertain 退化与无障碍交互审查标准"}

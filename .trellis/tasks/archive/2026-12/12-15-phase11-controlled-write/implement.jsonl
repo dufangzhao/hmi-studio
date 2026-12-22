@@ -1,4 +1,0 @@
-{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"遵循L4高危控制任务由Codex主力与最高级别安全Gate把关规范"}
-{"file":".trellis/spec/backend/index.md","reason":"核对CommandGateway、只增审计日志、联锁边界与只读锁设计"}
-{"file":".trellis/spec/frontend/index.md","reason":"核对控制面板防连击冻结、确认对话框与unknown终态提示规范"}
-{"file":".trellis/tasks/12-15-twincat-ads-roadmap/design.md","reason":"对齐多协议驱动写通道扩展与默认只读基线"}

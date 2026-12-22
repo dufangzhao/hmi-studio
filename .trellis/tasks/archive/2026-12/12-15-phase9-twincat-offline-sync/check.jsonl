@@ -1,8 +1,0 @@
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"复核增量同步不破坏既有中文名、单位、报警与画面绑定"}
-{"file":".trellis/spec/backend/index.md","reason":"复核只读隔离与XXE/路径遍历防御"}
-{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"核对复杂.tmc全量解析覆盖度"}
-{"file":".trellis/spec/frontend/index.md","reason":"变量选择、导入和草稿交互"}
-{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"只读复核"}
-{"file":".trellis/tasks/12-15-phase9-twincat-offline-sync/research/interfaces.md","reason":"按约定独立验证"}
-{"file":".trellis/tasks/12-15-phase9-twincat-offline-sync/research/sync-api.md","reason":"核对不可静默变更的字段"}
-{"file":".trellis/tasks/12-15-phase9-twincat-offline-sync/research/sample-counts.md","reason":"核验 2926 条完整路径及 93 个系统项"}

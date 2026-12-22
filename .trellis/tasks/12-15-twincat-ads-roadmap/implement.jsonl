@@ -1,5 +1,0 @@
-{"file":".trellis/spec/shared/multi-agent-workflow.md","reason":"遵循总指挥规划、波次拆包与独立 Gate 规范"}
-{"file":".trellis/spec/shared/tag-catalog.md","reason":"核对点表 Schema、TwinCAT 兼容约定与质量码基线"}
-{"file":".trellis/spec/backend/index.md","reason":"核对 .NET 10 架构约束、安全边界与测试基线"}
-{"file":".trellis/spec/frontend/index.md","reason":"核对前端契约、设备状态与画布兼容性约束"}
-{"file":".trellis/tasks/12-15-twincat-ads-roadmap/research/ads-sdk-and-suobitai.md","reason":"依据 Beckhoff ADS SDK 与缩比台复杂工程实测结论制定跨阶段架构"}
