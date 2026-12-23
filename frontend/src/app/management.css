@@ -43,7 +43,7 @@
   font: 600 12px/1.4 var(--hmi-font-sans);
   color: var(--hmi-text-muted);
 }
-.hmi-manage-field :is(.hmi-input, .hmi-ws-file-input),
+.hmi-manage-field .hmi-input,
 .hmi-p12-modal .hmi-form .hmi-input, .hmi-rename .hmi-input {
   width: 100%;
   height: 32px;

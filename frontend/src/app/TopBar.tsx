@@ -58,6 +58,8 @@ export interface TopBarProps {
   workspaceMode?: 'root' | 'draft' | 'published'
   workspaceId?: string | null
   versionId?: string | null
+  /** 未打开任何工程的空工作台态：隐藏占位空白工程名、画面标签与工程级工具。 */
+  emptyWorkspace?: boolean
   /** 左侧工程目录边栏是否处于展开/聚焦状态。 */
   explorerOpen?: boolean
   onToggleExplorer?: () => void
@@ -112,9 +114,11 @@ export function TopBar(props: TopBarProps) {
   const mainScreens = screens.filter((s) => (s.kind ?? 'main') !== 'popup')
   const activeEntry = screens.find((s) => s.id === activeScreenId)
   const editingPopup = activeEntry?.kind === 'popup'
+  const emptyWorkspace = props.emptyWorkspace === true
+  const brandTitle = emptyWorkspace ? 'HMI 组态平台' : projectName
 
   return (
-    <header className="hmi-topbar">
+    <header className="hmi-topbar" data-empty-workspace={emptyWorkspace ? 'true' : undefined}>
       <div className="hmi-topbar__left">
         {props.onToggleExplorer && (
           <Tooltip content={props.explorerOpen ? '收起工程目录' : '展开工程目录'}>
@@ -134,64 +138,72 @@ export function TopBar(props: TopBarProps) {
         <span className="hmi-topbar__logo" aria-hidden="true"><IconLogo size={20} /></span>
         {props.onToggleExplorer
           ? (
-            <Tooltip content={`${projectName} · 在左侧工程目录管理工程与画面`}>
+            <Tooltip content={emptyWorkspace ? '展开左侧工程目录管理工程' : `${brandTitle} · 在左侧工程目录管理工程与画面`}>
               <button
                 type="button"
                 className="hmi-project-title-btn"
                 disabled={switching || saving}
                 onClick={props.onToggleExplorer}
               >
-                <span className="hmi-topbar__project">{projectName}</span>
+                <span className="hmi-topbar__project">{brandTitle}</span>
               </button>
             </Tooltip>
           )
-          : <Tooltip content={projectName}><span className="hmi-topbar__project">{projectName}</span></Tooltip>}
-        {props.workspaceMode === 'published' && (
+          : <Tooltip content={brandTitle}><span className="hmi-topbar__project">{brandTitle}</span></Tooltip>}
+        {!emptyWorkspace && props.workspaceMode === 'published' && (
           <Tooltip content={`只读发布快照${props.versionId ? `（${props.versionId}）` : ''}，禁止编辑、仿真与控制下发`}>
             <span className="hmi-badge hmi-badge--dir hmi-topbar__ws-badge" data-dir="write">只读发布版</span>
           </Tooltip>
         )}
-        <span className="hmi-topbar__divider" aria-hidden="true" />
-        <nav className="hmi-tabs" aria-label="画面切换">
-          {mainScreens.map((screen) => (
-            <Tooltip key={screen.id} content={screen.title}>
-              <button
-                type="button"
-                className="hmi-tab"
-                data-active={screen.id === activeScreenId}
-                aria-current={screen.id === activeScreenId ? 'page' : undefined}
-                disabled={switching || saving}
-                onClick={() => props.onSelectScreen(screen.id)}
-              >
-                {screen.title}
-              </button>
-            </Tooltip>
-          ))}
-          {editingPopup && activeEntry && (
-            <Tooltip content={`当前正在编辑业务弹窗：${activeEntry.title}`}>
-              <span className="hmi-badge hmi-badge--dir" data-dir="write">
-                弹窗: {activeEntry.title}
-              </span>
-            </Tooltip>
-          )}
-        </nav>
+        {!emptyWorkspace && (
+          <>
+            <span className="hmi-topbar__divider" aria-hidden="true" />
+            <nav className="hmi-tabs" aria-label="画面切换">
+              {mainScreens.map((screen) => (
+                <Tooltip key={screen.id} content={screen.title}>
+                  <button
+                    type="button"
+                    className="hmi-tab"
+                    data-active={screen.id === activeScreenId}
+                    aria-current={screen.id === activeScreenId ? 'page' : undefined}
+                    disabled={switching || saving}
+                    onClick={() => props.onSelectScreen(screen.id)}
+                  >
+                    {screen.title}
+                  </button>
+                </Tooltip>
+              ))}
+              {editingPopup && activeEntry && (
+                <Tooltip content={`当前正在编辑业务弹窗：${activeEntry.title}`}>
+                  <span className="hmi-badge hmi-badge--dir" data-dir="write">
+                    弹窗: {activeEntry.title}
+                  </span>
+                </Tooltip>
+              )}
+            </nav>
+          </>
+        )}
       </div>
 
       <div className="hmi-topbar__right">
-        <div className="hmi-topbar__signals">
-          <Tooltip content={`浏览器与上位机服务 · ${STATUS_TEXT[status]} · 最近同步 ${props.lastSyncLabel}`}>
-            <span
-              className="hmi-status-pill"
-              data-tone={STATUS_TONE[status]}
-              aria-label={`连接状态：${STATUS_TEXT[status]}`}
-            >
-              <span className="hmi-status-pill__dot" aria-hidden="true" />
-              <span className="hmi-status-pill__text">{STATUS_TEXT[status]}</span>
-            </span>
-          </Tooltip>
-        </div>
+        {!emptyWorkspace && (
+          <div className="hmi-topbar__signals">
+            <Tooltip content={`浏览器与上位机服务 · ${STATUS_TEXT[status]} · 最近同步 ${props.lastSyncLabel}`}>
+              <span
+                className="hmi-status-pill"
+                data-tone={STATUS_TONE[status]}
+                aria-label={`连接状态：${STATUS_TEXT[status]}`}
+              >
+                <span className="hmi-status-pill__dot" aria-hidden="true" />
+                <span className="hmi-status-pill__text">{STATUS_TEXT[status]}</span>
+              </span>
+            </Tooltip>
+          </div>
+        )}
         <div className="hmi-topbar__tools">
-          <div className="hmi-topbar__cluster" role="group" aria-label="快捷工具">
+          {!emptyWorkspace && (
+            <>
+              <div className="hmi-topbar__cluster" role="group" aria-label="快捷工具">
             {props.onAnalyze && (
               <Tooltip content="历史趋势与多变量分析">
                 <button
@@ -356,6 +368,8 @@ export function TopBar(props: TopBarProps) {
                 : '工程检查'}
             </button>
           </Tooltip>
+            </>
+          )}
 
           <Tooltip content={theme === 'control-dark' ? '切换明亮主题' : '切换暗色主题'}>
             <button

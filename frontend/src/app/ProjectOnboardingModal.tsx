@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { renderZipFilePicker } from '../components/FilePickerField'
 import { isOpenSelectTarget } from '../components/selectInteraction'
 import { roleAllows } from '../contracts'
 import { apiClient, HmiApiError } from '../services/apiClient'
@@ -10,6 +11,7 @@ import './projectOnboarding.css'
 
 export interface ProjectOnboardingModalProps {
   open: boolean
+  initialImportOpen?: boolean
   sessionVersion?: number
   onDismiss: () => void
   onNavigate: (target: WorkspaceNavigationTarget) => void
@@ -29,6 +31,7 @@ function describeError(cause: unknown): string {
 
 export function ProjectOnboardingModal({
   open,
+  initialImportOpen = false,
   sessionVersion,
   onDismiss,
   onNavigate,
@@ -37,7 +40,7 @@ export function ProjectOnboardingModal({
 }: ProjectOnboardingModalProps) {
   const [projectName, setProjectName] = useState('')
   const [screenTitle, setScreenTitle] = useState('')
-  const [importOpen, setImportOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(initialImportOpen)
   const [importName, setImportName] = useState('')
   const [importFile, setImportFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -50,10 +53,10 @@ export function ProjectOnboardingModal({
     return () => { mountedRef.current = false }
   }, [])
 
-  const resetFormState = useCallback(() => {
+  const resetFormState = useCallback((openImport = false) => {
     setProjectName('')
     setScreenTitle('')
-    setImportOpen(false)
+    setImportOpen(openImport)
     setImportName('')
     setImportFile(null)
     if (fileRef.current) fileRef.current.value = ''
@@ -62,14 +65,14 @@ export function ProjectOnboardingModal({
 
   const handleDismiss = useCallback(() => {
     if (busy) return
-    resetFormState()
+    resetFormState(false)
     onDismiss()
   }, [busy, onDismiss, resetFormState])
 
   useEffect(() => {
-    resetFormState()
+    resetFormState(Boolean(open && initialImportOpen))
     setBusy(false)
-  }, [open, resetFormState, sessionVersion])
+  }, [initialImportOpen, open, resetFormState, sessionVersion])
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return
@@ -291,18 +294,18 @@ export function ProjectOnboardingModal({
 
           {importOpen && (
             <div className="hmi-onboarding__import-box">
-              <label className="hmi-form__row">
+              <div className="hmi-form__row">
                 <span className="hmi-form__label">工程备份文件（ZIP）</span>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".zip,application/zip"
-                  aria-label="选择工程备份 ZIP 文件"
-                  className="hmi-onboarding__file"
-                  disabled={busy}
-                  onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
-                />
-              </label>
+                {renderZipFilePicker({
+                  inputRef: fileRef,
+                  file: importFile,
+                  ariaLabel: '选择工程备份 ZIP 文件',
+                  placeholder: '点击或拖拽 .zip 备份文件到此处',
+                  className: 'hmi-onboarding__file',
+                  disabled: busy,
+                  onChange: setImportFile,
+                })}
+              </div>
               <label className="hmi-form__row">
                 <span className="hmi-form__label">导入后工程名称（可选）</span>
                 <input

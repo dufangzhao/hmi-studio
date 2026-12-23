@@ -84,13 +84,11 @@
 }
 
 .hmi-onboarding__file {
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--hmi-border);
-  background: var(--hmi-surface);
-  color: var(--hmi-text-primary);
-  font: 400 12px var(--hmi-font-sans);
+  height: 36px;
+}
+
+.hmi-onboarding__file .hmi-file-picker__name {
+  font-size: 13px;
 }
 
 .hmi-onboarding__import-actions {

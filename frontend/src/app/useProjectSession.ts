@@ -5,7 +5,7 @@ import type {
 } from '../contracts'
 import { setTagsMapUnitsVerified } from '../core/tagCatalogFreshness'
 import { resolveDestination } from '../core/screenTarget'
-import { apiClient, HmiApiError, MissingTagsEtagError } from '../services/apiClient'
+import { apiClient, HmiApiError, HmiReadConnectionError, MissingTagsEtagError } from '../services/apiClient'
 import { realtimeStore } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
 import { readCurrentWorkspaceLocation } from '../services/workspaceScope'
@@ -44,6 +44,7 @@ type ScreenRead = { kind: 'switch'; token?: object } | { kind: 'reload' }
 export interface ProjectSession {
   controlRulesVerified: boolean
   loading: boolean
+  bootRetry: number
   error: string | null
   errorStatus: number | null
   authRequired: boolean
@@ -150,6 +151,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
   const [reconnectUnverified, setReconnectUnverified] = useState(false)
   const [autoSyncCount, setAutoSyncCount] = useState(0)
   const [attempt, setAttempt] = useState(0)
+  const [bootRetry, setBootRetry] = useState(0)
   const observeTagsEtag = useCallback((etag: string | null) => {
     tagsEtagRef.current = etag
     setTagsEtag(etag)
@@ -392,6 +394,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
   useEffect(() => {
     let cancelled = false
     let needsReconnectSync = false
+    setBootRetry(0)
     initializedRef.current = false
     subscriptionReady.current = false
     setControlRulesVerified(false)
@@ -434,8 +437,12 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
     setErrorStatus(null)
     setAuthRequired(false)
 
-    void (async () => {
-      const bootRequest = ++projectRefresh.current
+    // Only retry the initial reads. A newer session, access check or manual retry supersedes this one.
+    const bootRequest = ++projectRefresh.current
+    const delays = [1000, 2000, 4000]
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    const boot = async (retries: number) => {
+      if (cancelled || projectRefresh.current !== bootRequest) return
       try {
         const projectResponse = await apiClient.getProject()
         if (cancelled || projectRefresh.current !== bootRequest) return
@@ -454,6 +461,11 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
         wsClient.connect()
       } catch (cause) {
         if (cancelled || projectRefresh.current !== bootRequest) return
+        if (cause instanceof HmiReadConnectionError && retries < delays.length) {
+          setBootRetry(retries + 1)
+          retryTimer = setTimeout(() => void boot(retries + 1), delays[retries])
+          return
+        }
         if (cause instanceof HmiApiError && cause.status === 401) {
           setErrorStatus(401)
           setAuthRequired(true)
@@ -462,13 +474,14 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
           setErrorStatus(cause instanceof HmiApiError ? cause.status : null)
           setError(describeError(cause))
         }
-      } finally {
-        if (!cancelled && projectRefresh.current === bootRequest) setLoading(false)
       }
-    })()
+      if (!cancelled && projectRefresh.current === bootRequest) setLoading(false)
+    }
+    void boot(0)
 
     return () => {
       cancelled = true
+      clearTimeout(retryTimer)
       offStatus()
       offSnapshot()
       initializedRef.current = false
@@ -577,7 +590,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
   tagsMapRef.current = tagsMap
 
   return {
-    loading, error, errorStatus, authRequired, project, readProject,
+    loading, bootRetry, error, errorStatus, authRequired, project, readProject,
     switching: screenRead?.kind === 'switch', isSwitching,
     screenBusy: screenRead !== null || sync.isBusy(), isScreenBusy,
     projectAcceptSeq, readProjectAcceptSeq, readLoadingScreenId,

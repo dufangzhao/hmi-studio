@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WorkspaceProjectSummary, WorkspaceTemplate, WorkspaceVersionSummary } from '../contracts'
+import { renderZipFilePicker } from '../components/FilePickerField'
 import { isOpenSelectTarget } from '../components/selectInteraction'
 import { Tooltip } from '../components/Tooltip'
 import { apiClient, HmiApiError } from '../services/apiClient'
@@ -456,18 +457,18 @@ export function WorkspaceManagerModal({
                 <span className="hmi-muted">生成独立新草稿，不覆盖已有工程</span>
               </div>
               <div className="hmi-ws-import-row">
-                <label className="hmi-manage-field">
-                <span>工程备份 · ZIP</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".zip,application/zip"
-                  aria-label="选择备份 ZIP 文件"
-                  className="hmi-ws-file-input"
-                  disabled={busy}
-                  onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
-                />
-                </label>
+                <div className="hmi-manage-field">
+                  <span>工程备份 · ZIP</span>
+                  {renderZipFilePicker({
+                    inputRef: fileInputRef,
+                    file: importFile,
+                    ariaLabel: '选择备份 ZIP 文件',
+                    placeholder: '未选择 .zip 文件',
+                    className: 'hmi-ws-file-input',
+                    disabled: busy,
+                    onChange: setImportFile,
+                  })}
+                </div>
                 <label className="hmi-manage-field">
                 <span>工程名称（可选）</span>
                 <input className="hmi-input" aria-label="导入工程名称（可选）"

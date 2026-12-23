@@ -109,6 +109,83 @@ function mountSession(onAdoptScreen = vi.fn()) {
   return { render, getSession: () => session, onAdoptScreen }
 }
 
+function mockBoot(read: (url: string) => Response) {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', TestSocket)
+  vi.stubGlobal('location', { protocol: 'http:', host: 'localhost' })
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(init?.method ?? 'GET').toBe('GET')
+    return read(url)
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+function bootResponse(url: string) {
+  if (url === '/api/project') return Response.json(project)
+  if (url === '/api/tags') return Response.json(makeTags('V', 'voltage'), { headers: { ETag: '"tags-1"' } })
+  if (url === '/api/screens/main') return Response.json(initial.screen, { headers: { ETag: initial.etag } })
+  throw new Error(`Unexpected URL ${url}`)
+}
+
+it.each(['/api/project', '/api/tags', '/api/screens/main'])('recovers an interrupted boot read of %s without adopting partial data', async (failedUrl) => {
+  let offline = true
+  mockBoot(url => {
+    if (url === failedUrl && offline) throw new TypeError('Failed to fetch')
+    return bootResponse(url)
+  })
+  const { render, onAdoptScreen } = mountSession()
+  render()
+  await flush()
+  expect(render()).toMatchObject({ loading: true, bootRetry: 1, controlRulesVerified: false, screen: null })
+  expect(TestSocket.instances).toHaveLength(0)
+  offline = false
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(render()).toMatchObject({ loading: false, error: null, screen: initial.screen })
+  expect(onAdoptScreen).toHaveBeenCalledExactlyOnceWith(initial.screen)
+  expect(TestSocket.instances).toHaveLength(1)
+})
+
+it('bounds automatic attempts and leaves a working manual retry', async () => {
+  let offline = true
+  const fetch = mockBoot(url => {
+    if (offline) throw new TypeError('Failed to fetch')
+    return bootResponse(url)
+  })
+  const { render } = mountSession()
+  render()
+  await vi.advanceTimersByTimeAsync(30_000)
+  const failed = render()
+  expect(fetch).toHaveBeenCalledTimes(4)
+  expect(failed.loading).toBe(false)
+  expect(failed.error).toContain('无法连接 HMI 服务')
+  offline = false
+  failed.retry()
+  render()
+  await flush()
+  expect(render()).toMatchObject({ loading: false, error: null, screen: initial.screen, bootRetry: 0 })
+})
+
+it.each([401, 403, 404, 500])('does not retry an HTTP %i response', async status => {
+  const fetch = mockBoot(() => Response.json({}, { status }))
+  const { render } = mountSession()
+  render()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(render()).toMatchObject({ loading: false, errorStatus: status, bootRetry: 0 })
+  expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('does not restart after a pending retry loses access', async () => {
+  const fetch = mockBoot(() => { throw new TypeError('Failed to fetch') })
+  const { render } = mountSession()
+  render()
+  await flush()
+  render().clearForAccessLoss('forbidden')
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(fetch).toHaveBeenCalledOnce()
+  expect(render().errorStatus).toBe(403)
+})
+
 it('refreshes project, tags and the active screen once on reconnect after initialization', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('WebSocket', TestSocket)

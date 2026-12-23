@@ -81,6 +81,22 @@ export function isPublishedWorkspaceScope(scope: ParsedWorkspaceLocation = readC
 }
 
 /**
+ * 判断当前是否处于仓库内置的空白启动占位根工程（`projects/blank`）。
+ * 仅在未打开具体个人工程且个人工作区已启用时返回 true；真实站点工程（如 `demo`、现场工程）一律返回 false。
+ */
+export function isBlankStarterRoot(
+  project: { workspaceEnabled?: boolean; projectDirName?: string; project?: { id?: string } } | null | undefined,
+  currentWorkspaceId: string | null,
+): boolean {
+  return Boolean(
+    !currentWorkspaceId &&
+    project?.workspaceEnabled === true &&
+    project.projectDirName === 'blank' &&
+    project.project?.id === 'blank',
+  )
+}
+
+/**
  * 为工程级 HTTP、素材与 WebSocket 地址附加当前 `?workspace=<id>(&version=<id>)`。
  *
  * - 根工程下原样返回，保证零影响；

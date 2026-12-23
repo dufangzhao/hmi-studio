@@ -23,6 +23,14 @@ import {
   appendWorkspaceQuery, isPersonalWorkspaceScope, isPublishedWorkspaceScope,
 } from './workspaceScope'
 
+/** fetch failed before a response arrived. HTTP errors and aborted requests stay distinct. */
+export class HmiReadConnectionError extends TypeError {
+  constructor(cause: TypeError) {
+    super('无法连接 HMI 服务。请确认服务已启动，然后重试。', { cause })
+    this.name = 'HmiReadConnectionError'
+  }
+}
+
 export class HmiApiError extends Error {
   constructor(readonly status: number, readonly detail: unknown) {
     super(`HMI API 请求失败（${status}）`)
@@ -120,7 +128,14 @@ async function request(input: string, init: RequestInit = {}): Promise<Response>
   const sentWithCookieVersion = cookieVersion
   const targetUrl = resolveApiUrl(input)
   const pathname = apiPathname(input)
-  const response = await fetch(targetUrl, { credentials: 'same-origin', ...init })
+  let response: Response
+  try {
+    response = await fetch(targetUrl, { credentials: 'same-origin', ...init })
+  } catch (cause) {
+    if (cause instanceof TypeError && !init.signal?.aborted && (init.method ?? 'GET') === 'GET')
+      throw new HmiReadConnectionError(cause)
+    throw cause
+  }
   init.signal?.throwIfAborted()
   // A successful login or logout has changed the browser's session cookie.
   if (response.ok && (pathname === '/api/auth/login' || pathname === '/api/auth/logout')) cookieVersion += 1

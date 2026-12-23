@@ -108,13 +108,6 @@
 
 .hmi-explorer__file {
   width: 100%;
-  min-width: 0;
-  padding: 4px 6px;
-  border: 1px solid var(--hmi-border);
-  border-radius: var(--hmi-radius-sm);
-  background: var(--hmi-surface);
-  color: var(--hmi-text-primary);
-  font: 400 11px var(--hmi-font-sans);
 }
 
 .hmi-explorer__inline-create {

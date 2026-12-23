@@ -9,12 +9,13 @@ import { Inspector } from '../editor/Inspector'
 import { WidgetLibrary } from '../editor/WidgetLibrary'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { authStore } from '../services/authStore'
-import { buildWorkspacePageUrl } from '../services/workspaceScope'
+import { buildWorkspacePageUrl, isBlankStarterRoot } from '../services/workspaceScope'
 import { createHookRenderer, findElement } from '../test/renderHooks'
 import { parseAppUrlParams } from './urlParams'
 import { createScreenSync } from './screenSync'
 import { ProjectExplorerSidebar } from './ProjectExplorerSidebar'
 import { ProjectOnboardingModal } from './ProjectOnboardingModal'
+import { TopBar } from './TopBar'
 
 vi.mock('react', async (importOriginal) => (await import('../test/renderHooks')).mockReactHooks(await importOriginal()))
 
@@ -939,5 +940,176 @@ describe('ProjectExplorerSidebar & 3-tab WidgetLibrary', () => {
     await new Promise<void>((r) => setImmediate(r))
     expect(onNavigate).not.toHaveBeenCalled()
     authStore.reset()
+  })
+
+  it('renders themed file picker with filename, formatted size, and clear action in ProjectOnboardingModal', () => {
+    renderer = createHookRenderer()
+    const draw = () => renderer!.render(() => ProjectOnboardingModal({
+      open: true,
+      onDismiss: noop,
+      onNavigate: noop,
+      onNotify: noop,
+    }))
+
+    let tree = draw()
+    findElement<{ onClick: () => void }>(
+      tree,
+      (el) => el.type === 'button' && textOf(el.props.children).includes('或导入已有工程备份'),
+    )!.props.onClick()
+    tree = draw()
+
+    const picker = findElement<{ className?: string }>(
+      tree,
+      (el) => el.type === 'div' && typeof el.props.className === 'string' && el.props.className.includes('hmi-file-picker'),
+    )
+    expect(picker).toBeDefined()
+    expect(textOf(picker)).toContain('选择文件')
+    expect(textOf(picker)).toContain('点击或拖拽 .zip 备份文件到此处')
+    expect(findElement(tree, (el) => el.type === 'button' && el.props['aria-label'] === '清除已选文件')).toBeUndefined()
+
+    const file = new File([new Uint8Array(2048)], 'station-backup.zip', { type: 'application/zip' })
+    findElement<{ onChange: (e: { target: { files: File[] } }) => void }>(
+      tree,
+      (el) => el.type === 'input' && el.props['aria-label'] === '选择工程备份 ZIP 文件',
+    )!.props.onChange({ target: { files: [file] } })
+    tree = draw()
+
+    const selectedPicker = findElement<{ className?: string; 'data-has-file'?: string }>(
+      tree,
+      (el) => el.type === 'div' && typeof el.props.className === 'string' && el.props.className.includes('hmi-file-picker'),
+    )!
+    expect(selectedPicker.props['data-has-file']).toBe('true')
+    expect(textOf(selectedPicker)).toContain('更换文件')
+    expect(textOf(selectedPicker)).toContain('station-backup.zip')
+    expect(textOf(selectedPicker)).toContain('2.0 KB')
+
+    const clearBtn = findElement<{ onClick: (e: { preventDefault: () => void; stopPropagation: () => void }) => void }>(
+      tree,
+      (el) => el.type === 'button' && el.props['aria-label'] === '清除已选文件',
+    )!
+    clearBtn.props.onClick({ preventDefault: noop, stopPropagation: noop })
+    tree = draw()
+
+    const importBtn = findElement<{ disabled?: boolean }>(
+      tree,
+      (el) => el.type === 'button' && textOf(el.props.children).includes('导入并进入工程'),
+    )!
+    expect(importBtn.props.disabled).toBe(true)
+    expect(findElement(tree, (el) => el.type === 'button' && el.props['aria-label'] === '清除已选文件')).toBeUndefined()
+  })
+
+  it('hides the phantom blank starter project in TopBar and ProjectExplorerSidebar while opening import mode on demand', () => {
+    const blankProject: ProjectResponse = {
+      ...sampleProject,
+      projectDirName: 'blank',
+      workspaceEnabled: true,
+      project: {
+        ...sampleProject.project,
+        id: 'blank',
+        name: '空白工程',
+        defaultScreen: 'main',
+        screens: [{ id: 'main', title: '主画面', file: 'screens/main.json', kind: 'screen' }],
+      },
+    }
+
+    expect(isBlankStarterRoot(blankProject, null)).toBe(true)
+    expect(isBlankStarterRoot(blankProject, WS_A)).toBe(false)
+    expect(isBlankStarterRoot(sampleProject, null)).toBe(false)
+
+    // TopBar in emptyWorkspace mode omits 空白工程, 主画面 tabs, and project-specific actions
+    const topBarHtml = renderToStaticMarkup(
+      <TopBar
+        projectName={blankProject.project.name}
+        screens={blankProject.project.screens}
+        activeScreenId="main"
+        status="connected"
+        dataSourceMode="simulator"
+        theme="engineering-light"
+        editing={false}
+        canEdit={false}
+        simulatorAvailable={false}
+        simulatorOpen={false}
+        diagnosticErrors={0}
+        switching={false}
+        saving={false}
+        auth={{ ready: true, authenticated: false, sessionExpired: false, sessionVersion: 1, user: null, devQuickAccounts: [] }}
+        unacknowledgedAlarms={0}
+        urgentAlarms={false}
+        muted={false}
+        alarmDrawerOpen={false}
+        auditDrawerOpen={false}
+        aiAvailable={false}
+        aiOpen={false}
+        emptyWorkspace
+        onToggleAi={noop}
+        onSelectScreen={noop}
+        onToggleTheme={noop}
+        onToggleEdit={noop}
+        onToggleSimulator={noop}
+        onOpenDiagnostics={noop}
+        onToggleAlarmDrawer={noop}
+        onToggleMute={noop}
+        onOpenAudit={noop}
+        onOpenLogin={noop}
+        onOpenUsers={noop}
+        onLogout={noop}
+        lastSyncLabel="--"
+      />,
+    )
+    expect(topBarHtml).toContain('HMI 组态平台')
+    expect(topBarHtml).not.toContain('空白工程')
+    expect(topBarHtml).not.toContain('主画面')
+    expect(topBarHtml).not.toContain('工程检查')
+    expect(topBarHtml).not.toContain('编辑画面')
+
+    // ProjectExplorerSidebar omits the phantom __root__ 空白工程 node and 复制默认工程 button
+    renderer = createHookRenderer()
+    const drawSidebar = () => renderer!.render(() => ProjectExplorerSidebar({
+      variant: 'docked',
+      project: blankProject,
+      activeScreenId: 'main',
+      editing: false,
+      canEdit: false,
+      hasUnsavedChanges: false,
+      workspaceEnabled: true,
+      workspaceManagerAvailable: true,
+      currentWorkspaceId: null,
+      currentVersionId: null,
+      workspaces: [],
+      workspacesLoading: false,
+      tagCount: 0,
+      equipmentCount: 0,
+      onRefreshWorkspaces: async () => {},
+      onProjectChanged: async () => {},
+      onSelectScreen: noop,
+      onEditScreen: noop,
+      onPreviewPopup: noop,
+      onNavigateWorkspace: noop,
+      onOpenOnboarding: noop,
+      onNotify: noop,
+    }))
+    let sidebarTree = drawSidebar()
+    expect(textOf(sidebarTree)).not.toContain('空白工程')
+    findElement<{ onClick: () => void }>(
+      sidebarTree,
+      (el) => el.type === 'button' && el.props['aria-label'] === '新建个人工程',
+    )!.props.onClick()
+    sidebarTree = drawSidebar()
+    expect(textOf(sidebarTree)).not.toContain('复制默认工程')
+    expect(textOf(sidebarTree)).toContain('创建工程')
+
+    // ProjectOnboardingModal supports opening directly to the ZIP import panel
+    renderer.unmount()
+    renderer = createHookRenderer()
+    const importModalTree = renderer.render(() => ProjectOnboardingModal({
+      open: true,
+      initialImportOpen: true,
+      onDismiss: noop,
+      onNavigate: noop,
+      onNotify: noop,
+    }))
+    expect(
+      findElement(importModalTree, (el) => el.type === 'input' && el.props['aria-label'] === '选择工程备份 ZIP 文件'),
+    ).toBeDefined()
   })
 })

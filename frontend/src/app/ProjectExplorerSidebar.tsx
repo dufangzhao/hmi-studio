@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { renderZipFilePicker } from '../components/FilePickerField'
 import { isOpenSelectTarget } from '../components/selectInteraction'
 import type {
   DuplicateScreenPreviewResponse,
@@ -15,6 +16,7 @@ import { Tooltip } from '../components/Tooltip'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { authStore } from '../services/authStore'
 import type { WorkspaceNavigationTarget } from '../services/workspaceScope'
+import { isBlankStarterRoot } from '../services/workspaceScope'
 import {
   IconChevronDown, IconChevronUp, IconClose, IconCopy, IconDownload, IconEdit, IconEquipment,
   IconFolder, IconGrid, IconHistory, IconImage, IconMoon, IconMore, IconPlus, IconPopup, IconPublish,
@@ -346,6 +348,8 @@ export function ProjectExplorerSidebar({
     [activeScreenEntries],
   )
 
+  const blankStarterRoot = isBlankStarterRoot(project, currentWorkspaceId)
+
   const projectNodes = useMemo<TreeProjectNode[]>(() => {
     const activeScreens: WorkspaceScreenSummary[] = activeScreenEntries.map((s) => ({
       id: s.id,
@@ -354,7 +358,7 @@ export function ProjectExplorerSidebar({
     }))
     const list: TreeProjectNode[] = []
 
-    if (!currentWorkspaceId) {
+    if (!currentWorkspaceId && !blankStarterRoot) {
       list.push({
         key: '__root__',
         workspaceId: null,
@@ -398,7 +402,7 @@ export function ProjectExplorerSidebar({
       })
     }
     return list
-  }, [activeScreenEntries, canEdit, currentVersionId, currentWorkspaceId, project.project.defaultScreen, project.project.name, workspaces])
+  }, [activeScreenEntries, blankStarterRoot, canEdit, currentVersionId, currentWorkspaceId, project.project.defaultScreen, project.project.name, workspaces])
 
   const projectEtag = project.projectEtag ?? ''
   const isPublishedPage = Boolean(currentVersionId)
@@ -1015,16 +1019,18 @@ export function ProjectExplorerSidebar({
             </label>
             <div className="hmi-explorer__card-actions">
               <button type="submit" className="hmi-btn hmi-btn--primary hmi-btn--tiny" disabled={busy || !newProjName.trim()}>
-                新建空白
+                {blankStarterRoot ? '创建工程' : '新建空白'}
               </button>
-              <button
-                type="button"
-                className="hmi-btn hmi-btn--outline hmi-btn--tiny"
-                disabled={busy || !newProjName.trim()}
-                onClick={() => { void handleCreateProject('copyCurrent') }}
-              >
-                {currentWorkspaceId ? '复制当前工程' : '复制默认工程'}
-              </button>
+              {!blankStarterRoot && (
+                <button
+                  type="button"
+                  className="hmi-btn hmi-btn--outline hmi-btn--tiny"
+                  disabled={busy || !newProjName.trim()}
+                  onClick={() => { void handleCreateProject('copyCurrent') }}
+                >
+                  {currentWorkspaceId ? '复制当前工程' : '复制默认工程'}
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -1043,18 +1049,19 @@ export function ProjectExplorerSidebar({
                 <IconClose size={12} />
               </button>
             </div>
-            <label className="hmi-form__row">
+            <div className="hmi-form__row">
               <span className="hmi-form__label">备份文件（.zip）</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".zip,application/zip"
-                aria-label="选择备份 ZIP 文件"
-                className="hmi-explorer__file"
-                disabled={busy}
-                onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
+              {renderZipFilePicker({
+                inputRef: fileInputRef,
+                file: importFile,
+                ariaLabel: '选择备份 ZIP 文件',
+                placeholder: '未选择 .zip',
+                compact: true,
+                className: 'hmi-explorer__file',
+                disabled: busy,
+                onChange: setImportFile,
+              })}
+            </div>
             <label className="hmi-form__row">
               <span className="hmi-form__label">工程名称（可选）</span>
               <input

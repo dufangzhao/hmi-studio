@@ -115,14 +115,7 @@
 }
 
 .hmi-ws-file-input {
-  width: 100%;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--hmi-border);
-  border-radius: 8px;
-  background: var(--hmi-surface);
-  color: var(--hmi-text-primary);
-  font: 400 11.5px var(--hmi-font-sans);
+  height: 32px;
 }
 
 .hmi-ws-list-wrap {

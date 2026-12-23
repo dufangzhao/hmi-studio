@@ -27,8 +27,9 @@ import { authStore, useAuth } from '../services/authStore'
 import type { AuthState } from '../services/authStore'
 import { realtimeStore, useActiveAlarms, useConnectionStatus } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
-import { navigateToWorkspacePage, readCurrentWorkspaceLocation } from '../services/workspaceScope'
+import { isBlankStarterRoot, navigateToWorkspacePage, readCurrentWorkspaceLocation } from '../services/workspaceScope'
 import type { WorkspaceNavigationTarget } from '../services/workspaceScope'
+import { IconFolder, IconPlus, IconUpload, IconUser } from './icons'
 import { DiagnosticsDialog, useDiagnostics } from './DiagnosticsDialog'
 import { EditorShell } from '../editor/EditorShell'
 import type { EditorRightPanel } from '../editor/EditorShell'
@@ -279,7 +280,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const [explorerOpen, setExplorerOpen] = useState(true)
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('widgets')
   const [onboardingDismissedFor, setOnboardingDismissedFor] = useState<string | null>(null)
-  const [onboardingForced, setOnboardingForced] = useState(false)
+  const [onboardingForcedMode, setOnboardingForcedMode] = useState<'closed' | 'create' | 'import'>('closed')
   const initialEditAppliedRef = useRef(false)
   const [batchCloneAnchor, setBatchCloneAnchor] = useState<BatchCloneAnchor | null>(null)
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
@@ -406,7 +407,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
   )
   const devMode = project?.mode === 'dev'
   const embedOrReadonly = params.embed || params.readonly
-  const canEdit = !embedOrReadonly && devMode && hasEditRole(auth) && !isPublishedVersion && personalWorkspaceVerified && !personalWorkspaceVerifying
+  const emptyWorkspaceLanding = !params.embed && isBlankStarterRoot(project, currentWorkspaceId)
+  const canEdit = !emptyWorkspaceLanding && !embedOrReadonly && devMode && hasEditRole(auth) && !isPublishedVersion && personalWorkspaceVerified && !personalWorkspaceVerifying
   const editing = mode === 'edit' && canEdit
   const tagManagerAvailable = canEdit && projectReadyForRealtime
   const equipmentOpen = tagManagerAvailable && equipmentDialog?.version === auth.sessionVersion
@@ -437,7 +439,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const autoOnboardingOpen =
     workspaceManagerAvailable && !isPersonalWorkspace && workspacesLoaded && workspaces.length === 0 &&
     onboardingDismissedFor !== authSessionKey && !loginOpen
-  const onboardingOpen = workspaceManagerAvailable && (onboardingForced || autoOnboardingOpen)
+  const onboardingOpen = workspaceManagerAvailable && (onboardingForcedMode !== 'closed' || autoOnboardingOpen)
 
   const verifyPersonalWorkspace = useCallback((targetKey: string) => {
     const seq = ++personalVerifySeqRef.current
@@ -515,7 +517,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   useEffect(() => {
     workspacesRequestRef.current?.abort()
     workspacesRequestRef.current = null
-    setOnboardingForced(false)
+    setOnboardingForcedMode('closed')
     if (!workspaceManagerAvailable) {
       setWorkspacesLoading(false)
       return
@@ -550,7 +552,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
    * AI 助手可见性：`dev` 模式 + 工程师/管理员 + 非 embed/readonly + 非个人工程。
    * 个人工程明确禁止 AI 助手。
    */
-  const aiAvailable = !embedOrReadonly && devMode && hasEditRole(auth) && !isPersonalWorkspace
+  const aiAvailable = !emptyWorkspaceLanding && !embedOrReadonly && devMode && hasEditRole(auth) && !isPersonalWorkspace
   const aiVisible = editing ? rightPanel === 'ai' : aiOpen
   // 切换编辑/运行模式、切画面或编辑权限变化时收起旧右键菜单、快捷栏与聚焦状态。
   useEffect(() => {
@@ -657,6 +659,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
     if (params.embed) return
     void authStore.refresh()
   }, [params.embed])
+
+  // The first /auth/me read may have failed alongside /project during server startup.
+  const recoveredBoot = session.bootRetry > 0 && !session.loading && !session.error && !session.authRequired
+  useEffect(() => {
+    if (recoveredBoot && !params.embed && !authStore.getState().authenticated) void authStore.refresh()
+  }, [recoveredBoot, params.embed])
 
   const expireSession = useCallback(() => {
     if (loggingOutRef.current || authStore.getState().sessionExpired) return
@@ -1563,7 +1571,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       return
     }
     guardDirty(() => {
-      setOnboardingForced(false)
+      setOnboardingForcedMode('closed')
       navigateToWorkspacePage(target)
     }, '切换工程或版本将重新加载页面，未保存的画面修改将丢失。')
   }, [guardDirty, notify, saving])
@@ -2244,6 +2252,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   )
 
   const retryBoot = useCallback(() => {
+    if (session.bootRetry && !params.embed && !authStore.getState().authenticated) void authStore.refresh()
     if (isPersonalWorkspace && !params.embed) {
       const live = authStore.getState()
       const liveKey = `${live.sessionVersion}:${live.authenticated ? 1 : 0}:${live.sessionExpired ? 1 : 0}:${live.user?.id ?? ''}:${live.user?.role ?? ''}`
@@ -2267,7 +2276,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
     return (
       <div className="hmi-app" data-mode={params.embed ? 'embed' : 'run'}>
         {session.loading || personalWorkspaceVerifying
-          ? <div className="hmi-boot"><span className="hmi-boot__spinner" aria-hidden="true" />{personalWorkspaceVerifying ? '正在核对个人工程权限…' : '正在加载工程…'}</div>
+          ? <div className="hmi-boot" role="status">
+              <span className="hmi-boot__spinner" aria-hidden="true" />
+              {personalWorkspaceVerifying ? '正在核对个人工程权限…'
+                : session.bootRetry ? `正在重新连接 HMI 服务（第 ${session.bootRetry} 次）…` : '正在加载工程…'}
+            </div>
           : (
             <div className="hmi-boot hmi-boot--error" role="alert">
               <span>
@@ -2646,7 +2659,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       onOpenTagManager={tagManagerAvailable ? () => openTagManager() : undefined}
       onOpenEquipment={tagManagerAvailable ? () => openEquipment() : undefined}
       onOpenAssetManager={tagManagerAvailable ? () => setAssetModal({ mode: 'manage' }) : undefined}
-      onOpenOnboarding={workspaceManagerAvailable ? () => setOnboardingForced(true) : undefined}
+      onOpenOnboarding={workspaceManagerAvailable ? () => setOnboardingForcedMode('create') : undefined}
       onClose={variant === 'docked' ? () => setExplorerOpen(false) : undefined}
       onNotify={notify}
     />
@@ -2686,8 +2699,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
             workspaceMode={workspaceMode}
             workspaceId={currentWorkspaceId}
             versionId={currentVersionId}
+            emptyWorkspace={emptyWorkspaceLanding}
             explorerOpen={editing ? libraryTab === 'project' : explorerOpen}
-            onToggleExplorer={toggleExplorer}
+            onToggleExplorer={emptyWorkspaceLanding && (!workspaceManagerAvailable || workspaces.length === 0) ? undefined : toggleExplorer}
             onSelectScreen={(id) => { void switchScreen(id) }}
             onToggleTheme={() => setThemeChoice(theme === 'control-dark' ? 'engineering-light' : 'control-dark')}
             onToggleEdit={toggleEditWithAuth}
@@ -2714,8 +2728,97 @@ function AppShell({ params }: { params: AppUrlParams }) {
             />
           )
           : null}
-        {editing
+        {emptyWorkspaceLanding
           ? (
+            <div className="hmi-run-shell">
+              {workspaceManagerAvailable && workspaces.length > 0 && explorerOpen && explorerNode('docked')}
+              <section className="hmi-empty-workspace" aria-label="工程工作台">
+                <div className="hmi-empty-workspace__inner">
+                  <span className="hmi-empty-workspace__icon" aria-hidden="true">
+                    <IconFolder size={22} />
+                  </span>
+                  <h1 className="hmi-empty-workspace__title">
+                    {workspaceManagerAvailable && workspaces.length > 0 ? '选择一个工程' : '还没有工程'}
+                  </h1>
+                  <p className="hmi-empty-workspace__desc">
+                    {!auth.authenticated || auth.sessionExpired
+                      ? '请先登录工程师账号，然后创建或导入你的第一个工程。'
+                      : !workspaceManagerAvailable
+                        ? '当前账号无创建工程权限，请切换工程师账号，或通过发布链接访问已有画面。'
+                        : workspaces.length > 0
+                          ? '打开已有工程继续组态，或新建、导入工程备份。'
+                          : '创建一个新工程，或导入已有的 .zip 工程备份开始组态。'}
+                  </p>
+                  <div className="hmi-empty-workspace__actions">
+                    {!auth.authenticated || auth.sessionExpired
+                      ? (
+                        <button type="button" className="hmi-btn hmi-btn--primary" onClick={() => openLogin(null)}>
+                          <IconUser size={14} />
+                          <span>登录并开始</span>
+                        </button>
+                      )
+                      : !workspaceManagerAvailable
+                        ? (
+                          <button type="button" className="hmi-btn hmi-btn--outline" onClick={() => openLogin(null)}>
+                            <IconUser size={14} />
+                            <span>切换账号</span>
+                          </button>
+                        )
+                        : (
+                          <>
+                            <button
+                              type="button"
+                              className="hmi-btn hmi-btn--primary"
+                              onClick={() => setOnboardingForcedMode('create')}
+                            >
+                              <IconPlus size={14} />
+                              <span>{workspaces.length > 0 ? '新建工程' : '创建第一个工程'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="hmi-btn hmi-btn--outline"
+                              onClick={() => setOnboardingForcedMode('import')}
+                            >
+                              <IconUpload size={14} />
+                              <span>导入工程备份</span>
+                            </button>
+                          </>
+                        )}
+                  </div>
+                  {workspaceManagerAvailable && workspaces.length > 0 && (
+                    <div className="hmi-empty-workspace__list" role="list" aria-label="我的工程">
+                      {workspaces.map((ws) => {
+                        const screenCount = ws.screens?.length ?? 0
+                        return (
+                          <button
+                            key={ws.id}
+                            type="button"
+                            role="listitem"
+                            className="hmi-empty-workspace__item"
+                            onClick={() => navigateWorkspace({
+                              kind: 'workspace',
+                              workspaceId: ws.id,
+                              screenId: ws.defaultScreen ?? ws.screens?.[0]?.id,
+                            })}
+                          >
+                            <span className="hmi-empty-workspace__item-icon" aria-hidden="true">
+                              <IconFolder size={15} />
+                            </span>
+                            <span className="hmi-empty-workspace__item-name">{ws.name}</span>
+                            <span className="hmi-empty-workspace__item-meta tabular-nums">
+                              {screenCount} 个画面
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )
+          : editing
+            ? (
             <EditorShell
               screen={screen}
               screenEntries={project.project.screens}
@@ -2800,7 +2903,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
             </div>
           )}
 
-        {simulatorOpen && simulatorAvailable
+        {!emptyWorkspaceLanding && simulatorOpen && simulatorAvailable
           ? (
             <ButtonTitleTooltips>
               <SimulatorDrawer
@@ -2819,7 +2922,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
           )
           : null}
 
-        {!params.embed && alarmDrawerOpen
+        {!emptyWorkspaceLanding && !params.embed && alarmDrawerOpen
           ? (
             <AlarmDrawer
               open={alarmDrawerOpen}
@@ -2831,7 +2934,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
           )
           : null}
 
-        {!params.embed && auditDrawerOpen
+        {!emptyWorkspaceLanding && !params.embed && auditDrawerOpen
           ? (
             <AuditDrawer
               open={auditDrawerOpen}
@@ -3027,9 +3130,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
         <ProjectOnboardingModal
           key={authSessionKey}
           open={onboardingOpen}
+          initialImportOpen={onboardingForcedMode === 'import'}
           sessionVersion={auth.sessionVersion}
           onDismiss={() => {
-            setOnboardingForced(false)
+            setOnboardingForcedMode('closed')
             setOnboardingDismissedFor(authSessionKey)
           }}
           onNavigate={navigateWorkspace}
