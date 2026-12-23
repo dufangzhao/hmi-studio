@@ -101,7 +101,7 @@
         "id": { "type": "string", "minLength": 1 },
         "source": { "$ref": "#/$defs/endpoint" },
         "target": { "$ref": "#/$defs/endpoint" },
-        "kind": { "enum": ["bus", "cable", "dashed", "signal"] },
+        "kind": { "enum": ["bus", "cable", "dashed", "signal", "mechanical"] },
         "voltageLevel": { "type": "string", "description": "电压等级，如 35kV。" },
         "vertices": {
           "type": "array",

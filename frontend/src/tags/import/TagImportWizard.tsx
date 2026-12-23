@@ -224,7 +224,9 @@ export function TagImportWizard(props: TagImportWizardProps) {
       if (!row.deviceId) continue
       ids.add(row.deviceId)
       const device = devices.get(row.deviceId)
-      const address = row.id ? tags.get(row.id)?.address : undefined
+      const tag = row.id ? tags.get(row.id) : undefined
+      if (tag?.derived && !tag.derived.combineWithSource) continue
+      const address = tag?.address
       if ((device?.protocol === 'beckhoff-ads' && !address?.ads) ||
           (device?.protocol.startsWith('modbus-') && !address?.modbus) ||
           (device?.protocol === 's7' && !address?.s7)) missing.add(row.deviceId)

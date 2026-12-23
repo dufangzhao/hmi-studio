@@ -11,6 +11,7 @@
   "propsSchema": {
     "onText": { "type": "string", "title": "成立文案", "default": "允许并网" },
     "offText": { "type": "string", "title": "不成立文案", "default": "禁止并网" },
+    "unknownText": { "type": "string", "title": "未知态文案", "default": "状态未知" },
     "onTone": {
       "type": "enum",
       "title": "成立色调",

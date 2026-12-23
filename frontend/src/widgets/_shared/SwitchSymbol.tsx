@@ -7,6 +7,8 @@ export interface SwitchSymbolProps {
   contact: SwitchContact
   /** undefined 表示状态不可信（未绑定或质量异常），统一走琥珀虚线未知态。 */
   closed: boolean | undefined
+  /** 互斥接触器冲突告警：主体圆框高亮告警红。 */
+  conflict?: boolean
   topState: ElectricalState
   bottomState: ElectricalState
   nodeState: ElectricalState
@@ -24,14 +26,18 @@ const BLADE = 2.4
  * 上下引线与静触点分别取端口级拓扑色；分闸时外圆固定冷灰，
  * 避免「上端带电 + 开关分闸」被误读为已合闸。
  */
-export function SwitchSymbol({ contact, closed, topState, bottomState, nodeState, run }: SwitchSymbolProps) {
+export function SwitchSymbol({ contact, closed, conflict = false, topState, bottomState, nodeState, run }: SwitchSymbolProps) {
   const unknown = closed === undefined
   const preview = !run && !unknown
   const lead = (state: ElectricalState) => preview && state === 'unknown' ? 'var(--hmi-text-muted)' : colorOf(state)
   const topColor = lead(topState)
   const bottomColor = lead(bottomState)
-  const ringColor = unknown ? colorOf('unknown') : closed ? lead(nodeState) : colorOf('deenergized')
-  const bladeColor = unknown ? colorOf('unknown') : closed ? lead(nodeState) : bottomColor
+  const ringColor = conflict
+    ? 'var(--hmi-alarm-high)'
+    : unknown ? colorOf('unknown') : closed ? lead(nodeState) : colorOf('deenergized')
+  const bladeColor = conflict
+    ? 'var(--hmi-alarm-high)'
+    : unknown ? colorOf('unknown') : closed ? lead(nodeState) : bottomColor
   const blade = unknown
     ? { d: 'M28 46 L23 28', dash: '3 2.5' }
     : closed

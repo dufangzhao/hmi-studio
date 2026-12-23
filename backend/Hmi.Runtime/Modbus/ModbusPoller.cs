@@ -8,6 +8,21 @@ internal sealed record ModbusHeartbeatState(bool LatchedStale, JsonElement Basel
 {
     public JsonElement BaselineValue { get; } = BaselineValue.Clone();
     public long? LastChangedTimestamp { get; init; }
+
+    public static ModbusHeartbeatState? Check(ModbusHeartbeat heartbeat, ModbusHeartbeatState? state,
+        TagRuntimeValue sample, TimeProvider clock)
+    {
+        // A failed read breaks an ordinary timing window, but cannot prove a stopped PLC has restarted.
+        if (sample.Quality != "good") return state is { LatchedStale: true } ? state : null;
+        if (state is null || !JsonElement.DeepEquals(state.BaselineValue, sample.Value))
+            return new(false, sample.Value) { LastChangedTimestamp = clock.GetTimestamp() };
+        if (state.LatchedStale) return state;
+        if (state.LastChangedTimestamp is not long since)
+            return state with { LastChangedTimestamp = clock.GetTimestamp() };
+        return clock.GetElapsedTime(since) >= TimeSpan.FromMilliseconds(heartbeat.TimeoutMs)
+            ? state with { LatchedStale = true, LastChangedTimestamp = null }
+            : state;
+    }
 }
 
 internal abstract record ModbusPollEvent(long AtMs)
@@ -114,16 +129,7 @@ internal sealed class ModbusPoller(TimeProvider clock)
         ModbusHeartbeatState? CheckHeartbeat(ModbusHeartbeat heartbeat, List<ModbusPollEvent.Block> blocks)
         {
             var sample = blocks.SelectMany(block => block.Values).Single(value => value.Id == heartbeat.TagId);
-            // A failed read breaks an ordinary timing window, but cannot prove a stopped PLC has restarted.
-            if (sample.Quality != "good") return state is { LatchedStale: true } ? state : null;
-            if (state is null || !JsonElement.DeepEquals(state.BaselineValue, sample.Value))
-                return new(false, sample.Value) { LastChangedTimestamp = clock.GetTimestamp() };
-            if (state.LatchedStale) return state;
-            if (state.LastChangedTimestamp is not long since)
-                return state with { LastChangedTimestamp = clock.GetTimestamp() };
-            return clock.GetElapsedTime(since) >= TimeSpan.FromMilliseconds(heartbeat.TimeoutMs)
-                ? state with { LatchedStale = true, LastChangedTimestamp = null }
-                : state;
+            return ModbusHeartbeatState.Check(heartbeat, state, sample, clock);
         }
     }
 

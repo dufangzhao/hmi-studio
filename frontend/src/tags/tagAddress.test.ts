@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  classifyS7Address, describeAddress, describeAdsAddress, formatModbusOffset, MODBUS_AREA_HEX_HINT,
-  MODBUS_AREA_RELATION_HINTS, modbusNumberingHint, offsetToReference, parseModbusOffset,
+  classifyS7Address, describeAddress, describeAdsAddress, describeS7Address, formatModbusOffset, MODBUS_AREA_HEX_HINT,
+  MODBUS_AREA_RELATION_HINTS, modbusNumberingHint, offsetToReference, parseModbusOffset, parseS7StringLengthFromSpec,
 } from './tagAddress'
 
 describe('Modbus zero-based offset parsing', () => {
@@ -60,18 +60,32 @@ describe('Modbus zero-based offset parsing', () => {
 })
 
 describe('S7 address classification', () => {
-  it('accepts absolute bit, byte, word and double-word addresses', () => {
+  it('accepts absolute bit, byte, word, double-word and DBS string addresses', () => {
     expect(classifyS7Address('DB2.DBX0.0').kind).toBe('absolute')
     expect(classifyS7Address('DB1.DBW6').kind).toBe('absolute')
     expect(classifyS7Address('DB1.DBD8').kind).toBe('absolute')
+    expect(classifyS7Address('DB1.DBS16.20').kind).toBe('absolute')
+    expect(classifyS7Address('DB1.DBS16').kind).toBe('absolute')
+    expect(classifyS7Address('%DB10.DBD4').kind).toBe('absolute')
     expect(classifyS7Address('M10.0').kind).toBe('absolute')
     expect(classifyS7Address('IW4').kind).toBe('absolute')
+    expect(parseS7StringLengthFromSpec('DB1.DBS16.20')).toBe(20)
+    expect(parseS7StringLengthFromSpec('DB1.DBS16')).toBeNull()
   })
 
-  it('rejects out-of-range bits and bits on word addresses', () => {
+  it('rejects out-of-range bits, invalid DBS lengths and bits on word addresses', () => {
     expect(classifyS7Address('DB2.DBX0.8').kind).toBe('invalid')
     expect(classifyS7Address('DB2.DBX0').kind).toBe('invalid')
     expect(classifyS7Address('DB1.DBW6.0').kind).toBe('invalid')
+    expect(classifyS7Address('DB1.DBS16.0').kind).toBe('invalid')
+    expect(classifyS7Address('DB1.DBS16.255').kind).toBe('invalid')
+    expect(classifyS7Address('DBS16.20').kind).toBe('invalid')
+  })
+
+  it('describes S7 address with optional stringLength, scale and bias', () => {
+    expect(describeS7Address({ s7: { spec: 'DB1.DBS16', stringLength: 20 } })).toBe('DB1.DBS16 · 长度 20')
+    expect(describeS7Address({ s7: { spec: 'DB1.DBS16.20', stringLength: 20 } })).toBe('DB1.DBS16.20')
+    expect(describeS7Address({ s7: { spec: 'DB1.DBW6', scale: 0.1, bias: -5 } })).toBe('DB1.DBW6 · 比例 ×0.1 · 偏置 -5')
   })
 
   it('flags symbolic addressing for manual verification instead of inferring an address', () => {

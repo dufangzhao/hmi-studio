@@ -8,6 +8,7 @@ import '../_shared/widgets.css'
 const UNIT_WIDTH = 56
 const UNIT_HEIGHT = 72
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
+const monitoringModes = ['monitored', 'passive'] as const
 
 /**
  * 熔断遥信的严格布尔读数：只有质量可靠且取值确实是 JSON boolean 才参与判定。
@@ -29,32 +30,34 @@ function blownFeedback(bound: boolean, value: TagRuntimeValue | undefined): Blow
  * 时显示红色断口并标注「熔断」。可靠 `false` 才是「正常导通的熔体」，空值、缺值、
  * 坏质量或非布尔错类型统一画琥珀虚线并标注 `?`，不把不可信数据画成正常态。
  *
- * Manifest 用既有条件导通规则（`role: switch` + `blown === false`）参与拓扑：
- * 可靠 `false` 才允许两端导通，可靠 `true` 断开，条件不可用（空值/坏质量/缺失）
- * 由求解器按未知传播，因此下游不会在熔断或状态不明时被错误标成带电。
+ * 当 `monitoringMode === 'passive'` 且 `blown` 未绑定时，不渲染 `?` 与「状态未知」，
+ * 以正常实线 IEC 熔断器轮廓配合低存在感「无监测」徽标呈现，与后端被动导通规则一致。
  */
 export default function Fuse({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const rating = text(props, 'rating')
+  const monitoringMode = oneOf(props, 'monitoringMode', monitoringModes, 'monitored')
   const showLabel = booleanValue(props, 'showLabel', true)
   const position = oneOf(props, 'labelPosition', labelPositions, 'top')
   const style = readStyle(props)
 
   const bound = Object.hasOwn(values, 'blown')
   const feedback = blownFeedback(bound, values.blown)
+  const passive = monitoringMode === 'passive' && !bound
   const known = feedback === 'true' || feedback === 'false'
-  const blown = feedback === 'true'
-  const stateUnknown = !known
+  const blown = !passive && feedback === 'true'
+  const stateUnknown = !passive && !known
 
   const topState = topology.ports.top ?? topology.state
   const bottomState = topology.ports.bottom ?? topology.state
   const stateColor = blown
     ? 'var(--hmi-alarm-high)'
     : stateUnknown ? 'var(--hmi-unknown)' : 'var(--hmi-text-primary)'
-  // 熔断与未知是安全状态，tone 不得覆盖；正常态才允许用语义色调染本体。
+  // 熔断与未知是安全状态，tone 不得覆盖；正常态与无监测态允许用语义色调染本体。
   const frame = blown || stateUnknown ? stateColor : (toneColor(style.tone) ?? stateColor)
   const dash = stateUnknown ? '4 3' : undefined
-  const statusText = blown ? '已熔断' : stateUnknown ? '状态未知' : '正常'
+  const statusText = passive ? '无监测' : blown ? '已熔断' : stateUnknown ? '状态未知' : '正常'
+  const dataState = passive ? 'passive' : blown ? 'blown' : stateUnknown ? 'unknown' : 'normal'
 
   const w = width > 0 ? width : UNIT_WIDTH
   const h = height > 0 ? height : UNIT_HEIGHT
@@ -68,7 +71,8 @@ export default function Fuse({ props, values, topology, width, height, mode }: W
     <div
       className="hmi-widget hmi-fuse"
       data-edit={mode === 'edit' ? 'true' : undefined}
-      data-state={blown ? 'blown' : stateUnknown ? 'unknown' : 'normal'}
+      data-state={dataState}
+      data-monitoring={monitoringMode}
       data-feedback={feedback}
       data-port-top={topState}
       data-port-bottom={bottomState}
@@ -115,6 +119,7 @@ export default function Fuse({ props, values, topology, width, height, mode }: W
 
       {blown && <span className="hmi-symbol-badge" data-tone="alarm">熔断</span>}
       {stateUnknown && <span className="hmi-symbol-badge" data-tone="unknown">状态未知</span>}
+      {passive && <span className="hmi-symbol-badge" data-tone="muted">无监测</span>}
       {rating && <span className="hmi-symbol-caption">{rating}</span>}
       {showLabel && label && <span
         className="hmi-symbol-label"

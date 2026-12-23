@@ -2,7 +2,7 @@
 
 由控件清单生成。
 
-共 43 个控件。
+共 44 个控件。
 
 ## alarm-panel — 嵌入式报警表
 
@@ -501,6 +501,7 @@
 | showLabel | 显示位号 | boolean | true | — |
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
+| roleHint | 回路用途 | enum | "normal" | normal, short-circuit |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -511,6 +512,8 @@
 | 静态 | cmdClose | 合闸指令 | bool | write | false |
 | 静态 | cmdOpen | 分闸指令 | bool | write | false |
 | 静态 | interlock | 联锁禁止 | bool | read | false |
+| 静态 | conflict | 互斥冲突 | bool | read | false |
+| 静态 | conflictPeer | 互斥对端合位 | bool | read | false |
 | 动态 | ^entryPermit[1-8]$ | 本控件许可 | bool | read | false |
 | 动态 | ^entryBlock[1-8]$ | 本控件联锁 | bool | read | false |
 
@@ -824,6 +827,7 @@
 | --- | --- | --- | --- | --- |
 | label | 位号 | string | "1FU" | — |
 | rating | 额定电流 | string | "63A" | — |
+| monitoringMode | 监测模式 | enum | "monitored" | monitored, passive |
 | showLabel | 显示位号 | boolean | true | — |
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | tone | 语义色调 | enum | "auto" | auto, neutral, accent, warning, alarm, success |
@@ -1027,7 +1031,7 @@
 - 默认尺寸 52 × 64 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
-- 主题 Token --hmi-surface, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-alarm-warn, --hmi-interlock-bg, --hmi-good, --hmi-accent, --hmi-radius-sm, --hmi-font-mono, --hmi-font-sans
 - 动态端口 无
 
 ### 样式能力
@@ -1049,6 +1053,8 @@
 | label | 位号 | string | "CT1" | — |
 | kind | 互感器类型 | enum | "ct" | ct, pt |
 | ratio | 变比 | string | "" | — |
+| showStatusBadge | 显示二次状态徽标 | boolean | false | — |
+| rangeLabel | 量程标签 | string | "" | — |
 | showLabel | 显示位号 | boolean | true | — |
 | labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
 
@@ -1057,6 +1063,9 @@
 | 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
 | --- | --- | --- | --- | --- | --- |
 | 静态 | status | 运行状态 | bool | read | false |
+| 静态 | shorted | 二次短接 | bool | read | false |
+| 静态 | measuring | 二次测量 | bool | read | false |
+| 静态 | rangeActive | 量程切换 | bool | read | false |
 
 ### 静态端口
 
@@ -1242,7 +1251,7 @@
 - 默认尺寸 120 × 36 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: 控件自有属性；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 支持
-- 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-text-inverse, --hmi-radius-sm, --hmi-radius-md, --hmi-font-sans
+- 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-border-strong, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-text-inverse, --hmi-radius-sm, --hmi-radius-md, --hmi-shadow-sm, --hmi-font-sans
 - 动态端口 无
 
 ### 样式能力
@@ -1250,7 +1259,7 @@
 | 维度 | 可选值 | 属性入口 |
 | --- | --- | --- |
 | tone | auto, neutral, accent, warning, alarm, success | 通用样式 |
-| variant | 控件自有属性（tab, ghost, primary），不参与通用 variant | 动态属性 |
+| variant | 控件自有属性（tab, ghost, outline, primary），不参与通用 variant | 动态属性 |
 | density | compact, normal, large | 通用样式 |
 | radius | none, sm, md, lg, pill | 通用样式 |
 | showLabel | 不提供 | 动态属性 |
@@ -1265,7 +1274,7 @@
 | openMode | 打开方式 | enum | "screen" | screen, popup |
 | targetScreen | 目标画面 | string | "" | — |
 | targetPopup | 目标弹窗 | string | "" | — |
-| variant | 样式 | enum | "tab" | tab, ghost, primary |
+| variant | 样式 | enum | "tab" | tab, ghost, outline, primary |
 | active | 当前选中 | boolean | false | — |
 
 ### 点位绑定
@@ -1649,6 +1658,7 @@
 | --- | --- | --- | --- | --- |
 | onText | 成立文案 | string | "允许并网" | — |
 | offText | 不成立文案 | string | "禁止并网" | — |
+| unknownText | 未知态文案 | string | "状态未知" | — |
 | onTone | 成立色调 | enum | "good" | good, warn, alarm, accent |
 | offTone | 不成立色调 | enum | "alarm" | good, warn, alarm, accent |
 | blink | 闪烁 | boolean | false | — |
@@ -1898,7 +1908,7 @@
 - 默认尺寸 220 × 240 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
-- 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-good, --hmi-alarm-high, --hmi-alarm-medium, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-font-mono, --hmi-font-sans
+- 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-good, --hmi-alarm-high, --hmi-alarm-medium, --hmi-interlock-bg, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-font-mono, --hmi-font-sans
 - 动态端口 无
 
 ### 样式能力
@@ -1921,12 +1931,17 @@
 | subtitle | 副标题 | string | "" | — |
 | columns | 列数 | enum | "1" | 1, 2 |
 | compact | 紧凑行高 | boolean | true | — |
+| inactiveText | 未切入提示 | string | "未切入" | — |
+| conflictText | 通道冲突提示 | string | "通道冲突" | — |
 | rows | 监测行列表 | array | [{"key":"row1","label":"电流","unit":"A","decimals":1,"format":"decimal","valueTone":"good"},{"key":"row2","label":"电压","unit":"V","decimals":1,"format":"decimal","valueTone":"alarm"},{"key":"row3","label":"有功功率","unit":"kW","decimals":1,"format":"decimal","valueTone":"accent"}] | — |
 
 ### 点位绑定
 
 | 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
 | --- | --- | --- | --- | --- | --- |
+| 静态 | activeGate | 通道切入使能 | bool | read | false |
+| 静态 | conflict | 通道状态冲突 | bool | read | false |
+| 静态 | exclusivePeer | 互斥另一侧切入 | bool | read | false |
 | 动态 | ^row([1-9]\|[12][0-9]\|3[0-2])$ | 行测点 | bool, int16, uint16, int32, uint32, float32, float64, string | read | false |
 
 ### 静态端口
@@ -2146,6 +2161,62 @@
 ### 静态端口
 
 无
+
+### 拓扑
+
+```json
+{
+  "role": "none"
+}
+```
+
+## torque-sensor — 扭矩转速传感器
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 148 × 84 · 可缩放 true · 可旋转 false
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-border-strong, --hmi-text-primary, --hmi-text-muted, --hmi-unknown, --hmi-accent, --hmi-radius-sm, --hmi-font-mono, --hmi-font-sans
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | 不提供 | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "T40B" | — |
+| rating | 额定参数 | string | "" | — |
+| showLabel | 显示位号 | boolean | true | — |
+| showPower | 显示机械功率 | boolean | true | — |
+| torqueUnit | 扭矩单位 | string | "N·m" | — |
+| speedUnit | 转速单位 | string | "r/min" | — |
+| powerUnit | 功率单位 | string | "kW" | — |
+
+### 点位绑定
+
+| 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
+| --- | --- | --- | --- | --- | --- |
+| 静态 | torque | 扭矩 | float32, float64, int16, int32 | read | false |
+| 静态 | speed | 转速 | float32, float64, int16, int32 | read | false |
+| 静态 | mechPower | 机械功率 | float32, float64, int16, int32 | read | false |
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| left | left | 0.5 | false |
+| right | right | 0.5 | false |
 
 ### 拓扑
 
@@ -2422,6 +2493,10 @@
 | --- | --- | --- | --- | --- |
 | label | 位号 | string | "INU1" | — |
 | rating | 额定参数 | string | "" | — |
+| converterMode | 变流模式 | enum | "vfd" | vfd, ac-dc, dc-ac, dc-dc |
+| bidirectional | 双向变流 | boolean | false | — |
+| isolationMode | 拓扑隔离模式 | enum | "legacy" | legacy, conditional, terminal |
+| showMetrics | 显示实时参数 | boolean | false | — |
 | showFrequency | 显示输出频率 | boolean | true | — |
 | clickAction | 点击动作 | enum | "none" | none, open-popup, navigate |
 | targetPopup | 目标弹窗 | string | "" | — |
@@ -2441,6 +2516,9 @@
 | 静态 | running | 运行状态 | bool | read | false |
 | 静态 | fault | 故障信号 | bool | read | false |
 | 静态 | frequency | 输出频率 | float32, float64, int16, uint16 | read | false |
+| 静态 | voltage | 电压 | float32, float64, int16, uint16, int32, uint32 | read | false |
+| 静态 | current | 电流 | float32, float64, int16, uint16, int32, uint32 | read | false |
+| 静态 | power | 功率 | float32, float64, int16, uint16, int32, uint32 | read | false |
 | 静态 | simStart | 启动信号 | bool | read | false |
 | 静态 | simStop | 停止信号 | bool | read | false |
 | 静态 | simReset | 复位信号 | bool | read | false |

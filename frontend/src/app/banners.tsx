@@ -7,12 +7,13 @@ import { IconClose, IconError, IconWarning } from './icons'
 import type { ReloadHint } from './screenSync'
 import type { ProjectReloadError } from './useProjectSession'
 
-export function ScreenOverlays({ conflict, pendingReload, reloadError, saving, onReload, onForce, onKeep,
+export function ScreenOverlays({ conflict, pendingReload, reloadError, saving, displayMode = false, onReload, onForce, onKeep,
   onDismissError, leading }: {
   conflict: ConflictSummary | null
   pendingReload: ReloadHint | null
   reloadError: ProjectReloadError | null
   saving: boolean
+  displayMode?: boolean
   onReload: () => void
   onForce: () => void
   onKeep: () => void
@@ -27,18 +28,34 @@ export function ScreenOverlays({ conflict, pendingReload, reloadError, saving, o
       {conflict
         ? <ConflictBar {...{ conflict, saving, onReload, onForce }} />
         : pendingReload && <PendingReloadBar revision={pendingReload.revision} {...{ saving, onReload, onKeep }} />}
-      {reloadError ? <ReloadErrorBar {...reloadError} onDismiss={onDismissError} /> : null}
+      {reloadError ? <ReloadErrorBar {...reloadError} displayMode={displayMode} onDismiss={onDismissError} /> : null}
     </div>
   )
 }
 
-export function ReloadErrorBar({ file, message, diagnostics, onDismiss }: {
+export function ReloadErrorBar({ file, message, diagnostics, displayMode = false, onDismiss }: {
   file: string
   message: string
   diagnostics: readonly DiagnosticItem[]
+  displayMode?: boolean
   onDismiss: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  if (displayMode) {
+    return (
+      <div className="hmi-alert hmi-alert--error" role="alert">
+        <span className="hmi-alert__icon" aria-hidden="true"><IconError size={16} /></span>
+        <div className="hmi-alert__main">
+          <div className="hmi-alert__line">
+            <strong>画面更新失败，已保留当前有效画面继续运行</strong>
+          </div>
+        </div>
+        <button type="button" className="hmi-icon-btn" onClick={onDismiss} aria-label="关闭提示">
+          <IconClose size={14} />
+        </button>
+      </div>
+    )
+  }
   return (
     <div className="hmi-alert hmi-alert--error" role="alert">
       <span className="hmi-alert__icon" aria-hidden="true"><IconError size={16} /></span>

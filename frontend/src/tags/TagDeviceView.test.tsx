@@ -193,8 +193,16 @@ describe('device view', () => {
     expect(html).toContain('<option value="" selected="">不启用</option>')
   })
 
-  it('直接提示 S7 的现场采集限制', () => {
-    expect(markup('plc-s7-1')).toContain('当前服务不支持「西门子 S7」现场采集')
+  it('支持 S7 现场采集配置，展示 CPU 下拉、端口、超时与心跳监视', () => {
+    const html = markup('plc-s7-1')
+    expect(html).not.toContain('当前服务不支持「西门子 S7」现场采集')
+    expect(html).toContain('aria-label="CPU / 型号"')
+    expect(html).toContain('<option value="S7-1200">S7-1200</option>')
+    expect(html).toContain('<option value="S7-1500">S7-1500</option>')
+    expect(html).toContain('<option value="S7-200Smart">S7-200Smart</option>')
+    expect(html).toContain('aria-label="S7 端口"')
+    expect(html).toContain('aria-label="S7 超时（毫秒）"')
+    expect(html).toContain('PLC 心跳监视（可选）')
   })
 })
 

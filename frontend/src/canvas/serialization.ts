@@ -35,6 +35,7 @@ const edgeStyles = {
   cable: { width: 2.2, dash: 'none', radius: 4 },
   dashed: { width: 2, dash: '6 4', radius: 4 },
   signal: { width: 1.5, dash: '3 3', radius: 3 },
+  mechanical: { width: 4, dash: 'none', radius: 2 },
 } satisfies Record<EdgeKind, { width: number; dash: string; radius: number }>
 
 export function topologyColor(state: ElectricalState): string {
@@ -43,14 +44,15 @@ export function topologyColor(state: ElectricalState): string {
 
 export function edgeLineAttrs(kind: EdgeKind, state: ElectricalState, arrow?: ScreenEdge['arrow']) {
   const style = edgeStyles[kind]
-  const color = topologyColor(state)
+  const isMechanical = kind === 'mechanical'
+  const color = isMechanical ? 'var(--hmi-text-muted)' : topologyColor(state)
   const marker = { name: 'block', width: 6, height: 6, fill: color, stroke: 'none' }
   const hasStart = arrow === 'start' || arrow === 'both'
   const hasEnd = arrow === 'end' || arrow === 'both' || (arrow === undefined && kind === 'signal')
   return {
     stroke: color,
     strokeWidth: style.width,
-    strokeDasharray: state === 'unknown' ? '6 4' : style.dash,
+    strokeDasharray: isMechanical ? style.dash : (state === 'unknown' ? '6 4' : style.dash),
     sourceMarker: hasStart ? marker : null,
     targetMarker: hasEnd ? marker : null,
     pointerEvents: 'none',
@@ -132,7 +134,7 @@ function nodePortMetadata(
         hmiVisible,
         attrs: mode === 'run' ? {
           portBody: {
-            stroke: topologyColor(topology?.ports[key] ?? 'unknown'),
+            stroke: port.electrical === false ? 'var(--hmi-text-muted)' : topologyColor(topology?.ports[key] ?? 'unknown'),
             ...(hmiVisible && supportsConnectionPoints(node.widgetId) ? { r: 3.75 } : {}),
           },
         } : undefined,

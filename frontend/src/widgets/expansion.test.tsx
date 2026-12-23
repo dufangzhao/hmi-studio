@@ -336,6 +336,12 @@ describe('nav-button', () => {
     expect(markup).not.toContain('role="button"')
     expect(markup).not.toContain('tabindex')
   })
+
+  it('supports the outline variant', () => {
+    const markup = renderWidget(NavButton, widget({ props: { label: '配电详情', variant: 'outline', targetScreen: 'main-power' } }))
+    expect(markup).toContain('data-variant="outline"')
+    expect(markup).toContain('配电详情')
+  })
 })
 
 describe('status-badge', () => {

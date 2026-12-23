@@ -988,6 +988,15 @@
           "title": "联锁提示",
           "default": "禁止并网"
         },
+        "roleHint": {
+          "type": "enum",
+          "title": "回路用途",
+          "options": [
+            "normal",
+            "short-circuit"
+          ],
+          "default": "normal"
+        },
         "simulationFeedback": {
           "type": "enum",
           "title": "仿真位置反馈",
@@ -1026,6 +1035,22 @@
         },
         "interlock": {
           "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "conflict": {
+          "label": "互斥冲突",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "conflictPeer": {
+          "label": "互斥对端合位",
           "dataTypes": [
             "bool"
           ],
@@ -1831,6 +1856,15 @@
           "title": "额定电流",
           "default": "63A"
         },
+        "monitoringMode": {
+          "type": "enum",
+          "title": "监测模式",
+          "options": [
+            "monitored",
+            "passive"
+          ],
+          "default": "monitored"
+        },
         "showLabel": {
           "type": "boolean",
           "title": "显示位号",
@@ -2460,6 +2494,16 @@
           "title": "变比",
           "default": ""
         },
+        "showStatusBadge": {
+          "type": "boolean",
+          "title": "显示二次状态徽标",
+          "default": false
+        },
+        "rangeLabel": {
+          "type": "string",
+          "title": "量程标签",
+          "default": ""
+        },
         "showLabel": {
           "type": "boolean",
           "title": "显示位号",
@@ -2480,6 +2524,30 @@
       "tagSlots": {
         "status": {
           "label": "运行状态",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "shorted": {
+          "label": "二次短接",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "measuring": {
+          "label": "二次测量",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "rangeActive": {
+          "label": "量程切换",
           "dataTypes": [
             "bool"
           ],
@@ -2515,11 +2583,18 @@
       },
       "themeTokens": [
         "--hmi-surface",
+        "--hmi-border",
         "--hmi-text-primary",
         "--hmi-text-muted",
         "--hmi-energized",
         "--hmi-deenergized",
         "--hmi-unknown",
+        "--hmi-alarm-high",
+        "--hmi-alarm-warn",
+        "--hmi-interlock-bg",
+        "--hmi-good",
+        "--hmi-accent",
+        "--hmi-radius-sm",
         "--hmi-font-mono",
         "--hmi-font-sans"
       ]
@@ -2949,6 +3024,7 @@
           "options": [
             "tab",
             "ghost",
+            "outline",
             "primary"
           ],
           "default": "tab"
@@ -2991,12 +3067,14 @@
         "--hmi-surface",
         "--hmi-surface-elevated",
         "--hmi-border",
+        "--hmi-border-strong",
         "--hmi-text-primary",
         "--hmi-text-muted",
         "--hmi-accent",
         "--hmi-text-inverse",
         "--hmi-radius-sm",
         "--hmi-radius-md",
+        "--hmi-shadow-sm",
         "--hmi-font-sans"
       ]
     },
@@ -3812,6 +3890,11 @@
           "title": "不成立文案",
           "default": "禁止并网"
         },
+        "unknownText": {
+          "type": "string",
+          "title": "未知态文案",
+          "default": "状态未知"
+        },
         "onTone": {
           "type": "enum",
           "title": "成立色调",
@@ -4584,6 +4667,16 @@
           "title": "紧凑行高",
           "default": true
         },
+        "inactiveText": {
+          "type": "string",
+          "title": "未切入提示",
+          "default": "未切入"
+        },
+        "conflictText": {
+          "type": "string",
+          "title": "通道冲突提示",
+          "default": "通道冲突"
+        },
         "rows": {
           "type": "array",
           "title": "监测行列表",
@@ -4615,7 +4708,32 @@
           ]
         }
       },
-      "tagSlots": {},
+      "tagSlots": {
+        "activeGate": {
+          "label": "通道切入使能",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "conflict": {
+          "label": "通道状态冲突",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "exclusivePeer": {
+          "label": "互斥另一侧切入",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
       "dynamicSlots": {
         "^row([1-9]|[12][0-9]|3[0-2])$": {
           "label": "行测点",
@@ -4647,6 +4765,7 @@
         "--hmi-good",
         "--hmi-alarm-high",
         "--hmi-alarm-medium",
+        "--hmi-interlock-bg",
         "--hmi-unknown",
         "--hmi-radius-sm",
         "--hmi-radius-md",
@@ -5142,6 +5261,122 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "torque-sensor",
+      "version": "1.0.0",
+      "name": "扭矩转速传感器",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 148,
+        "height": 84
+      },
+      "resizable": true,
+      "rotatable": false,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "T40B"
+        },
+        "rating": {
+          "type": "string",
+          "title": "额定参数",
+          "default": ""
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "showPower": {
+          "type": "boolean",
+          "title": "显示机械功率",
+          "default": true
+        },
+        "torqueUnit": {
+          "type": "string",
+          "title": "扭矩单位",
+          "default": "N·m"
+        },
+        "speedUnit": {
+          "type": "string",
+          "title": "转速单位",
+          "default": "r/min"
+        },
+        "powerUnit": {
+          "type": "string",
+          "title": "功率单位",
+          "default": "kW"
+        }
+      },
+      "tagSlots": {
+        "torque": {
+          "label": "扭矩",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "int32"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "speed": {
+          "label": "转速",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "int32"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "mechPower": {
+          "label": "机械功率",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "int32"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "left",
+          "side": "left",
+          "offset": 0.5,
+          "electrical": false
+        },
+        {
+          "id": "right",
+          "side": "right",
+          "offset": 0.5,
+          "electrical": false
+        }
+      ],
+      "topology": {
+        "role": "none"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-surface-elevated",
+        "--hmi-border",
+        "--hmi-border-strong",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-unknown",
+        "--hmi-accent",
+        "--hmi-radius-sm",
+        "--hmi-font-mono",
+        "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "transformer-2w",
       "version": "1.0.0",
       "name": "双绕组变压器",
@@ -5630,6 +5865,37 @@
           "title": "额定参数",
           "default": ""
         },
+        "converterMode": {
+          "type": "enum",
+          "title": "变流模式",
+          "options": [
+            "vfd",
+            "ac-dc",
+            "dc-ac",
+            "dc-dc"
+          ],
+          "default": "vfd"
+        },
+        "bidirectional": {
+          "type": "boolean",
+          "title": "双向变流",
+          "default": false
+        },
+        "isolationMode": {
+          "type": "enum",
+          "title": "拓扑隔离模式",
+          "options": [
+            "legacy",
+            "conditional",
+            "terminal"
+          ],
+          "default": "legacy"
+        },
+        "showMetrics": {
+          "type": "boolean",
+          "title": "显示实时参数",
+          "default": false
+        },
         "showFrequency": {
           "type": "boolean",
           "title": "显示输出频率",
@@ -5721,6 +5987,45 @@
             "float64",
             "int16",
             "uint16"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "voltage": {
+          "label": "电压",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "current": {
+          "label": "电流",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "power": {
+          "label": "功率",
+          "dataTypes": [
+            "float32",
+            "float64",
+            "int16",
+            "uint16",
+            "int32",
+            "uint32"
           ],
           "direction": "read",
           "required": false

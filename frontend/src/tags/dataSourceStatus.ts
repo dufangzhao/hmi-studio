@@ -1,4 +1,5 @@
-import type { DeviceReadState, DeviceReadStatus } from '../contracts'
+import type { DataSourceMode, DeviceHealthSnapshot, DeviceReadState, DeviceReadStatus } from '../contracts'
+import type { ConnectionStatus } from '../services/wsClient'
 import { formatDeviceEndpoint, protocolLabel, type EditableDevice } from './tagDraft'
 
 const LIGHTS = {
@@ -47,4 +48,96 @@ export function resolveDataSourceLight(
 
 export function sourceLabel(device: EditableDevice) {
   return `${device.id} · ${protocolLabel(device.protocol)}（${formatDeviceEndpoint(device)}）`
+}
+
+export interface DisplayHealthIndicator {
+  tone: 'ok' | 'warn' | 'fault' | 'sim' | 'muted'
+  label: string
+  detail: string
+}
+
+const OFFLINE_FAULT_STATES = new Set(['disconnected', 'retrying', 'blocked', 'unsupported'])
+const STALE_STATES = new Set(['stale', 'plc_stopped'])
+
+/** 综合 WebSocket 链路与 `/api/devices/health` 汇总监控态通信状态。 */
+export function resolveDisplayHealth(
+  wsStatus: ConnectionStatus,
+  dataSourceMode: DataSourceMode | undefined,
+  health: DeviceHealthSnapshot | null | undefined,
+  healthUnavailable = false,
+): DisplayHealthIndicator {
+  if (wsStatus === 'disconnected') {
+    return { tone: 'fault', label: '通信中断', detail: '与监控服务实时通道已断开，正在等待恢复。' }
+  }
+  if (wsStatus === 'reconnecting') {
+    return { tone: 'warn', label: '正在重连', detail: '与监控服务实时通道中断，正在自动重连。' }
+  }
+  if (wsStatus === 'connecting') {
+    return { tone: 'muted', label: '连接中', detail: '正在建立监控服务实时连接。' }
+  }
+
+  if (healthUnavailable) {
+    return { tone: 'warn', label: '通信状态未知', detail: '设备健康检查连续失败，无法确认现场 PLC 通信状态。' }
+  }
+
+  const effectiveMode = health?.mode ?? dataSourceMode
+  if (effectiveMode === 'simulator') {
+    return { tone: 'sim', label: '仿真运行', detail: '当前数据源为仿真模式，展示本地模拟数据。' }
+  }
+
+  const activeDevices = (health?.devices ?? []).filter(
+    (entry) => entry.protocol !== 'simulator' && entry.state !== 'disabled',
+  )
+  if (!health) {
+    return { tone: 'ok', label: '实时在线', detail: '实时通道已连接，正在同步设备通信状态。' }
+  }
+  if (activeDevices.length === 0) {
+    return { tone: 'muted', label: '无启用 PLC', detail: '当前未启用任何现场 PLC 数据源。' }
+  }
+
+  const faulted = activeDevices.filter((entry) => OFFLINE_FAULT_STATES.has(entry.state))
+  if (faulted.length > 0) {
+    const names = faulted.map((entry) => `${entry.deviceId}(${entry.protocol.toUpperCase()})`).join('、')
+    return {
+      tone: 'fault',
+      label: faulted.length === activeDevices.length ? 'PLC 离线' : `PLC 异常 ${faulted.length}/${activeDevices.length}`,
+      detail: `现场设备通信异常：${names}`,
+    }
+  }
+
+  const partial = activeDevices.filter((entry) => entry.state === 'partial')
+  if (partial.length > 0) {
+    const names = partial.map((entry) => `${entry.deviceId}(${entry.protocol.toUpperCase()})`).join('、')
+    return {
+      tone: 'warn',
+      label: partial.length === activeDevices.length ? '部分点位异常' : `部分点位异常 ${partial.length}/${activeDevices.length}`,
+      detail: `部分变量读取失败，请核对地址或数据类型：${names}`,
+    }
+  }
+
+  const stale = activeDevices.filter((entry) => STALE_STATES.has(entry.state))
+  if (stale.length > 0) {
+    const names = stale.map((entry) => `${entry.deviceId}(${entry.protocol.toUpperCase()})`).join('、')
+    return {
+      tone: 'warn',
+      label: 'PLC 停机/超时',
+      detail: `心跳超时或 PLC 程序未运行：${names}`,
+    }
+  }
+
+  const connected = activeDevices.filter((entry) => entry.state === 'connected')
+  if (connected.length === activeDevices.length) {
+    const names = connected.map((entry) => `${entry.deviceId}(${entry.protocol.toUpperCase()})`).join('、')
+    return {
+      tone: 'ok',
+      label: 'PLC 正常',
+      detail: `所有启用现场设备通信正常：${names}`,
+    }
+  }
+
+  return {
+    tone: 'warn',
+    label: 'PLC 等待采集',
+    detail: `现场设备尚未完成首次有效采集（${connected.length}/${activeDevices.length} 正常）。`,
+  }
 }

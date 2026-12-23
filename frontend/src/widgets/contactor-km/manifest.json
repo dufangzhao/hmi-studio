@@ -18,6 +18,12 @@
       "default": "top"
     },
     "interlockText": { "type": "string", "title": "联锁提示", "default": "禁止并网" },
+    "roleHint": {
+      "type": "enum",
+      "title": "回路用途",
+      "options": ["normal", "short-circuit"],
+      "default": "normal"
+    },
     "simulationFeedback": {
       "type": "enum",
       "title": "仿真位置反馈",
@@ -29,7 +35,9 @@
     "status": { "label": "合闸反馈", "dataTypes": ["bool"], "direction": "read", "required": true },
     "cmdClose": { "label": "合闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
     "cmdOpen": { "label": "分闸指令", "dataTypes": ["bool"], "direction": "write", "required": false },
-    "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false }
+    "interlock": { "label": "联锁禁止", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "conflict": { "label": "互斥冲突", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "conflictPeer": { "label": "互斥对端合位", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
   "dynamicSlots": {
     "^entryPermit[1-8]$": { "label": "本控件许可", "dataTypes": ["bool"], "direction": "read", "required": false },

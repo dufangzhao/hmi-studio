@@ -38,7 +38,7 @@ public static class SimulatedSwitch
                 [{ DataType: "bool", Access: "ro" or "rw" } feedback])
             return "请将合位反馈绑定到唯一可读的布尔变量。";
         if (UsesCommand(node, feedback.Id)) return "合位反馈必须独立于分合闸指令。";
-        if (mode == "bound" && (feedback.Access != "ro" || IsControlTarget(project, feedback.Id, screen)))
+        if (mode == "bound" && (feedback.Derived is not null || feedback.Access != "ro" || IsControlTarget(project, feedback.Id, screen)))
             return "自动反馈需要独立的只读合位变量，不能使用指令或联锁变量。";
         if (catalog.Devices.Where(d => d.Id == feedback.DeviceId).Take(2).ToArray() is not
             [{ Enabled: true, Protocol: "simulator" }])

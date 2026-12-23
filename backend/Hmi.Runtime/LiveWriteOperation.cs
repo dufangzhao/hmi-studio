@@ -3,11 +3,15 @@ using Hmi.Core;
 using Hmi.Runtime.Ads;
 using Hmi.Runtime.Ads.Control;
 using Hmi.Runtime.Modbus;
+using Hmi.Runtime.S7;
 
 namespace Hmi.Runtime;
 
 internal sealed record LiveControl(AdsTargets AdsTargets, ModbusTcpTargets ModbusTargets,
-    IAdsWriteClientFactory AdsClients, ILiveWriteSession Session);
+    IAdsWriteClientFactory AdsClients, ILiveWriteSession Session)
+{
+    public S7Targets S7Targets { get; init; } = new(null);
+}
 
 // GuardAsync runs the final synchronous decision under the session lock. Never await
 // a device there. The gateway retains its device semaphore through readback and audit.

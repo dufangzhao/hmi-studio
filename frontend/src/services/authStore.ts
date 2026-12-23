@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { AuthMeResponse, AuthUser, HmiRole } from '../contracts'
 import { roleAllows } from '../contracts'
-import { apiClient } from './apiClient'
+import { apiClient, HmiApiError, HmiReadConnectionError } from './apiClient'
 
 export interface AuthState {
   /** `/api/auth/me` 是否已完成首次加载；未完成前所有角色门控一律按「未登录」保守处理。 */
@@ -14,10 +14,12 @@ export interface AuthState {
   sessionExpired: boolean
   /** 内存中的会话版本，用于结束旧会话的异步操作。 */
   sessionVersion: number
+  /** 最近一次 `/api/auth/me` 因网络中断或 502/503/504 未能触达服务端。 */
+  unreachable?: boolean
 }
 
 const INITIAL: AuthState = {
-  ready: false, authenticated: false, user: null, devQuickAccounts: [], sessionExpired: false, sessionVersion: 0,
+  ready: false, authenticated: false, user: null, devQuickAccounts: [], sessionExpired: false, sessionVersion: 0, unreachable: false,
 }
 
 type Listener = () => void
@@ -49,7 +51,8 @@ export class AuthStore {
     }
     if (next.ready === this.state.ready && next.authenticated === this.state.authenticated &&
       next.user === this.state.user && next.devQuickAccounts === this.state.devQuickAccounts &&
-      next.sessionExpired === this.state.sessionExpired && next.sessionVersion === this.state.sessionVersion) return
+      next.sessionExpired === this.state.sessionExpired && next.sessionVersion === this.state.sessionVersion &&
+      next.unreachable === this.state.unreachable) return
     this.state = next
     this.listeners.forEach((listener) => listener())
   }
@@ -62,10 +65,13 @@ export class AuthStore {
       try {
         const me = await apiClient.getMe()
         if (sessionVersion === this.state.sessionVersion) this.applyMe(me)
-      } catch {
-        // 读取登录态失败（服务未就绪 / 网络中断）：按未登录处理，避免误放行写操作。
+      } catch (cause) {
+        // 读取登录态失败（服务未就绪 / 网络中断）：按未登录处理，避免误放行写操作；
+        // 连接异常或 502/503/504 标记 unreachable，供个人工程启动重试继续等待服务就绪。
+        const unreachable = cause instanceof HmiReadConnectionError ||
+          (cause instanceof HmiApiError && (cause.status === 502 || cause.status === 503 || cause.status === 504))
         if (sessionVersion === this.state.sessionVersion) {
-          this.setState({ ready: true, authenticated: false, user: null })
+          this.setState({ ready: true, authenticated: false, user: null, unreachable })
         }
       } finally {
         this.inFlight = undefined
@@ -81,6 +87,7 @@ export class AuthStore {
       authenticated: me.authenticated === true && me.user !== null,
       user: me.user ?? null,
       devQuickAccounts: me.devQuickAccounts ?? [],
+      unreachable: false,
     })
   }
 
@@ -88,7 +95,7 @@ export class AuthStore {
     const result = await apiClient.login({ username, password })
     // 登录响应已更新 Cookie。同一用户重新登录时也结束前一会话的操作。
     const sessionVersion = this.state.sessionVersion + 1
-    this.setState({ ready: true, authenticated: true, user: result.user, sessionExpired: false, sessionVersion })
+    this.setState({ ready: true, authenticated: true, user: result.user, sessionExpired: false, sessionVersion, unreachable: false })
     try {
       const me = await apiClient.getMe()
       if (sessionVersion === this.state.sessionVersion) this.applyMe(me)
@@ -102,13 +109,13 @@ export class AuthStore {
     try {
       await apiClient.logout()
     } finally {
-      this.setState({ authenticated: false, user: null, sessionExpired: false })
+      this.setState({ authenticated: false, user: null, sessionExpired: false, unreachable: false })
     }
   }
 
   /** WS `1008` 或任意接口返回 `401`：标记失效并重新校准（可能仍是同一账号的有效会话）。 */
   markSessionExpired(): void {
-    this.setState({ sessionExpired: true, authenticated: false, user: null })
+    this.setState({ sessionExpired: true, authenticated: false, user: null, unreachable: false })
     void this.refresh()
   }
 

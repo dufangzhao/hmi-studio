@@ -1,5 +1,5 @@
 import { screenTarget } from '../../core/screenTarget'
-import type { WidgetRenderProps } from '../../contracts'
+import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
 import { colorOf, dashOf } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
@@ -7,9 +7,29 @@ import { booleanValue, oneOf, text } from '../_shared/props'
 import '../_shared/widgets.css'
 
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
+const converterModes = ['vfd', 'ac-dc', 'dc-ac', 'dc-dc'] as const
+const isolationModes = ['legacy', 'conditional', 'terminal'] as const
+
+const CONVERTER_SYMBOLS: Readonly<Record<(typeof converterModes)[number], readonly [string, string]>> = {
+  vfd: ['~', '='],
+  'ac-dc': ['~', '='],
+  'dc-ac': ['=', '~'],
+  'dc-dc': ['=', '='],
+}
+
+function formatMetric(sample: TagRuntimeValue | undefined, unit: string): string {
+  if (!sample || !isQualityReliable(sample.quality) || sample.value === null || sample.value === undefined) {
+    return `— ${unit}`
+  }
+  return `${formatTagValue(sample, { decimals: 1 })} ${unit}`
+}
 
 export default function VfdConverter({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label', 'INU1')
+  const converterMode = oneOf(props, 'converterMode', converterModes, 'vfd')
+  const bidirectional = booleanValue(props, 'bidirectional', false)
+  const isolationMode = oneOf(props, 'isolationMode', isolationModes, 'legacy')
+  const showMetrics = booleanValue(props, 'showMetrics', false)
   const showFrequency = booleanValue(props, 'showFrequency', true)
   const showLabel = booleanValue(props, 'showLabel', true)
   const labelPosition = oneOf(props, 'labelPosition', labelPositions, 'right')
@@ -27,6 +47,8 @@ export default function VfdConverter({ props, values, topology, width, height, m
     (Object.hasOwn(values, 'fault') &&
     (!fault || !isQualityReliable(fault.quality) || typeof fault.value !== 'boolean'))
 
+  const topState = topology.ports.top ?? topology.state
+  const bottomState = topology.ports.bottom ?? topology.state
   const strokeColor = isFault
     ? 'var(--hmi-alarm-high)'
     : hasUnknown
@@ -35,6 +57,7 @@ export default function VfdConverter({ props, values, topology, width, height, m
         ? 'var(--hmi-good)'
         : colorOf(topology.state)
   const dash = hasUnknown ? '4 3' : dashOf(topology.state)
+  const [topSym, bottomSym] = CONVERTER_SYMBOLS[converterMode]
 
   const w = width > 0 ? width : 72
   const h = height > 0 ? height : 76
@@ -57,29 +80,68 @@ export default function VfdConverter({ props, values, topology, width, height, m
     }
   }
 
+  const metricItems: { key: string; text: string }[] = []
+  if (showMetrics) {
+    if (Object.hasOwn(values, 'voltage')) metricItems.push({ key: 'voltage', text: formatMetric(values.voltage, 'V') })
+    if (Object.hasOwn(values, 'current')) metricItems.push({ key: 'current', text: formatMetric(values.current, 'A') })
+    if (Object.hasOwn(values, 'power')) metricItems.push({ key: 'power', text: formatMetric(values.power, 'kW') })
+    if (Object.hasOwn(values, 'frequency')) metricItems.push({ key: 'frequency', text: formatMetric(values.frequency, 'Hz') })
+  }
+
   return (
     <div
-      className="hmi-widget hmi-transformer"
+      className="hmi-widget hmi-transformer hmi-vfd"
       data-edit={mode === 'edit' ? 'true' : undefined}
+      data-converter-mode={converterMode}
+      data-isolation-mode={isolationMode}
+      data-bidirectional={bidirectional ? 'true' : undefined}
+      data-fault={isFault ? 'true' : undefined}
+      data-port-top={topState}
+      data-port-bottom={bottomState}
       style={interactive ? { cursor: 'pointer' } : undefined}
       role={interactive ? 'button' : undefined}
       tabIndex={interactive ? 0 : undefined}
       onClick={interactive ? handleClick : undefined}
       onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick() } } : undefined}
     >
-      <svg className="hmi-transformer-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label={`${label} 变频器`}>
-        <line x1={cx} y1={0} x2={cx} y2={boxY} stroke={colorOf(topology.ports.top ?? topology.state)} strokeWidth={2.2} />
-        <line x1={cx} y1={boxY + boxH} x2={cx} y2={h} stroke={colorOf(topology.ports.bottom ?? topology.state)} strokeWidth={2.2} />
+      <svg className="hmi-transformer-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label={`${label} 变流器`}>
+        <line
+          data-lead="top" x1={cx} y1={0} x2={cx} y2={boxY}
+          stroke={colorOf(topState)} strokeDasharray={dashOf(topState)} strokeWidth={2.2}
+        />
+        <line
+          data-lead="bottom" x1={cx} y1={boxY + boxH} x2={cx} y2={h}
+          stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2}
+        />
         <rect
           x={boxX} y={boxY} width={boxW} height={boxH} rx={4}
           fill="var(--hmi-surface)" stroke={strokeColor} strokeWidth={2.2} strokeDasharray={dash}
         />
         <line x1={boxX + 4} y1={boxY + boxH - 4} x2={boxX + boxW - 4} y2={boxY + 4} stroke={strokeColor} strokeWidth={1.6} />
-        <text x={boxX + boxW * 0.28} y={boxY + boxH * 0.34} textAnchor="middle" dominantBaseline="central" fill={strokeColor} fontFamily="var(--hmi-font-mono)" fontSize={10} fontWeight={700}>~</text>
-        <text x={boxX + boxW * 0.72} y={boxY + boxH * 0.7} textAnchor="middle" dominantBaseline="central" fill={strokeColor} fontFamily="var(--hmi-font-mono)" fontSize={10} fontWeight={700}>=</text>
+        <text
+          data-symbol="top" x={boxX + boxW * 0.28} y={boxY + boxH * 0.32} textAnchor="middle" dominantBaseline="central"
+          fill={strokeColor} fontFamily="var(--hmi-font-mono)" fontSize={10} fontWeight={700}
+        >{topSym}</text>
+        <text
+          data-symbol="bottom" x={boxX + boxW * 0.72} y={boxY + boxH * 0.68} textAnchor="middle" dominantBaseline="central"
+          fill={strokeColor} fontFamily="var(--hmi-font-mono)" fontSize={10} fontWeight={700}
+        >{bottomSym}</text>
+        {bidirectional && (
+          <text
+            data-symbol="bidirectional" x={boxX + boxW * 0.76} y={boxY + boxH * 0.24} textAnchor="middle" dominantBaseline="central"
+            fill="var(--hmi-text-muted)" fontFamily="var(--hmi-font-mono)" fontSize={8} fontWeight={700}
+          >⇄</text>
+        )}
       </svg>
-      {showFrequency && freq !== undefined && (
-        <span className="hmi-symbol-caption">{formatTagValue(freq, { decimals: 1 })} Hz</span>
+      {isFault && <span className="hmi-symbol-badge" data-tone="alarm">故障</span>}
+      {metricItems.length > 0 ? (
+        <span className="hmi-symbol-caption hmi-vfd-metrics tabular-nums">
+          {metricItems.map((item) => item.text).join(' · ')}
+        </span>
+      ) : (
+        showFrequency && freq !== undefined && (
+          <span className="hmi-symbol-caption">{formatTagValue(freq, { decimals: 1 })} Hz</span>
+        )
       )}
       {showLabel && label && (
         <span className="hmi-symbol-label" data-position={labelPosition} data-label-key="label" style={labelStyle(props, 'label')}>

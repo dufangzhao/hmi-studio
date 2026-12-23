@@ -649,6 +649,7 @@ internal sealed partial class ProjectSession
         if (oldMode != updatedProject.Data.DataSourceMode)
             await ReconfigureSourcesAsync(null);
         _simulator.ConfigureDrives(_project);
+        if (UsesSimulator) await EvaluateAfterChangeAsync();
         Notice?.Invoke(new("project_reloaded", new { scope = "project", etag = updatedProject.Etag }));
         // Saving project metadata may install a concurrent screen edit before the watcher sees it.
         if (proposedScreens is not null)

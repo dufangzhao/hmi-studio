@@ -66,7 +66,8 @@ public sealed class AdsPollingPlan
             .Select(group => group.Key)
             .ToHashSet(StringComparer.Ordinal);
 
-        var tagsByDevice = snapshot.Tags.Data.Tags.ToLookup(tag => tag.DeviceId, StringComparer.Ordinal);
+        var tagsByDevice = snapshot.Tags.Data.Tags.Where(tag => tag.UsesSource)
+            .ToLookup(tag => tag.DeviceId, StringComparer.Ordinal);
 
         var devices = new List<AdsPollingDevice>();
 

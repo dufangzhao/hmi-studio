@@ -42,21 +42,44 @@ const EMPTY_ALARMS: readonly AlarmEvent[] = Object.freeze([])
 
 export class RealtimeStore {
   private readonly tags = new Map<string, StoredTag>()
-  private readonly topology = new Map<string, TopologyState>()
+  private readonly topologyByScreen = new Map<string, TopologyState>()
   private readonly tagListeners = new Map<string, Set<Listener>>()
   private readonly topologyListeners = new Map<string, Set<Listener>>()
   private readonly connectionListeners = new Set<Listener>()
   private readonly alarmListeners = new Set<Listener>()
+  private activeScreenId: string | null = null
   private alarms: readonly AlarmEvent[] = EMPTY_ALARMS
   private status: ConnectionStatus = 'disconnected'
 
   getTag(tagId: string): TagRuntimeValue | undefined { return this.tags.get(tagId) }
-  getTopology(screenId: string): TopologyState | undefined { return this.topology.get(screenId) }
+  getTopology(screenId: string): TopologyState | undefined { return this.topologyByScreen.get(screenId) }
+  /** 兼容主画面拓扑快捷访问：返回当前主订阅画面的拓扑状态。 */
+  get topology(): TopologyState | undefined {
+    return this.activeScreenId ? this.topologyByScreen.get(this.activeScreenId) : undefined
+  }
   getConnectionStatus = (): ConnectionStatus => this.status
   /** 当前活动报警表（`state !== 'cleared'`），引用稳定，仅在真正变化时更换。 */
   getAlarms = (): readonly AlarmEvent[] => this.alarms
   getAlarm(id: number): AlarmEvent | undefined {
     return this.alarms.find((alarm) => alarm.id === id)
+  }
+
+  setTopology(topology: TopologyState): void {
+    this.topologyByScreen.set(topology.screenId, topology)
+    this.topologyListeners.get(topology.screenId)?.forEach((listener) => listener())
+  }
+
+  clearTopology(screenId: string): void {
+    if (this.topologyByScreen.delete(screenId)) {
+      this.topologyListeners.get(screenId)?.forEach((listener) => listener())
+    }
+  }
+
+  /** 会话失效、登出或失去读取权限时清空本地活动报警缓存，避免界面残留过期计数或条目。 */
+  clearAlarms = (): void => {
+    if (this.alarms.length === 0) return
+    this.alarms = EMPTY_ALARMS
+    this.alarmListeners.forEach((listener) => listener())
   }
 
   subscribeTags(tagIds: Iterable<string>, listener: Listener): () => void {
@@ -87,8 +110,7 @@ export class RealtimeStore {
         this.applyTags(frame.payload.changes, false)
         break
       case 'topology_state':
-        this.topology.set(frame.payload.screenId, frame.payload)
-        this.topologyListeners.get(frame.payload.screenId)?.forEach((listener) => listener())
+        this.setTopology(frame.payload)
         break
       case 'alarm_snapshot':
         this.replaceAlarms(frame.payload.alarms)
@@ -103,8 +125,8 @@ export class RealtimeStore {
     if (this.status === status) return
     this.status = status
     if (status !== 'connected') {
-      const screens = [...this.topology.keys()]
-      this.topology.clear()
+      const screens = [...this.topologyByScreen.keys()]
+      this.topologyByScreen.clear()
       this.applyTags([], true)
       for (const screen of screens) this.topologyListeners.get(screen)?.forEach((listener) => listener())
     }
@@ -116,12 +138,18 @@ export class RealtimeStore {
     const frames = client.onFrame(this.applyFrame)
     const status = client.onConnectionStatus(this.setConnectionStatus)
     const screen = client.onScreenSubscription((id) => {
-      if (this.topology.delete(id)) this.topologyListeners.get(id)?.forEach((listener) => listener())
+      this.activeScreenId = id
+      this.clearTopology(id)
+    })
+    const auxUnsub = client.onAuxUnsubscribe((id) => {
+      this.clearTopology(id)
     })
     return () => {
       frames()
       status()
       screen()
+      auxUnsub()
+      this.activeScreenId = null
       this.setConnectionStatus('disconnected')
     }
   }
@@ -214,4 +242,13 @@ export function useConnectionStatus(store = realtimeStore): ConnectionStatus {
 /** 订阅当前活动报警表（已按 `id` 去重，`cleared` 自动移除）。 */
 export function useActiveAlarms(store = realtimeStore): readonly AlarmEvent[] {
   return useSyncExternalStore(store.subscribeAlarms, store.getAlarms, store.getAlarms)
+}
+
+/** 按画面编号订阅指定画面的实时拓扑状态（支持主画面与弹窗辅助画面）。 */
+export function useScreenTopology(screenId: string | null, store = realtimeStore): TopologyState | undefined {
+  const selector = useMemo(() => ({
+    subscribe: (listener: Listener) => screenId ? store.subscribeTopology(screenId, listener) : () => {},
+    snapshot: () => (screenId ? store.getTopology(screenId) : undefined),
+  }), [screenId, store])
+  return useSyncExternalStore(selector.subscribe, selector.snapshot, selector.snapshot)
 }

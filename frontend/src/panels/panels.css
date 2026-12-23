@@ -7,6 +7,13 @@
   justify-content: space-between;
 }
 
+.hmi-login__head-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .hmi-login .hmi-dialog__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -54,12 +54,13 @@ function collectClickable(node: ReactNode, out: ReactElement<{ onClick?: (e: unk
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Phase 12 widget library (43 widgets)', () => {
-  it('registers all 43 widgets including 11 new Phase 12 widgets', () => {
-    expect(widgetManifests.size).toBe(43)
+describe('Phase 12 widget library (44 widgets)', () => {
+  it('registers all 44 widgets including Phase 12 widgets and torque-sensor', () => {
+    expect(widgetManifests.size).toBe(44)
     const newIds = [
       'telemetry-card', 'telemetry-table', 'led-matrix', 'bar-gauge', 'multi-state-text',
       'alarm-panel', 'trend-panel', 'transformer-3w', 'instrument-transformer', 'vfd-converter', 'bus-junction',
+      'torque-sensor',
     ]
     for (const id of newIds) {
       expect(getWidgetManifest(id)).toBeDefined()

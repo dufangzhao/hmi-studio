@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
+import { evaluateChannelGate, type ChannelGateSpec } from '../../core/channelGate'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
 import { booleanValue, text } from '../_shared/props'
 import './telemetry-card.css'
@@ -90,28 +91,69 @@ export default function TelemetryCard({ props, values, tagBindings, mode }: Widg
   const title = text(props, 'title', '多参量监测')
   const subtitle = text(props, 'subtitle')
   const compact = booleanValue(props, 'compact', true)
+  const inactiveText = text(props, 'inactiveText', '未切入')
+  const conflictText = text(props, 'conflictText', '通道冲突')
   const columns = String(props.columns) === '2' ? 2 : 1
   const rows = parseRows(props.rows)
+
+  const gateBound = Boolean(tagBindings?.activeGate) || Object.hasOwn(values, 'activeGate')
+  const conflictBound = Boolean(tagBindings?.conflict) || Object.hasOwn(values, 'conflict')
+  const peerBound = Boolean(tagBindings?.exclusivePeer) || Object.hasOwn(values, 'exclusivePeer')
+  const anyGateControl = gateBound || conflictBound || peerBound
+
+  const { state: gateState, masked, badge: gateBadge } = evaluateChannelGate({
+    gateBound,
+    conflictBound,
+    peerBound,
+    activeGateValue: values.activeGate,
+    conflictValue: values.conflict,
+    peerValue: values.exclusivePeer,
+    activeGateTag: tagBindings?.activeGate,
+    conflictTag: tagBindings?.conflict,
+    exclusivePeerTag: tagBindings?.exclusivePeer,
+    inactiveText,
+    conflictText,
+  })
+
   const readings = rows.map(row => {
     const sample = values[row.key]
     const boundTagId = tagBindings?.[row.key] ?? sample?.id
-    const reliable = sample !== undefined && sample.id === boundTagId && isQualityReliable(sample.quality) &&
+    const reliable = !masked && sample !== undefined && sample.id === boundTagId && isQualityReliable(sample.quality) &&
       sample.value != null && (typeof sample.value !== 'number' || Number.isFinite(sample.value))
     return { row, boundTagId, runtime: reliable ? sample : undefined }
   })
-  const missing = mode === 'run' ? readings.filter(r => r.boundTagId && !r.runtime) : []
+  const missing = !masked && mode === 'run' ? readings.filter(r => r.boundTagId && !r.runtime) : []
 
   function openTrend(tagId: string | undefined) {
-    if (mode !== 'run' || !tagId) return
-    window.dispatchEvent(new CustomEvent('hmi:open-trend', { detail: { tagId } }))
+    if (mode !== 'run' || masked || !tagId) return
+    const gate: ChannelGateSpec | undefined = anyGateControl
+      ? {
+          ...(tagBindings?.activeGate ? { activeGateTag: tagBindings.activeGate } : {}),
+          ...(tagBindings?.conflict ? { conflictTag: tagBindings.conflict } : {}),
+          ...(tagBindings?.exclusivePeer ? { exclusivePeerTag: tagBindings.exclusivePeer } : {}),
+          inactiveText,
+          conflictText,
+        }
+      : undefined
+    window.dispatchEvent(new CustomEvent('hmi:open-trend', { detail: gate ? { tagId, gate } : { tagId } }))
   }
 
   return (
-    <div className="hmi-widget hmi-telemetry-card" data-compact={compact} data-incomplete={missing.length > 0 || undefined}>
-      {(title || subtitle) && (
+    <div
+      className="hmi-widget hmi-telemetry-card"
+      data-compact={compact}
+      data-incomplete={missing.length > 0 || undefined}
+      data-gate={gateState !== 'none' ? gateState : undefined}
+    >
+      {(title || subtitle || gateBadge) && (
         <div className="hmi-telemetry-card-header">
           <span className="hmi-telemetry-card-title">{title}</span>
           {subtitle && <span className="hmi-telemetry-card-subtitle">{subtitle}</span>}
+          {gateBadge && (
+            <span className="hmi-telemetry-card-gate" data-tone={gateBadge.tone}>
+              {gateBadge.text}
+            </span>
+          )}
           {missing.length > 0 && (
             <span className="hmi-telemetry-card-missing" title={missing.map(r => r.row.label).join('、')}>
               {missing.length} 项未知
@@ -126,16 +168,23 @@ export default function TelemetryCard({ props, values, tagBindings, mode }: Widg
         {rows.length === 0 ? (
           <div className="hmi-telemetry-card-empty">未配置监测行</div>
         ) : readings.map(({ row, boundTagId, runtime }) => {
-          const display = formatCellReading(runtime, row)
-          const tone = resolveReadingTone(runtime, row)
-          const clickable = mode === 'run' && Boolean(boundTagId)
+          const display = masked ? '—' : formatCellReading(runtime, row)
+          const tone = masked ? 'auto' : resolveReadingTone(runtime, row)
+          const clickable = mode === 'run' && !masked && Boolean(boundTagId)
           return (
             <div
               key={row.key}
               className="hmi-telemetry-card-row"
               data-clickable={clickable}
-              title={runtime ? `${row.label} · ${boundTagId}` : boundTagId ? `${row.label} · ${boundTagId}（数据未知）` : '未绑定测点'}
-              data-missing={mode === 'run' && !!boundTagId && !runtime || undefined}
+              data-masked={masked || undefined}
+              role={clickable ? 'button' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              title={
+                masked
+                  ? `${row.label}（${gateBadge?.text ?? '已屏蔽'}）`
+                  : runtime ? `${row.label} · ${boundTagId}` : boundTagId ? `${row.label} · ${boundTagId}（数据未知）` : '未绑定测点'
+              }
+              data-missing={!masked && mode === 'run' && !!boundTagId && !runtime || undefined}
               onClick={clickable ? () => openTrend(boundTagId) : undefined}
             >
               <span className="hmi-telemetry-card-label">{row.label}</span>
@@ -143,7 +192,7 @@ export default function TelemetryCard({ props, values, tagBindings, mode }: Widg
                 className="hmi-telemetry-card-reading"
                 data-unit={row.unit}
                 data-tone={tone}
-                data-quality={runtime?.quality ?? (values[row.key]?.quality === 'uncertain' ? 'uncertain' : 'bad')}
+                data-quality={masked ? 'masked' : (runtime?.quality ?? (values[row.key]?.quality === 'uncertain' ? 'uncertain' : 'bad'))}
               >
                 <span>{display}</span>
                 {row.unit && <span className="hmi-telemetry-card-unit">{row.unit}</span>}

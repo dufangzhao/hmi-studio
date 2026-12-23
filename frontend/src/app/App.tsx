@@ -14,9 +14,11 @@ import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { CanvasContextMenuTarget, CanvasEditorState, HmiCanvasHandle, RunWidgetContextMenuRequest } from '../canvas/HmiCanvas'
 import { ScreenConflictError } from '../contracts'
 import type {
-  AiConfigView, AlarmEvent, AlarmPriority, BuiltInThemeId, Point, ScreenConflict, ScreenIndexEntry, ScreenJson, ScreenProposal,
+  AiConfigView, AlarmEvent, AlarmPriority, BuiltInThemeId, DeviceHealthSnapshot, Point, ProjectBranding, ScreenConflict, ScreenIndexEntry, ScreenJson, ScreenProposal,
   ScreenVersion, TagsProposal, WorkspaceProjectSummary,
 } from '../contracts'
+import type { ChannelGateSpec } from '../core/channelGate'
+import type { TrendTarget } from '../panels/TrendDialog'
 import { canApplyScreenProposal, canApplyTagsProposal, isAlarmHighPriority, isAlarmUnacknowledged, roleAllows } from '../contracts'
 import { getWidgetManifest } from '../core/widgetRegistry'
 import { applyTheme } from '../core/themes'
@@ -222,7 +224,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
     ? 'root'
     : isPublishedVersion ? 'published' : 'draft'
   const [popupScreenId, setPopupScreenId] = useState<string | null>(null)
-  const [trendTarget, setTrendTarget] = useState<{ tagId: string; label?: string } | null>(null)
+  const [trendTarget, setTrendTarget] = useState<TrendTarget | null>(null)
+  const [retainedBrand, setRetainedBrand] = useState<{ branding?: ProjectBranding; projectName?: string } | null>(null)
+  const [personalAuthRetryExhausted, setPersonalAuthRetryExhausted] = useState(false)
   const [analysis, setAnalysis] = useState<{ ids: string[]; minutes: number; range?: { fromMs: number; toMs: number } } | null>(null)
   const [equipmentDialog, setEquipmentDialog] = useState<{
     version: number; project: ProjectResponse; initial?: EquipmentDefinition; source?: ScreenNode; screenId: string
@@ -360,6 +364,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const session = useProjectSession({
     requestedScreenId: params.screenId,
+    requestedScreenProvided: params.screenParamPresent,
+    strictScreen: params.display,
+    persistentBootRetry: params.display,
     readEdits,
     onAdoptScreen,
     onProjectAccepted,
@@ -378,11 +385,29 @@ function AppShell({ params }: { params: AppUrlParams }) {
     state.ready && state.authenticated && !state.sessionExpired && hasEditRole(state)
   const currentPersonalAuthKey = personalAuthIdentity(auth)
   const personalRoleAllowed = hasPersonalWorkspaceRole(auth)
+  // The first /auth/me read may have failed alongside /project during server startup.
+  const recoveredBoot = session.bootRetry > 0 && !session.loading && !session.error && !session.authRequired
+  const personalAuthRetrying = Boolean(
+    isPersonalWorkspace && !params.embed && personalAccess.status === 'initial' &&
+    auth.unreachable === true && !personalAuthRetryExhausted && !session.authRequired,
+  )
+  const personalBootDefer = Boolean(
+    isPersonalWorkspace && !params.embed && personalAccess.status === 'initial' &&
+    (personalAuthRetrying || session.loading || Boolean(session.error) || recoveredBoot),
+  )
+  const personalBootDeferRef = useRef(personalBootDefer)
+  personalBootDeferRef.current = personalBootDefer
+  const personalInitialBootLoadingRef = useRef(false)
+  personalInitialBootLoadingRef.current = Boolean(
+    isPersonalWorkspace && !params.embed && personalAccess.status === 'initial' && session.loading,
+  )
+  const sessionAuthRequiredRef = useRef(false)
+  sessionAuthRequiredRef.current = session.authRequired
   const personalBootReady = Boolean(
     personalAccess.status === 'initial' &&
     personalRoleAllowed &&
     !session.loading &&
-    project && screen &&
+    project && (screen || Boolean(params.display && session.missingRequestedScreenId)) &&
     !session.authRequired && !session.error,
   )
   const personalWorkspaceVerified = !isPersonalWorkspace || params.embed || (
@@ -396,6 +421,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
       params.embed
         ? embedPersonalVerifying
         : (!auth.ready ||
+          personalAuthRetrying ||
+          (auth.unreachable === true && recoveredBoot) ||
           (personalRoleAllowed && (
             personalAccess.status === 'verifying' ||
             (personalAccess.status === 'verified' && personalAccess.authKey !== currentPersonalAuthKey)
@@ -406,8 +433,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
     project && screen && !session.authRequired && !session.error && personalWorkspaceVerified && !personalWorkspaceVerifying,
   )
   const devMode = project?.mode === 'dev'
-  const embedOrReadonly = params.embed || params.readonly
-  const emptyWorkspaceLanding = !params.embed && isBlankStarterRoot(project, currentWorkspaceId)
+  const effectiveReadonly = params.readonly || params.display
+  const embedOrReadonly = params.embed || effectiveReadonly
+  const emptyWorkspaceLanding = !params.embed && !params.display && isBlankStarterRoot(project, currentWorkspaceId)
   const canEdit = !emptyWorkspaceLanding && !embedOrReadonly && devMode && hasEditRole(auth) && !isPublishedVersion && personalWorkspaceVerified && !personalWorkspaceVerifying
   const editing = mode === 'edit' && canEdit
   const tagManagerAvailable = canEdit && projectReadyForRealtime
@@ -415,9 +443,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
   useEffect(() => { if (!equipmentOpen) setEquipmentDialog(null) }, [equipmentOpen])
   const tagManagerOpen = tagManagerAvailable && tagManagerSession?.version === auth.sessionVersion
   const simulatorAvailable = canEdit && project?.project.dataSourceMode === 'simulator' && !isPublishedVersion
-  const canAck = roleAllows(auth.user?.role, 'operator') && !params.readonly && !isPublishedVersion &&
+  const canAck = roleAllows(auth.user?.role, 'operator') && !effectiveReadonly && !isPublishedVersion &&
     auth.authenticated && !auth.sessionExpired
-  const canAudit = roleAllows(auth.user?.role, 'operator')
+  const canAudit = roleAllows(auth.user?.role, 'operator') && !params.display
   /**
    * 个人工程管理入口：`workspaceEnabled === true` + 工程师及以上 + 非 embed/readonly。
    * 发布版虽然 `mode === 'production'` 禁编辑，但仍保留目录查看与从发布版恢复草稿入口。
@@ -468,6 +496,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     if (personalAccess.status !== 'initial') return
     if (!auth.ready) return
     if (!personalRoleAllowed) {
+      if (auth.unreachable && personalBootDefer) return
       personalVerifySeqRef.current += 1
       setPersonalAccess({ status: 'denied', authKey: currentPersonalAuthKey })
       session.clearForAccessLoss(
@@ -475,12 +504,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
       )
       return
     }
-    if (!session.loading && project && screen && !session.authRequired && !session.error) {
+    if (!session.loading && project && (screen || Boolean(params.display && session.missingRequestedScreenId)) && !session.authRequired && !session.error) {
       setPersonalAccess({ status: 'verified', authKey: currentPersonalAuthKey })
     }
   }, [
-    auth.authenticated, auth.ready, auth.sessionExpired, currentPersonalAuthKey, isPersonalWorkspace,
-    params.embed, personalAccess.status, personalRoleAllowed, project, screen, session,
+    auth.authenticated, auth.ready, auth.sessionExpired, auth.unreachable, currentPersonalAuthKey, isPersonalWorkspace,
+    params.display, params.embed, personalAccess.status, personalBootDefer, personalRoleAllowed, project, screen, session,
   ])
 
   const refreshWorkspaces = useCallback(async () => {
@@ -606,7 +635,153 @@ function AppShell({ params }: { params: AppUrlParams }) {
     [session.tagsMap],
   )
 
+  useEffect(() => {
+    if (!project) return
+    setRetainedBrand({ branding: project.project.branding, projectName: project.project.name })
+  }, [project])
+
+  const branding = project?.project.branding ?? retainedBrand?.branding
+  const effectiveProjectName = project?.project.name ?? retainedBrand?.projectName
+  const hidePlatformBrand = branding?.hidePlatformBrand === true
+  const neutralBrand = hidePlatformBrand || params.display
+  const [deviceHealth, setDeviceHealth] = useState<DeviceHealthSnapshot | null>(null)
+  const [deviceHealthUnavailable, setDeviceHealthUnavailable] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(() =>
+    typeof document !== 'undefined' && Boolean(document.fullscreenElement),
+  )
+
   useEffect(() => { applyTheme(theme) }, [theme])
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const nextTitle = branding?.title?.trim() || effectiveProjectName?.trim() || '工业监控系统'
+    document.title = nextTitle
+  }, [branding?.title, effectiveProjectName])
+
+  const shouldPollDeviceHealth = Boolean(
+    params.display && project && !session.authRequired && !session.error && personalWorkspaceVerified && !personalWorkspaceVerifying,
+  )
+
+  useEffect(() => {
+    if (!shouldPollDeviceHealth) {
+      setDeviceHealth(null)
+      setDeviceHealthUnavailable(false)
+      return
+    }
+    let cancelled = false
+    let pollSeq = 0
+    let consecutiveFailures = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let activeController: AbortController | null = null
+    const scheduleNext = (seq: number) => {
+      if (cancelled || seq !== pollSeq) return
+      clearTimeout(timer)
+      timer = setTimeout(() => { void poll() }, 5000)
+    }
+    const poll = async () => {
+      if (cancelled) return
+      clearTimeout(timer)
+      timer = undefined
+      const seq = ++pollSeq
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        scheduleNext(seq)
+        return
+      }
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
+      let timedOut = false
+      const requestTimeout = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, 4500)
+      try {
+        const snapshot = await apiClient.getDeviceHealth(controller.signal)
+        if (cancelled || seq !== pollSeq || controller.signal.aborted) return
+        consecutiveFailures = 0
+        setDeviceHealth(snapshot)
+        setDeviceHealthUnavailable(false)
+      } catch (cause) {
+        if (cancelled || seq !== pollSeq) return
+        if (cause instanceof HmiApiError && cause.status === 401) {
+          setDeviceHealth(null)
+          setDeviceHealthUnavailable(false)
+          return
+        }
+        if (!controller.signal.aborted || timedOut) {
+          consecutiveFailures += 1
+          if (consecutiveFailures >= 2) {
+            setDeviceHealthUnavailable(true)
+          }
+        }
+      } finally {
+        clearTimeout(requestTimeout)
+        if (activeController === controller) activeController = null
+        scheduleNext(seq)
+      }
+    }
+    void poll()
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !cancelled) {
+        clearTimeout(timer)
+        timer = undefined
+        void poll()
+      }
+    }
+    const hasDocEvents = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
+    if (hasDocEvents) document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      pollSeq += 1
+      clearTimeout(timer)
+      activeController?.abort()
+      if (hasDocEvents && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    }
+  }, [shouldPollDeviceHealth, session.tagsEtag])
+
+  useEffect(() => {
+    if (!params.display || typeof document === 'undefined') return
+    const scheduleFit = () => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => canvas.current?.zoomToFit())
+      } else {
+        canvas.current?.zoomToFit()
+      }
+    }
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement))
+      scheduleFit()
+    }
+    const hasDocEvents = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
+    if (hasDocEvents) document.addEventListener('fullscreenchange', onFullscreenChange)
+    window.addEventListener('resize', scheduleFit)
+    return () => {
+      if (hasDocEvents && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('fullscreenchange', onFullscreenChange)
+      }
+      window.removeEventListener('resize', scheduleFit)
+    }
+  }, [params.display])
+
+  useEffect(() => {
+    if (!params.display || !screen?.id) return
+    if (typeof requestAnimationFrame === 'function') {
+      const id = requestAnimationFrame(() => canvas.current?.zoomToFit())
+      return () => cancelAnimationFrame(id)
+    }
+    canvas.current?.zoomToFit()
+  }, [params.display, screen?.id])
+
+  const toggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {})
+    } else {
+      void document.documentElement?.requestFullscreen?.().catch(() => {})
+    }
+  }, [])
 
   const closeTagManager = useCallback(() => {
     tagManagerLifetime.current?.abort()
@@ -660,25 +835,74 @@ function AppShell({ params }: { params: AppUrlParams }) {
     void authStore.refresh()
   }, [params.embed])
 
-  // The first /auth/me read may have failed alongside /project during server startup.
-  const recoveredBoot = session.bootRetry > 0 && !session.loading && !session.error && !session.authRequired
   useEffect(() => {
-    if (recoveredBoot && !params.embed && !authStore.getState().authenticated) void authStore.refresh()
+    if (auth.unreachable !== true) setPersonalAuthRetryExhausted(false)
+  }, [auth.unreachable])
+
+  // 个人工程在 /api/auth/me 因服务未就绪返回 502/503/504 或网络中断时保留独立退避重试，
+  // 直到服务端明确返回登录态（有效工程师 / 未登录 / 无权限）后再收敛状态。
+  useEffect(() => {
+    if (!personalAuthRetrying) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const delays = params.display ? [1000, 2000, 4000, 5000] : [1000, 2000, 4000]
+    const schedule = (attempt: number) => {
+      if (cancelled) return
+      const delay = delays[Math.min(attempt, delays.length - 1)]
+      timer = setTimeout(() => {
+        void authStore.refresh().then((live) => {
+          if (cancelled || !live.unreachable) return
+          if (params.display || attempt + 1 < delays.length) {
+            schedule(attempt + 1)
+          } else {
+            setPersonalAuthRetryExhausted(true)
+          }
+        })
+      }, delay)
+    }
+    schedule(0)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [params.display, personalAuthRetrying])
+
+  useEffect(() => {
+    if (recoveredBoot && !params.embed && (!authStore.getState().authenticated || authStore.getState().unreachable)) {
+      void authStore.refresh()
+    }
   }, [recoveredBoot, params.embed])
 
   const expireSession = useCallback(() => {
     if (loggingOutRef.current || authStore.getState().sessionExpired) return
     authStore.markSessionExpired()
+    // 先同步断开 WS，防止随后到达的 1008/断线事件推进 projectRefresh.current 导致 refreshProject 的 401 被判 stale 而残留旧画面。
+    wsClient.disconnect()
+    realtimeStore.clearAlarms()
+    setPopupScreenId(null)
     notify('会话已失效，请重新登录', 'warn')
     openLogin('会话已过期或被吊销，请重新登录后继续操作。')
-  }, [notify, openLogin])
+    if (!isPersonalWorkspace) {
+      const expectedSessionVersion = authStore.getState().sessionVersion
+      void session.refreshProject().then((result) => {
+        if (loggingOutRef.current || authStore.getState().sessionVersion !== expectedSessionVersion) return
+        if (result === 'ok') {
+          wsClient.connect()
+        } else if (result === 'error' && params.display) {
+          session.clearForAccessLoss('unauthorized')
+        }
+      })
+    }
+  }, [isPersonalWorkspace, notify, openLogin, params.display, session.clearForAccessLoss, session.refreshProject])
 
   useEffect(() => {
     if (params.embed) return
     return apiClient.onUnauthorized(() => {
-      if (authStore.getState().authenticated || mode === 'edit') expireSession()
+      if (authStore.getState().authenticated || mode === 'edit' || (params.display && session.readProject() !== null)) {
+        expireSession()
+      }
     })
-  }, [expireSession, mode, params.embed])
+  }, [expireSession, mode, params.display, params.embed, session.readProject])
 
   // 个人工程常驻监听登录态与角色变化（绝不随核验中/错误态解绑），防止核验在途连续切号或同账号降权漏检。
   useLayoutEffect(() => {
@@ -698,6 +922,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (!next.ready) return
       if (!wasReady) {
         if (!next.authenticated || next.sessionExpired || !hasEditRole(next)) {
+          if (next.unreachable && !sessionAuthRequiredRef.current) return
           personalVerifySeqRef.current += 1
           saveOpSeqRef.current += 1
           setSaving(false)
@@ -712,6 +937,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       }
       if (loggingOutRef.current) return
       if (!next.authenticated || next.sessionExpired || !hasEditRole(next)) {
+        if (next.unreachable && personalBootDeferRef.current) return
         personalVerifySeqRef.current += 1
         saveOpSeqRef.current += 1
         setSaving(false)
@@ -723,6 +949,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
         )
         return
       }
+      // 首次启动期间工程接口仍在退避重试时，不以单次 refreshProject 打断 useProjectSession.boot() 的重试队列；
+      // 待工程加载完成后由 personalAccess 首次锁定副作用完成核验。
+      if (personalInitialBootLoadingRef.current) return
       verifyPersonalWorkspace(nextKey)
     })
   }, [isPersonalWorkspace, params.embed, resetAutoFallbackState, session.clearForAccessLoss, verifyPersonalWorkspace])
@@ -897,8 +1126,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
   useEffect(() => {
     if (!screen || readyPosted) return
     setReadyPosted(true)
-    postToHost('ready', { screenId: screen.id, title: screen.title, readonly: params.readonly })
-  }, [screen, readyPosted, params.readonly])
+    postToHost('ready', { screenId: screen.id, title: screen.title, readonly: effectiveReadonly })
+  }, [screen, readyPosted, effectiveReadonly])
 
   // 切屏或重置时让实时草稿与当前会话画面保持同屏；同屏编辑期间保留未保存草稿。
   useEffect(() => {
@@ -907,9 +1136,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [screen])
 
   useEffect(() => {
-    if (!project) return
+    if (!project || params.display) return
     void diagnostics.refresh()
-  }, [project, diagnostics.refresh])
+  }, [project, params.display, diagnostics.refresh])
 
   useEffect(() => () => {
     driftSeqRef.current += 1
@@ -1238,7 +1467,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         return
       }
       setApplyState(key, 'idle')
-      notify(`应用点表提案失败：${describeApiFailure(cause)}`, 'error')
+      notify(`应用点表提案失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
     }
   }
 
@@ -1437,9 +1666,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
         return
       }
     }
-    if (project.project.screens.some((s) => s.id === screen.id)) {
+    if (project.project.screens.some((s) => s.id === screen.id && (!params.display || (s.kind ?? 'screen') !== 'popup'))) {
       // 删除成功但目录刷新失败，当前项目仍是旧目录。采用 DELETE 返回的默认画面。
       if (pending) attemptDeletedScreenFallback(pending)
+      return
+    }
+    if (params.display) {
+      session.markActiveScreenMissing(screen.id)
       return
     }
     if (!pending && (readEdits().dirty || session.retainedDraft)) return
@@ -1545,15 +1778,30 @@ function AppShell({ params }: { params: AppUrlParams }) {
     return () => window.removeEventListener('hmi:analyze-trend', show)
   }, [editing, projectReadyForRealtime])
 
-  // Phase 12：遥测卡片/表格/柱状图点击打开趋势图。
+  // Phase 12：遥测卡片/表格/柱状图点击打开趋势图（保留共享通道门控绑定）。
   useEffect(() => {
     const onOpenTrend = (event: Event) => {
       if (editing) return
-      const raw = (event as CustomEvent<{ tagId?: unknown }>).detail?.tagId
+      const detail = (event as CustomEvent<{ tagId?: unknown; gate?: unknown }>).detail
+      const raw = detail?.tagId
       if (typeof raw !== 'string' || !raw.trim()) return
       const tagId = raw
       const def = session.tagsMap.get(tagId)
-      setTrendTarget({ tagId, label: def?.name || tagId })
+      let gate: ChannelGateSpec | undefined
+      if (detail?.gate && typeof detail.gate === 'object') {
+        const g = detail.gate as Record<string, unknown>
+        const nextGate: ChannelGateSpec = {
+          ...(typeof g.activeGateTag === 'string' && g.activeGateTag.trim() ? { activeGateTag: g.activeGateTag } : {}),
+          ...(typeof g.conflictTag === 'string' && g.conflictTag.trim() ? { conflictTag: g.conflictTag } : {}),
+          ...(typeof g.exclusivePeerTag === 'string' && g.exclusivePeerTag.trim() ? { exclusivePeerTag: g.exclusivePeerTag } : {}),
+          ...(typeof g.inactiveText === 'string' ? { inactiveText: g.inactiveText } : {}),
+          ...(typeof g.conflictText === 'string' ? { conflictText: g.conflictText } : {}),
+        }
+        if (nextGate.activeGateTag || nextGate.conflictTag || nextGate.exclusivePeerTag) {
+          gate = nextGate
+        }
+      }
+      setTrendTarget({ tagId, label: def?.name || tagId, ...(gate ? { gate } : {}) })
     }
     window.addEventListener('hmi:open-trend', onOpenTrend)
     return () => window.removeEventListener('hmi:open-trend', onOpenTrend)
@@ -2085,7 +2333,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (result.enabled && result.eligibleCount === 0) notify('微波动已开启，当前没有可波动的变量。请检查数据源和初值。', 'warn')
       else notify(result.enabled ? '已开启演示微波动' : '已关闭演示微波动', 'success')
     } catch (cause) {
-      notify(`微波动开关失败：${describeApiFailure(cause)}`, 'error')
+      notify(`微波动开关失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
     } finally {
       setDriftPending(false)
     }
@@ -2098,6 +2346,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [notify])
 
   const ackAlarm = useCallback(async (alarm: AlarmEvent) => {
+    if (effectiveReadonly) return
     if (!canAck) {
       notify('确认报警需要操作员及以上账号，请先登录。', 'warn')
       openLogin('确认报警需要操作员（operator）及以上账号。')
@@ -2109,11 +2358,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
       invalidateAlarmHistory()
       notify(`已确认报警 ${alarm.tagId}`, 'success')
     } catch (cause) {
-      notify(`确认报警失败：${describeApiFailure(cause)}`, 'error')
+      notify(`确认报警失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
     } finally {
       setAckPending(false)
     }
-  }, [canAck, notify, openLogin])
+  }, [canAck, effectiveReadonly, neutralBrand, notify, openLogin])
 
   const logout = useCallback(async () => {
     loggingOutRef.current = true
@@ -2122,6 +2371,8 @@ function AppShell({ params }: { params: AppUrlParams }) {
     try {
       // 先主动断开 WS，避免服务端吊销会话瞬间发出的 1008 竞态误触「会话已失效」弹窗。
       wsClient.disconnect()
+      realtimeStore.clearAlarms()
+      setPopupScreenId(null)
       await authStore.logout()
       notify('已退出登录', 'info')
       if (isPersonalWorkspace) {
@@ -2135,7 +2386,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
         session.clearForAccessLoss('unauthorized')
       } else {
         const status = await session.refreshProject()
-        if (status === 'ok') wsClient.connect()
+        if (status === 'ok') {
+          wsClient.connect()
+        } else if (status === 'error') {
+          // 无法确认匿名读取权限（如退出后遭遇 503）：清除旧会话工程数据，避免退出后继续展示旧画面。
+          session.clearForAccessLoss('unauthorized')
+        }
       }
     } catch (cause) {
       const cur = authStore.getState()
@@ -2147,11 +2403,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
       } else {
         wsClient.connect()
       }
-      notify(`退出登录失败：${describeApiFailure(cause)}`, 'error')
+      notify(`退出登录失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
     } finally {
       loggingOutRef.current = false
     }
-  }, [closeAiForSession, closeTagManager, isPersonalWorkspace, notify, session])
+  }, [closeAiForSession, closeTagManager, isPersonalWorkspace, neutralBrand, notify, session])
 
   const onLoginSuccess = useCallback((username: string) => {
     notify(`已登录：${username}`, 'success')
@@ -2245,6 +2501,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
         open={loginOpen}
         devQuickAccounts={auth.devQuickAccounts}
         hint={loginHint}
+        branding={branding}
+        projectName={effectiveProjectName}
+        displayMode={params.display}
         onClose={() => { setLoginOpen(false); setLoginHint(null) }}
         onSuccess={onLoginSuccess}
       />
@@ -2252,7 +2511,10 @@ function AppShell({ params }: { params: AppUrlParams }) {
   )
 
   const retryBoot = useCallback(() => {
-    if (session.bootRetry && !params.embed && !authStore.getState().authenticated) void authStore.refresh()
+    setPersonalAuthRetryExhausted(false)
+    if ((session.bootRetry || authStore.getState().unreachable) && !params.embed && !authStore.getState().authenticated) {
+      void authStore.refresh()
+    }
     if (isPersonalWorkspace && !params.embed) {
       const live = authStore.getState()
       const liveKey = `${live.sessionVersion}:${live.authenticated ? 1 : 0}:${live.sessionExpired ? 1 : 0}:${live.user?.id ?? ''}:${live.user?.role ?? ''}`
@@ -2264,22 +2526,124 @@ function AppShell({ params }: { params: AppUrlParams }) {
     session.retry()
   }, [isPersonalWorkspace, params.embed, session, verifyPersonalWorkspace])
 
-  const personalNeedsLogin = isPersonalWorkspace && !params.embed && auth.ready && (!auth.authenticated || auth.sessionExpired)
+  const personalNeedsLogin = isPersonalWorkspace && !params.embed && auth.ready && !auth.unreachable && (!auth.authenticated || auth.sessionExpired)
   const personalForbiddenRole = isPersonalWorkspace && !params.embed && auth.ready && auth.authenticated && !auth.sessionExpired && !hasEditRole(auth)
+
+  if (
+    params.display &&
+    !session.loading &&
+    !personalWorkspaceVerifying &&
+    personalWorkspaceVerified &&
+    !session.authRequired &&
+    !session.error &&
+    project &&
+    !screen &&
+    session.missingRequestedScreenId
+  ) {
+    const availableMainScreens = project.project.screens.filter((entry) => (entry.kind ?? 'screen') !== 'popup')
+    return (
+      <div className="hmi-app" data-mode="display">
+        <TopBar
+          displayMode
+          branding={branding}
+          deviceHealth={deviceHealth}
+          deviceHealthUnavailable={deviceHealthUnavailable}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          dataSourceMode={project.project.dataSourceMode}
+          projectName={project.project.name}
+          screens={project.project.screens}
+          activeScreenId=""
+          status={status}
+          theme={theme}
+          editing={false}
+          canEdit={false}
+          simulatorAvailable={false}
+          simulatorOpen={false}
+          diagnosticErrors={null}
+          switching={session.switching}
+          saving={false}
+          auth={auth}
+          unacknowledgedAlarms={unacknowledgedCount}
+          urgentAlarms={hasUrgentUnack}
+          muted={muted}
+          alarmDrawerOpen={alarmDrawerOpen}
+          auditDrawerOpen={false}
+          aiAvailable={false}
+          aiOpen={false}
+          onToggleAi={toggleAi}
+          onSelectScreen={(id) => { void switchScreen(id) }}
+          onToggleTheme={() => setThemeChoice(theme === 'control-dark' ? 'engineering-light' : 'control-dark')}
+          onToggleEdit={toggleEditWithAuth}
+          onToggleSimulator={toggleSimulatorWithAuth}
+          onOpenDiagnostics={diagnostics.show}
+          onToggleAlarmDrawer={toggleAlarmDrawer}
+          onToggleMute={toggleMute}
+          onOpenAudit={openAudit}
+          onOpenLogin={() => openLogin(null)}
+          onOpenUsers={() => setUsersOpen(true)}
+          onLogout={() => { void logout() }}
+          lastSyncLabel={clockLabel(lastSync)}
+        />
+        <main className="hmi-main">
+          <section className="hmi-missing-screen" role="alert" aria-label="未找到指定画面">
+            <div className="hmi-missing-screen__card">
+              <h1 className="hmi-missing-screen__title">
+                未找到指定画面：{session.missingRequestedScreenId}
+              </h1>
+              <p className="hmi-missing-screen__desc">
+                当前工程中不存在编号为「{session.missingRequestedScreenId}」的主画面，监控展示态不自动回退至默认画面。请选择以下可用试验台画面：
+              </p>
+              <div className="hmi-missing-screen__actions">
+                {availableMainScreens.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="hmi-btn hmi-btn--primary"
+                    disabled={session.switching}
+                    onClick={() => { void switchScreen(entry.id) }}
+                  >
+                    {entry.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+          {alarmDrawerOpen
+            ? (
+              <AlarmDrawer
+                open={alarmDrawerOpen}
+                activeAlarms={activeAlarms}
+                canAck={canAck}
+                neutralBrand={neutralBrand}
+                onClose={() => setAlarmDrawerOpen(false)}
+                onNotify={notify}
+              />
+            )
+            : null}
+        </main>
+        {loginModal}
+      </div>
+    )
+  }
 
   if (session.loading || personalWorkspaceVerifying || !personalWorkspaceVerified || session.authRequired || session.error || !project || !screen) {
     const showAuthPrompt = session.authRequired || personalNeedsLogin
     const showSwitchAccount = !showAuthPrompt && (session.errorStatus === 403 || personalForbiddenRole) && !params.embed && isPersonalWorkspace
-    const bootErrorText = personalForbiddenRole
+    const rawBootErrorText = personalForbiddenRole
       ? '当前账号无权访问该工程（个人工程仅所属工程师或管理员可访问）。'
       : (session.error ?? '缺少画面数据')
+    const bootErrorText = neutralBrand ? neutralizePlatformText(rawBootErrorText) : rawBootErrorText
+    const reconnectText = neutralBrand
+      ? `正在等待监控服务就绪（第 ${session.bootRetry} 次重试）…`
+      : `正在重新连接 HMI 服务（第 ${session.bootRetry} 次）…`
     return (
-      <div className="hmi-app" data-mode={params.embed ? 'embed' : 'run'}>
+      <div className="hmi-app" data-mode={params.embed ? 'embed' : params.display ? 'display' : 'run'}>
         {session.loading || personalWorkspaceVerifying
           ? <div className="hmi-boot" role="status">
               <span className="hmi-boot__spinner" aria-hidden="true" />
               {personalWorkspaceVerifying ? '正在核对个人工程权限…'
-                : session.bootRetry ? `正在重新连接 HMI 服务（第 ${session.bootRetry} 次）…` : '正在加载工程…'}
+                : session.bootRetry ? reconnectText : '正在加载工程…'}
             </div>
           : (
             <div className="hmi-boot hmi-boot--error" role="alert">
@@ -2323,7 +2687,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   // 受控真机与发布版只读门控：发布快照强制只读禁写，live 工程默认只读，FaceplateHost/RunQuickActionBar/PopupScreenHost 共用同一判定。
   const requireVersionContext = project.project.dataSourceMode === 'live'
-  const writeReadonly = params.readonly || isPublishedVersion || session.reconnectUnverified ||
+  const writeReadonly = effectiveReadonly || isPublishedVersion || session.reconnectUnverified ||
     (isPersonalWorkspace && project.project.dataSourceMode !== 'simulator') ||
     (requireVersionContext && project.liveControlEnabled !== true)
   // Phase 11 防过期版本凭据：去除 HTTP ETag 首尾可选引号，与后端原样 ETag 对齐。
@@ -2412,7 +2776,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         notify('工程版本冲突，请核对最新配置后重试。', 'warn')
         await session.refreshProject({ shouldContinue: isCurrent })
       } else {
-        notify(`保存工程配置失败：${describeApiFailure(cause)}`, 'error')
+        notify(`保存工程配置失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
       }
       return false
     } finally {
@@ -2549,6 +2913,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         pendingReload={session.pendingReload}
         reloadError={session.reloadError}
         saving={saving}
+        displayMode={neutralBrand}
         leading={leadingOverlays}
         onReload={() => { void reloadFromDisk() }}
         onForce={() => { void performSave(true) }}
@@ -2598,7 +2963,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const zoomBar = !editing && (
     <ZoomBar
       zoomLabel={zoomLabel}
-      variant={params.embed ? 'embed' : 'run'}
+      variant={params.embed || params.display ? 'embed' : 'run'}
       onZoomIn={() => canvas.current?.zoomIn()}
       onZoomOut={() => canvas.current?.zoomOut()}
       onZoomToFit={() => canvas.current?.zoomToFit()}
@@ -2666,11 +3031,21 @@ function AppShell({ params }: { params: AppUrlParams }) {
   )
 
   return (
-    <div className="hmi-app" data-mode={params.embed ? 'embed' : editing ? 'edit' : 'run'}>
+    <div
+      className="hmi-app"
+      data-mode={params.embed ? 'embed' : params.display ? 'display' : editing ? 'edit' : 'run'}
+      data-neutral-brand={neutralBrand ? 'true' : undefined}
+    >
       {params.embed
         ? null
         : (
           <TopBar
+            branding={branding}
+            displayMode={params.display}
+            deviceHealth={deviceHealth}
+            deviceHealthUnavailable={deviceHealthUnavailable}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={params.display ? toggleFullscreen : undefined}
             dataSourceMode={project.project.dataSourceMode}
             projectName={project.project.name}
             screens={project.project.screens}
@@ -2681,7 +3056,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
             canEdit={canEdit}
             simulatorAvailable={simulatorAvailable}
             simulatorOpen={simulatorOpen}
-            diagnosticErrors={diagnosticReport?.errorCount ?? null}
+            diagnosticErrors={params.display ? null : (diagnosticReport?.errorCount ?? null)}
             switching={session.switching}
             saving={saving}
             auth={auth}
@@ -2701,14 +3076,14 @@ function AppShell({ params }: { params: AppUrlParams }) {
             versionId={currentVersionId}
             emptyWorkspace={emptyWorkspaceLanding}
             explorerOpen={editing ? libraryTab === 'project' : explorerOpen}
-            onToggleExplorer={emptyWorkspaceLanding && (!workspaceManagerAvailable || workspaces.length === 0) ? undefined : toggleExplorer}
+            onToggleExplorer={params.display || (emptyWorkspaceLanding && (!workspaceManagerAvailable || workspaces.length === 0)) ? undefined : toggleExplorer}
             onSelectScreen={(id) => { void switchScreen(id) }}
             onToggleTheme={() => setThemeChoice(theme === 'control-dark' ? 'engineering-light' : 'control-dark')}
             onToggleEdit={toggleEditWithAuth}
             onToggleSimulator={toggleSimulatorWithAuth}
             onOpenDiagnostics={diagnostics.show}
             onToggleAlarmDrawer={toggleAlarmDrawer}
-            onAnalyze={!editing && projectReadyForRealtime ? () => setAnalysis({ ids: [], minutes: 5 }) : undefined}
+            onAnalyze={!params.display && !editing && projectReadyForRealtime ? () => setAnalysis({ ids: [], minutes: 5 }) : undefined}
             onToggleMute={toggleMute}
             onOpenAudit={openAudit}
             onOpenLogin={() => openLogin(null)}
@@ -2894,7 +3269,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
           )
           : (
             <div className="hmi-run-shell">
-              {!params.embed && explorerOpen && explorerNode('docked')}
+              {!params.embed && !params.display && explorerOpen && explorerNode('docked')}
               <div ref={canvasHost} className="hmi-stage">
                 {runCanvas}
                 {stackedOverlays}
@@ -2928,13 +3303,14 @@ function AppShell({ params }: { params: AppUrlParams }) {
               open={alarmDrawerOpen}
               activeAlarms={activeAlarms}
               canAck={canAck}
+              neutralBrand={neutralBrand}
               onClose={() => setAlarmDrawerOpen(false)}
               onNotify={notify}
             />
           )
           : null}
 
-        {!emptyWorkspaceLanding && !params.embed && auditDrawerOpen
+        {!emptyWorkspaceLanding && !params.embed && !params.display && auditDrawerOpen
           ? (
             <AuditDrawer
               open={auditDrawerOpen}
@@ -3012,13 +3388,15 @@ function AppShell({ params }: { params: AppUrlParams }) {
           onClose={closeFaceplate}
           onNotify={notify}
         />
-        <DiagnosticsDialog
-          open={diagnostics.open}
-          report={diagnosticReport}
-          loading={diagnostics.loading}
-          onRefresh={() => { void diagnostics.refresh() }}
-          onClose={diagnostics.close}
-        />
+        {!params.display && (
+          <DiagnosticsDialog
+            open={diagnostics.open}
+            report={diagnosticReport}
+            loading={diagnostics.loading}
+            onRefresh={() => { void diagnostics.refresh() }}
+            onClose={diagnostics.close}
+          />
+        )}
       </ButtonTitleTooltips>
 
       {loginModal}
@@ -3041,7 +3419,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         />
       )}
 
-      {!params.embed && usersOpen && roleAllows(auth.user?.role, 'admin')
+      {!params.embed && !params.display && usersOpen && roleAllows(auth.user?.role, 'admin')
         ? <UserManagementModal open={usersOpen} onClose={() => setUsersOpen(false)} onNotify={notify} />
         : null}
 
@@ -3072,6 +3450,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
           sessionVersion={auth.sessionVersion}
           embed={params.embed}
           readonly={writeReadonly}
+          neutralBrand={neutralBrand}
           expectedTagsEtag={currentTagsEtag}
           requireVersionContext={requireVersionContext}
           onClose={() => { setPopupScreenId(null); setLocation(null) }}
@@ -3081,7 +3460,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
       {trace && (
         <Suspense fallback={<div className="hmi-modal-backdrop"><p className="hmi-boot">加载报警记录…</p></div>}>
-          <AlarmTrace key={trace.id} alarm={trace} onClose={() => setTrace(null)} onNotify={notify}
+          <AlarmTrace key={trace.id} alarm={trace} neutralBrand={neutralBrand} onClose={() => setTrace(null)} onNotify={notify}
             onLocate={editing || dirty || saving || session.switching ? undefined : locateAlarm} />
         </Suspense>
       )}
@@ -3096,6 +3475,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         <Suspense fallback={<div className="hmi-modal-backdrop" role="presentation"><p className="hmi-boot">加载趋势图…</p></div>}>
           <TrendDialog
             target={trendTarget}
+            neutralBrand={neutralBrand}
             onClose={() => setTrendTarget(null)}
             onNotify={notify}
           />
@@ -3169,9 +3549,18 @@ function AppShell({ params }: { params: AppUrlParams }) {
   )
 }
 
+/** 将底层 API/网络错误文案中性化，避免监控展示态或去平台品牌工程泄露平台字样。 */
+function neutralizePlatformText(text: string): string {
+  return text
+    .replace(/HMI\s*API\s*请求失败/g, '服务请求失败')
+    .replace(/HMI\s*服务/g, '监控服务')
+    .replace(/\bHMI\b/g, '系统')
+}
+
 /** 统一把 API 失败转成可读文案，区分 401/403 与其它错误。 */
-function describeApiFailure(cause: unknown): string {
-  if (cause instanceof HmiApiError && cause.serverMessage) return cause.serverMessage
+function describeApiFailure(cause: unknown, neutralBrand = false): string {
+  const format = (text: string) => (neutralBrand ? neutralizePlatformText(text) : text)
+  if (cause instanceof HmiApiError && cause.serverMessage) return format(cause.serverMessage)
   if (cause && typeof cause === 'object' && 'status' in cause) {
     const status = (cause as { status?: unknown }).status
     if (status === 401) return '登录已失效，请重新登录（401）'
@@ -3179,8 +3568,8 @@ function describeApiFailure(cause: unknown): string {
     if (status === 404) return '目标记录不存在（404）'
     if (typeof status === 'number') return `HTTP ${status}`
   }
-  if (cause instanceof Error) return cause.message
-  return String(cause)
+  if (cause instanceof Error) return format(cause.message)
+  return format(String(cause))
 }
 
 function toConflictSummary(error: ScreenConflictError, local: { revision: number; nodes: unknown[]; edges: unknown[] }): ConflictSummary {

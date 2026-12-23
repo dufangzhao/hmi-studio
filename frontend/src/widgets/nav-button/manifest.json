@@ -16,7 +16,7 @@
     "variant": {
       "type": "enum",
       "title": "样式",
-      "options": ["tab", "ghost", "primary"],
+      "options": ["tab", "ghost", "outline", "primary"],
       "default": "tab"
     },
     "active": { "type": "boolean", "title": "当前选中", "default": false }
@@ -34,12 +34,14 @@
     "--hmi-surface",
     "--hmi-surface-elevated",
     "--hmi-border",
+    "--hmi-border-strong",
     "--hmi-text-primary",
     "--hmi-text-muted",
     "--hmi-accent",
     "--hmi-text-inverse",
     "--hmi-radius-sm",
     "--hmi-radius-md",
+    "--hmi-shadow-sm",
     "--hmi-font-sans"
   ]
 }

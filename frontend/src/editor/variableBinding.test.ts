@@ -18,7 +18,7 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
   'busbar': [],
   'cable-head': [['status', ['bool']]],
   'clock-display': [],
-  'contactor-km': [['status', ['bool']]],
+  'contactor-km': [['status', ['bool']], ['conflict', ['bool']], ['conflictPeer', ['bool']]],
   'disconnector-qs': [['status', ['bool']]],
   'earth-switch': [['status', ['bool']]],
   'equipment-image': [['status', ['bool']], ['fault', ['bool']]],
@@ -27,7 +27,12 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
   'generator': [['status', ['bool']]],
   'group-frame': [],
   'image': [],
-  'instrument-transformer': [['status', ['bool']]],
+  'instrument-transformer': [
+    ['status', ['bool']],
+    ['shorted', ['bool']],
+    ['measuring', ['bool']],
+    ['rangeActive', ['bool']],
+  ],
   'led-matrix': [],
   'motor': [['running', ['bool']], ['fault', ['bool']]],
   'multi-state-text': [['state', ['bool', 'int16', 'uint16', 'int32', 'uint32', 'string']]],
@@ -48,11 +53,16 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
     ['phaseDiff', ['float32', 'float64']],
     ['permissive', ['bool']],
   ],
-  'telemetry-card': [],
+  'telemetry-card': [['activeGate', ['bool']], ['conflict', ['bool']], ['exclusivePeer', ['bool']]],
   'telemetry-table': [],
   'text-label': [['value', ['string', 'bool', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
   'thermal-relay': [['tripped', ['bool']]],
   'toggle-switch': [['state', ['bool']]],
+  'torque-sensor': [
+    ['torque', ['float32', 'float64', 'int16', 'int32']],
+    ['speed', ['float32', 'float64', 'int16', 'int32']],
+    ['mechPower', ['float32', 'float64', 'int16', 'int32']],
+  ],
   'transformer-2w': [['status', ['bool']]],
   'transformer-3w': [['status', ['bool']]],
   'trend-panel': [],
@@ -61,6 +71,9 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
     ['running', ['bool']],
     ['fault', ['bool']],
     ['frequency', ['float32', 'float64', 'int16', 'uint16']],
+    ['voltage', ['float32', 'float64', 'int16', 'uint16', 'int32', 'uint32']],
+    ['current', ['float32', 'float64', 'int16', 'uint16', 'int32', 'uint32']],
+    ['power', ['float32', 'float64', 'int16', 'uint16', 'int32', 'uint32']],
     ['simStart', ['bool']],
     ['simStop', ['bool']],
     ['simReset', ['bool']],
@@ -110,8 +123,8 @@ function badgeNeutral(tag: TagDefinition): Record<string, unknown> {
 }
 
 describe('actual widget manifests', () => {
-  it('covers all 43 manifests and their non-interlock read slot types', () => {
-    expect(widgetManifests.size).toBe(43)
+  it('covers all 44 manifests and their non-interlock read slot types', () => {
+    expect(widgetManifests.size).toBe(44)
     expect(Object.keys(READABLE_SLOTS).sort()).toEqual([...widgetManifests.keys()].sort())
     for (const [id, manifest] of widgetManifests) {
       const actual = Object.entries(manifest.tagSlots)
@@ -220,7 +233,8 @@ describe('vfd-converter simulation props and association slots', () => {
 
   it('keeps the original slots and props, then appends simulation props and optional read-only sim slots', () => {
     expect(Object.keys(manifest.propsSchema)).toEqual([
-      'label', 'rating', 'showFrequency', 'clickAction', 'targetPopup', 'targetScreen', 'showLabel', 'labelPosition',
+      'label', 'rating', 'converterMode', 'bidirectional', 'isolationMode', 'showMetrics',
+      'showFrequency', 'clickAction', 'targetPopup', 'targetScreen', 'showLabel', 'labelPosition',
       'simulateDrive', 'simMaxHz', 'simMaxVoltage', 'simMaxCurrent', 'simMaxPower',
     ])
     expect(manifest.propsSchema.simulateDrive).toEqual({
@@ -232,7 +246,7 @@ describe('vfd-converter simulation props and association slots', () => {
     expect(manifest.propsSchema.simMaxPower).toEqual({ type: 'number', title: '满频功率（kW）', default: 9 })
 
     expect(Object.keys(manifest.tagSlots)).toEqual([
-      'running', 'fault', 'frequency', ...simSlots.map(([key]) => key),
+      'running', 'fault', 'frequency', 'voltage', 'current', 'power', ...simSlots.map(([key]) => key),
     ])
     expect(manifest.tagSlots.running).toEqual({
       label: '运行状态', dataTypes: ['bool'], direction: 'read', required: false,

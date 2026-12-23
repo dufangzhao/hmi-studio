@@ -224,6 +224,9 @@ public readonly record struct PhysicalTarget(string Endpoint, string Area, int O
 {
     public static PhysicalTarget? Resolve(DeviceDefinition? device, TagDefinition tag, string? localAmsNetId)
     {
+        if (device is { Protocol: "s7", S7: { } s7 } && tag.Address?.S7 is { } spec &&
+            S7AddressParser.ValidDevice(s7) && S7AddressParser.TryParse(spec, tag.DataType, out var point, out _))
+            return new($"s7/{s7.Host}:{s7.Port}/r{s7.Rack}s{s7.Slot}", point.Area, point.BitOffset, point.BitWidth);
         if (device is { Protocol: "beckhoff-ads", Ads: { } ads } && tag.Address?.Ads is { } symbol)
         {
             var netId = ads.AmsNetId == "127.0.0.1.1.1" || ads.AmsNetId == localAmsNetId ? "local" : ads.AmsNetId;
@@ -244,7 +247,7 @@ public readonly record struct PhysicalTarget(string Endpoint, string Area, int O
 
     public IEnumerable<PhysicalTarget> Cells()
     {
-        yield return this with { Width = 1 };
-        if (Width == 2) yield return this with { Offset = Offset + 1, Width = 1 };
+        for (var i = 0; i < Width; i++)
+            yield return this with { Offset = Offset + i, Width = 1 };
     }
 }

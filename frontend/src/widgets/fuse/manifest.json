@@ -11,6 +11,12 @@
   "propsSchema": {
     "label": { "type": "string", "title": "位号", "default": "1FU" },
     "rating": { "type": "string", "title": "额定电流", "default": "63A" },
+    "monitoringMode": {
+      "type": "enum",
+      "title": "监测模式",
+      "options": ["monitored", "passive"],
+      "default": "monitored"
+    },
     "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
     "labelPosition": {
       "type": "enum",

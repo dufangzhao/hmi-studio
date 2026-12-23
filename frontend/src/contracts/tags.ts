@@ -12,6 +12,30 @@ interface DeviceBase {
   pollIntervalMs?: number
 }
 
+export type S7CpuType = 'S7-1200' | 'S7-1500' | 'S7-300' | 'S7-400' | 'S7-200Smart'
+
+export interface DeviceHeartbeat {
+  tagId: string
+  timeoutMs: number
+}
+
+export interface S7Device {
+  cpu: S7CpuType | (string & {})
+  host: string
+  rack: number
+  slot: number
+  port?: number
+  timeoutMs?: number
+  heartbeat?: DeviceHeartbeat
+}
+
+export interface S7Address {
+  spec: string
+  stringLength?: number
+  scale?: number
+  bias?: number
+}
+
 export interface AdsDevice {
   amsNetId: string
   adsPort: number
@@ -46,7 +70,7 @@ export type DeviceDefinition = DeviceBase & (
   | { protocol: 'simulator'; s7?: never; modbus?: never; ads?: never }
   | {
       protocol: 's7'
-      s7: { cpu: string; host: string; rack: number; slot: number }
+      s7: S7Device
       modbus?: never
       ads?: never
     }
@@ -84,7 +108,7 @@ export type DeviceDefinition = DeviceBase & (
 )
 
 export interface TagAddress {
-  s7?: { spec: string }
+  s7?: S7Address
   modbus?: {
     area: 'coil' | 'discreteInput' | 'holdingRegister' | 'inputRegister'
     offset: number
@@ -122,6 +146,22 @@ export type TagHistory = {
   | { enabled: true; mode: 'interval'; intervalSec: number }
 )
 
+export interface TagDerivedIntCase {
+  allTrue?: string[]
+  allFalse?: string[]
+  value: number
+}
+
+export interface TagDerivedRule {
+  op: 'allTrue' | 'anyTrue' | 'boolMatch' | 'intCases'
+  inputs?: string[]
+  allTrue?: string[]
+  allFalse?: string[]
+  combineWithSource?: boolean
+  cases?: TagDerivedIntCase[]
+  defaultValue?: number
+}
+
 interface TagDefinitionBase {
   id: string
   name: string
@@ -132,6 +172,7 @@ interface TagDefinitionBase {
   format?: string
   initialQuality?: TagQuality
   address?: TagAddress
+  derived?: TagDerivedRule
   sourceMeta?: TagSourceMeta
   alarm?: TagAlarm
   history?: TagHistory

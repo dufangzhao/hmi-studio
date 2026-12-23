@@ -151,7 +151,7 @@ internal sealed partial class WorkspaceService : BackgroundService
     // In particular, no site configuration, AI, or hardware discovery endpoint is routed here.
     private static bool ScopedRoute(HttpContext context) =>
         (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText is
-            "/ws" or "/api/project" or "/api/widgets" or "/api/devices/status" or "/api/diagnostics" or
+            "/ws" or "/api/project" or "/api/widgets" or "/api/devices/status" or "/api/devices/health" or "/api/diagnostics" or
             "/api/screens" or "/api/screens/{id}" or "/api/screens/{id}/duplicate" or
             "/api/tags" or "/api/tags/{id}/refs" or "/api/tags/refs" or "/api/tags/validate" or
             "/api/tags/import/parse" or "/api/tags/export/plcopen" or "/api/tags/import/twincat-symbols" or

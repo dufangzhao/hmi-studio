@@ -66,7 +66,7 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
     {
         foreach (var tag in catalog.Tags.DistinctBy(t => t.Id))
         {
-            if (_drives?.Find(tag.Id) is not null || _pausedDevices.Contains(tag.DeviceId) ||
+            if (tag.Derived is not null || _drives?.Find(tag.Id) is not null || _pausedDevices.Contains(tag.DeviceId) ||
                 tag.Access != "ro" || tag.InitialValue.ValueKind != JsonValueKind.Number ||
                 !tag.InitialValue.TryGetDouble(out var initial) || !double.IsFinite(initial) || initial == 0 ||
                 store.Get(tag.Id) is not { } current || !HmiJson.IsUsableQuality(current.Quality)) continue;
@@ -109,8 +109,10 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
         var initial = new List<TagRuntimeValue>();
         foreach (var tag in catalog.Tags.DistinctBy(tag => tag.Id))
         {
+            if (!tag.UsesSource) continue;
             // A retained command value is not a new read-only permissive after a role change.
             if (before?.GetValueOrDefault(tag.Id) is { } old && old.DeviceId == tag.DeviceId && old.DataType == tag.DataType &&
+                SameSource(old, tag) &&
                 old.Access == tag.Access &&
                 (old.InitialQuality == tag.InitialQuality && SameInitialValue(old.InitialValue, tag.InitialValue) ||
                  _drives is { Errors.Count: 0 } && _drives.Find(tag.Id)?["simState"] == tag.Id))
@@ -118,19 +120,21 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
             var value = enabled && HmiJson.IsCompatible(tag.DataType, tag.InitialValue) ? tag.InitialValue : HmiJson.Null;
             initial.Add(new(tag.Id, value, enabled ? tag.InitialQuality ?? "simulated" : "bad", now));
         }
-        store.Apply(initial, removed);
+        store.Apply(initial, removed, catalog, simulator: true);
 
         static bool SameInitialValue(JsonElement first, JsonElement second) =>
             first.ValueKind == JsonValueKind.Undefined || second.ValueKind == JsonValueKind.Undefined
                 ? first.ValueKind == second.ValueKind : JsonElement.DeepEquals(first, second);
     }
 
-    /// <summary>
-    /// Initializes only points not owned by a live protocol poller. Driver-owned points are left
-    /// untouched so continuing ADS and Modbus samples keep their runtime value and continuity.
-    /// </summary>
+    private static bool SameSource(TagDefinition old, TagDefinition tag) =>
+        old.Derived is null && tag.Derived is null ||
+        old.Derived?.CombineWithSource == true && tag.Derived?.CombineWithSource == true && old.Address == tag.Address;
+
+    // Install resets and local inputs together so the new rules see only current sources.
     public void ConfigureLiveNonDriverTags(TagCatalog catalog, HashSet<string> driverOwnedTagIds,
-        TagCatalog? previousTags = null, HashSet<string>? previousDriverOwnedTagIds = null)
+        TagCatalog? previousTags = null, HashSet<string>? previousDriverOwnedTagIds = null,
+        IReadOnlyList<TagRuntimeValue>? resets = null)
     {
         ConfigureSampling(catalog, live: true);
         var before = previousTags?.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
@@ -145,10 +149,10 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
             .Where(device => device.Enabled && device.Protocol == "simulator")
             .Select(device => device.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var initial = new List<TagRuntimeValue>();
+        var initial = new List<TagRuntimeValue>(resets ?? []);
         foreach (var tag in tags)
         {
-            if (driverOwnedTagIds.Contains(tag.Id)) continue;
+            if (driverOwnedTagIds.Contains(tag.Id) || !tag.UsesSource) continue;
 
             if (!simulatorDevices.Contains(tag.DeviceId))
             {
@@ -161,15 +165,15 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
             var wasNonDriverOwned = previousTags is not null && previousDriverOwnedTagIds is not null &&
                 !previousDriverOwnedTagIds.Contains(tag.Id);
             if (wasNonDriverOwned && before?.GetValueOrDefault(tag.Id) is { } old &&
-                old.DeviceId == tag.DeviceId && old.DataType == tag.DataType &&
+                old.DeviceId == tag.DeviceId && old.DataType == tag.DataType && SameSource(old, tag) &&
                 old.InitialQuality == tag.InitialQuality && SameInitialValue(old.InitialValue, tag.InitialValue) &&
-                store.Get(tag.Id) is { Quality: not "bad" })
+                store.GetSource(tag.Id) is { Quality: not "bad" })
                 continue;
 
             var value = HmiJson.IsCompatible(tag.DataType, tag.InitialValue) ? tag.InitialValue : HmiJson.Null;
             initial.Add(new(tag.Id, value, tag.InitialQuality ?? "simulated", now));
         }
-        store.Apply(initial, removed);
+        store.Apply(initial, removed, catalog);
 
         static bool SameInitialValue(JsonElement first, JsonElement second) =>
             first.ValueKind == JsonValueKind.Undefined || second.ValueKind == JsonValueKind.Undefined
@@ -214,7 +218,7 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
         var missing = new List<string>();
         foreach (var change in changes)
         {
-            if (store.Get(change.Id) is { } before) previous.Add(before);
+            if (store.GetSource(change.Id) is { } before) previous.Add(before);
             else missing.Add(change.Id);
         }
         rollback = () => store.Apply(previous, missing);
@@ -223,14 +227,17 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
 
     public TagRuntimeValue Set(TagDefinition tag, JsonElement value, string? quality)
     {
-        var changed = PrepareSet(tag, value, quality, out var apply);
+        PrepareSet(tag, value, quality, out var apply);
         apply();
-        return changed;
+        return store.Get(tag.Id)!;
     }
 
-    internal TagRuntimeValue PrepareSet(TagDefinition tag, JsonElement value, string? quality, out Action apply)
+    internal TagRuntimeValue PrepareSet(TagDefinition tag, JsonElement value, string? quality,
+        out Func<IReadOnlyList<TagRuntimeValue>> apply)
     {
-        var before = store.Get(tag.Id);
+        if (!tag.UsesSource)
+            throw new InvalidOperationException("派生信号不能直接设置，请修改输入信号。");
+        var before = store.GetSource(tag.Id);
         var changed = new TagRuntimeValue(tag.Id,
             value.ValueKind == JsonValueKind.Undefined ? before?.Value ?? HmiJson.Null : value.Clone(),
             quality ?? before?.Quality ?? "simulated", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());

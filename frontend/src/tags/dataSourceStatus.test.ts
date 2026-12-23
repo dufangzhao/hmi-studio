@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeviceReadState, DeviceReadStatus } from '../contracts'
-import { resolveDataSourceLight } from './dataSourceStatus'
+import { resolveDataSourceLight, resolveDisplayHealth } from './dataSourceStatus'
 
 const device = { id: 'trial', enabled: true, protocol: 'modbus-tcp' } as const
 const reading = (state: DeviceReadState): DeviceReadStatus =>
@@ -17,10 +17,19 @@ describe('数据源采集状态', () => {
     expect(resolveDataSourceLight(device, reading(state), false)).toMatchObject({ tone, label })
   })
 
-  it.each(['beckhoff-ads', 'modbus-tcp'] as const)('仿真工程中的 %s 未采集现场数据', protocol => {
+  it.each(['beckhoff-ads', 'modbus-tcp', 's7'] as const)('仿真工程中的 %s 未采集现场数据', protocol => {
     expect(resolveDataSourceLight({ ...device, protocol }, reading('simulated'))).toMatchObject({
       tone: 'gray', label: '未采集', reason: expect.stringMatching(/仿真模式.*不会持续采集.*切换到现场数据模式/),
     })
+  })
+
+  it('识别西门子 S7 设备的在线、离线与心跳停机状态', () => {
+    const s7Device = { id: 'plc-s7', enabled: true, protocol: 's7' } as const
+    const s7Reading = (state: DeviceReadState): DeviceReadStatus =>
+      ({ deviceId: 'plc-s7', state, failureCount: 0, message: '', issues: [] })
+    expect(resolveDataSourceLight(s7Device, s7Reading('connected'))).toMatchObject({ tone: 'green', label: '正常' })
+    expect(resolveDataSourceLight(s7Device, s7Reading('disconnected'))).toMatchObject({ tone: 'red', label: '连接异常' })
+    expect(resolveDataSourceLight(s7Device, s7Reading('stale'))).toMatchObject({ tone: 'orange', label: '程序停止' })
   })
 
   it('只有已保存且启用的模拟器在仿真运行时显示正常', () => {
@@ -48,5 +57,32 @@ describe('数据源采集状态', () => {
   it('暂停优先于先前的失败记录', () => {
     expect(resolveDataSourceLight({ ...device, enabled: false }, reading('disconnected')))
       .toMatchObject({ tone: 'gray', label: '未采集', reason: expect.stringContaining('暂停') })
+  })
+
+  it('resolveDisplayHealth 综合 WS 通道与 /api/devices/health 汇报 S7 PLC 离线/停机/在线与仿真状态', () => {
+    expect(resolveDisplayHealth('disconnected', 'live', null)).toMatchObject({ tone: 'fault', label: '通信中断' })
+    expect(resolveDisplayHealth('reconnecting', 'live', null)).toMatchObject({ tone: 'warn', label: '正在重连' })
+    expect(resolveDisplayHealth('connected', 'simulator', { mode: 'simulator', tagsEtag: 'v1', devices: [] }))
+      .toMatchObject({ tone: 'sim', label: '仿真运行' })
+    expect(resolveDisplayHealth('connected', 'live', {
+      mode: 'live', tagsEtag: 'v1',
+      devices: [{ deviceId: 'plc-s7', protocol: 's7', state: 'connected', lastSuccessMs: 1_700_000_000_000 }],
+    })).toMatchObject({ tone: 'ok', label: 'PLC 正常' })
+    expect(resolveDisplayHealth('connected', 'live', {
+      mode: 'live', tagsEtag: 'v1',
+      devices: [{ deviceId: 'plc-s7', protocol: 's7', state: 'disconnected', lastSuccessMs: null }],
+    })).toMatchObject({ tone: 'fault', label: 'PLC 离线' })
+    expect(resolveDisplayHealth('connected', 'live', {
+      mode: 'live', tagsEtag: 'v1',
+      devices: [{ deviceId: 'plc-s7', protocol: 's7', state: 'stale', lastSuccessMs: 1_700_000_000_000 }],
+    })).toMatchObject({ tone: 'warn', label: 'PLC 停机/超时' })
+    expect(resolveDisplayHealth('connected', 'live', {
+      mode: 'live', tagsEtag: 'v1',
+      devices: [{ deviceId: 'plc-s7', protocol: 's7', state: 'partial', lastSuccessMs: 1_700_000_000_000 }],
+    })).toMatchObject({ tone: 'warn', label: '部分点位异常' })
+    expect(resolveDisplayHealth('connected', 'live', {
+      mode: 'live', tagsEtag: 'v1',
+      devices: [{ deviceId: 'plc-s7', protocol: 's7', state: 'connected', lastSuccessMs: 1_700_000_000_000 }],
+    }, true)).toMatchObject({ tone: 'warn', label: '通信状态未知' })
   })
 })

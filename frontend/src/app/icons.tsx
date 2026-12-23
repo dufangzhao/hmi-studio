@@ -753,3 +753,21 @@ export function IconSettings(props: IconProps) {
     </Glyph>
   )
 }
+
+/** 进入全屏图标。 */
+export function IconFullscreen(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10" />
+    </Glyph>
+  )
+}
+
+/** 退出全屏图标。 */
+export function IconExitFullscreen(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M6 2.5V6H2.5M10 2.5V6h3.5M6 13.5V10H2.5M10 13.5V10h3.5" />
+    </Glyph>
+  )
+}

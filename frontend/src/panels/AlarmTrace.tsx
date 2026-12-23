@@ -9,12 +9,12 @@ import { matchesOccurrence, traceSteps, type AlarmLocation, type TraceWindow } f
 import { TrendDialog, type TrendDialogProps } from './TrendDialog'
 import './alarmTrace.css'
 
-interface Props extends Pick<TrendDialogProps, 'onClose' | 'onNotify'> {
+interface Props extends Pick<TrendDialogProps, 'onClose' | 'onNotify' | 'neutralBrand'> {
   alarm: AlarmEvent
   onLocate?: (location: AlarmLocation) => void
 }
 
-export function AlarmTrace({ alarm, onClose, onNotify, onLocate }: Props) {
+export function AlarmTrace({ alarm, neutralBrand, onClose, onNotify, onLocate }: Props) {
   const active = useActiveAlarms().find(item => item.id === alarm.id)
   const [result, setResult] = useState<{ key: string; record: AlarmEvent | null } | null>(null)
   const [range, setRange] = useState<TraceWindow>('30s')
@@ -50,7 +50,7 @@ export function AlarmTrace({ alarm, onClose, onNotify, onLocate }: Props) {
       </div>
     </div>
   }
-  return <TrendDialog target={{ tagId: record.tagId }} onClose={onClose} onNotify={onNotify}
+  return <TrendDialog target={{ tagId: record.tagId }} neutralBrand={neutralBrand} onClose={onClose} onNotify={onNotify}
     event={record} onRefreshEvent={refresh} selectedRange={range} onSelectRange={setRange}
     summary={<AlarmSummary alarm={record} onLocate={onLocate} refresh={retry} />} />
 }

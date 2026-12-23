@@ -50,6 +50,7 @@ const EDGE_KINDS: { value: EdgeKind; label: string; short: string }[] = [
   { value: 'cable', label: '一次电缆（2.2px 实线）', short: '电缆' },
   { value: 'dashed', label: '备用 / 联络（2px 虚线）', short: '虚线' },
   { value: 'signal', label: '测控信号（1.5px 点线）', short: '信号' },
+  { value: 'mechanical', label: '机械轴连线（4px 实线）', short: '机械轴' },
 ]
 
 const THEME_CHOICES = [

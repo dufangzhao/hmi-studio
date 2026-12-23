@@ -81,6 +81,29 @@ public sealed class DriveSimulationTests
     }
 
     [Fact]
+    public async Task DriveFeedbackAndDerivedStatusShareOneBatch()
+    {
+        using var f = new SampleProject();
+        Setup(f);
+        var catalog = f.Snapshot().Tags.Data;
+        f.Save("tags.json", catalog with
+        {
+            Tags = [.. catalog.Tags, new("ready", "Ready", "bool", "ro", "sim",
+                Derived: new("boolMatch", AllTrue: ["t.On"], AllFalse: ["t.Fault"]))]
+        });
+        var t = new Trial(f).Initialize();
+        Assert.False(t.Flag("ready"));
+        var batches = new List<IReadOnlyList<TagRuntimeValue>>();
+        t.Store.Changed += batches.Add;
+        Assert.True((await t.Send("go")).Ok);
+        Assert.True(t.Flag("ready"));
+        Assert.Contains(Assert.Single(batches), v => v.Id == "ready" && v.Value.GetBoolean());
+        t.Input(65);
+        Assert.False(t.Flag("ready"));
+        Assert.Equal(2, batches.Count);
+    }
+
+    [Fact]
     public async Task CommandPulsesAndFrequencyHaveIndependentAtomicFeedback()
     {
         using var f = new SampleProject();

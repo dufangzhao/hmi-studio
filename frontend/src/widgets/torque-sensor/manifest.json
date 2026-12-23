@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "1.0",
+  "id": "torque-sensor",
+  "version": "1.0.0",
+  "name": "扭矩转速传感器",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 148, "height": 84 },
+  "resizable": true,
+  "rotatable": false,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "T40B" },
+    "rating": { "type": "string", "title": "额定参数", "default": "" },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "showPower": { "type": "boolean", "title": "显示机械功率", "default": true },
+    "torqueUnit": { "type": "string", "title": "扭矩单位", "default": "N·m" },
+    "speedUnit": { "type": "string", "title": "转速单位", "default": "r/min" },
+    "powerUnit": { "type": "string", "title": "功率单位", "default": "kW" }
+  },
+  "tagSlots": {
+    "torque": {
+      "label": "扭矩",
+      "dataTypes": ["float32", "float64", "int16", "int32"],
+      "direction": "read",
+      "required": false
+    },
+    "speed": {
+      "label": "转速",
+      "dataTypes": ["float32", "float64", "int16", "int32"],
+      "direction": "read",
+      "required": false
+    },
+    "mechPower": {
+      "label": "机械功率",
+      "dataTypes": ["float32", "float64", "int16", "int32"],
+      "direction": "read",
+      "required": false
+    }
+  },
+  "ports": [
+    { "id": "left", "side": "left", "offset": 0.5, "electrical": false },
+    { "id": "right", "side": "right", "offset": 0.5, "electrical": false }
+  ],
+  "topology": { "role": "none" },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-surface-elevated",
+    "--hmi-border",
+    "--hmi-border-strong",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-unknown",
+    "--hmi-accent",
+    "--hmi-radius-sm",
+    "--hmi-font-mono",
+    "--hmi-font-sans"
+  ]
+}

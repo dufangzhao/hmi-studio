@@ -24,7 +24,7 @@ export interface ScreenNode extends Point, Size {
   groupId?: string
 }
 
-export type EdgeKind = 'bus' | 'cable' | 'dashed' | 'signal'
+export type EdgeKind = 'bus' | 'cable' | 'dashed' | 'signal' | 'mechanical'
 export type EdgeArrow = 'none' | 'end' | 'start' | 'both'
 
 export interface EdgeEndpoint {

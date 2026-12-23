@@ -12,6 +12,8 @@
     "label": { "type": "string", "title": "位号", "default": "CT1" },
     "kind": { "type": "enum", "title": "互感器类型", "options": ["ct", "pt"], "default": "ct" },
     "ratio": { "type": "string", "title": "变比", "default": "" },
+    "showStatusBadge": { "type": "boolean", "title": "显示二次状态徽标", "default": false },
+    "rangeLabel": { "type": "string", "title": "量程标签", "default": "" },
     "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
     "labelPosition": {
       "type": "enum",
@@ -21,7 +23,10 @@
     }
   },
   "tagSlots": {
-    "status": { "label": "运行状态", "dataTypes": ["bool"], "direction": "read", "required": false }
+    "status": { "label": "运行状态", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "shorted": { "label": "二次短接", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "measuring": { "label": "二次测量", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "rangeActive": { "label": "量程切换", "dataTypes": ["bool"], "direction": "read", "required": false }
   },
   "ports": [
     { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
@@ -36,11 +41,18 @@
   },
   "themeTokens": [
     "--hmi-surface",
+    "--hmi-border",
     "--hmi-text-primary",
     "--hmi-text-muted",
     "--hmi-energized",
     "--hmi-deenergized",
     "--hmi-unknown",
+    "--hmi-alarm-high",
+    "--hmi-alarm-warn",
+    "--hmi-interlock-bg",
+    "--hmi-good",
+    "--hmi-accent",
+    "--hmi-radius-sm",
     "--hmi-font-mono",
     "--hmi-font-sans"
   ]

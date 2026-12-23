@@ -6,6 +6,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { ECharts } from 'echarts/core'
 import type { ReactNode } from 'react'
 import type { AlarmEvent, HistoryPoint, TagAlarm } from '../contracts'
+import { evaluateChannelGate, type ChannelGateSpec } from '../core/channelGate'
 import { themes, type HmiThemeToken } from '../core/themes'
 import { apiClient, HmiApiError } from '../services/apiClient'
 import { useTagValues } from '../services/realtimeStore'
@@ -34,12 +35,15 @@ export interface TrendTarget {
   nodeId?: string
   /** 控件标签，作为弹窗标题的友好名。 */
   label?: string
+  /** 共享通道门控绑定（如 2DB 直流测量切换）：失效/冲突/未知时立即遮蔽实时读数并暂停刷新。 */
+  gate?: ChannelGateSpec
 }
 
 export interface TrendDialogProps {
   target: TrendTarget | null
   onClose: () => void
   onNotify?: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
+  neutralBrand?: boolean
   event?: AlarmEvent
   onRefreshEvent?: () => void
   selectedRange?: TraceWindow
@@ -58,9 +62,10 @@ export interface Series {
 /** CSV 导出只需要这三项，测试与调用方都可构造纯数据对象。 */
 export type CsvSeries = Pick<Series, 'name' | 'unit' | 'points'>
 
-export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, summary,
+export function TrendDialog({ target, onClose, onNotify, neutralBrand = false, event, onRefreshEvent, summary,
   selectedRange: traceWindow = '30s', onSelectRange }: TrendDialogProps) {
   const tagId = target?.tagId
+  const gate = target?.gate
   const open = Boolean(tagId)
   const [windowId, setWindowId] = useState<TrendWindowId>('1h')
   const [result, setResult] = useState<(Series & { range: { fromMs: number; toMs: number } }) | null>(null)
@@ -70,8 +75,34 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
   const host = useRef<HTMLDivElement>(null)
   const chart = useRef<ECharts | undefined>(undefined)
 
-  const bindings = useMemo((): Readonly<Record<string, string>> => tagId ? { value: tagId } : {}, [tagId])
-  const current = useTagValues(bindings).value
+  const bindings = useMemo((): Readonly<Record<string, string>> => {
+    if (!tagId) return {}
+    const next: Record<string, string> = { value: tagId }
+    if (gate?.activeGateTag) next.activeGate = gate.activeGateTag
+    if (gate?.conflictTag) next.conflict = gate.conflictTag
+    if (gate?.exclusivePeerTag) next.exclusivePeer = gate.exclusivePeerTag
+    return next
+  }, [tagId, gate?.activeGateTag, gate?.conflictTag, gate?.exclusivePeerTag])
+  const tagValues = useTagValues(bindings)
+  const current = tagValues.value
+  const gateEval = useMemo(() => evaluateChannelGate({
+    gateBound: Boolean(gate?.activeGateTag),
+    conflictBound: Boolean(gate?.conflictTag),
+    peerBound: Boolean(gate?.exclusivePeerTag),
+    activeGateValue: tagValues.activeGate,
+    conflictValue: tagValues.conflict,
+    peerValue: tagValues.exclusivePeer,
+    activeGateTag: gate?.activeGateTag,
+    conflictTag: gate?.conflictTag,
+    exclusivePeerTag: gate?.exclusivePeerTag,
+    inactiveText: gate?.inactiveText,
+    conflictText: gate?.conflictText,
+  }), [
+    gate?.activeGateTag, gate?.conflictTag, gate?.exclusivePeerTag, gate?.inactiveText, gate?.conflictText,
+    tagValues.activeGate, tagValues.conflict, tagValues.exclusivePeer,
+  ])
+  const gateMasked = gateEval.masked
+  const gateReasonText = gateEval.badge?.text ?? '通道状态异常'
   // Freeze the endpoints before starting the read. Switching to comparison while
   // the single-tag request is pending must use the exact same interval.
   const range = useMemo(() => {
@@ -79,15 +110,23 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
     return event ? traceRange(event, traceWindow, now)
       : { fromMs: now - trendWindow(windowId).spanMs, toMs: now }
   }, [tagId, windowId, traceWindow, nonce, event?.id, event?.raisedAtMs, event?.ackedAtMs, event?.returnedAtMs])
-  const series = result?.range === range ? result : null
+  const series = !gateMasked && result?.range === range ? result : null
 
   const refresh = useCallback(() => {
+    if (gateMasked) return
     if (onRefreshEvent) onRefreshEvent()
     else setNonce((value) => value + 1)
-  }, [onRefreshEvent])
+  }, [gateMasked, onRefreshEvent])
 
   useEffect(() => {
-    if (!tagId) return
+    if (!tagId || gateMasked) {
+      if (gateMasked) {
+        setResult(null)
+        setLoading(false)
+        setError(null)
+      }
+      return
+    }
     let cancelled = false
     const { fromMs, toMs } = range
     setLoading(true)
@@ -110,13 +149,13 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
       } catch (cause) {
         if (cancelled) return
         setResult(null)
-        setError(describeHistoryError(cause))
+        setError(describeHistoryError(cause, neutralBrand))
       } finally {
         if (!cancelled) setLoading(false)
       }
     })()
     return () => { cancelled = true }
-  }, [tagId, range, event])
+  }, [tagId, gateMasked, range, event, neutralBrand])
 
   useEffect(() => {
     if (!open) return
@@ -172,29 +211,34 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
   if (!target) return null
 
   const title = series?.name ?? target.label ?? target.tagId
-  const currentDisplay = formatTagValue(current, { unit: series?.unit ?? undefined })
-  const hasData = (series?.points.length ?? 0) > 0
+  const currentDisplay = gateMasked ? '—' : formatTagValue(current, { unit: series?.unit ?? undefined })
+  const hasData = !gateMasked && (series?.points.length ?? 0) > 0
 
   return (
     <div
       className="hmi-modal-backdrop" role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
     >
-      <div className="hmi-dialog hmi-trend" data-trace={event ? 'true' : undefined} role="dialog" aria-modal="true" aria-labelledby="hmi-trend-title">
+      <div
+        className="hmi-dialog hmi-trend"
+        data-trace={event ? 'true' : undefined}
+        data-gate={gateEval.state !== 'none' ? gateEval.state : undefined}
+        role="dialog" aria-modal="true" aria-labelledby="hmi-trend-title"
+      >
         <header className="hmi-dialog__head hmi-trend__head">
           <div className="hmi-trend__ident">
             <span className="hmi-dialog__title" id="hmi-trend-title">{event && '报警追溯 · '}{title}</span>
             <span className="hmi-trend__tagid tabular-nums" title={target.tagId}>{target.tagId}</span>
           </div>
-          <span className="hmi-trend__live tabular-nums" data-quality={current?.quality ?? 'bad'}>
+          <span className="hmi-trend__live tabular-nums" data-quality={gateMasked ? 'masked' : (current?.quality ?? 'bad')}>
             <span className="hmi-trend__live-value">
-              {event ? `当前 ${currentDisplay}` : currentDisplay}
+              {event && !gateMasked ? `当前 ${currentDisplay}` : currentDisplay}
             </span>
-            <span className="hmi-badge hmi-badge--micro" data-quality={current?.quality ?? 'bad'}>
-              {currentDisplay === '----' ? '读数未知' : qualityLabel(current?.quality)}
+            <span className="hmi-badge hmi-badge--micro" data-quality={gateMasked ? 'masked' : (current?.quality ?? 'bad')}>
+              {gateMasked ? gateReasonText : (currentDisplay === '----' ? '读数未知' : qualityLabel(current?.quality))}
             </span>
           </span>
-          <button type="button" className="hmi-icon-btn" aria-label="刷新趋势数据" onClick={refresh}>
+          <button type="button" className="hmi-icon-btn" aria-label="刷新趋势数据" disabled={gateMasked} onClick={refresh}>
             <IconRefresh size={14} />
           </button>
           <button type="button" className="hmi-icon-btn" aria-label="关闭趋势弹窗" onClick={onClose}>
@@ -207,18 +251,19 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
           <div className="hmi-chip-row" role="group" aria-label="时间窗">
             {event ? traceWindows.map(([id, label]) => (
               <button key={id} type="button" className="hmi-chip" data-active={traceWindow === id}
-                aria-pressed={traceWindow === id} onClick={() => onSelectRange?.(id)}>{label}</button>
+                aria-pressed={traceWindow === id} disabled={gateMasked} onClick={() => onSelectRange?.(id)}>{label}</button>
             )) : TREND_WINDOWS.map((window) => (
               <button
                 key={window.id} type="button" className="hmi-chip"
                 data-active={windowId === window.id}
+                disabled={gateMasked}
                 onClick={() => setWindowId(window.id)}
               >
                 {window.label}
               </button>
             ))}
           </div>
-          {!event && <button type="button" aria-label="多变量分析" className="hmi-btn hmi-btn--tiny" onClick={() => {
+          {!event && !gate && <button type="button" aria-label="多变量分析" className="hmi-btn hmi-btn--tiny" onClick={() => {
             onClose()
             window.dispatchEvent(new CustomEvent('hmi:analyze-trend', {
               detail: { ids: [target.tagId], minutes: trendWindow(windowId).spanMs / 60000, range },
@@ -226,11 +271,11 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
           }}><IconLayers size={13} />多变量分析</button>}
           <span className="hmi-trend__spacer" />
           <span className="hmi-muted tabular-nums hmi-trend__count">
-            {loading ? '加载中…' : hasData ? `${series?.points.length ?? 0} 点` : '无数据'}
+            {gateMasked ? gateReasonText : loading ? '加载中…' : hasData ? `${series?.points.length ?? 0} 点` : '无数据'}
           </span>
           <button
             type="button" className="hmi-btn hmi-btn--tiny"
-            disabled={!hasData} onClick={() => exportCsv(target.tagId, series, onNotify)}
+            disabled={!hasData || gateMasked} onClick={() => exportCsv(target.tagId, series, onNotify)}
           >
             <IconDownload size={12} />
             导出 CSV
@@ -238,8 +283,13 @@ export function TrendDialog({ target, onClose, onNotify, event, onRefreshEvent, 
         </div>
 
         <div className="hmi-trend__body">
-          {error ? <p className="hmi-alert hmi-alert--error hmi-alert--inline" role="alert">{error}</p> : null}
-          {!error && !loading && !hasData
+          {gateMasked ? (
+            <p className="hmi-alert hmi-alert--warn hmi-alert--inline" role="alert">
+              当前共享通道处于「{gateReasonText}」状态，已停止显示实时读数并暂停趋势刷新。
+            </p>
+          ) : null}
+          {!gateMasked && error ? <p className="hmi-alert hmi-alert--error hmi-alert--inline" role="alert">{error}</p> : null}
+          {!gateMasked && !error && !loading && !hasData
             ? (
               <div className="hmi-trend__empty">
                 <strong>该时间窗内没有历史数据</strong>
@@ -552,13 +602,16 @@ function exportCsv(
   }
 }
 
-function describeHistoryError(cause: unknown): string {
+function describeHistoryError(cause: unknown, neutralBrand = false): string {
+  const clean = (text: string) => (neutralBrand
+    ? text.replace(/HMI\s*API\s*请求失败/g, '服务请求失败').replace(/HMI\s*服务/g, '监控服务').replace(/\bHMI\b/g, '系统')
+    : text)
   if (cause instanceof HmiApiError) {
     if (cause.status === 400) return '历史查询参数不合法（400）：检查时间窗与 maxPoints 范围 4–10000。'
     if (cause.status === 404) return '变量不存在或已被删除（404）。'
     if (cause.status === 401) return '登录已失效，请重新登录（401）。'
     return `读取历史数据失败（HTTP ${cause.status}）。`
   }
-  if (cause instanceof Error) return `读取历史数据失败：${cause.message}`
+  if (cause instanceof Error) return `读取历史数据失败：${clean(cause.message)}`
   return '读取历史数据失败。'
 }

@@ -7,6 +7,7 @@ using Hmi.Runtime;
 using Hmi.Runtime.Ads;
 using Hmi.Runtime.Ads.Control;
 using Hmi.Runtime.Modbus;
+using Hmi.Runtime.S7;
 using Hmi.Server;
 using Hmi.Storage;
 using Hmi.Storage.Sqlite;
@@ -36,6 +37,7 @@ namespace Hmi.Server
                 bool.TryParse(config["HMI_REQUIRE_AUTH_FOR_READ"], out var requireAuth) && requireAuth;
             // The project and appsettings files cannot grant permission to open a device connection.
             const string modbusSetting = "HMI_MODBUS_TCP_TARGETS";
+            const string s7Setting = "HMI_S7_TARGETS";
             const string adsSetting = "HMI_ADS_TARGETS";
             const string controlSetting = "HMI_ALLOW_LIVE_CONTROL";
             using var startup = new ConfigurationManager();
@@ -43,6 +45,7 @@ namespace Hmi.Server
             var liveControlEnabled = bool.TryParse(startup[controlSetting] ??
                 Environment.GetEnvironmentVariable(controlSetting), out var enabled) && enabled;
             var modbusTargets = new ModbusTcpTargets(startup[modbusSetting] ?? Environment.GetEnvironmentVariable(modbusSetting));
+            var s7Targets = new S7Targets(startup[s7Setting] ?? Environment.GetEnvironmentVariable(s7Setting));
             var adsTargets = new AdsTargets(startup[adsSetting] ?? Environment.GetEnvironmentVariable(adsSetting),
                 AdsTargets.TryResolveLocalAmsNetId());
 
@@ -75,11 +78,12 @@ namespace Hmi.Server
                     services.GetRequiredService<IAuditSink>(), services.GetRequiredService<IHistorianStore>(),
                     services.GetRequiredService<IAlarmStore>(), services.GetRequiredService<ILogger<ProjectSession>>(),
                     modbusTargets, targets, services.GetRequiredService<SqliteDatabase>(),
-                    liveControlEnabled ? services.GetRequiredService<IAdsWriteClientFactory>() : null);
+                    liveControlEnabled ? services.GetRequiredService<IAdsWriteClientFactory>() : null, s7Targets);
             });
             builder.Services.AddHostedService<AlarmHostedService>();
             builder.Services.AddHostedService<HistorianHostedService>();
             builder.Services.AddHostedService<ModbusHostedService>();
+            builder.Services.AddHostedService<S7HostedService>();
             builder.Services.AddHostedService<AdsHostedService>();
             if (mode == "dev") builder.Services.AddHostedService<ProjectWatcher>();
             builder.Services.AddScoped<ProjectRequest>();
@@ -132,6 +136,16 @@ namespace Hmi.Server
             api.MapWorkspaces(workspaces);
             api.MapTelemetry(reads);
             api.MapAi();
+            reads.MapGet("/devices/health", async (HttpContext context, ProjectRequest project) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                var status = await project.Session.DeviceStatusAsync(context.RequestAborted);
+                return Results.Ok(new
+                {
+                    status.Mode, status.TagsEtag,
+                    devices = status.Devices.Select(d => new DeviceHealthEntry(d.DeviceId, d.Protocol, d.State, d.LastSuccessMs))
+                });
+            });
             api.MapGet("/devices/status", async (HttpContext context, ProjectRequest project) =>
             {
                 context.Response.Headers.CacheControl = "no-store";

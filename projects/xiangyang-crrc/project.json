@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0",
+  "id": "xiangyang-crrc",
+  "name": "襄阳中车电机对拖试验台监控系统",
+  "defaultScreen": "special-bench",
+  "defaultTheme": "engineering-light",
+  "dataSourceMode": "simulator",
+  "branding": {
+    "title": "襄阳中车电机对拖试验台监控系统",
+    "subtitle": "一次系统实时监视",
+    "logo": "assets/crrc-logo.png",
+    "hidePlatformBrand": true
+  },
+  "screens": [
+    {
+      "id": "special-bench",
+      "title": "特种电机试验台 (1TT)",
+      "file": "screens/special-bench.json",
+      "kind": "screen"
+    },
+    {
+      "id": "rail-new-bench",
+      "title": "轨交 1#新增台位 (2TT-1#)",
+      "file": "screens/rail-new-bench.json",
+      "kind": "screen"
+    },
+    {
+      "id": "rail-legacy-bench",
+      "title": "轨交 2#既有台位 (2TT-2#)",
+      "file": "screens/rail-legacy-bench.json",
+      "kind": "screen"
+    },
+    {
+      "id": "popup-1db-feeders",
+      "title": "1DB 低压配电与馈线状态",
+      "file": "screens/popup-1db-feeders.json",
+      "kind": "popup",
+      "popup": {
+        "width": 800,
+        "height": 540,
+        "closeOnBackdrop": true
+      }
+    },
+    {
+      "id": "popup-plc-safety",
+      "title": "1KB PLC 与安全联锁总览",
+      "file": "screens/popup-plc-safety.json",
+      "kind": "popup",
+      "popup": {
+        "width": 880,
+        "height": 580,
+        "closeOnBackdrop": true
+      }
+    }
+  ]
+}

@@ -1,13 +1,16 @@
 import { Tooltip } from '../components/Tooltip'
 import { useEffect, useRef, useState } from 'react'
-import type { DataSourceMode, ScreenIndexEntry } from '../contracts'
+import type { DataSourceMode, DeviceHealthSnapshot, ProjectBranding, ScreenIndexEntry } from '../contracts'
 import type { AuthState } from '../services/authStore'
 import type { ConnectionStatus } from '../services/wsClient'
+import { getAssetUrl } from '../services/apiClient'
 import { roleAllows } from '../contracts'
 import { roleLabel } from '../panels/format'
+import { resolveDisplayHealth } from '../tags/dataSourceStatus'
 import {
-  IconEquipment, IconAudit, IconBell, IconCheck, IconEdit, IconError, IconGrid, IconHistory, IconImage, IconInfo, IconLogo,
-  IconMoon, IconMute, IconPulse, IconSidebar, IconSliders, IconSound, IconSparkle, IconSun, IconUser,
+  IconEquipment, IconAudit, IconBell, IconCheck, IconEdit, IconError, IconExitFullscreen, IconFullscreen, IconGrid,
+  IconHistory, IconImage, IconInfo, IconLogo, IconMoon, IconMute, IconPulse, IconSidebar, IconSliders, IconSound,
+  IconSparkle, IconSun, IconUser,
 } from './icons'
 
 const STATUS_TEXT: Record<ConnectionStatus, string> = {
@@ -24,8 +27,44 @@ const STATUS_TONE: Record<ConnectionStatus, string> = {
   disconnected: 'bad',
 }
 
+function formatWallClock(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function DisplayClock() {
+  const [clock, setClock] = useState(() => formatWallClock(new Date()))
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setClock(formatWallClock(new Date()))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <time className="hmi-topbar__clock tabular-nums" aria-label="当前时间">
+      {clock}
+    </time>
+  )
+}
+
+function resolveBrandLogoUrl(logo: string | undefined): string | null {
+  const trimmed = logo?.trim()
+  if (!trimmed) return null
+  try {
+    return getAssetUrl(trimmed)
+  } catch {
+    return null
+  }
+}
+
 export interface TopBarProps {
   projectName: string
+  branding?: ProjectBranding
+  displayMode?: boolean
+  deviceHealth?: DeviceHealthSnapshot | null
+  deviceHealthUnavailable?: boolean
+  isFullscreen?: boolean
+  onToggleFullscreen?: () => void
   screens: readonly ScreenIndexEntry[]
   activeScreenId: string
   status: ConnectionStatus
@@ -115,7 +154,203 @@ export function TopBar(props: TopBarProps) {
   const activeEntry = screens.find((s) => s.id === activeScreenId)
   const editingPopup = activeEntry?.kind === 'popup'
   const emptyWorkspace = props.emptyWorkspace === true
-  const brandTitle = emptyWorkspace ? 'HMI 组态平台' : projectName
+  const displayMode = props.displayMode === true
+  const branding = props.branding
+  const hidePlatformBrand = branding?.hidePlatformBrand === true
+  const logoUrl = !emptyWorkspace ? resolveBrandLogoUrl(branding?.logo) : null
+  const showPlatformLogo = !logoUrl && !hidePlatformBrand
+  const brandTitle = emptyWorkspace
+    ? (hidePlatformBrand ? '工程工作台' : 'HMI 组态平台')
+    : (branding?.title?.trim() || projectName)
+  const brandSubtitle = !emptyWorkspace ? (branding?.subtitle?.trim() || '') : ''
+
+  if (displayMode) {
+    const healthIndicator = resolveDisplayHealth(
+      status, props.dataSourceMode, props.deviceHealth, props.deviceHealthUnavailable,
+    )
+    const healthToneAttr = healthIndicator.tone === 'ok'
+      ? 'good'
+      : healthIndicator.tone === 'fault'
+        ? 'bad'
+        : healthIndicator.tone === 'warn'
+          ? 'unknown'
+          : healthIndicator.tone === 'sim'
+            ? 'sim'
+            : 'muted'
+
+    return (
+      <header className="hmi-topbar hmi-topbar--display" data-display="true">
+        <div className="hmi-topbar__left hmi-topbar__left--display">
+          {logoUrl ? (
+            <span className="hmi-brand-logo-badge">
+              <img className="hmi-brand-logo-img" src={logoUrl} alt={brandTitle} />
+            </span>
+          ) : showPlatformLogo ? (
+            <span className="hmi-topbar__logo" aria-hidden="true"><IconLogo size={20} /></span>
+          ) : null}
+          <div className="hmi-topbar__titles">
+            <span className="hmi-topbar__project hmi-topbar__project--display">{brandTitle}</span>
+            {brandSubtitle ? <span className="hmi-topbar__subtitle">{brandSubtitle}</span> : null}
+          </div>
+        </div>
+
+        <div className="hmi-topbar__center">
+          <nav className="hmi-tabs hmi-tabs--display" aria-label="画面切换">
+            {mainScreens.map((screen) => (
+              <Tooltip key={screen.id} content={screen.title}>
+                <button
+                  type="button"
+                  className="hmi-tab"
+                  data-active={screen.id === activeScreenId}
+                  aria-current={screen.id === activeScreenId ? 'page' : undefined}
+                  disabled={switching}
+                  onClick={() => props.onSelectScreen(screen.id)}
+                >
+                  {screen.title}
+                </button>
+              </Tooltip>
+            ))}
+          </nav>
+        </div>
+
+        <div className="hmi-topbar__right hmi-topbar__right--display">
+          <DisplayClock />
+          <Tooltip content={`${healthIndicator.detail} · 最近同步 ${props.lastSyncLabel}`}>
+            <span
+              className="hmi-status-pill hmi-health-pill"
+              data-tone={healthToneAttr}
+              aria-label={`通信状态：${healthIndicator.label}`}
+            >
+              <span className="hmi-status-pill__dot" aria-hidden="true" />
+              <span className="hmi-status-pill__text">{healthIndicator.label}</span>
+            </span>
+          </Tooltip>
+
+          <div className="hmi-topbar__tools">
+            <div className="hmi-topbar__cluster" role="group" aria-label="监控工具">
+              <Tooltip content={props.unacknowledgedAlarms > 0
+                ? `${props.unacknowledgedAlarms} 条未确认报警${props.urgentAlarms ? '（含高优先级）' : ''}`
+                : '报警中心（无未确认报警）'}>
+                <button
+                  type="button"
+                  className="hmi-btn hmi-btn--ghost hmi-topbar__alarm"
+                  data-urgent={props.urgentAlarms}
+                  data-active={props.alarmDrawerOpen}
+                  data-empty={props.unacknowledgedAlarms === 0 || undefined}
+                  aria-pressed={props.alarmDrawerOpen}
+                  aria-label={`报警中心，${props.unacknowledgedAlarms} 条未确认`}
+                  onClick={props.onToggleAlarmDrawer}
+                >
+                  <IconBell size={15} />
+                  {props.unacknowledgedAlarms > 0
+                    ? <span className="hmi-topbar__alarm-count tabular-nums">{props.unacknowledgedAlarms}</span>
+                    : <span className="hmi-topbar__sr">报警</span>}
+                </button>
+              </Tooltip>
+
+              <Tooltip content={props.muted ? '告警音已静音（点击恢复）' : '静音告警音'}>
+                <button
+                  type="button"
+                  className="hmi-btn hmi-btn--ghost hmi-topbar__icon-action"
+                  data-active={props.muted}
+                  aria-pressed={props.muted}
+                  aria-label={props.muted ? '取消静音告警音' : '静音告警音'}
+                  onClick={props.onToggleMute}
+                >
+                  {props.muted ? <IconMute size={15} /> : <IconSound size={15} />}
+                  <span className="hmi-topbar__sr">{props.muted ? '取消静音告警音' : '静音告警音'}</span>
+                </button>
+              </Tooltip>
+            </div>
+
+            <Tooltip content={theme === 'control-dark' ? '切换明亮主题' : '切换暗色主题'}>
+              <button
+                type="button"
+                className="hmi-icon-btn hmi-topbar__theme"
+                data-active={theme === 'control-dark'}
+                aria-label={theme === 'control-dark' ? '切换明亮主题' : '切换暗色主题'}
+                onClick={props.onToggleTheme}
+              >
+                {theme === 'control-dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
+              </button>
+            </Tooltip>
+
+            {props.onToggleFullscreen && (
+              <Tooltip content={props.isFullscreen ? '退出全屏' : '全屏显示'}>
+                <button
+                  type="button"
+                  className="hmi-icon-btn hmi-topbar__fullscreen"
+                  data-active={props.isFullscreen}
+                  aria-pressed={props.isFullscreen}
+                  aria-label={props.isFullscreen ? '退出全屏' : '全屏显示'}
+                  onClick={props.onToggleFullscreen}
+                >
+                  {props.isFullscreen ? <IconExitFullscreen size={14} /> : <IconFullscreen size={14} />}
+                </button>
+              </Tooltip>
+            )}
+
+            <span className="hmi-topbar__divider" aria-hidden="true" />
+
+            <div className="hmi-account" ref={account}>
+              {auth.authenticated && auth.user && !auth.sessionExpired
+                ? (
+                  <Tooltip content={`${auth.user.username} · ${roleLabel(role)}`}>
+                    <button
+                      type="button"
+                      className="hmi-account__pill"
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      onClick={() => setMenuOpen((open) => !open)}
+                    >
+                      <IconUser size={12} />
+                      <span className="hmi-account__name">{auth.user.username}</span>
+                    </button>
+                  </Tooltip>
+                )
+                : (
+                  <Tooltip content="登录监控账号">
+                    <button
+                      type="button"
+                      className="hmi-account__pill"
+                      onClick={props.onOpenLogin}
+                    >
+                      <IconUser size={12} />
+                      <span>登录</span>
+                    </button>
+                  </Tooltip>
+                )}
+
+              {menuOpen && auth.authenticated && !auth.sessionExpired
+                ? (
+                  <div className="hmi-account__menu" role="menu">
+                    <span className="hmi-account__who">
+                      {auth.user?.username} · {roleLabel(role)}
+                    </span>
+                    <div className="hmi-account__sep" />
+                    <button
+                      type="button" role="menuitem" className="hmi-account__item"
+                      onClick={() => { setMenuOpen(false); props.onOpenLogin() }}
+                    >
+                      <IconUser size={12} />
+                      切换账号 / 重新登录
+                    </button>
+                    <button
+                      type="button" role="menuitem" className="hmi-account__item hmi-account__item--danger"
+                      onClick={() => { setMenuOpen(false); props.onLogout() }}
+                    >
+                      <IconMute size={12} />
+                      退出登录
+                    </button>
+                  </div>
+                )
+                : null}
+            </div>
+          </div>
+        </div>
+      </header>
+    )
+  }
 
   return (
     <header className="hmi-topbar" data-empty-workspace={emptyWorkspace ? 'true' : undefined}>
@@ -135,7 +370,13 @@ export function TopBar(props: TopBarProps) {
             </button>
           </Tooltip>
         )}
-        <span className="hmi-topbar__logo" aria-hidden="true"><IconLogo size={20} /></span>
+        {logoUrl ? (
+          <span className="hmi-brand-logo-badge">
+            <img className="hmi-brand-logo-img" src={logoUrl} alt={brandTitle} />
+          </span>
+        ) : showPlatformLogo ? (
+          <span className="hmi-topbar__logo" aria-hidden="true"><IconLogo size={20} /></span>
+        ) : null}
         {props.onToggleExplorer
           ? (
             <Tooltip content={emptyWorkspace ? '展开左侧工程目录管理工程' : `${brandTitle} · 在左侧工程目录管理工程与画面`}>
@@ -149,7 +390,14 @@ export function TopBar(props: TopBarProps) {
               </button>
             </Tooltip>
           )
-          : <Tooltip content={brandTitle}><span className="hmi-topbar__project">{brandTitle}</span></Tooltip>}
+          : (
+            <Tooltip content={brandSubtitle ? `${brandTitle} · ${brandSubtitle}` : brandTitle}>
+              <span className="hmi-topbar__titles">
+                <span className="hmi-topbar__project">{brandTitle}</span>
+                {brandSubtitle ? <span className="hmi-topbar__subtitle">{brandSubtitle}</span> : null}
+              </span>
+            </Tooltip>
+          )}
         {!emptyWorkspace && props.workspaceMode === 'published' && (
           <Tooltip content={`只读发布快照${props.versionId ? `（${props.versionId}）` : ''}，禁止编辑、仿真与控制下发`}>
             <span className="hmi-badge hmi-badge--dir hmi-topbar__ws-badge" data-dir="write">只读发布版</span>

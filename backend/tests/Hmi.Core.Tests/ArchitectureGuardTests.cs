@@ -123,6 +123,7 @@ public sealed class ArchitectureGuardTests
         {
             var text = File.ReadAllText(file);
             if (!text.Contains("AdsWriteDriver.Create(", StringComparison.Ordinal) &&
+                !text.Contains("S7WriteDriver.Create(", StringComparison.Ordinal) &&
                 !text.Contains("ModbusWriteDriver.Create(", StringComparison.Ordinal))
             {
                 continue;

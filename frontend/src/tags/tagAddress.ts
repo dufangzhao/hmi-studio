@@ -1,4 +1,4 @@
-import type { TagAddress } from '../contracts'
+import type { S7Address, TagAddress, TagDataType } from '../contracts'
 import type { ModbusArea, ModbusByteOrder, ModbusWriteFunc } from './tagDraft'
 import { rawTypeLabel } from './modbusMapping'
 
@@ -36,11 +36,39 @@ export const MODBUS_WRITE_FUNCS: { value: ModbusWriteFunc; label: string }[] = [
   { value: 'fc16', label: 'FC16 写多个寄存器' },
 ]
 
+export const S7_CPU_OPTIONS = ['S7-1200', 'S7-1500', 'S7-300', 'S7-400', 'S7-200Smart'] as const
+
+const S7_ALLOWED_CPUS = new Set([
+  'S7-1200', 'S7-1500', 'S7-300', 'S7-400', 'S7-200SMART',
+  'S71200', 'S71500', 'S7300', 'S7400', 'S7200SMART',
+])
+
+const CANONICAL_IPV4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+
+/** 与后端 `S7AddressParser.ValidDevice` 对齐：忽略大小写，不自动去除首尾空白。 */
+export function isValidS7Cpu(cpu: string): boolean {
+  return S7_ALLOWED_CPUS.has(cpu.toUpperCase())
+}
+
+/** 与后端 `S7AddressParser.ValidDevice` 对齐：规范点分十进制 IPv4，拒绝 0.0.0.0、255.255.255.255、前导零、空白与主机名。 */
+export function s7HostError(host: string): string | null {
+  if (!host || !host.trim()) return '请填写西门子 PLC 的 IPv4 地址（例如 192.168.10.20）。'
+  if (host !== host.trim()) return 'PLC 地址不能包含首尾空白字符。'
+  if (host === '0.0.0.0' || host === '255.255.255.255') {
+    return `PLC 地址不能为 ${host}，请填写实际目标 IPv4 地址。`
+  }
+  if (!CANONICAL_IPV4.test(host)) {
+    return 'PLC 地址必须是规范点分十进制 IPv4 地址（不接受主机名、IPv6 或多余前导零，例如 192.168.10.20）。'
+  }
+  return null
+}
+
 /** 这些示例只说明格式，不能当作现场地址。 */
 export const S7_ADDRESS_EXAMPLES: AddressExample[] = [
   { spec: 'DB2.DBX0.0', label: '数据块位', note: 'DB2 的第 0 字节第 0 位；位号只能是 0–7。' },
   { spec: 'DB1.DBW6', label: '数据块字', note: 'DB1 的第 6 字节起的 16 位字。' },
   { spec: 'DB1.DBD8', label: '数据块双字', note: 'DB1 的第 8 字节起的 32 位双字。' },
+  { spec: 'DB1.DBS16.20', label: '数据块字符串', note: 'DB1 第 16 字节起、最大长度 20 的 S7 STRING（长度 1–254，也可省略 .20 改用 stringLength）。' },
   { spec: 'M10.0', label: '位存储器', note: 'M 区第 10 字节第 0 位；I/Q 区写法相同。' },
 ]
 
@@ -57,52 +85,278 @@ export interface S7Classification {
   message: string
 }
 
-const ABSOLUTE_S7 = /^(?:DB(\d+)\.)?(DB)([XBWD])(\d+)(?:\.(\d+))?$/i
-const GLOBAL_S7 = /^([IQM])([XBWD])(\d+)(?:\.(\d+))?$/i
-const GLOBAL_BIT_S7 = /^([IQM])(\d+)\.(\d+)$/i
-const S7_PREFIX = /^(?:DB\d+\.)?(?:DB[XBWD]|[IQM][XBWD])/i
+const S7_ABSOLUTE_PARSER = /^%?(?:DB([+-]?\d+)\.DB([XBWDS])|([IQM])([XBWD]?))([0-9.+-]*)$/i
+const S7_PREFIX = /^%?(?:DB(?:\d+\.)?DB[XBWDS]|DB[XBWDS]|[IQM][XBWD])/i
+const S7_DBS_PATTERN = /^%?DB(\d+)\.DBS(\d+)(?:\.(\d+))?$/i
+const S7_MAX_DB = 65535
+const S7_MAX_BYTE_LIMIT = 1 << 21 // 2097152
 
-/** 识别绝对地址；符号寻址只提示核实，不擅自推算设备地址。 */
+export interface S7ParsedMapping {
+  area: string
+  areaCode: number
+  dbNumber: number
+  byteOffset: number
+  bit: number | null
+  byteLength: number
+  bitOffset: number
+  bitWidth: number
+}
+
+export type S7ParseResult =
+  | { ok: true; mapping: S7ParsedMapping; recognizable: true }
+  | {
+      ok: false
+      recognizable: boolean
+      field: 'spec' | 'stringLength' | 'scale' | 'bias'
+      message: string
+    }
+
+function parseUnsignedInt(text: string): number | null {
+  if (!/^\d+$/.test(text)) return null
+  const value = Number(text)
+  return Number.isSafeInteger(value) ? value : null
+}
+
+/**
+ * 与后端 `S7AddressParser.TryParse` 对齐的完整 S7 地址校验。
+ * - `dataType` 传入时校验地址宽度与信号类型匹配、24 位字节占用上限、`stringLength` 以及 `scale/bias`。
+ * - `dataType` 省略时按预留地址模式（`TryParseReservation`）仅校验可识别绝对地址的语法与边界。
+ */
+export function parseS7Address(address: S7Address, dataType?: TagDataType): S7ParseResult {
+  const spec = (address.spec ?? '').trim()
+  const match = S7_ABSOLUTE_PARSER.exec(spec)
+  const dbText = match?.[1]
+  const dbKind = match?.[2]
+  const areaText = match?.[3]
+  const globalKind = match?.[4]
+  const offsetText = match?.[5] ?? ''
+  const kind = (dbKind ?? globalKind ?? '').toUpperCase()
+  const isDb = dbText !== undefined
+  const recognizable = spec.length === 0 || (
+    match !== null && (isDb || kind.length > 0 || spec.includes('.') || spec.startsWith('%'))
+  ) || S7_PREFIX.test(spec)
+
+  if (!match) {
+    return {
+      ok: false,
+      recognizable,
+      field: 'spec',
+      message: recognizable
+        ? '请填写 S7 绝对地址，例如 DB1.DBX0.3、DB1.DBW2、DB1.DBS16.20 或 MW10。'
+        : '请填写 S7 绝对地址（例如 DB1.DBX0.3、DB1.DBW2、DB1.DBS16.20 或 MW10）；符号地址请对照 PLC 符号表换算为绝对地址。',
+    }
+  }
+
+  const parts = offsetText.split('.')
+  let block = 0
+  if (isDb) {
+    const parsedDb = parseUnsignedInt(dbText)
+    if (parsedDb === null || parsedDb > S7_MAX_DB) {
+      return {
+        ok: false,
+        recognizable: true,
+        field: 'spec',
+        message: 'S7 数据块编号须在 0 到 65535 之间，字节范围须在 0 到 2097151 之间。',
+      }
+    }
+    block = parsedDb
+  }
+  const start = parseUnsignedInt(parts[0] ?? '')
+  if (start === null || start >= S7_MAX_BYTE_LIMIT) {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'spec',
+      message: 'S7 数据块编号须在 0 到 65535 之间，字节范围须在 0 到 2097151 之间。',
+    }
+  }
+
+  let bit: number | null = null
+  let length: number | undefined = address.stringLength
+  if (kind === 'X' || kind === '') {
+    const bitIndex = parts.length === 2 ? parseUnsignedInt(parts[1] ?? '') : null
+    if (parts.length !== 2 || bitIndex === null || bitIndex > 7) {
+      return {
+        ok: false,
+        recognizable: true,
+        field: 'spec',
+        message: '位号必须在 0–7 之间；S7 位地址应写成 DB1.DBX0.3 或 I0.0。',
+      }
+    }
+    bit = bitIndex
+  } else if (kind === 'S') {
+    if (parts.length > 2) {
+      return {
+        ok: false,
+        recognizable: true,
+        field: 'spec',
+        message: 'S7 STRING 须指定 1 到 254 的最大字节数，地址后缀与 stringLength 须一致。',
+      }
+    }
+    if (parts.length === 2) {
+      const suffix = parseUnsignedInt(parts[1] ?? '')
+      if (suffix === null || suffix < 1 || suffix > 254) {
+        return {
+          ok: false,
+          recognizable: true,
+          field: 'spec',
+          message: 'S7 STRING 须指定 1 到 254 的最大字节数，地址后缀与 stringLength 须一致。',
+        }
+      }
+      if (length !== undefined && length !== suffix) {
+        return {
+          ok: false,
+          recognizable: true,
+          field: 'stringLength',
+          message: `S7 字符串长度 ${length} 与地址中的长度 ${suffix} 冲突。`,
+        }
+      }
+      length = suffix
+    }
+    if (length === undefined || !Number.isInteger(length) || length < 1 || length > 254) {
+      return {
+        ok: false,
+        recognizable: true,
+        field: 'stringLength',
+        message: 'S7 STRING 须指定 1 到 254 的最大字节数，地址后缀与 stringLength 须一致。',
+      }
+    }
+  } else if (parts.length !== 1) {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'spec',
+      message: 'S7 数值地址不应包含位号或长度后缀。',
+    }
+  }
+
+  const effectiveType: TagDataType = dataType ?? (
+    kind === 'X' || kind === '' ? 'bool'
+      : kind === 'S' ? 'string'
+        : kind === 'D' ? 'uint32'
+          : 'uint16'
+  )
+
+  if (length !== undefined && kind !== 'S') {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'stringLength',
+      message: `S7 地址与信号类型 ${effectiveType} 不匹配，只有 STRING 可以设置 stringLength。`,
+    }
+  }
+
+  let bytes = 0
+  if ((kind === 'X' || kind === '') && effectiveType === 'bool') bytes = 1
+  else if (kind === 'B' && (effectiveType === 'int16' || effectiveType === 'uint16')) bytes = 1
+  else if (kind === 'W' && (effectiveType === 'int16' || effectiveType === 'uint16')) bytes = 2
+  else if (kind === 'D' && (effectiveType === 'int32' || effectiveType === 'uint32' || effectiveType === 'float32')) bytes = 4
+  else if ((kind === 'D' || kind === 'B') && effectiveType === 'float64' && isDb) bytes = 8
+  else if (kind === 'S' && effectiveType === 'string' && length !== undefined) bytes = length + 2
+
+  if (bytes === 0) {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'spec',
+      message: `S7 地址与信号类型 ${effectiveType} 不匹配，只有 STRING 可以设置 stringLength。`,
+    }
+  }
+
+  if (start > S7_MAX_BYTE_LIMIT - bytes) {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'spec',
+      message: 'S7 地址占用范围超过 24 位寻址上限。',
+    }
+  }
+
+  const scale = address.scale ?? 1
+  const bias = address.bias ?? 0
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale === 0) {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'scale',
+      message: 'S7 比例必须为非零有限数字。',
+    }
+  }
+  if (typeof bias !== 'number' || !Number.isFinite(bias)) {
+    return {
+      ok: false,
+      recognizable: true,
+      field: 'bias',
+      message: 'S7 偏置必须为有限数字。',
+    }
+  }
+  if (effectiveType === 'bool' || effectiveType === 'string') {
+    if (scale !== 1) {
+      return {
+        ok: false,
+        recognizable: true,
+        field: 'scale',
+        message: '布尔和字符串信号只能使用默认比例（1）和偏置（0）。',
+      }
+    }
+    if (bias !== 0) {
+      return {
+        ok: false,
+        recognizable: true,
+        field: 'bias',
+        message: '布尔和字符串信号只能使用默认比例（1）和偏置（0）。',
+      }
+    }
+  }
+
+  const upperArea = (areaText ?? '').toUpperCase()
+  const areaCode = upperArea === 'I' ? 0x81 : upperArea === 'Q' ? 0x82 : upperArea === 'M' ? 0x83 : 0x84
+  const area = upperArea || `DB${block}`
+  const bitOffset = start * 8 + (bit ?? 0)
+  const bitWidth = bit !== null ? 1 : bytes * 8
+  return {
+    ok: true,
+    recognizable: true,
+    mapping: { area, areaCode, dbNumber: block, byteOffset: start, bit, byteLength: bytes, bitOffset, bitWidth },
+  }
+}
+
+export function isS7StringSpec(spec: string): boolean {
+  return S7_DBS_PATTERN.test(spec.trim())
+}
+
+export function parseS7StringLengthFromSpec(spec: string): number | null {
+  const match = S7_DBS_PATTERN.exec(spec.trim())
+  if (!match || match[3] === undefined) return null
+  const len = Number(match[3])
+  return Number.isInteger(len) ? len : null
+}
+
+/** 识别绝对地址；符号寻址只提示核实，不擅自推算设备地址。允许裸 DB1.DBS16 待配对 stringLength。 */
 export function classifyS7Address(spec: string): S7Classification {
   const text = spec.trim()
   if (!text) return { kind: 'empty', message: '' }
-  const dbMatch = ABSOLUTE_S7.exec(text)
-  const globalMatch = dbMatch ? null : GLOBAL_S7.exec(text)
-  const globalBitMatch = dbMatch || globalMatch ? null : GLOBAL_BIT_S7.exec(text)
-  if (!dbMatch && !globalMatch && !globalBitMatch) {
-    if (S7_PREFIX.test(text) || GLOBAL_BIT_S7.test(text)) {
-      return { kind: 'invalid', message: 'S7 地址格式不完整：位地址需写成 DB2.DBX0.0，字地址写成 DB1.DBW6。' }
-    }
-    return {
-      kind: 'symbolic',
-      message: '看起来是符号寻址。请对照 PLC 符号表或优化块说明核实，不要按字符串推算绝对地址。',
-    }
+  const bareDbs = /^%?DB(\d+)\.DBS(\d+)$/i.exec(text)
+  const parsed = parseS7Address({ spec: text, ...(bareDbs ? { stringLength: 1 } : {}) })
+  if (parsed.ok) return { kind: 'absolute', message: '' }
+  if (parsed.recognizable) return { kind: 'invalid', message: parsed.message }
+  return {
+    kind: 'symbolic',
+    message: '看起来是符号寻址。请对照 PLC 符号表或优化块说明核实，不要按字符串推算绝对地址。',
   }
-  if (globalBitMatch) {
-    const bit = Number(globalBitMatch[3])
-    if (!Number.isInteger(bit) || bit < 0 || bit > 7) {
-      return { kind: 'invalid', message: '位号必须在 0–7 之间；字节偏移与位号不要写反。' }
-    }
-    return { kind: 'absolute', message: '' }
-  }
-  const area = (dbMatch ? dbMatch[3] : globalMatch![2]).toUpperCase()
-  const bitText = dbMatch ? dbMatch[5] : globalMatch![4]
-  if (area === 'X') {
-    if (bitText === undefined) {
-      return { kind: 'invalid', message: '位地址缺少位号：应写成 DB2.DBX0.0 这样的字节.位。' }
-    }
-    const bit = Number(bitText)
-    if (!Number.isInteger(bit) || bit < 0 || bit > 7) {
-      return { kind: 'invalid', message: '位号必须在 0–7 之间；字节偏移与位号不要写反。' }
-    }
-  } else if (bitText !== undefined) {
-    return { kind: 'invalid', message: '字节、字、双字地址不带位号；只有 DBX 位地址才写 .0–.7。' }
-  }
-  return { kind: 'absolute', message: '' }
 }
 
 export function describeS7Address(address: TagAddress | undefined): string {
-  return address?.s7?.spec?.trim() || ''
+  const s7 = address?.s7
+  const spec = s7?.spec?.trim() || ''
+  if (!spec) return ''
+  const parts = [spec]
+  if (s7?.stringLength !== undefined && parseS7StringLengthFromSpec(spec) === null) {
+    parts.push(`长度 ${s7.stringLength}`)
+  }
+  if (s7?.scale !== undefined) parts.push(`比例 ×${s7.scale}`)
+  if (s7?.bias !== undefined) parts.push(`偏置 ${s7.bias >= 0 ? '+' : ''}${s7.bias}`)
+  return parts.join(' · ')
 }
 
 export function describeModbusAddress(address: TagAddress | undefined): string {

@@ -64,7 +64,7 @@ public sealed class TopologySolver
 
             while (queue.TryDequeue(out var current))
                 foreach (var arc in plan.Adjacency[current])
-                    if (Allows(arc.Condition, allowUncertain))
+                    if (Allows(arc.Condition, allowUncertain) && Allows(arc.SecondCondition, allowUncertain))
                         Enqueue(arc.Target);
 
             return reached;
@@ -136,6 +136,17 @@ public sealed class TopologySolver
                     // A star has the same connectivity as a clique and scales linearly with port count.
                     for (var index = 1; index < ports.Length; index++) Link(ports[0], ports[index], Always);
                     break;
+                case "switch" when node.WidgetId == "vfd-converter" && WidgetRules.IsMode(node, "isolationMode", "conditional"):
+                    // A known stop or fault opens the path even when the other input is unknown.
+                    var running = AddCondition(node, "running", JsonSerializer.SerializeToElement(true));
+                    var healthy = node.TagBindings.ContainsKey("fault")
+                        ? AddCondition(node, "fault", JsonSerializer.SerializeToElement(false)) : Always;
+                    // Only propagate the supply towards the drive output. A separate
+                    // supply at the bottom must not change the input's state.
+                    var top = Index(new(node.Id, "top"));
+                    var bottom = Index(new(node.Id, "bottom"));
+                    if (top >= 0 && bottom >= 0) adjacency[top].Add(new(bottom, running, healthy));
+                    break;
                 case "switch" when topology.Conduction is { } conduction:
                     var pairs = (conduction.Pairs ?? []).Select(pair => pair.Count == 2
                         ? (First: Index(new(node.Id, pair[0])), Second: Index(new(node.Id, pair[1])))
@@ -154,8 +165,9 @@ public sealed class TopologySolver
 
         foreach (var edge in screen.Edges.DistinctBy(edge => edge.Id))
         {
-            var from = edge.Kind == "signal" ? -1 : Index(edge.Source);
-            var to = edge.Kind == "signal" ? -1 : Index(edge.Target);
+            var nonElectrical = edge.Kind is "signal" or "mechanical";
+            var from = nonElectrical ? -1 : Index(edge.Source);
+            var to = nonElectrical ? -1 : Index(edge.Target);
             edges.Add((edge.Id, from, to));
             Link(from, to, Always);
         }
@@ -188,7 +200,7 @@ public sealed class TopologySolver
         }
     }
 
-    private readonly record struct Arc(int Target, int Condition);
+    private readonly record struct Arc(int Target, int Condition, int SecondCondition = Always);
     private readonly record struct BoundCondition(string? TagId, JsonElement Expected);
     private sealed record CompiledScreen(ScreenDefinition Screen, WidgetBundle Bundle, List<string> PortKeys,
         List<List<Arc>> Adjacency, List<(string Id, int[] Ports)> Nodes, List<(string Id, int Source, int Target)> Edges,

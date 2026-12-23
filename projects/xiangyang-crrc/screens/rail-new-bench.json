@@ -1,0 +1,1701 @@
+{
+  "schemaVersion": "1.0",
+  "id": "rail-new-bench",
+  "title": "轨交 1#新增台位 (2TT-1#)",
+  "revision": 1,
+  "canvas": {
+    "width": 1920,
+    "height": 980,
+    "gridSize": 10,
+    "backgroundToken": "--hmi-bg-canvas"
+  },
+  "nodes": [
+    {
+      "id": "gf-r1-up",
+      "widgetId": "group-frame",
+      "x": 20,
+      "y": 20,
+      "width": 400,
+      "height": 490,
+      "zIndex": -10,
+      "props": {
+        "title": "轨交共用上游直流电源",
+        "subtitle": "原进线柜 → 2UC(1)/(2) → 原串并联箱",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "gf-r1-bus",
+      "widgetId": "group-frame",
+      "x": 440,
+      "y": 20,
+      "width": 920,
+      "height": 70,
+      "zIndex": -10,
+      "props": {
+        "title": "轨交直流母线分配 (2UC 串并联输出 · DC 40~4000V)",
+        "subtitle": "",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "gf-1gb",
+      "widgetId": "group-frame",
+      "x": 440,
+      "y": 102,
+      "width": 530,
+      "height": 598,
+      "zIndex": -10,
+      "props": {
+        "title": "1GB 综合测量柜 (DC 4000V / AC 3000V)",
+        "subtitle": "被试侧 · 已接 1KB 开关与 TA 短接反馈",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "gf-r1-peer",
+      "widgetId": "group-frame",
+      "x": 990,
+      "y": 102,
+      "width": 370,
+      "height": 598,
+      "zIndex": -10,
+      "props": {
+        "title": "陪试侧支路",
+        "subtitle": "1304V/425A · 未接 1KB 反馈",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "ghost",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "gf-2tt1",
+      "widgetId": "group-frame",
+      "x": 440,
+      "y": 716,
+      "width": 920,
+      "height": 244,
+      "zIndex": -10,
+      "props": {
+        "title": "2TT-1# 新增对拖试验台架",
+        "subtitle": "M1 被试 (2808V/258A) — 新增 HBM 扭矩仪 — M2 陪试 (1304V/425A · 未接1KB)",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "ps-r1-ac380",
+      "widgetId": "power-source",
+      "x": 188,
+      "y": 56,
+      "width": 64,
+      "height": 44,
+      "zIndex": 10,
+      "props": {
+        "label": "原进线柜 380V",
+        "voltageLevel": "AC 380V"
+      },
+      "tagBindings": {
+        "active": "COMMON.POWER.AC380_LIVE"
+      }
+    },
+    {
+      "id": "mst-r1-inc",
+      "widgetId": "text-label",
+      "x": 266,
+      "y": 60,
+      "width": 140,
+      "height": 34,
+      "zIndex": 10,
+      "props": {
+        "text": "原进线柜 · 无监测",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "bus-r1-ac",
+      "widgetId": "busbar",
+      "x": 36,
+      "y": 124,
+      "width": 368,
+      "height": 22,
+      "zIndex": 10,
+      "props": {
+        "label": "原进线柜 380V 母线",
+        "voltageLevel": "AC 380V",
+        "orientation": "horizontal",
+        "portCount": 3,
+        "portSide": "bottom",
+        "portSides": [
+          "top",
+          "bottom",
+          "bottom"
+        ],
+        "portOffsets": [
+          0.5,
+          0.231,
+          0.769
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "vfd-r1-2uc1",
+      "widgetId": "vfd-converter",
+      "x": 28,
+      "y": 182,
+      "width": 186,
+      "height": 84,
+      "zIndex": 10,
+      "props": {
+        "label": "2UC(1) 2000V/400A",
+        "converterMode": "ac-dc",
+        "bidirectional": true,
+        "isolationMode": "conditional",
+        "showMetrics": true,
+        "showFrequency": false,
+        "showLabel": true,
+        "labelPosition": "top"
+      },
+      "tagBindings": {
+        "running": "COMMON.RAIL.2UC1.RUNNING",
+        "fault": "COMMON.RAIL.2UC1.FAULT",
+        "voltage": "COMMON.RAIL.2UC1.DC_U",
+        "current": "COMMON.RAIL.2UC1.DC_I",
+        "power": "COMMON.RAIL.2UC1.DC_P"
+      }
+    },
+    {
+      "id": "vfd-r1-2uc2",
+      "widgetId": "vfd-converter",
+      "x": 226,
+      "y": 182,
+      "width": 186,
+      "height": 84,
+      "zIndex": 10,
+      "props": {
+        "label": "2UC(2) 2000V/400A",
+        "converterMode": "ac-dc",
+        "bidirectional": true,
+        "isolationMode": "conditional",
+        "showMetrics": true,
+        "showFrequency": false,
+        "showLabel": true,
+        "labelPosition": "top"
+      },
+      "tagBindings": {
+        "running": "COMMON.RAIL.2UC2.RUNNING",
+        "fault": "COMMON.RAIL.2UC2.FAULT",
+        "voltage": "COMMON.RAIL.2UC2.DC_U",
+        "current": "COMMON.RAIL.2UC2.DC_I",
+        "power": "COMMON.RAIL.2UC2.DC_P"
+      }
+    },
+    {
+      "id": "qs-r1-sp1",
+      "widgetId": "disconnector-qs",
+      "operationMode": "monitor",
+      "x": 93,
+      "y": 278,
+      "width": 56,
+      "height": 52,
+      "zIndex": 10,
+      "props": {
+        "label": "串并1",
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {
+        "status": "COMMON.RAIL.SERIES_PARALLEL.BRANCH1_CLOSED"
+      }
+    },
+    {
+      "id": "qs-r1-sp2",
+      "widgetId": "disconnector-qs",
+      "operationMode": "monitor",
+      "x": 291,
+      "y": 278,
+      "width": 56,
+      "height": 52,
+      "zIndex": 10,
+      "props": {
+        "label": "串并2",
+        "showLabel": true,
+        "labelPosition": "right"
+      },
+      "tagBindings": {
+        "status": "COMMON.RAIL.SERIES_PARALLEL.BRANCH2_CLOSED"
+      }
+    },
+    {
+      "id": "bus-r1-sp",
+      "widgetId": "busbar",
+      "x": 36,
+      "y": 346,
+      "width": 368,
+      "height": 22,
+      "zIndex": 10,
+      "props": {
+        "label": "原串并联箱汇流 (无PLC接点)",
+        "voltageLevel": "DC 40~4000V",
+        "orientation": "horizontal",
+        "portCount": 3,
+        "portSide": "top",
+        "portSides": [
+          "top",
+          "top",
+          "bottom"
+        ],
+        "portOffsets": [
+          0.231,
+          0.769,
+          0.96
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "mst-r1-sp-mode",
+      "widgetId": "text-label",
+      "x": 36,
+      "y": 380,
+      "width": 368,
+      "height": 30,
+      "zIndex": 10,
+      "props": {
+        "text": "原串并联箱 · 未接 1KB 档位反馈 (待核)",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "mst-r1-sp-ser",
+      "widgetId": "text-label",
+      "x": 36,
+      "y": 416,
+      "width": 180,
+      "height": 28,
+      "zIndex": 10,
+      "props": {
+        "text": "串联反馈 · 无接点",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "mst-r1-sp-par",
+      "widgetId": "text-label",
+      "x": 224,
+      "y": 416,
+      "width": 180,
+      "height": 28,
+      "zIndex": 10,
+      "props": {
+        "text": "并联反馈 · 无接点",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "led-r1-2uc-fault",
+      "widgetId": "led-matrix",
+      "x": 36,
+      "y": 450,
+      "width": 368,
+      "height": 52,
+      "zIndex": 10,
+      "props": {
+        "title": "",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "key": "led1",
+            "label": "2UC 故障汇总 (I3.5)",
+            "onTone": "alarm",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led2",
+            "label": "2UC 主控故障 DO (Q2.4)",
+            "onTone": "warn",
+            "offTone": "off",
+            "invert": false
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "COMMON.RAIL.2UC.FAULT",
+        "led2": "COMMON.RAIL.2UC.MAIN_FAULT_CMD"
+      }
+    },
+    {
+      "id": "card-r1-2uc1",
+      "widgetId": "telemetry-card",
+      "x": 20,
+      "y": 524,
+      "width": 400,
+      "height": 158,
+      "zIndex": 10,
+      "props": {
+        "title": "2UC(1) 双向直流电源 (EVD-S-400-2000)",
+        "subtitle": "DC 2000V / 400A · 通信暂定",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "key": "row1",
+            "label": "直流输出电压 Udc",
+            "unit": "V",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 2000
+          },
+          {
+            "key": "row2",
+            "label": "直流输出电流 Idc",
+            "unit": "A",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 400
+          },
+          {
+            "key": "row3",
+            "label": "直流输出功率 Pdc",
+            "unit": "kW",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "COMMON.RAIL.2UC1.DC_U",
+        "row2": "COMMON.RAIL.2UC1.DC_I",
+        "row3": "COMMON.RAIL.2UC1.DC_P"
+      }
+    },
+    {
+      "id": "card-r1-2uc2",
+      "widgetId": "telemetry-card",
+      "x": 20,
+      "y": 696,
+      "width": 400,
+      "height": 158,
+      "zIndex": 10,
+      "props": {
+        "title": "2UC(2) 双向直流电源 (EVD-S-400-2000)",
+        "subtitle": "DC 2000V / 400A · 通信暂定",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "key": "row1",
+            "label": "直流输出电压 Udc",
+            "unit": "V",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 2000
+          },
+          {
+            "key": "row2",
+            "label": "直流输出电流 Idc",
+            "unit": "A",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 400
+          },
+          {
+            "key": "row3",
+            "label": "直流输出功率 Pdc",
+            "unit": "kW",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "COMMON.RAIL.2UC2.DC_U",
+        "row2": "COMMON.RAIL.2UC2.DC_I",
+        "row3": "COMMON.RAIL.2UC2.DC_P"
+      }
+    },
+    {
+      "id": "note-r1-2uc",
+      "widgetId": "text-label",
+      "x": 20,
+      "y": 868,
+      "width": 400,
+      "height": 92,
+      "zIndex": 10,
+      "props": {
+        "text": "共用直流源核对提示：1KB 仅有一路 2UC 汇总故障 DI (I3.5)，不能区分 2UC(1)/2UC(2)；2UC 通讯地址 (TK12/TK13) 及原串并联箱档位均需现场核实，不得默认串/并联状态。",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "left",
+        "variant": "card"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "bus-r1-dc",
+      "widgetId": "busbar",
+      "x": 490,
+      "y": 58,
+      "width": 800,
+      "height": 24,
+      "zIndex": 10,
+      "props": {
+        "label": "轨交直流汇流母线 (DC 40~4000V)",
+        "voltageLevel": "DC 4000V",
+        "orientation": "horizontal",
+        "portCount": 4,
+        "portSide": "bottom",
+        "portSides": [
+          "top",
+          "bottom",
+          "bottom",
+          "bottom"
+        ],
+        "portOffsets": [
+          0.5,
+          0.05,
+          0.2,
+          0.825
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "fu-1g1",
+      "widgetId": "fuse",
+      "x": 622,
+      "y": 140,
+      "width": 56,
+      "height": 54,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.1FU",
+        "rating": "500A/4kV",
+        "monitoringMode": "passive",
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "ta-1g1",
+      "widgetId": "instrument-transformer",
+      "x": 624,
+      "y": 216,
+      "width": 52,
+      "height": 54,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.1TA",
+        "kind": "ct",
+        "ratio": "600A DC",
+        "showStatusBadge": true,
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {
+        "shorted": "R1.1GB.TA1_SHORT_FB"
+      }
+    },
+    {
+      "id": "tv-1g1",
+      "widgetId": "instrument-transformer",
+      "x": 504,
+      "y": 186,
+      "width": 52,
+      "height": 54,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.1TV",
+        "kind": "pt",
+        "ratio": "4000V DC",
+        "showStatusBadge": false,
+        "showLabel": true,
+        "labelPosition": "bottom"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "sb-1g1qc",
+      "widgetId": "status-badge",
+      "x": 760,
+      "y": 144,
+      "width": 190,
+      "height": 28,
+      "zIndex": 10,
+      "props": {
+        "onText": "1G.1QC 远方",
+        "offText": "1G.1QC 就地",
+        "onTone": "good",
+        "offTone": "warn",
+        "blink": false,
+        "showIcon": true
+      },
+      "tagBindings": {
+        "state": "R1.1GB.QC_REMOTE"
+      }
+    },
+    {
+      "id": "sb-1gkm-conf",
+      "widgetId": "status-badge",
+      "x": 760,
+      "y": 182,
+      "width": 190,
+      "height": 28,
+      "zIndex": 10,
+      "props": {
+        "onText": "1G.1KM/2KM 冲突!",
+        "offText": "1GB KM 互锁正常",
+        "onTone": "alarm",
+        "offTone": "good",
+        "blink": true,
+        "showIcon": true,
+        "unknownText": "互锁状态未知"
+      },
+      "tagBindings": {
+        "state": "R1.1GB.KM_CONFLICT"
+      }
+    },
+    {
+      "id": "mst-r1-cdm1",
+      "widgetId": "text-label",
+      "x": 760,
+      "y": 220,
+      "width": 190,
+      "height": 34,
+      "zIndex": 10,
+      "props": {
+        "text": "CDM1 · 未接 1KB 反馈",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "vfd-r1-cdm1",
+      "widgetId": "vfd-converter",
+      "x": 570,
+      "y": 292,
+      "width": 160,
+      "height": 72,
+      "zIndex": 10,
+      "props": {
+        "label": "CDM1 被试逆变",
+        "converterMode": "dc-ac",
+        "bidirectional": true,
+        "isolationMode": "conditional",
+        "showMetrics": false,
+        "showFrequency": true,
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {
+        "running": "R1.CDM1.RUNNING",
+        "frequency": "R1.1GB.AC_F"
+      }
+    },
+    {
+      "id": "fu-1g3",
+      "widgetId": "fuse",
+      "x": 622,
+      "y": 388,
+      "width": 56,
+      "height": 52,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.3FU",
+        "rating": "XRNP1-3.6",
+        "monitoringMode": "passive",
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "km-1g1",
+      "widgetId": "contactor-km",
+      "operationMode": "monitor",
+      "x": 622,
+      "y": 462,
+      "width": 56,
+      "height": 64,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.1KM",
+        "showLabel": true,
+        "labelPosition": "left",
+        "roleHint": "normal"
+      },
+      "tagBindings": {
+        "status": "R1.1GB.KM1.CLOSED",
+        "conflict": "R1.1GB.KM_CONFLICT",
+        "conflictPeer": "R1.1GB.KM2.CLOSED"
+      }
+    },
+    {
+      "id": "j-1gb-dut",
+      "widgetId": "bus-junction",
+      "x": 634,
+      "y": 542,
+      "width": 32,
+      "height": 32,
+      "zIndex": 10,
+      "props": {
+        "variant": "junction",
+        "label": "",
+        "showLabel": false
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "km-1g2",
+      "widgetId": "contactor-km",
+      "operationMode": "monitor",
+      "x": 782,
+      "y": 578,
+      "width": 56,
+      "height": 64,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.2KM",
+        "showLabel": true,
+        "labelPosition": "right",
+        "roleHint": "short-circuit"
+      },
+      "tagBindings": {
+        "status": "R1.1GB.KM2.CLOSED",
+        "conflict": "R1.1GB.KM_CONFLICT",
+        "conflictPeer": "R1.1GB.KM1.CLOSED"
+      }
+    },
+    {
+      "id": "bus-1gb-short",
+      "widgetId": "busbar",
+      "x": 755,
+      "y": 664,
+      "width": 110,
+      "height": 22,
+      "zIndex": 10,
+      "props": {
+        "label": "三相短路星点",
+        "voltageLevel": "AC 3000V",
+        "orientation": "horizontal",
+        "portCount": 1,
+        "portSide": "top",
+        "portSides": [
+          "top"
+        ],
+        "portOffsets": [
+          0.5
+        ]
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "ta-1g2",
+      "widgetId": "instrument-transformer",
+      "x": 624,
+      "y": 604,
+      "width": 52,
+      "height": 56,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.2TA",
+        "kind": "ct",
+        "ratio": "600A AC",
+        "showStatusBadge": true,
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {
+        "shorted": "R1.1GB.TA2_SHORT_FB"
+      }
+    },
+    {
+      "id": "tv-1g2",
+      "widgetId": "instrument-transformer",
+      "x": 504,
+      "y": 584,
+      "width": 52,
+      "height": 56,
+      "zIndex": 10,
+      "props": {
+        "label": "1G.2TV",
+        "kind": "pt",
+        "ratio": "3000V AC",
+        "showStatusBadge": false,
+        "showLabel": true,
+        "labelPosition": "bottom"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "vfd-r1-cdm2",
+      "widgetId": "vfd-converter",
+      "x": 1070,
+      "y": 292,
+      "width": 160,
+      "height": 72,
+      "zIndex": 10,
+      "props": {
+        "label": "CDM2 陪试逆变 (未接1KB)",
+        "converterMode": "dc-ac",
+        "bidirectional": true,
+        "isolationMode": "terminal",
+        "showMetrics": false,
+        "showFrequency": false,
+        "showLabel": true,
+        "labelPosition": "top"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "mst-r1-cdm2",
+      "widgetId": "text-label",
+      "x": 1020,
+      "y": 394,
+      "width": 260,
+      "height": 34,
+      "zIndex": 10,
+      "props": {
+        "text": "CDM2 · 未接 1KB 反馈",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "note-r1-peer",
+      "widgetId": "text-label",
+      "x": 1016,
+      "y": 444,
+      "width": 300,
+      "height": 116,
+      "zIndex": 10,
+      "props": {
+        "text": "陪试侧未接入 1KB PLC 监测：\n• 电机规格：1304V / 425A\n• CDM2 采用终端隔离 (terminal)，直流汇流在此止步，下游严禁误标带电\n• 陪试侧开关与 M2 运行状态请以现场柜面及上位驱动器为准",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "left",
+        "variant": "card"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "m-r1-m1",
+      "widgetId": "motor",
+      "x": 606,
+      "y": 760,
+      "width": 88,
+      "height": 88,
+      "zIndex": 10,
+      "props": {
+        "label": "M1 被试",
+        "rating": "",
+        "spin": true,
+        "showLabel": true,
+        "labelPosition": "left"
+      },
+      "tagBindings": {
+        "running": "R1.2TT1.M1_RUNNING"
+      }
+    },
+    {
+      "id": "lbl-r1-m1-spec",
+      "widgetId": "text-label",
+      "x": 454,
+      "y": 822,
+      "width": 146,
+      "height": 42,
+      "zIndex": 10,
+      "props": {
+        "text": "被试电机 M1\n最高 2808V / 258A",
+        "fontSize": 10,
+        "fontWeight": "medium",
+        "align": "right",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "ts-2tt1",
+      "widgetId": "torque-sensor",
+      "x": 760,
+      "y": 846,
+      "width": 240,
+      "height": 84,
+      "zIndex": 10,
+      "props": {
+        "label": "新增 HBM 扭矩仪",
+        "rating": "3000 N·m / 7500 r/min",
+        "showLabel": true,
+        "showPower": true,
+        "torqueUnit": "N·m",
+        "speedUnit": "r/min",
+        "powerUnit": "kW"
+      },
+      "tagBindings": {
+        "torque": "R1.2TT1.TORQUE",
+        "speed": "R1.2TT1.SPEED",
+        "mechPower": "R1.2TT1.MECH_POWER"
+      }
+    },
+    {
+      "id": "m-r1-m2",
+      "widgetId": "state-equipment",
+      "x": 1070,
+      "y": 756,
+      "width": 160,
+      "height": 112,
+      "zIndex": 10,
+      "props": {
+        "label": "M2 陪试电机",
+        "subtitle": "1304V / 425A",
+        "fallbackText": "未接1KB反馈",
+        "spin": false
+      },
+      "tagBindings": {
+        "state": "R1.2TT1.M2_STATUS"
+      }
+    },
+    {
+      "id": "led-r1-safety",
+      "widgetId": "led-matrix",
+      "x": 1380,
+      "y": 20,
+      "width": 520,
+      "height": 162,
+      "zIndex": 10,
+      "props": {
+        "title": "2TT 安全联锁与声光信号 (1KB PLC)",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "key": "led1",
+            "label": "2TT 急停动作 (I3.3)",
+            "onTone": "alarm",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led2",
+            "label": "安全门2关闭 (I3.7)",
+            "onTone": "good",
+            "offTone": "alarm",
+            "invert": false
+          },
+          {
+            "key": "led3",
+            "label": "三色灯2 绿灯 (Q3.1)",
+            "onTone": "good",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led4",
+            "label": "三色灯2 黄灯 (Q3.3)",
+            "onTone": "warn",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led5",
+            "label": "三色灯2 红灯 (Q3.2)",
+            "onTone": "alarm",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led6",
+            "label": "蜂鸣器2 报警 (Q3.4)",
+            "onTone": "alarm",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led7",
+            "label": "2UC 故障汇总 (I3.5)",
+            "onTone": "alarm",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led8",
+            "label": "1KB 主站 PLC 在线",
+            "onTone": "good",
+            "offTone": "alarm",
+            "invert": false
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "COMMON.SAFE.ESTOP_2TT",
+        "led2": "COMMON.SAFE.DOOR2_CLOSED",
+        "led3": "COMMON.SAFE.TOWER2_GREEN",
+        "led4": "COMMON.SAFE.TOWER2_YELLOW",
+        "led5": "COMMON.SAFE.TOWER2_RED",
+        "led6": "COMMON.SAFE.BUZZER2",
+        "led7": "COMMON.RAIL.2UC.FAULT",
+        "led8": "COMMON.PLC.ONLINE"
+      }
+    },
+    {
+      "id": "card-1gb-dc",
+      "widgetId": "telemetry-card",
+      "x": 1380,
+      "y": 194,
+      "width": 254,
+      "height": 194,
+      "zIndex": 10,
+      "props": {
+        "title": "1GB 直流遥测 (4000V)",
+        "subtitle": "1G.1TV / 1G.1TA",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "key": "row1",
+            "label": "直流电压 Udc",
+            "unit": "V",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 4000
+          },
+          {
+            "key": "row2",
+            "label": "直流电流 Idc",
+            "unit": "A",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 600
+          },
+          {
+            "key": "row3",
+            "label": "直流功率 Pdc",
+            "unit": "kW",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "warnHigh": 2400
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R1.1GB.DC_U",
+        "row2": "R1.1GB.DC_I",
+        "row3": "R1.1GB.DC_P"
+      }
+    },
+    {
+      "id": "card-1gb-ac",
+      "widgetId": "telemetry-card",
+      "x": 1646,
+      "y": 194,
+      "width": 254,
+      "height": 194,
+      "zIndex": 10,
+      "props": {
+        "title": "1GB 交流遥测 (3000V)",
+        "subtitle": "1G.2TV / 1G.2TA",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "key": "row1",
+            "label": "三相电压 U",
+            "unit": "V",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 3000
+          },
+          {
+            "key": "row2",
+            "label": "三相电流 I",
+            "unit": "A",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 600
+          },
+          {
+            "key": "row3",
+            "label": "有功功率 P",
+            "unit": "kW",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto"
+          },
+          {
+            "key": "row4",
+            "label": "输出频率 f",
+            "unit": "Hz",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto"
+          },
+          {
+            "key": "row5",
+            "label": "功率因数 PF",
+            "unit": "",
+            "decimals": 2,
+            "format": "decimal",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R1.1GB.AC_U",
+        "row2": "R1.1GB.AC_I",
+        "row3": "R1.1GB.AC_P",
+        "row4": "R1.1GB.AC_F",
+        "row5": "R1.1GB.AC_PF"
+      }
+    },
+    {
+      "id": "card-2tt1-mech",
+      "widgetId": "telemetry-card",
+      "x": 1380,
+      "y": 400,
+      "width": 520,
+      "height": 124,
+      "zIndex": 10,
+      "props": {
+        "title": "2TT-1# 对拖台架机械参量",
+        "subtitle": "额定 2500 N·m / 6000 r/min (峰值 3000 N·m / 7500 r/min)",
+        "columns": "2",
+        "compact": true,
+        "rows": [
+          {
+            "key": "row1",
+            "label": "轴转矩 T",
+            "unit": "N·m",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 3000
+          },
+          {
+            "key": "row2",
+            "label": "转速 n",
+            "unit": "r/min",
+            "decimals": 0,
+            "format": "decimal",
+            "valueTone": "auto",
+            "alarmHigh": 7500
+          },
+          {
+            "key": "row3",
+            "label": "机械功率 Pm",
+            "unit": "kW",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto"
+          },
+          {
+            "key": "row4",
+            "label": "1GB 直流功率",
+            "unit": "kW",
+            "decimals": 1,
+            "format": "decimal",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R1.2TT1.TORQUE",
+        "row2": "R1.2TT1.SPEED",
+        "row3": "R1.2TT1.MECH_POWER",
+        "row4": "R1.1GB.DC_P"
+      }
+    },
+    {
+      "id": "mst-r1-m1",
+      "widgetId": "text-label",
+      "x": 1380,
+      "y": 536,
+      "width": 254,
+      "height": 36,
+      "zIndex": 10,
+      "props": {
+        "text": "M1 被试 · 未接 1KB 反馈",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "mst-r1-m2",
+      "widgetId": "text-label",
+      "x": 1646,
+      "y": 536,
+      "width": 254,
+      "height": 36,
+      "zIndex": 10,
+      "props": {
+        "text": "M2 陪试 · 未接 1KB 反馈",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "badge",
+        "tone": "auto"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "led-r1-aux",
+      "widgetId": "led-matrix",
+      "x": 1380,
+      "y": 584,
+      "width": 520,
+      "height": 138,
+      "zIndex": 10,
+      "props": {
+        "title": "水冷供电、1GB 互感器短接与仪表在线",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "key": "led1",
+            "label": "1D.5QF 轨交水冷供电(仅空开)",
+            "onTone": "good",
+            "offTone": "warn",
+            "invert": false
+          },
+          {
+            "key": "led2",
+            "label": "1G.1QC 远方状态 (I3.1)",
+            "onTone": "good",
+            "offTone": "warn",
+            "invert": false
+          },
+          {
+            "key": "led3",
+            "label": "1G.1TA 直流二次短接 (I2.7)",
+            "onTone": "warn",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led4",
+            "label": "1G.2TA 交流二次短接 (I3.0)",
+            "onTone": "warn",
+            "offTone": "off",
+            "invert": false
+          },
+          {
+            "key": "led5",
+            "label": "PA3000mini (1Y.2WT) 在线",
+            "onTone": "good",
+            "offTone": "alarm",
+            "invert": false
+          },
+          {
+            "key": "led6",
+            "label": "HD2100 振动仪 (1Y.3WT) 在线",
+            "onTone": "good",
+            "offTone": "alarm",
+            "invert": false
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "S1.1DB.QF5.CLOSED",
+        "led2": "R1.1GB.QC_REMOTE",
+        "led3": "R1.1GB.TA1_SHORT_FB",
+        "led4": "R1.1GB.TA2_SHORT_FB",
+        "led5": "COMMON.NET.PA3000_ONLINE",
+        "led6": "COMMON.NET.HD2100_ONLINE"
+      }
+    },
+    {
+      "id": "note-r1-boundary",
+      "widgetId": "text-label",
+      "x": 1380,
+      "y": 734,
+      "width": 520,
+      "height": 170,
+      "zIndex": 10,
+      "props": {
+        "text": "轨交 1#新增台位监测边界与图纸待核：\n• 1KB 已覆盖：1G.1KM/1G.2KM 接触器合位、1G.1TA/1G.2TA 二次短接、1G.1QC 就地远方、2TT 急停 (I3.3)、安全门2 (I3.7) 及三色灯2/蜂鸣器2。\n• 未接 1KB 反馈：原串并联箱档位、CDM1/CDM2 控制器、陪试侧开关及 M2 电机、1G.1FU/2FU/3FU 熔断器。\n• 1D.5QF 仅为轨交水冷 29kW 供电空开，不含水冷运行/流量/温度信号。\n• 图纸待核：1G.2FU 额定电压 (4000V/3000V)、1GB 接触器选型 (JCZ3-3.6 400A vs 规格书 350A/500A)。",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "left",
+        "variant": "card"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "nav-r1-plc",
+      "widgetId": "nav-button",
+      "x": 1380,
+      "y": 916,
+      "width": 254,
+      "height": 44,
+      "zIndex": 10,
+      "props": {
+        "label": "1KB PLC 与安全联锁总览",
+        "openMode": "popup",
+        "targetPopup": "popup-plc-safety",
+        "variant": "outline",
+        "icon": "gear"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "nav-r1-1db",
+      "widgetId": "nav-button",
+      "x": 1646,
+      "y": 916,
+      "width": 254,
+      "height": 44,
+      "zIndex": 10,
+      "props": {
+        "label": "1DB 低压配电与水冷供电",
+        "openMode": "popup",
+        "targetPopup": "popup-1db-feeders",
+        "variant": "outline",
+        "icon": "breaker"
+      },
+      "tagBindings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-r1-ps-busac",
+      "source": {
+        "nodeId": "ps-r1-ac380",
+        "portId": "out"
+      },
+      "target": {
+        "nodeId": "bus-r1-ac",
+        "portId": "p1"
+      },
+      "kind": "bus",
+      "voltageLevel": "AC 380V"
+    },
+    {
+      "id": "e-r1-busac-2uc1",
+      "source": {
+        "nodeId": "bus-r1-ac",
+        "portId": "p2"
+      },
+      "target": {
+        "nodeId": "vfd-r1-2uc1",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 380V"
+    },
+    {
+      "id": "e-r1-busac-2uc2",
+      "source": {
+        "nodeId": "bus-r1-ac",
+        "portId": "p3"
+      },
+      "target": {
+        "nodeId": "vfd-r1-2uc2",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 380V"
+    },
+    {
+      "id": "e-r1-2uc1-qs1",
+      "source": {
+        "nodeId": "vfd-r1-2uc1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "qs-r1-sp1",
+        "portId": "top"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 2000V"
+    },
+    {
+      "id": "e-r1-qs1-sp",
+      "source": {
+        "nodeId": "qs-r1-sp1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "bus-r1-sp",
+        "portId": "p1"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 2000V"
+    },
+    {
+      "id": "e-r1-2uc2-qs2",
+      "source": {
+        "nodeId": "vfd-r1-2uc2",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "qs-r1-sp2",
+        "portId": "top"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 2000V"
+    },
+    {
+      "id": "e-r1-qs2-sp",
+      "source": {
+        "nodeId": "qs-r1-sp2",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "bus-r1-sp",
+        "portId": "p2"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 2000V"
+    },
+    {
+      "id": "e-r1-sp-busdc",
+      "source": {
+        "nodeId": "bus-r1-sp",
+        "portId": "p3"
+      },
+      "target": {
+        "nodeId": "bus-r1-dc",
+        "portId": "p1"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 4000V",
+      "vertices": [
+        {
+          "x": 389,
+          "y": 376
+        },
+        {
+          "x": 430,
+          "y": 376
+        },
+        {
+          "x": 430,
+          "y": 50
+        },
+        {
+          "x": 890,
+          "y": 50
+        }
+      ]
+    },
+    {
+      "id": "e-r1-busdc-tv1",
+      "source": {
+        "nodeId": "bus-r1-dc",
+        "portId": "p2"
+      },
+      "target": {
+        "nodeId": "tv-1g1",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "DC 4000V"
+    },
+    {
+      "id": "e-r1-busdc-fu1",
+      "source": {
+        "nodeId": "bus-r1-dc",
+        "portId": "p3"
+      },
+      "target": {
+        "nodeId": "fu-1g1",
+        "portId": "top"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 4000V"
+    },
+    {
+      "id": "e-r1-busdc-cdm2",
+      "source": {
+        "nodeId": "bus-r1-dc",
+        "portId": "p4"
+      },
+      "target": {
+        "nodeId": "vfd-r1-cdm2",
+        "portId": "top"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 4000V"
+    },
+    {
+      "id": "e-r1-fu1-ta1",
+      "source": {
+        "nodeId": "fu-1g1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "ta-1g1",
+        "portId": "top"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 4000V"
+    },
+    {
+      "id": "e-r1-ta1-cdm1",
+      "source": {
+        "nodeId": "ta-1g1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "vfd-r1-cdm1",
+        "portId": "top"
+      },
+      "kind": "bus",
+      "voltageLevel": "DC 4000V"
+    },
+    {
+      "id": "e-r1-cdm1-fu3",
+      "source": {
+        "nodeId": "vfd-r1-cdm1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "fu-1g3",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V"
+    },
+    {
+      "id": "e-r1-fu3-km1",
+      "source": {
+        "nodeId": "fu-1g3",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "km-1g1",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V"
+    },
+    {
+      "id": "e-r1-km1-jdut",
+      "source": {
+        "nodeId": "km-1g1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "j-1gb-dut",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V"
+    },
+    {
+      "id": "e-r1-jdut-ta2",
+      "source": {
+        "nodeId": "j-1gb-dut",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "ta-1g2",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V"
+    },
+    {
+      "id": "e-r1-jdut-tv2",
+      "source": {
+        "nodeId": "j-1gb-dut",
+        "portId": "left"
+      },
+      "target": {
+        "nodeId": "tv-1g2",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V",
+      "vertices": [
+        {
+          "x": 530,
+          "y": 558
+        }
+      ]
+    },
+    {
+      "id": "e-r1-jdut-km2",
+      "source": {
+        "nodeId": "j-1gb-dut",
+        "portId": "right"
+      },
+      "target": {
+        "nodeId": "km-1g2",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V",
+      "vertices": [
+        {
+          "x": 810,
+          "y": 558
+        }
+      ]
+    },
+    {
+      "id": "e-r1-km2-short",
+      "source": {
+        "nodeId": "km-1g2",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "bus-1gb-short",
+        "portId": "p1"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V"
+    },
+    {
+      "id": "e-r1-ta2-m1",
+      "source": {
+        "nodeId": "ta-1g2",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "m-r1-m1",
+        "portId": "top"
+      },
+      "kind": "cable",
+      "voltageLevel": "AC 3000V"
+    },
+    {
+      "id": "e-r1-cdm2-m2",
+      "source": {
+        "nodeId": "vfd-r1-cdm2",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "m-r1-m2",
+        "portId": "top"
+      },
+      "kind": "dashed",
+      "voltageLevel": "AC 1304V",
+      "vertices": [
+        {
+          "x": 1150,
+          "y": 380
+        },
+        {
+          "x": 1336,
+          "y": 380
+        },
+        {
+          "x": 1336,
+          "y": 708
+        },
+        {
+          "x": 1150,
+          "y": 708
+        }
+      ]
+    },
+    {
+      "id": "e-r1-mech-m1-ts",
+      "source": {
+        "nodeId": "m-r1-m1",
+        "portId": "bottom"
+      },
+      "target": {
+        "nodeId": "ts-2tt1",
+        "portId": "left"
+      },
+      "kind": "mechanical",
+      "vertices": [
+        {
+          "x": 650,
+          "y": 888
+        }
+      ]
+    },
+    {
+      "id": "e-r1-mech-ts-m2",
+      "source": {
+        "nodeId": "ts-2tt1",
+        "portId": "right"
+      },
+      "target": {
+        "nodeId": "m-r1-m2",
+        "portId": "bottom"
+      },
+      "kind": "mechanical",
+      "vertices": [
+        {
+          "x": 1150,
+          "y": 888
+        }
+      ]
+    }
+  ]
+}

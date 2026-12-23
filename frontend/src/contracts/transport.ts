@@ -558,6 +558,19 @@ export interface DiagnosticItem {
   column?: number
 }
 
+export interface DeviceHealthEntry {
+  deviceId: string
+  protocol: string
+  state: string
+  lastSuccessMs: number | null
+}
+
+export interface DeviceHealthSnapshot {
+  mode: string
+  tagsEtag: string
+  devices: DeviceHealthEntry[]
+}
+
 export interface DiagnosticsReport {
   diagnostics: DiagnosticItem[]
   errorCount: number
@@ -653,5 +666,16 @@ export type WsServerFrame = {
 
 export interface SubscribeScreenFrame {
   type: 'subscribe_screen'
+  screenId: string
+  auxScreenIds?: string[]
+}
+
+export interface SubscribeAuxFrame {
+  type: 'subscribe_aux'
+  screenId: string
+}
+
+export interface UnsubscribeAuxFrame {
+  type: 'unsubscribe_aux'
   screenId: string
 }

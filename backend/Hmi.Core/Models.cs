@@ -89,7 +89,9 @@ public static class HmiJson
 
 public sealed record ProjectDefinition(string SchemaVersion, string Id, string Name, string DefaultScreen,
     string DefaultTheme, string DataSourceMode, IReadOnlyList<ScreenIndex> Screens,
-    IReadOnlyList<EquipmentDefinition>? Equipment = null);
+    IReadOnlyList<EquipmentDefinition>? Equipment = null, ProjectBranding? Branding = null);
+public sealed record ProjectBranding(string? Title = null, string? Subtitle = null, string? Logo = null,
+    bool? HidePlatformBrand = null);
 public sealed record EquipmentDefinition(string Id, string Name, string Kind, IReadOnlyDictionary<string, string> Bindings);
 public sealed record PopupConfig(double? Width = null, double? Height = null, bool? CloseOnBackdrop = null);
 public sealed record ScreenIndex(string Id, string Title, string File, string? Kind = null, PopupConfig? Popup = null)
@@ -101,7 +103,8 @@ public sealed record TagCatalog(string SchemaVersion, IReadOnlyList<DeviceDefini
     IReadOnlyList<TagDefinition> Tags);
 public sealed record DeviceDefinition(string Id, string Protocol, bool Enabled, int? PollIntervalMs = null,
     S7Device? S7 = null, ModbusDevice? Modbus = null, AdsDevice? Ads = null);
-public sealed record S7Device(string Cpu, string Host, int Rack, int Slot);
+public sealed record S7Device(string Cpu, string Host, int Rack, int Slot, int Port = 102,
+    int TimeoutMs = 3000, ModbusHeartbeat? Heartbeat = null);
 public sealed record ModbusDevice(int UnitId, string? Host = null, int? Port = null, string? SerialPort = null,
     int? BaudRate = null, int? DataBits = null, string? Parity = null, int? StopBits = null,
     ModbusHeartbeat? Heartbeat = null);
@@ -113,7 +116,18 @@ public sealed record TagDefinition(string Id, string Name, string DataType, stri
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement InitialValue = default,
     string? InitialQuality = null, TagAddress? Address = null, AlarmConfig? Alarm = null, HistoryConfig? History = null,
     TagSourceMeta? SourceMeta = null, WriteLimits? WriteLimits = null, IReadOnlyList<string>? Interlocks = null,
-    bool? AllowWrite = null, IReadOnlyList<string>? Permissives = null, string? MinWriteRole = null);
+    bool? AllowWrite = null, IReadOnlyList<string>? Permissives = null, string? MinWriteRole = null,
+    DerivedTagRule? Derived = null)
+{
+    // A reserved address alone does not make a calculated result a PLC input.
+    [JsonIgnore]
+    public bool UsesSource => Derived is null || Derived.CombineWithSource && Address is not null;
+}
+
+public sealed record DerivedTagRule(string Op, IReadOnlyList<string>? Inputs = null,
+    IReadOnlyList<string>? AllTrue = null, IReadOnlyList<string>? AllFalse = null,
+    bool CombineWithSource = false, IReadOnlyList<DerivedTagCase>? Cases = null, long? DefaultValue = null);
+public sealed record DerivedTagCase(long Value, IReadOnlyList<string>? AllTrue = null, IReadOnlyList<string>? AllFalse = null);
 
 public sealed record WriteLimits(decimal? Min = null, decimal? Max = null, decimal? Step = null)
 {
@@ -135,7 +149,7 @@ public sealed record TagSourceMeta(string Origin, string SymbolPath, string RawT
     string? RawComment = null, string? SyncedAt = null, uint? SymbolVersion = null, string? Status = null,
     string? ArrayBounds = null);
 public sealed record TagAddress(S7Address? S7 = null, ModbusAddress? Modbus = null, AdsAddress? Ads = null);
-public sealed record S7Address(string Spec);
+public sealed record S7Address(string Spec, int? StringLength = null, double Scale = 1, double Bias = 0);
 public sealed record ModbusAddress(string Area, int Offset, string ByteOrder = "ABCD", double Scale = 1,
     double Bias = 0, string? WriteFunc = null)
 {

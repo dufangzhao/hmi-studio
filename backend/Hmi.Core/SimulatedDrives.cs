@@ -69,6 +69,7 @@ public sealed class SimulatedDrives
                     continue;
                 }
                 if (device != tag.DeviceId) Error("所有绑定必须来自同一个模拟数据源。");
+                if (tag.Derived is not null) Error($"变量「{id}」不能同时由变频器仿真和派生规则赋值。");
                 bool command = DriveModel.Commands.Contains(role);
                 if (tag.Access != (command ? "rw" : "ro") || command && tag.AllowWrite == false)
                     Error($"变量「{id}」应为{(command ? "允许读写的命令或给定" : "独立的只读变量")}。");

@@ -49,8 +49,8 @@ function barStyle(state: ElectricalState): {
       }
     default:
       return {
-        background: 'color-mix(in srgb, var(--hmi-unknown) 22%, var(--hmi-surface))',
-        border: '2px dashed var(--hmi-unknown)',
+        background: 'color-mix(in srgb, var(--hmi-unknown) 10%, var(--hmi-surface))',
+        border: '1.5px dashed var(--hmi-unknown)',
         color: 'var(--hmi-unknown)',
       }
   }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Hmi.Core;
@@ -88,57 +87,28 @@ public static partial class ProjectValidator
         return new(results);
     }
 
-    // Check the numeric parts of absolute addresses only when their notation identifies the parts.
-    // The CPU's address space and the encoding of an engineering value are project-specific.
-    private static readonly Regex S7AbsoluteAddress = new(
-        @"\A(?:%?DB(?<block>[+-]?[0-9]+)\.DB(?<dbWidth>[XBWD])(?<dbOffset>[0-9.+-]*)|%?[IQM](?<ioWidth>[BWD]?)(?<ioOffset>[+-]?[0-9][0-9.+-]*))\z",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
-
     private static void CheckCandidateAddresses(ProjectFile<TagCatalog> candidate,
         Dictionary<string, TagDefinition> previous, List<Diagnostic> results, bool includeAdvice, CancellationToken ct)
     {
+        // Configured S7 devices are validated on every load. Other devices can carry
+        // symbolic reservations, including inherited addresses from older imports.
+        var configured = candidate.Data.Devices.Where(d => d.Protocol == "s7").Select(d => d.Id).ToHashSet();
         for (var index = 0; index < candidate.Data.Tags.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
             var tag = candidate.Data.Tags[index];
-            previous.TryGetValue(tag.Id, out var oldTag);
-            var s7 = tag.Address?.S7?.Spec;
-            if (s7 is not null && !string.Equals(s7.Trim(), oldTag?.Address?.S7?.Spec.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                var spec = s7.Trim();
-                var match = S7AbsoluteAddress.Match(spec);
-                // An unprefixed memory word such as M10 can also be a symbol. Require a bit
-                // separator for this short form before enforcing absolute bit address syntax.
-                if (match.Success && (match.Groups["block"].Success || match.Groups["ioWidth"].Length > 0 ||
-                    spec.StartsWith('%') || spec.Contains('.')))
-                {
-                    var block = match.Groups["block"];
-                    var width = block.Success ? match.Groups["dbWidth"].Value : match.Groups["ioWidth"].Value;
-                    var offset = block.Success ? match.Groups["dbOffset"].Value : match.Groups["ioOffset"].Value;
-                    var parts = offset.Split('.', 3);
-                    var bitAddress = width.Length == 0 || width.Equals("X", StringComparison.OrdinalIgnoreCase);
-                    var validSuffix = bitAddress
-                        ? parts.Length == 2 && uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var bit) && bit <= 7
-                        : parts.Length == 1;
-                    if ((block.Success && !IsNumber(block.Value)) || !IsNumber(parts[0]) ||
-                        !validSuffix)
-                        Add("HMI011", "error", "s7/spec",
-                            "请检查 S7 地址的数字。数据块编号和字节偏移应为非负整数，位地址的最后一段应在 0 到 7 之间，例如 DB1.DBX0.3。");
-                    else if (includeAdvice && !bitAddress)
-                        Add("HMI_TAG_ADDRESS_ADVICE", "warn", "s7/spec",
-                            "请对照 PLC 点表核对字节宽度和数值编码。保留表格提供的地址。");
-                }
-                else if (spec.Length == 0)
-                    Add("HMI011", "error", "s7/spec", "请填写 S7 地址，或移除这项地址配置。");
-                else if (includeAdvice)
-                    Add("HMI_TAG_ADDRESS_ADVICE", "warn", "s7/spec",
-                        "无法从地址文字确认 S7 地址的格式。请对照 PLC 点表核对。");
-            }
-            void Add(string code, string severity, string field, string message) =>
-                results.Add(new(code, severity, candidate.File, $"/tags/{index}/address/{field}", $"信号「{tag.Id}」。{message}"));
-        }
+            if (configured.Contains(tag.DeviceId) || tag.Address?.S7 is not { } address ||
+                string.Equals(address.Spec.Trim(), previous.GetValueOrDefault(tag.Id)?.Address?.S7?.Spec.Trim(),
+                    StringComparison.OrdinalIgnoreCase)) continue;
+            var valid = S7AddressParser.TryParseReservation(address, out var point, out var error, out var recognizable);
+            if (!valid && recognizable)
+                Add("HMI011", "error", error);
+            else if (includeAdvice && (!valid || point.Bit is null))
+                Add("HMI_TAG_ADDRESS_ADVICE", "warn", "请对照 PLC 点表核对预留的 S7 地址、字节宽度和数值编码。");
 
-        static bool IsNumber(string number) => uint.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+            void Add(string code, string severity, string message) =>
+                results.Add(new(code, severity, candidate.File, $"/tags/{index}/address/s7/spec", $"信号「{tag.Id}」。{message}"));
+        }
     }
 
     private static void AddModbusAdvice(ProjectFile<TagCatalog> previous, ProjectFile<TagCatalog> candidate,

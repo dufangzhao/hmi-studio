@@ -18,23 +18,27 @@ const toneToken = {
  * 未绑定或质量异常统一灰底「未知」，并强制关闭闪烁——
  * 不确定的状态不应该用闪动制造紧迫感。
  */
-export default function StatusBadge({ props, values }: WidgetRenderProps) {
+export default function StatusBadge({ props, values, tagBindings }: WidgetRenderProps) {
   const onText = text(props, 'onText', '允许并网')
   const offText = text(props, 'offText', '禁止并网')
+  const unknownText = text(props, 'unknownText', '状态未知')
   const onTone = oneOf(props, 'onTone', tones, 'good')
   const offTone = oneOf(props, 'offTone', tones, 'alarm')
   const blink = booleanValue(props, 'blink', false)
   const showIcon = booleanValue(props, 'showIcon', true)
   const runtime = values.state
-  const reliable = runtime !== undefined && isQualityReliable(runtime.quality) && typeof runtime.value === 'boolean'
+  const matchesBinding = !tagBindings?.state || runtime?.id === tagBindings.state
+  const reliable = runtime !== undefined && matchesBinding && isQualityReliable(runtime.quality) && typeof runtime.value === 'boolean'
   const on = reliable && runtime.value === true
   const tone = on ? onTone : offTone
-  const labelText = reliable ? (on ? onText : offText) : '未知'
+  const labelText = reliable ? (on ? onText : offText) : unknownText
+  const bgAlpha = tone === 'alarm' ? '14%' : '8%'
+  const borderAlpha = tone === 'alarm' ? '55%' : '32%'
   const style = reliable
     ? {
         color: `var(${toneToken[tone]})`,
-        background: `color-mix(in srgb, var(${toneToken[tone]}) 16%, var(--hmi-surface))`,
-        borderColor: `color-mix(in srgb, var(${toneToken[tone]}) 48%, var(--hmi-border))`,
+        background: `color-mix(in srgb, var(${toneToken[tone]}) ${bgAlpha}, var(--hmi-surface))`,
+        borderColor: `color-mix(in srgb, var(${toneToken[tone]}) ${borderAlpha}, var(--hmi-border))`,
       }
     : undefined
 

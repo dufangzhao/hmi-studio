@@ -29,6 +29,54 @@
   border-color: var(--hmi-unknown);
 }
 
+.hmi-telemetry-card[data-gate='conflict'] {
+  border-color: var(--hmi-alarm-high);
+}
+
+.hmi-telemetry-card[data-gate='unknown'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+}
+
+.hmi-telemetry-card[data-gate='inactive'] {
+  border-style: dashed;
+}
+
+.hmi-telemetry-card-gate {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.hmi-telemetry-card-gate[data-tone='good'] {
+  border-color: color-mix(in srgb, var(--hmi-good) 50%, var(--hmi-border));
+  color: var(--hmi-good);
+}
+
+.hmi-telemetry-card-gate[data-tone='unknown'] {
+  border-style: dashed;
+  border-color: var(--hmi-unknown);
+  background: color-mix(in srgb, var(--hmi-unknown) 12%, var(--hmi-surface));
+  color: var(--hmi-unknown);
+}
+
+.hmi-telemetry-card-gate[data-tone='alarm'] {
+  border-color: var(--hmi-alarm-high);
+  background: var(--hmi-interlock-bg);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-telemetry-card-reading[data-quality='masked'] {
+  color: var(--hmi-text-muted);
+}
+
 .hmi-telemetry-card-missing {
   flex: none;
   font-size: 12px;

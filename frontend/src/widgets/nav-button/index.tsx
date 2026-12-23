@@ -4,7 +4,7 @@ import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, resolveWidgetIcon, styleData } from '../_shared/style'
 import '../_shared/widgets.css'
 
-const variants = ['tab', 'ghost', 'primary'] as const
+const variants = ['tab', 'ghost', 'outline', 'primary'] as const
 const openModes = ['screen', 'popup'] as const
 
 /**

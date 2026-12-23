@@ -826,7 +826,7 @@
   font-weight: 700;
 }
 
-/* 画面导航：tab / ghost / primary 三种外观。 */
+/* 画面导航：tab / ghost / outline / primary 四种外观。 */
 .hmi-nav-button {
   display: flex;
   align-items: center;
@@ -880,6 +880,19 @@
   color: var(--hmi-accent);
 }
 
+.hmi-nav-button[data-variant='outline'] {
+  border-color: var(--hmi-border-strong);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+  box-shadow: var(--hmi-shadow-sm);
+}
+
+.hmi-nav-button[data-variant='outline'][data-run='true']:hover {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-accent);
+}
+
 .hmi-nav-button[data-variant='primary'] {
   border-color: var(--hmi-accent);
   background: var(--hmi-accent);
@@ -919,8 +932,8 @@
 .hmi-status-badge[data-tone='unknown'] {
   border-style: dashed;
   border-color: var(--hmi-unknown);
-  background: var(--hmi-surface-elevated);
-  color: var(--hmi-text-muted);
+  background: color-mix(in srgb, var(--hmi-unknown) 12%, var(--hmi-surface));
+  color: var(--hmi-unknown);
 }
 
 .hmi-status-badge[data-blink='true'] {
@@ -1003,19 +1016,54 @@
 }
 
 .hmi-symbol-badge[data-tone='success'] {
-  border-color: var(--hmi-good);
+  border-color: color-mix(in srgb, var(--hmi-good) 45%, var(--hmi-border));
   color: var(--hmi-good);
+  font-weight: 600;
 }
 
 .hmi-symbol-badge[data-tone='accent'] {
-  border-color: var(--hmi-accent);
+  border-color: color-mix(in srgb, var(--hmi-accent) 45%, var(--hmi-border));
   color: var(--hmi-accent);
+  font-weight: 600;
 }
 
 .hmi-symbol-badge[data-tone='unknown'] {
   border-style: dashed;
   border-color: var(--hmi-unknown);
   color: var(--hmi-unknown);
+}
+
+.hmi-symbol-badge[data-tone='muted'] {
+  border-color: var(--hmi-border);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  font-weight: 500;
+}
+
+.hmi-symbol-badge--inline {
+  position: static;
+}
+
+.hmi-it-badges {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.hmi-switch-role {
+  border-color: color-mix(in srgb, var(--hmi-alarm-warn) 45%, var(--hmi-border));
+  color: var(--hmi-alarm-warn);
+  font-weight: 600;
+}
+
+.hmi-vfd-metrics {
+  font-family: var(--hmi-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* 密度档位只调整文字与徽标，不改变符号本体与端口锚点。 */

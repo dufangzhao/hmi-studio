@@ -8,7 +8,7 @@ import type {
   AuditQuery, AuditQueryResponse, AuthMeResponse, CommandWriteRequest,
   CommandWriteResponse, CopyWorkspaceRequest, CreateScreenRequest, CreateScreenResponse, CreateUserRequest,
   CreateWorkspaceRequest, DeleteScreenResponse,
-  DeviceStatusResponse, DiagnosticsReport, DuplicateScreenPreviewResponse, DuplicateScreenRequest, DuplicateScreenResponse,
+  DeviceHealthSnapshot, DeviceStatusResponse, DiagnosticsReport, DuplicateScreenPreviewResponse, DuplicateScreenRequest, DuplicateScreenResponse,
   HistoryQuery, HistoryResponse, LoginRequest,
   LoginResponse, ModbusCodegenRequest, ModbusCodegenResponse, ModbusPlanRequest, ModbusPlanResponse,
   PlcopenExportFile, PlcopenExportRequest, ProjectJson, ProjectMutationResponse, ProjectResponse, SavedTagCatalog, ScreenConflict,
@@ -221,6 +221,10 @@ export async function getTagsVersion(group?: string, signal?: AbortSignal): Prom
 
 export async function getDeviceStatus(signal: AbortSignal): Promise<DeviceStatusResponse> {
   return json(await request('/api/devices/status', { cache: 'no-store', signal }))
+}
+
+export async function getDeviceHealth(signal?: AbortSignal): Promise<DeviceHealthSnapshot> {
+  return json(await request('/api/devices/health', { cache: 'no-store', signal }))
 }
 
 export async function getTagRefs(tagId: string, signal?: AbortSignal): Promise<TagRefsResponse> {
@@ -909,7 +913,7 @@ export const apiClient = {
   getProject, saveProject, createScreen, previewDuplicateScreen, duplicateScreen, deleteScreen,
   listAssets, uploadAsset, deleteAsset,
   listWorkspaces, createWorkspace, publishWorkspace, copyWorkspace, exportWorkspace, importWorkspace,
-  getWidgets, getTags, getTagsVersion, getDeviceStatus, getTagRefs, getScreen, saveScreen, getDiagnostics,
+  getWidgets, getTags, getTagsVersion, getDeviceStatus, getDeviceHealth, getTagRefs, getScreen, saveScreen, getDiagnostics,
   writeCommand, setSimulatorTag, getSimulatorDrift, setSimulatorDrift, getAssetUrl,
   login, logout, getMe, onUnauthorized, listUsers, createUser, updateUser,
   getHistory, getTrendAnalysis, queryAudit, listAlarms, ackAlarm, ackAllAlarms, ackSelectedAlarms, saveTags, saveTagCatalog, parseTagFile, exportPlcopenTags,

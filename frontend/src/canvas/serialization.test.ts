@@ -111,6 +111,24 @@ describe('ScreenJson conversion', () => {
     }
   })
 
+  it('renders mechanical edges with neutral solid 4px styling regardless of electrical state', () => {
+    const input = routedScreen('right', 'left', 112, 50, { kind: 'mechanical' })
+    for (const state of ['energized', 'deenergized', 'unknown'] as const) {
+      const cells = screenToX6Cells(input, routingManifests, 'run', {
+        screenId: input.id, nodes: {}, ports: {}, edges: { wire: state },
+      })
+      expect(cells.edges[0].connector).toEqual({ name: 'rounded', args: { radius: 2 } })
+      expect(cells.edges[0].attrs?.line).toMatchObject({
+        stroke: 'var(--hmi-text-muted)',
+        strokeWidth: 4,
+        strokeDasharray: 'none',
+        sourceMarker: null,
+        targetMarker: null,
+      })
+      expect(x6ToScreenJson(input, cells)).toStrictEqual(input)
+    }
+  })
+
   it.each([undefined, '', ' \t '])('keeps voltageLevel in edge data without a label for %j', (label) => {
     const input = routedScreen('bottom', 'top', 50, 94, { voltageLevel: '35kV', label })
     const [edge] = screenToX6Cells(input, routingManifests).edges

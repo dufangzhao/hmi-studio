@@ -67,8 +67,23 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
     aliases: ['初始质量', '数据状态', '初始状态', '质量', 'initialquality', 'quality'],
   },
   {
-    key: 's7Spec', label: 'S7 地址', group: '通信地址', hint: '例如 %DB2.DBX0.0 或 %DB1.DBW6。',
+    key: 's7Spec', label: 'S7 地址', group: '通信地址', hint: '例如 %DB2.DBX0.0、%DB1.DBW6 或 DB1.DBS16.20。',
     aliases: ['s7地址', '西门子地址', '绝对地址', 's7spec', 's7address', 'logicaladdress', 'step7地址'],
+  },
+  {
+    key: 's7StringLength', label: 'S7 字符串长度', group: '通信地址',
+    hint: '仅 S7 STRING（DBS）使用，1–254；与地址后缀同时填写时必须一致。',
+    aliases: ['s7字符串长度', 's7stringlength', 's7strlen'],
+  },
+  {
+    key: 's7Scale', label: 'S7 比例', group: '通信地址',
+    hint: '仅 S7 数值量使用，非零有限数，默认 1；工程量 = 原始值 × 比例 + 偏置。',
+    aliases: ['s7比例', 's7比例系数', 's7scale'],
+  },
+  {
+    key: 's7Bias', label: 'S7 偏置', group: '通信地址',
+    hint: '仅 S7 数值量使用，有限数，默认 0；工程量 = 原始值 × 比例 + 偏置。',
+    aliases: ['s7偏置', 's7bias'],
   },
   {
     key: 'modbusArea', label: 'Modbus 区域', group: '通信地址',
@@ -180,6 +195,11 @@ export const IMPORT_FIELDS: readonly ImportFieldDefinition[] = [
   {
     key: 'historyRetentionDays', label: '保留天数', group: '历史记录',
     aliases: ['保留天数', '保存天数', '历史保存天数', 'retentiondays', 'retention', 'retaindays'],
+  },
+  {
+    key: 'derived', label: '派生规则', group: '基础信息',
+    hint: '派生计算规则 JSON（allTrue / anyTrue / boolMatch / intCases）；空白保留旧值。',
+    aliases: ['派生规则', '派生配置', '计算规则', 'derived', 'derivedrule'],
   },
   { key: 'adsSymbolPath', label: 'ADS 变量路径', group: '通信地址', aliases: ['ADS 变量路径', 'symbolPath', 'ADS 符号路径'] },
   { key: 'adsRawType', label: 'ADS 原始类型', group: '通信地址', aliases: ['ADS 原始类型', 'adsRawType'] },
@@ -333,8 +353,8 @@ export function buildMappingIssues(
 }
 
 /**
- * 导出的标准 CSV/XLSX 含最低操作角色、许可条件、联锁点位列。若这些列存在却没有
- * 映射到对应字段（被忽略或改映射到别的字段），导入会静默丢失保护设置，整批阻断。
+ * 导出的标准 CSV/XLSX 含最低操作角色、许可条件、联锁点位及派生规则列。若这些列存在却没有
+ * 映射到对应字段（被忽略、改映射到别的字段或存在重复同名列），导入会静默丢失保护/冲突计算设置，整批阻断。
  */
 export function buildPolicyMappingBlockers(
   rows: readonly ParsedTagRow[],
@@ -348,16 +368,19 @@ export function buildPolicyMappingBlockers(
   const issues: string[] = []
   headers.forEach((header, column) => {
     const expected = resolveImportField(header, context)
-    if (!expected || !isPolicyFieldKey(expected)) return
+    if (!expected) return
+    const isPolicy = isPolicyFieldKey(expected)
+    const isDerived = expected === 'derived'
+    if (!isPolicy && !isDerived) return
     if ((mapping[column] ?? null) === expected) return
     const current = mapping[column] ?? null
     const mapped = current
       ? `当前映射为「${IMPORT_FIELD_LABEL[current]}」`
       : '当前被忽略'
-    const label = POLICY_COLUMN_LABELS[expected]
+    const label = isPolicy ? POLICY_COLUMN_LABELS[expected] : IMPORT_FIELD_LABEL.derived
     issues.push(
       `第 ${column + 1} 列「${columnLabel(headers, column)}」是标准「${label}」列，但${mapped}；`
-      + `请把它映射为「${label}」，否则不会导入已有保护设置。`,
+      + `请把它映射为「${label}」，否则不会导入已有${isDerived ? '派生规则' : '保护设置'}。`,
     )
   })
   return issues

@@ -9,6 +9,7 @@ public sealed class InMemoryTagStore
     internal LiveSamples Live { get; } = new();
     private readonly object _gate = new();
     private readonly Dictionary<string, TagRuntimeValue> _values = new(StringComparer.Ordinal);
+    private DerivedTagEvaluator? _derived;
     private long _nextContinuityId;
 
     public event Action<IReadOnlyList<TagRuntimeValue>>? Changed;
@@ -23,26 +24,64 @@ public sealed class InMemoryTagStore
         lock (_gate) return new Dictionary<string, TagRuntimeValue>(_values, StringComparer.Ordinal);
     }
 
-    internal IReadOnlyList<TagRuntimeValue> Apply(IReadOnlyList<TagRuntimeValue> changes, IReadOnlyCollection<string>? removed = null)
+    internal TagRuntimeValue? GetSource(string id)
     {
-        var applied = new TagRuntimeValue[changes.Count];
+        lock (_gate) return _derived?.Contains(id) == true ? _derived.Raw(id) : _values.GetValueOrDefault(id);
+    }
+
+    internal bool AllSourcesCurrent(string id, Func<string, bool> current)
+    {
+        lock (_gate) return _derived?.AllSourcesCurrent(id, current) == true;
+    }
+
+    internal IReadOnlyList<TagRuntimeValue> Apply(IReadOnlyList<TagRuntimeValue> changes,
+        IReadOnlyCollection<string>? removed = null, TagCatalog? configure = null, bool simulator = false)
+    {
+        var applied = new List<TagRuntimeValue>(changes.Count);
         lock (_gate)
         {
-            if (removed is not null)
-                foreach (var id in removed) _values.Remove(id);
-            for (var i = 0; i < changes.Count; i++)
+            if (configure is not null)
             {
-                var value = changes[i];
+                // Restore the actual input when an addressed tag ceases to be derived.
+                if (_derived is not null)
+                    foreach (var tag in configure.Tags)
+                        if (tag.Derived is null && _derived.Contains(tag.Id))
+                        {
+                            if (_derived.Raw(tag.Id) is { } raw) _values[tag.Id] = raw;
+                            else _values.Remove(tag.Id);
+                        }
+                _derived = configure.Tags.Any(t => t.Derived is not null)
+                    ? new DerivedTagEvaluator(configure, simulator, GetSource) : null;
+            }
+            var dirty = _derived is not null && configure is null ? new HashSet<string>(StringComparer.Ordinal) : null;
+            if (removed is not null)
+                foreach (var id in removed)
+                {
+                    _values.Remove(id);
+                    _derived?.Remove(id);
+                    dirty?.Add(id);
+                }
+            foreach (var change in changes)
+            {
+                dirty?.Add(change.Id);
+                if (_derived?.AcceptSource(change) != true) Publish(change);
+            }
+            if (_derived is not null && (dirty is null || dirty.Count > 0))
+                _derived.Evaluate(_values, dirty, changes.Count > 0 ? changes.Max(v => v.TsMs) :
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Publish);
+
+            void Publish(TagRuntimeValue value)
+            {
                 // Keep the run on the latest value. A bad or missing sample ends it even between socket ticks.
                 long? continuity = value.Value.ValueKind == JsonValueKind.Number && HmiJson.IsUsableQuality(value.Quality)
                     ? _values.GetValueOrDefault(value.Id)?.ContinuityId ?? ++_nextContinuityId
                     : null;
                 if (value.ContinuityId != continuity) value = value with { ContinuityId = continuity };
                 _values[value.Id] = value;
-                applied[i] = value;
+                applied.Add(value);
             }
         }
-        if (applied.Length > 0 || removed is { Count: > 0 }) Changed?.Invoke(applied);
+        if (applied.Count > 0 || removed is { Count: > 0 }) Changed?.Invoke(applied);
         return applied;
     }
 }
@@ -69,12 +108,15 @@ internal sealed class LiveSamples
 
     public LiveConnection? Connection(string id) => _connections.GetValueOrDefault(id);
 
-    public void RetainPlans(Func<object, bool> owns, HashSet<PhysicalTarget> cells)
+    public void RetainPlans(Func<object, bool> owns, IEnumerable<PhysicalTarget> targets)
     {
         foreach (var (id, source) in _connections.ToArray())
             if (!owns(source.Plan)) _connections.Remove(id);
         // A retired plan cannot deliver a late sample. Keep pending and unknown physical
         // addresses even when their logical tag disappears or is renamed.
+        if (_writes.Count == 0) return;
+        // Do not materialize every bit of every S7 STRING in the project.
+        var cells = targets.SelectMany(target => target.Cells()).Where(_writes.ContainsKey).ToHashSet();
         foreach (var (cell, fence) in _writes.ToArray())
             if (fence is { Active: null, UnknownDevice: null } && !cells.Contains(cell)) _writes.Remove(cell);
     }

@@ -12,14 +12,16 @@ import { isPublishedWorkspaceScope, parseWorkspaceLocation, readCurrentWorkspace
 import { booleanValue, numberValue, oneOf, text } from '../_shared/props'
 import './alarm-panel.css'
 
-/** 发布快照、非法工作区或只读参数一律禁止报警确认；个人草稿与根工程仍严格校验操作员及以上权限。 */
-function canAcknowledgeAlarms(auth: AuthState): boolean {
+/** 发布快照、非法工作区、展示态、controlReadonly 或只读参数一律禁止报警确认；个人草稿与根工程仍严格校验操作员及以上权限。 */
+function canAcknowledgeAlarms(auth: AuthState, controlReadonly?: boolean): boolean {
+  if (controlReadonly) return false
   if (!auth.ready || !auth.authenticated || auth.sessionExpired) return false
   if (!roleAllows(auth.user?.role, 'operator')) return false
   const search = readCurrentWorkspaceSearch()
   const workspace = parseWorkspaceLocation(search)
   if (workspace.kind === 'invalid' || isPublishedWorkspaceScope(workspace)) return false
-  if (parseAppUrlParams(search).readonly) return false
+  const params = parseAppUrlParams(search)
+  if (params.readonly || params.display) return false
   return true
 }
 
@@ -30,7 +32,7 @@ function dispatchTraceAlarm(alarm: AlarmEvent) {
 
 const EMPTY_ALARMS: readonly AlarmEvent[] = Object.freeze([])
 
-export default function AlarmPanel({ props, mode }: WidgetRenderProps) {
+export default function AlarmPanel({ props, mode, controlReadonly }: WidgetRenderProps) {
   const title = text(props, 'title', '实时报警记录')
   const defaultScope = oneOf(props, 'scope', ['active', 'all'] as const, 'active')
   const defaultPriority = oneOf(props, 'priorityFilter', ['all', 'critical', 'high', 'medium', 'low'] as const, 'all')
@@ -63,7 +65,7 @@ export default function AlarmPanel({ props, mode }: WidgetRenderProps) {
 
   const activeAlarms = useActiveAlarms()
   const auth = useAuth()
-  const canAck = canAcknowledgeAlarms(auth)
+  const canAck = canAcknowledgeAlarms(auth, controlReadonly)
   const revision = useAlarmHistoryRevision()
   const historyQueryKey = `${priority}|${rawGroupFilter}|${maxRows}|${refreshNonce}|${revision}`
   historyQueryKeyRef.current = historyQueryKey
@@ -154,7 +156,7 @@ export default function AlarmPanel({ props, mode }: WidgetRenderProps) {
     : `全部确认 (${unackCount})`
 
   async function handleAck(id: number) {
-    if (!canAck || !canAcknowledgeAlarms(authStore.getState()) || ackingAll || busyId !== null) return
+    if (!canAck || !canAcknowledgeAlarms(authStore.getState(), controlReadonly) || ackingAll || busyId !== null) return
     setBusyId(id)
     setActionError(null)
     try {
@@ -168,7 +170,7 @@ export default function AlarmPanel({ props, mode }: WidgetRenderProps) {
   }
 
   async function handleAckAll() {
-    if (!canAck || !canAcknowledgeAlarms(authStore.getState()) || ackingAll || busyId !== null) return
+    if (!canAck || !canAcknowledgeAlarms(authStore.getState(), controlReadonly) || ackingAll || busyId !== null) return
     const ids = visibleUnackIds
     if (ids.length === 0) return
     setAckingAll(true)
@@ -334,11 +336,27 @@ export default function AlarmPanel({ props, mode }: WidgetRenderProps) {
   )
 }
 
+function isNeutralBrandContext(): boolean {
+  const search = readCurrentWorkspaceSearch()
+  if (parseAppUrlParams(search).display) return true
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+    return document.querySelector('[data-neutral-brand="true"]') !== null
+  }
+  return false
+}
+
 function describeAlarmPanelError(cause: unknown, prefix: string): string {
   if (cause instanceof HmiApiError) {
     if (cause.status === 401) return '登录已失效，请重新登录（401）'
     if (cause.status === 403) return '当前账号无权确认报警，需要操作员及以上权限（403）'
     return `${prefix}（HTTP ${cause.status}）`
   }
-  return cause instanceof Error ? `${prefix}：${cause.message}` : prefix
+  if (cause instanceof Error) {
+    const raw = cause.message
+    const message = isNeutralBrandContext()
+      ? raw.replace(/HMI\s*API\s*请求失败/g, '服务请求失败').replace(/HMI\s*服务/g, '监控服务').replace(/\bHMI\b/g, '系统')
+      : raw
+    return `${prefix}：${message}`
+  }
+  return prefix
 }

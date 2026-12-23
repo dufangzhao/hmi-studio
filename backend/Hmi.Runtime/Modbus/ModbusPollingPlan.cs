@@ -28,12 +28,13 @@ internal sealed class ModbusPollingPlan
         var reads = Mode == "live" ? ModbusReadPlan.Build(snapshot.Tags) : null;
         var blocksByDevice = reads?.Blocks.ToLookup(block => block.Device.Id, StringComparer.Ordinal);
         var issuesByDevice = reads?.Issues.ToLookup(issue => issue.DeviceId, StringComparer.Ordinal);
-        var tagsByDevice = snapshot.Tags.Data.Tags.ToLookup(tag => tag.DeviceId, StringComparer.Ordinal);
+        var tagsByDevice = snapshot.Tags.Data.Tags.Where(tag => tag.UsesSource)
+            .ToLookup(tag => tag.DeviceId, StringComparer.Ordinal);
         var devices = new List<ModbusPollingDevice>();
         foreach (var group in snapshot.Tags.Data.Devices.GroupBy(device => device.Id, StringComparer.Ordinal))
         {
             var device = group.First();
-            if (Mode == "live" && device.Protocol is "beckhoff-ads" or "simulator") continue;
+            if (Mode == "live" && device.Protocol is "beckhoff-ads" or "simulator" or "s7") continue;
             var issues = issuesByDevice?[device.Id].Select(issue =>
                 new ModbusStatusIssue(issue.Diagnostic.Code, issue.Diagnostic.Message, issue.TagId)).Distinct().ToArray() ?? [];
             var blocks = blocksByDevice?[device.Id].ToArray() ?? [];
@@ -69,13 +70,14 @@ internal sealed class ModbusPollingPlan
                     return Status("unconfigured", "设备编号重复，无法确定读取来源。", "HMI_MODBUS_DUPLICATE_DEVICE");
                 if (!device.Enabled) return Status("disabled", "设备已停用。");
                 if (Mode == "simulator") return Status("simulated", "当前工程使用仿真数据。");
-                if (device.Protocol != "modbus-tcp") return Status("unsupported", "现场读取仅支持 Modbus TCP 与 Beckhoff ADS。");
+                if (device.Protocol != "modbus-tcp") return Status("unsupported", "现场读取仅支持 Modbus TCP、S7 与 Beckhoff ADS。");
                 if (target is null || device.Modbus?.UnitId is not (>= 0 and <= 255))
                     return Status("unconfigured", "请填写设备的 IPv4 地址、端口和站号。", "HMI_MODBUS_INVALID_TARGET");
                 if (!targets.Allows(target))
                     return Status("blocked", "设备地址和端口未列入启动时允许读取的目标。", "HMI_MODBUS_TARGET_BLOCKED");
                 if (heartbeat is not null &&
-                    (ProjectValidator.IsBlankTagId(heartbeat.TagId) || !tagIds.Contains(heartbeat.TagId, StringComparer.Ordinal)))
+                    (ProjectValidator.IsBlankTagId(heartbeat.TagId) || !tagIds.Contains(heartbeat.TagId, StringComparer.Ordinal) ||
+                     Tags[heartbeat.TagId].Derived is not null))
                     return Status("unconfigured", $"心跳信号「{heartbeat.TagId}」无法读取，请检查设备、读权限和地址。",
                         "HMI_MODBUS_HEARTBEAT_UNREADABLE", heartbeat.TagId);
                 if (blocks.Length == 0) return Status("unconfigured", "设备没有可读取的有效信号。");

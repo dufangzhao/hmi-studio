@@ -25,6 +25,8 @@ public static partial class ProjectValidator
     {
         var results = new List<Diagnostic>();
         var definition = project.Project.Data;
+        if (definition.Branding?.Logo is { } logo && !AssetExists(project.Directory, logo))
+            Add("HMI012", project.Project.File, "/branding/logo", "工程标志文件不存在，或路径超出工程的 assets 目录。");
         var widgets = project.Widgets.Data;
         CheckDuplicates(results, definition.Screens, item => item.Id, project.Project.File, "/screens");
         CheckDuplicates(results, widgets.Widgets, item => item.Id, project.Widgets.File, "/widgets");
@@ -61,6 +63,12 @@ public static partial class ProjectValidator
             results.Add(Diagnostic.Error(code, file, path, message));
     }
 
+    private static bool AssetExists(string directory, string? relative)
+    {
+        if (relative?.StartsWith("assets/", StringComparison.Ordinal) == true) relative = relative[7..];
+        return ProjectPaths.Asset(directory, relative) is { } asset && File.Exists(asset);
+    }
+
     public static IReadOnlyList<Diagnostic> ValidateTags(ProjectSnapshot project, ProjectFile<TagCatalog> candidate)
     {
         var tags = TagsById(candidate);
@@ -94,6 +102,7 @@ public static partial class ProjectValidator
             Add("HMI002", "/schemaVersion", $"Expected schemaVersion '{HmiJson.SchemaVersion}'.");
         CheckDuplicates(results, catalog.Devices, item => item.Id, file, "/devices");
         CheckDuplicates(results, catalog.Tags, item => item.Id, file, "/tags");
+        DerivedTagPlan.Compile(catalog, (path, message) => Add("HMI015", path, message));
         for (var index = 0; index < catalog.Devices.Count; index++)
         {
             var device = catalog.Devices[index];
@@ -108,8 +117,10 @@ public static partial class ProjectValidator
             {
                 Add("HMI011", $"/devices/{index}/ads", $"设备「{device.Id}」协议为 beckhoff-ads，必须配置 ads 参数。");
             }
-            if (device.Modbus?.Heartbeat is not { } heartbeat) continue;
-            var path = $"/devices/{index}/modbus/heartbeat/tagId";
+            if (device.Protocol == "s7" && (device.S7 is not { } settings || !S7AddressParser.ValidDevice(settings)))
+                Add("HMI011", $"/devices/{index}/s7", $"设备「{device.Id}」需配置支持的 S7 型号、IPv4 地址、端口、机架 (0–7) 和槽位 (0–31)。");
+            if ((device.S7?.Heartbeat ?? device.Modbus?.Heartbeat) is not { } heartbeat) continue;
+            var path = $"/devices/{index}/{(device.Protocol == "s7" ? "s7" : "modbus")}/heartbeat/tagId";
             if (IsBlankTagId(heartbeat.TagId))
                 Add("HMI006", path, $"设备「{device.Id}」引用的心跳信号编号不能为空。");
             else if (!tags.TryGetValue(heartbeat.TagId, out var tag))
@@ -118,18 +129,24 @@ public static partial class ProjectValidator
                 Add("HMI011", path, $"心跳信号「{tag.Id}」必须属于设备「{device.Id}」。");
             else if (tag.Access is not ("ro" or "rw"))
                 Add("HMI008", path, $"设备「{device.Id}」需要读取心跳信号「{tag.Id}」，请保留读权限。");
+            else if (tag.Derived is not null)
+                Add("HMI011", path, "心跳必须使用设备原始读数，不能使用派生信号。");
         }
         var devices = catalog.Devices.DistinctBy(device => device.Id)
             .ToDictionary(device => device.Id, StringComparer.Ordinal);
         var s7Addresses = new Dictionary<(string Device, string Address), string>();
         var adsAddresses = new Dictionary<(string Device, string SymbolPath), string>();
         var occupied = new Dictionary<PhysicalTarget, TagDefinition>();
+        var s7Ranges = new List<(PhysicalTarget Target, TagDefinition Tag, int Index)>();
         for (var index = 0; index < catalog.Tags.Count; index++)
         {
             var tag = catalog.Tags[index];
             var path = $"/tags/{index}";
             if (!devices.TryGetValue(tag.DeviceId, out var device))
                 Add("HMI001", path + "/deviceId", $"Unknown device '{tag.DeviceId}'.");
+            if (tag.Derived?.CombineWithSource == true && tag.Address is { Modbus: null } &&
+                device?.Protocol is "modbus-tcp" or "modbus-rtu")
+                Add("HMI015", path + "/address/modbus", $"信号「{tag.Id}」需要 Modbus 地址才能合并原始读数。");
             if (tag.InitialValue.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
                 !HmiJson.IsCompatible(tag.DataType, tag.InitialValue))
                 Add("HMI001", path + "/initialValue", $"Initial value is outside the range of {tag.DataType}.");
@@ -139,7 +156,17 @@ public static partial class ProjectValidator
                 Add("HMI_WRITE_POLICY", path + "/access",
                     $"信号「{tag.Id}」为寄存器按位解析点位，禁止设为可写权限。");
             var physical = PhysicalTarget.Resolve(device, tag, localAmsNetId);
-            if (physical is { } target)
+            if (device?.Protocol == "s7" && (tag.Derived is null || tag.Address is not null))
+            {
+                if (tag.Address?.S7 is not { } spec)
+                    Add("HMI011", path + "/address/s7", $"信号「{tag.Id}」缺少 S7 地址。");
+                else if (!S7AddressParser.TryParse(spec, tag.DataType, out var point, out var error))
+                    Add("HMI011", path + "/address/s7/spec", $"信号「{tag.Id}」。{error}");
+                else if (point.Area == "I" && tag.Access is "rw" or "wo")
+                    Add("HMI011", path + "/access", "S7 过程输入区只能读取。");
+                if (physical is { } range) s7Ranges.Add((range, tag, index));
+            }
+            else if (physical is { } target)
             {
                 foreach (var cell in target.Cells())
                 {
@@ -190,7 +217,7 @@ public static partial class ProjectValidator
             if (tag.History is { } history && (InvalidNonnegative(history.Deadband) ||
                 history.Mode == "interval" && (history.IntervalSec is not double interval || !double.IsFinite(interval) || interval <= 0)))
                 Add("HMI001", path + "/history", "History deadband and interval must be finite and valid for the sampling mode.");
-            if (tag.Address?.S7 is { } s7)
+            if (tag.Address?.S7 is { } s7 && (device?.Protocol != "s7" || physical is null))
             {
                 var key = (tag.DeviceId, s7.Spec.Trim().ToUpperInvariant());
                 if (!s7Addresses.TryAdd(key, tag.Id) && s7Addresses[key] != tag.Id)
@@ -199,7 +226,7 @@ public static partial class ProjectValidator
             }
             if (device?.Protocol == "beckhoff-ads")
             {
-                if (tag.Address?.Ads is null)
+                if (tag.Address?.Ads is null && (tag.Derived is null || tag.Address is not null))
                     Add("HMI011", path + "/address/ads", $"信号「{tag.Id}」属于 Beckhoff ADS 设备「{tag.DeviceId}」，必须配置 address.ads。");
                 if (tag.Address?.Modbus is not null)
                     Add("HMI011", path + "/address/modbus", $"信号「{tag.Id}」属于 Beckhoff ADS 设备「{tag.DeviceId}」，禁止同时配置 address.modbus。");
@@ -242,6 +269,30 @@ public static partial class ProjectValidator
             }
         }
 
+        // Keep only the furthest-reaching interval and write interval. A STRING may span
+        // 2048 bits. Indexing every bit in every configured tag would be needlessly costly.
+        foreach (var group in s7Ranges.GroupBy(r => (r.Target.Endpoint, r.Target.Area)))
+        {
+            (PhysicalTarget Target, TagDefinition Tag, int Index)? furthest = null, writable = null;
+            foreach (var current in group.OrderBy(r => r.Target.Offset))
+            {
+                var target = current.Target;
+                var writes = current.Tag.Access is "rw" or "wo";
+                var witness = writable is { } writer && writer.Target.Overlaps(target) ? writer : furthest;
+                if (witness is { } other && other.Target.Overlaps(target) && other.Tag.Id != current.Tag.Id)
+                {
+                    var path = $"/tags/{current.Index}/address/s7";
+                    var message = $"信号「{other.Tag.Id}」与「{current.Tag.Id}」的 S7 地址在 {target.Area} 区重叠。";
+                    results.Add(new("HMI013", "warn", file, path, message));
+                    if (writes || other.Tag.Access is "rw" or "wo")
+                        Add("HMI_WRITE_ALIAS", path, message + "禁止写入。");
+                }
+                if (furthest is null || End(target) > End(furthest.Value.Target)) furthest = current;
+                if (writes && (writable is null || End(target) > End(writable.Value.Target))) writable = current;
+            }
+            static int End(PhysicalTarget target) => target.Offset + target.Width;
+        }
+
         var mappings = ModbusMapping.FromCatalog(candidate).ToArray();
         foreach (var mapping in mappings) results.AddRange(mapping.AddressErrors(file));
         foreach (var (first, second, diagnostic) in ModbusMapping.FindOverlaps(mappings, file))
@@ -255,10 +306,13 @@ public static partial class ProjectValidator
 
     public static bool HasLiveWritePolicy(DeviceDefinition device, TagDefinition tag)
     {
-        if (tag.Access is not ("rw" or "wo")) return false;
+        if (tag.Derived is not null || tag.Access is not ("rw" or "wo")) return false;
         if (tag.Address?.Modbus is { BitOffset: not null }) return false;
         if (tag.DataType is not ("bool" or "string") &&
             tag.WriteLimits is not { IsValid: true, Min: not null, Max: not null }) return false;
+        if (device.Protocol == "s7")
+            return tag.Address?.S7 is { } s7 && S7AddressParser.TryParse(s7, tag.DataType, out var point, out _) &&
+                point.Area != "I";
         if (device.Protocol != "modbus-tcp") return true;
         return tag.Address?.Modbus switch
         {
@@ -335,6 +389,9 @@ public static partial class ProjectValidator
             else
             {
                 if (rules.Role(node) == "switch") switches.Add((node.Id, path));
+                if (node.WidgetId == "fuse" && WidgetRules.IsMode(node, "monitoringMode", "passive") &&
+                    node.TagBindings.ContainsKey("blown"))
+                    Add("HMI012", path + "/tagBindings/blown", "无监测熔断器不能绑定熔断信号，请移除绑定或改为监测模式。");
                 foreach (var (slotKey, slot) in rules.Manifest.TagSlots)
                     if (slot.Required && !node.TagBindings.ContainsKey(slotKey))
                         Add("HMI005", path + "/tagBindings", $"Required slot '{slotKey}' is unbound.");
@@ -346,8 +403,7 @@ public static partial class ProjectValidator
                         !node.Props.ContainsKey(name) && value.ValueKind == JsonValueKind.String && value.GetString() == "")
                         continue;
                     var relative = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-                    if (relative?.StartsWith("assets/", StringComparison.Ordinal) == true) relative = relative[7..];
-                    if (ProjectPaths.Asset(project.Directory, relative) is not { } asset || !File.Exists(asset))
+                    if (!AssetExists(project.Directory, relative))
                         Add("HMI012", $"{path}/props/{Pointer(name)}", "Asset is missing or outside the project assets directory.");
                 }
                 results.AddRange(ValidateNodeStyle(project, node, rules.Manifest, path, document.File));
@@ -424,7 +480,7 @@ public static partial class ProjectValidator
             if (!edges.Add(edge.Id)) Add("HMI003", path + "/id", $"Duplicate edge '{edge.Id}'.");
             var source = CheckEndpoint(edge.Source, path + "/source");
             var target = CheckEndpoint(edge.Target, path + "/target");
-            if (edge.Kind != "signal" && source && target)
+            if (edge.Kind is not ("signal" or "mechanical") && source && target)
             {
                 electricalLinks.Add(edge.Source.NodeId);
                 electricalLinks.Add(edge.Target.NodeId);

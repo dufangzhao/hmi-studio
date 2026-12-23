@@ -7,7 +7,17 @@ namespace Hmi.Server;
 
 internal static class RealtimeSocket
 {
-    private sealed record Subscription(string ScreenId);
+    private const int MaxAuxScreens = 8;
+    private sealed record Subscription(string ScreenId, string[] AuxScreenIds);
+
+    // TopologySolver caches a single compiled screen. Keep that cache and the
+    // last sent state local to each subscribed screen on this connection.
+    private sealed class ScreenSubscription(string id)
+    {
+        public string Id { get; } = id;
+        public TopologySolver Solver { get; } = new();
+        public byte[]? LastState { get; set; }
+    }
 
     public static async Task RunAsync(HttpContext context, ProjectSession session, AuthService auth, CancellationToken stopping)
     {
@@ -33,9 +43,9 @@ internal static class RealtimeSocket
         {
             FullMode = BoundedChannelFullMode.Wait, SingleReader = true
         });
-        var solver = new TopologySolver();
-        string? screenId = null;
-        byte[]? lastTopology = null;
+        ScreenSubscription? main = null;
+        var auxiliary = new Dictionary<string, ScreenSubscription>(StringComparer.Ordinal);
+        var flatTopology = false;
         Task receive = Task.CompletedTask;
         Task ticks = Task.CompletedTask;
         try
@@ -52,9 +62,31 @@ internal static class RealtimeSocket
                 switch (notice.Type)
                 {
                     case "subscribe_screen":
-                        screenId = ((Subscription)notice.Payload).ScreenId;
-                        lastTopology = null;
-                        await SendTopologyAsync(await session.CaptureAsync(includeValues: true));
+                    case "subscribe":
+                    case "subscribe_aux":
+                    case "unsubscribe_aux":
+                        var request = (Subscription)notice.Payload;
+                        if (notice.Type == "unsubscribe_aux")
+                        {
+                            auxiliary.Remove(request.ScreenId);
+                            break;
+                        }
+                        var current = await session.CaptureAsync(includeValues: true);
+                        if (!current.Project.Screens.ContainsKey(request.ScreenId)) break;
+                        if (notice.Type == "subscribe_aux")
+                        {
+                            if (main is null || !AddAux(request.ScreenId, current)) break;
+                        }
+                        else
+                        {
+                            // A full subscription replaces the set. Preserve the original
+                            // subscribe_screen / topology_state envelope for existing clients.
+                            flatTopology = notice.Type == "subscribe";
+                            main = new(request.ScreenId);
+                            auxiliary.Clear();
+                            foreach (var id in request.AuxScreenIds) AddAux(id, current);
+                        }
+                        await SendTopologyAsync(current);
                         break;
                     case "tick":
                         snapshot = await session.CaptureAsync(includeValues: true);
@@ -139,11 +171,14 @@ internal static class RealtimeSocket
                     {
                         using var json = JsonDocument.Parse(buffer.AsMemory(0, length));
                         var root = json.RootElement;
-                        if (root.ValueKind == JsonValueKind.Object &&
-                            root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String &&
-                            type.GetString() == "subscribe_screen" && root.TryGetProperty("screenId", out var id) &&
-                            id.ValueKind == JsonValueKind.String)
-                            Enqueue(new("subscribe_screen", new Subscription(id.GetString()!)));
+                        if (root.ValueKind != JsonValueKind.Object ||
+                            !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
+                            type.GetString() is not ("subscribe_screen" or "subscribe" or "subscribe_aux" or "unsubscribe_aux") ||
+                            !root.TryGetProperty("screenId", out var id) || id.ValueKind != JsonValueKind.String) continue;
+                        var ids = root.TryGetProperty("auxScreenIds", out var aux) && aux.ValueKind == JsonValueKind.Array
+                            ? aux.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String)
+                                .Select(item => item.GetString()!).ToArray() : [];
+                        Enqueue(new(type.GetString()!, new Subscription(id.GetString()!, ids)));
                     }
                     catch (JsonException) { }
                 }
@@ -153,26 +188,40 @@ internal static class RealtimeSocket
             finally { queue.Writer.TryComplete(); }
         }
 
+        bool AddAux(string id, SessionSnapshot current) =>
+            id != main?.Id && auxiliary.Count < MaxAuxScreens && current.Project.Screens.ContainsKey(id) &&
+            auxiliary.TryAdd(id, new(id));
+
         async Task SendTopologyAsync(SessionSnapshot current)
         {
-            if (screenId is null || !current.Project.Screens.TryGetValue(screenId, out var screen))
+            if (main is not null)
             {
-                lastTopology = null;
-                return;
+                if (current.Project.Screens.ContainsKey(main.Id)) await SendScreenAsync(main, current);
+                else main = null;
             }
-            var state = solver.Solve(screen.Data, current.Project.Widgets.Data, current.Values!);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(state, HmiJson.Options);
-            if (lastTopology is not null && bytes.AsSpan().SequenceEqual(lastTopology)) return;
-            lastTopology = bytes;
-            await SendAsync("topology_state", state);
+            foreach (var entry in auxiliary.Values.ToArray())
+                if (current.Project.Screens.ContainsKey(entry.Id)) await SendScreenAsync(entry, current);
+                else auxiliary.Remove(entry.Id);
         }
 
-        async Task SendAsync(string type, object payload)
+        async Task SendScreenAsync(ScreenSubscription entry, SessionSnapshot current)
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                type, tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), payload
-            }, HmiJson.Options);
+            var screen = current.Project.Screens[entry.Id];
+            var state = entry.Solver.Solve(screen.Data, current.Project.Widgets.Data, current.Values!);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(state, HmiJson.Options);
+            if (entry.LastState is not null && bytes.AsSpan().SequenceEqual(entry.LastState)) return;
+            entry.LastState = bytes;
+            if (flatTopology)
+                await SendFrameAsync(new { type = "topology", state.ScreenId, state.Nodes, state.Ports, state.Edges });
+            else await SendAsync("topology_state", state);
+        }
+
+        Task SendAsync(string type, object payload) =>
+            SendFrameAsync(new { type, tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), payload });
+
+        async Task SendFrameAsync(object frame)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, HmiJson.Options);
             if (watch is not null) await watch.EnsureActiveAsync(token);
             token.ThrowIfCancellationRequested();
             await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, token);

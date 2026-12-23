@@ -1,4 +1,4 @@
-import type { SubscribeScreenFrame, WsServerFrame } from '../contracts'
+import type { SubscribeAuxFrame, SubscribeScreenFrame, UnsubscribeAuxFrame, WsServerFrame } from '../contracts'
 import { appendWorkspaceQuery, readCurrentWorkspaceLocation } from './workspaceScope'
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
@@ -45,10 +45,12 @@ export class WsClient {
   private reconnectAttempts = 0
   private shouldConnect = false
   private screenId?: string
+  private readonly auxScreenIds = new Set<string>()
   private status: ConnectionStatus = 'disconnected'
   private readonly frameListeners = new Set<FrameListener>()
   private readonly statusListeners = new Set<StatusListener>()
   private readonly screenListeners = new Set<ScreenListener>()
+  private readonly auxUnsubscribeListeners = new Set<ScreenListener>()
   private readonly sessionExpiredListeners = new Set<SessionExpiredListener>()
 
   constructor(private readonly url?: string) {}
@@ -70,6 +72,11 @@ export class WsClient {
   onScreenSubscription(listener: ScreenListener): () => void {
     this.screenListeners.add(listener)
     return () => { this.screenListeners.delete(listener) }
+  }
+
+  onAuxUnsubscribe(listener: ScreenListener): () => void {
+    this.auxUnsubscribeListeners.add(listener)
+    return () => { this.auxUnsubscribeListeners.delete(listener) }
   }
 
   /**
@@ -130,6 +137,28 @@ export class WsClient {
     this.sendSubscription()
   }
 
+  subscribeAuxScreen(screenId: string): void {
+    if (!screenId) return
+    const added = !this.auxScreenIds.has(screenId)
+    this.auxScreenIds.add(screenId)
+    if (!added || screenId === this.screenId) return
+    if (this.screenId !== undefined && this.socket?.readyState === WebSocket.OPEN) {
+      const frame: SubscribeAuxFrame = { type: 'subscribe_aux', screenId }
+      this.socket.send(JSON.stringify(frame))
+    }
+  }
+
+  unsubscribeAuxScreen(screenId: string): void {
+    if (!this.auxScreenIds.delete(screenId)) return
+    if (screenId !== this.screenId) {
+      this.auxUnsubscribeListeners.forEach((listener) => listener(screenId))
+    }
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      const frame: UnsubscribeAuxFrame = { type: 'unsubscribe_aux', screenId }
+      this.socket.send(JSON.stringify(frame))
+    }
+  }
+
   private setStatus(status: ConnectionStatus): void {
     if (this.status === status) return
     this.status = status
@@ -138,7 +167,10 @@ export class WsClient {
 
   private sendSubscription(): void {
     if (this.screenId === undefined || this.socket?.readyState !== WebSocket.OPEN) return
-    const frame: SubscribeScreenFrame = { type: 'subscribe_screen', screenId: this.screenId }
+    const aux = [...this.auxScreenIds].filter((id) => id !== this.screenId)
+    const frame: SubscribeScreenFrame = aux.length > 0
+      ? { type: 'subscribe_screen', screenId: this.screenId, auxScreenIds: aux }
+      : { type: 'subscribe_screen', screenId: this.screenId }
     this.socket.send(JSON.stringify(frame))
   }
 
@@ -180,7 +212,11 @@ export class WsClient {
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket) return
       const frame = parseFrame(data)
-      if (frame?.type === 'topology_state' && frame.payload.screenId !== this.screenId) return
+      if (
+        frame?.type === 'topology_state' &&
+        frame.payload.screenId !== this.screenId &&
+        !this.auxScreenIds.has(frame.payload.screenId)
+      ) return
       if (frame) this.frameListeners.forEach((listener) => listener(frame))
     }
     socket.onerror = () => {

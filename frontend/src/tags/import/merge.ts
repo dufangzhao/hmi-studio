@@ -14,6 +14,7 @@ import {
   describeModbusOverlap, findModbusOverlaps, isBitArea, isModbusDevice, isRegisterArea, modbusAddressProblems,
   modbusOccupancy, rawTypeLabel, registerWidth,
 } from '../modbusMapping'
+import { parseS7Address } from '../tagAddress'
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi, tagTypeLabel } from '../tagType'
 import { canonicalJson, sameTagSource } from '../tagDraft'
 import { ADS_READ_LABEL } from './adsTree'
@@ -53,19 +54,26 @@ import {
   normalizeRawType,
   normalizeWriteFunc,
   parseBooleanText,
+  parseDerivedRuleText,
   parseInitialValue,
   parseIntegerText,
   parseModbusAddress,
   parseNumberText,
   parseZeroBasedOffset,
   token,
+  validateDerivedCatalog,
 } from './values'
 
 type ModbusArea = NonNullable<TagAddress['modbus']>['area']
 
 interface WorkingAddress {
   ads?: TagAddress['ads']
-  s7?: { spec?: string }
+  s7?: {
+    spec?: string
+    stringLength?: number
+    scale?: number
+    bias?: number
+  }
   modbus?: {
     area?: ModbusArea
     offset?: number
@@ -111,6 +119,7 @@ interface WorkingTag {
   initialValue?: boolean | number | string | null
   initialQuality?: TagQuality
   address?: WorkingAddress
+  derived?: TagDefinition['derived']
   alarm?: WorkingAlarm
   history?: WorkingHistory
   minWriteRole?: WriteRole
@@ -262,6 +271,44 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
   const rowById = new Map<string, ImportRowResult>()
   for (const row of results) if (row.id) rowById.set(row.id, row)
 
+  const baselineDerivedIssues = new Set(
+    validateDerivedCatalog(catalog.tags).map((issue) => `${issue.tagId}\u0000${issue.message}`),
+  )
+  for (const derivedIssue of validateDerivedCatalog(outCatalog.tags)) {
+    const row = rowById.get(derivedIssue.tagId)
+    if (row) {
+      if (row.errors.some((issue) => issue.message === derivedIssue.message)) continue
+      row.errors.push({
+        code: derivedIssue.field === 'access' ? 'DERIVED_READONLY' : 'INVALID_DERIVED',
+        severity: 'error',
+        message: derivedIssue.message,
+        rowNumber: row.rowNumber,
+        column: derivedIssue.field === 'access' ? columnName('access') : columnName('derived'),
+        field: derivedIssue.field === 'access' ? 'access' : 'derived',
+      })
+      row.status = 'error'
+      continue
+    }
+    const inputRow = derivedIssue.inputTagId ? rowById.get(derivedIssue.inputTagId) : undefined
+    if (inputRow) {
+      if (inputRow.errors.some((issue) => issue.message === derivedIssue.message)) continue
+      inputRow.errors.push({
+        code: 'INVALID_DERIVED',
+        severity: 'error',
+        message: derivedIssue.message,
+        rowNumber: inputRow.rowNumber,
+        column: columnName('access'),
+        field: 'access',
+      })
+      inputRow.status = 'error'
+      continue
+    }
+    if (!baselineDerivedIssues.has(`${derivedIssue.tagId}\u0000${derivedIssue.message}`) &&
+        !blockers.includes(derivedIssue.message)) {
+      blockers.push(derivedIssue.message)
+    }
+  }
+
   // 重导无变化的行也须报告仍存在的冲突。与本次文件无关的信号不列入预览。
   let conflicts = 0
   for (const overlap of findModbusOverlaps(outCatalog.tags, outCatalog.devices)) {
@@ -301,6 +348,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       if (!row.id || row.errors.length > 0) return false
       const tag = outputById.get(row.id)
       if (!tag) return false
+      if (tag.derived && !tag.derived.combineWithSource) return false
       switch (devices.get(tag.deviceId)?.protocol) {
         case 'beckhoff-ads': return !tag.address?.ads
         case 's7': return !tag.address?.s7
@@ -563,18 +611,129 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
       return address
     }
 
+    const derivedRaw = source('derived')
+    if (derivedRaw !== undefined) {
+      const parsedDerived = parseDerivedRuleText(derivedRaw, tag.dataType)
+      if (!parsedDerived.ok) {
+        addIssue('error', 'INVALID_DERIVED', parsedDerived.message, 'derived')
+      } else {
+        if (canonicalJson(existing?.derived ?? null) !== canonicalJson(parsedDerived.value)) {
+          pushChange(
+            'derived',
+            existing?.derived ? JSON.stringify(existing.derived) : undefined,
+            JSON.stringify(parsedDerived.value),
+          )
+        }
+        tag.derived = parsedDerived.value
+      }
+    }
+    const effectiveDerived = tag.derived ?? existing?.derived
+    const effectiveAccessPreAddress = tag.access ?? existing?.access
+    if (effectiveDerived && effectiveAccessPreAddress && effectiveAccessPreAddress !== 'ro') {
+      addIssue('error', 'DERIVED_READONLY', '派生变量只能设为只读（ro）。', 'access')
+    }
+
+    const effectiveDeviceIdForS7 = tag.deviceId ?? existing?.deviceId
+    const effectiveDeviceForS7 = effectiveDeviceIdForS7 ? devices.get(effectiveDeviceIdForS7) : undefined
+    const isS7Device = effectiveDeviceForS7?.protocol === 's7'
+    const prevS7 = existing?.address?.s7
     const s7Raw = source('s7Spec')
-    if (s7Raw !== undefined) {
-      const check = checkS7Spec(s7Raw, tag.dataType ?? 'string')
-      if (check.error) addIssue('error', 'INVALID_S7_ADDRESS', check.error, 's7Spec')
-      else {
-        if (check.warning) addIssue('warn', 'S7_ADDRESS_UNVERIFIED', check.warning, 's7Spec')
-        const before = existing?.address?.s7?.spec
-        if (before !== s7Raw) {
-          const next = ensureAddress()
-          next.s7 = { ...(next.s7 ?? {}), spec: s7Raw }
-          addressTouched = true
-          pushChange('s7Spec', before, s7Raw)
+    const s7LenRaw = source('s7StringLength')
+    const s7ScaleRaw = source('s7Scale')
+    const s7BiasRaw = source('s7Bias')
+    const hasS7Input = s7Raw !== undefined || s7LenRaw !== undefined || s7ScaleRaw !== undefined || s7BiasRaw !== undefined
+    if (hasS7Input || (isS7Device && prevS7) || isS7Device) {
+      let s7FieldError = false
+      const nextS7: NonNullable<WorkingAddress['s7']> = prevS7 ? { ...prevS7 } : {}
+      const effectiveSpec = s7Raw ?? prevS7?.spec
+      if (s7Raw !== undefined) nextS7.spec = s7Raw
+
+      if (s7LenRaw !== undefined) {
+        const parsedLen = parseIntegerText(s7LenRaw)
+        if (!parsedLen.ok || parsedLen.value < 1 || parsedLen.value > 254) {
+          addIssue('error', 'INVALID_S7_STRING_LENGTH', 'S7 字符串长度需为 1–254 之间的整数。', 's7StringLength')
+          s7FieldError = true
+        } else {
+          nextS7.stringLength = parsedLen.value
+        }
+      }
+      if (s7ScaleRaw !== undefined) {
+        const parsedScale = parseNumberText(s7ScaleRaw)
+        if (!parsedScale.ok || parsedScale.value === 0) {
+          addIssue('error', 'INVALID_S7_SCALE', 'S7 比例必须为非零有限数字。', 's7Scale')
+          s7FieldError = true
+        } else {
+          nextS7.scale = parsedScale.value
+        }
+      }
+      if (s7BiasRaw !== undefined) {
+        const parsedBias = parseNumberText(s7BiasRaw)
+        if (!parsedBias.ok) {
+          addIssue('error', 'INVALID_S7_BIAS', 'S7 偏置必须为有限数字。', 's7Bias')
+          s7FieldError = true
+        } else {
+          nextS7.bias = parsedBias.value
+        }
+      }
+
+      if (!s7FieldError) {
+        if (!effectiveSpec) {
+          if (hasS7Input) {
+            addIssue('error', 'S7_INCOMPLETE', '配置 S7 字符串长度、比例或偏置前需填写 S7 地址。', 's7Spec')
+          } else if (isS7Device && (!effectiveDerived || effectiveDerived.combineWithSource === true)) {
+            addIssue('error', 'S7_INCOMPLETE', '属于西门子 S7 数据源的变量缺少 S7 地址。', 's7Spec')
+          }
+        } else {
+          const check = checkS7Spec(effectiveSpec, tag.dataType ?? 'string', {
+            stringLength: nextS7.stringLength,
+            scale: nextS7.scale,
+            bias: nextS7.bias,
+            strictS7Device: isS7Device,
+          })
+          if (check.error) {
+            addIssue('error', 'INVALID_S7_ADDRESS', check.error, 's7Spec')
+          } else {
+            if (check.warning) addIssue('warn', 'S7_ADDRESS_UNVERIFIED', check.warning, 's7Spec')
+            if (isS7Device && tag.dataType) {
+              const parsed = parseS7Address({
+                spec: effectiveSpec,
+                ...(nextS7.stringLength !== undefined ? { stringLength: nextS7.stringLength } : {}),
+                ...(nextS7.scale !== undefined ? { scale: nextS7.scale } : {}),
+                ...(nextS7.bias !== undefined ? { bias: nextS7.bias } : {}),
+              }, tag.dataType)
+              if (parsed.ok && parsed.mapping.area === 'I' && ((tag.access ?? existing?.access) === 'rw' || (tag.access ?? existing?.access) === 'wo')) {
+                addIssue('error', 'S7_INPUT_READONLY', 'S7 过程输入区（I）只能读取，不能设为读写或只写。', 'access')
+              }
+            }
+            if (!isS7Device && nextS7.stringLength !== undefined && tag.dataType && tag.dataType !== 'string') {
+              addIssue('error', 'INVALID_S7_STRING_LENGTH', 'S7 字符串长度仅可用于字符串（string）类型。', 's7StringLength')
+            }
+            if (!isS7Device && (tag.dataType === 'bool' || tag.dataType === 'string') &&
+                ((nextS7.scale !== undefined && nextS7.scale !== 1) || (nextS7.bias !== undefined && nextS7.bias !== 0))) {
+              addIssue('error', 'INVALID_S7_SCALE', '布尔和字符串信号只能使用默认比例（1）和偏置（0）。', 's7Scale')
+            }
+            let changed = false
+            if (prevS7?.spec !== nextS7.spec) {
+              pushChange('s7Spec', prevS7?.spec, nextS7.spec)
+              changed = true
+            }
+            if (prevS7?.stringLength !== nextS7.stringLength) {
+              pushChange('s7StringLength', prevS7?.stringLength, nextS7.stringLength)
+              changed = true
+            }
+            if (prevS7?.scale !== nextS7.scale) {
+              pushChange('s7Scale', prevS7?.scale, nextS7.scale)
+              changed = true
+            }
+            if (prevS7?.bias !== nextS7.bias) {
+              pushChange('s7Bias', prevS7?.bias, nextS7.bias)
+              changed = true
+            }
+            if (changed) {
+              ensureAddress().s7 = nextS7
+              addressTouched = true
+            }
+          }
         }
       }
     }
@@ -614,7 +773,11 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
         ensureAddress().ads = { ...ads, symbolPath, rawType }
         addressTouched = true
       }
-    } else if (tag.deviceId && devices.get(tag.deviceId)?.protocol === 'beckhoff-ads') {
+    } else if (
+      tag.deviceId &&
+      devices.get(tag.deviceId)?.protocol === 'beckhoff-ads' &&
+      (!effectiveDerived || effectiveDerived.combineWithSource === true)
+    ) {
       addIssue('error', 'ADS_INCOMPLETE', `缺少 ADS 地址，请补充变量路径和原始类型，或改用「${ADS_READ_LABEL}」。`, 'adsSymbolPath')
     }
 
@@ -662,7 +825,7 @@ export function buildTagImportPreview(input: TagImportPreviewInput): TagImportPr
     applyAlarm()
     applyHistory()
 
-    if (twinCat && !tag.address?.modbus && !tag.address?.s7 && !tag.address?.ads) {
+    if (twinCat && !effectiveDerived && !tag.address?.modbus && !tag.address?.s7 && !tag.address?.ads) {
       addIssue('warn', 'ADDRESS_NOT_PROVIDED', '待补地址。变量文件未提供通信地址。')
     }
 
@@ -1393,12 +1556,20 @@ function hasLiveWritePolicy(
   address: TagAddress | undefined,
   limits: TagDefinition['writeLimits'],
   device?: Pick<DeviceDefinition, 'protocol'> | null,
+  derived?: TagDefinition['derived'],
 ): boolean {
+  if (derived) return false
   if (access !== 'rw' && access !== 'wo') return false
   // 含寄存器位偏移的信号共享同一寄存器字，禁止写入以避免读-改-写竞争。
   if (address?.modbus?.bitOffset !== undefined) return false
   if (dataType !== 'bool' && dataType !== 'string') {
     if (!validWriteLimits(limits) || limits.min === undefined || limits.max === undefined) return false
+  }
+  if (device?.protocol === 's7') {
+    const s7 = address?.s7
+    if (!s7) return false
+    const parsed = parseS7Address(s7, dataType)
+    return parsed.ok && parsed.mapping.area !== 'I'
   }
   if (device?.protocol !== 'modbus-tcp') return true
   const modbus = address?.modbus
@@ -1471,7 +1642,7 @@ export function reconcileImportedWritePolicy(
     if (dataTypeChanged) reasons.push('数据类型')
     if (accessBecameRo) reasons.push('读写权限（只读）')
     const livePolicyOk = hasLiveWritePolicy(
-      committed.dataType, committed.access, committed.address, policy.writeLimits, device,
+      committed.dataType, committed.access, committed.address, policy.writeLimits, device, committed.derived,
     )
     if (controlChanged || readOnly || !livePolicyOk) {
       const cause = controlChanged
@@ -1506,7 +1677,7 @@ function commitTag(
     deviceId: tag.deviceId,
   }
   for (const key of [
-    'group', 'unit', 'format', 'initialValue', 'initialQuality', 'address', 'alarm', 'history',
+    'group', 'unit', 'format', 'initialValue', 'initialQuality', 'address', 'derived', 'alarm', 'history',
     'minWriteRole', 'permissives', 'interlocks',
   ] as const) {
     if (tag[key] !== undefined) output[key] = tag[key]

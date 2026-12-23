@@ -40,11 +40,21 @@ internal sealed class WidgetRules
 
     public string Role(ScreenNode node)
     {
+        if (node.WidgetId == "fuse" && IsMode(node, "monitoringMode", "passive") &&
+            !node.TagBindings.ContainsKey("blown")) return "conductor";
+        if (node.WidgetId == "vfd-converter")
+        {
+            if (IsMode(node, "isolationMode", "terminal")) return "terminal";
+            if (IsMode(node, "isolationMode", "conditional")) return "switch";
+        }
         if (node.WidgetId == "equipment-image" && Property(node, "topologyRole") is { ValueKind: JsonValueKind.String } role &&
             role.GetString() is "none" or "source" or "conductor" or "switch" or "terminal")
             return role.GetString()!;
         return Manifest.Topology.Role;
     }
+
+    internal static bool IsMode(ScreenNode node, string name, string mode) =>
+        node.Props.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String && value.ValueEquals(mode);
 
     public JsonElement Property(ScreenNode node, string name) =>
         node.Props.TryGetValue(name, out var value) ? value : Manifest.PropsSchema.GetValueOrDefault(name)?.Default ?? default;

@@ -110,6 +110,9 @@ export function catalogRows(catalog: TagsJson): CsvCellValue[][] {
       tag.initialValue,
       tag.initialQuality,
       tag.address?.s7?.spec,
+      tag.address?.s7?.stringLength,
+      tag.address?.s7?.scale,
+      tag.address?.s7?.bias,
       modbus?.area,
       // 地址列留空：导出从 0 起的偏移，回读不受编号规则影响。
       '',
@@ -135,6 +138,7 @@ export function catalogRows(catalog: TagsJson): CsvCellValue[][] {
       history?.intervalSec,
       history?.deadband,
       history?.retentionDays,
+      tag.derived ? JSON.stringify(tag.derived) : '',
       tag.address?.ads?.symbolPath,
       tag.address?.ads?.rawType,
       tag.address?.ads?.stringLength,
@@ -160,19 +164,19 @@ export function buildTagTemplateCsv(deviceId = 'sim-1'): string {
   const rows: CsvCellValue[][] = [
     [
       '示例.1QF.status', '示例 1QF 合闸反馈', '示例/高压', deviceId, 'bool', 'ro',
-      '', '', true, '', '%DB2.DBX0.0', 'Digital outputs (coils)', '', 0, '', '', '', '', '', '',
+      '', '', true, '', '%DB2.DBX0.0', '', '', '', 'Digital outputs (coils)', '', 0, '', '', '', '', '', '',
       true, '', '', '', '', true, 0, 1, 'high', 'bell',
       true, 'cov', '', 0.5, 30,
     ],
     [
       '示例.T02.Temp1', '示例 T02 上层油温（"A相"）', '示例/温度', deviceId, 'float', 'ro',
-      '℃', '0.0', 62.4, 'good', '%DB1.DBW6', 'Output registers', '', 10, '', 'uint16', 'ABCD', 0.1, 0, '',
+      '℃', '0.0', 62.4, 'good', '%DB1.DBW6', '', '', '', 'Output registers', '', 10, '', 'uint16', 'ABCD', 0.1, 0, '',
       true, 95, 85, '', '', '', 0.5, 5, 'medium', 'bell',
       true, 'interval', 10, 0.5, 180,
     ],
     [
       '001', '示例 40001 地址写法', '示例/地址', deviceId, 'float', 'ro',
-      'kPa', '0.0', 0, '', '%DB1.DBW8', '', 40001, '', '', 'float', 'ABCD', 1, 0, '',
+      'kPa', '0.0', 0, '', '%DB1.DBW8', '', '', '', '', 40001, '', '', 'float', 'ABCD', 1, 0, '',
       false, '', '', '', '', '', '', '', '', '',
       false, '', '', '', 30,
     ],

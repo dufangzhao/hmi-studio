@@ -11,6 +11,20 @@
   "propsSchema": {
     "label": { "type": "string", "title": "位号", "default": "INU1" },
     "rating": { "type": "string", "title": "额定参数", "default": "" },
+    "converterMode": {
+      "type": "enum",
+      "title": "变流模式",
+      "options": ["vfd", "ac-dc", "dc-ac", "dc-dc"],
+      "default": "vfd"
+    },
+    "bidirectional": { "type": "boolean", "title": "双向变流", "default": false },
+    "isolationMode": {
+      "type": "enum",
+      "title": "拓扑隔离模式",
+      "options": ["legacy", "conditional", "terminal"],
+      "default": "legacy"
+    },
+    "showMetrics": { "type": "boolean", "title": "显示实时参数", "default": false },
     "showFrequency": { "type": "boolean", "title": "显示输出频率", "default": true },
     "clickAction": { "type": "enum", "title": "点击动作", "options": ["none", "open-popup", "navigate"], "default": "none" },
     "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
@@ -32,6 +46,9 @@
     "running": { "label": "运行状态", "dataTypes": ["bool"], "direction": "read", "required": false },
     "fault": { "label": "故障信号", "dataTypes": ["bool"], "direction": "read", "required": false },
     "frequency": { "label": "输出频率", "dataTypes": ["float32", "float64", "int16", "uint16"], "direction": "read", "required": false },
+    "voltage": { "label": "电压", "dataTypes": ["float32", "float64", "int16", "uint16", "int32", "uint32"], "direction": "read", "required": false },
+    "current": { "label": "电流", "dataTypes": ["float32", "float64", "int16", "uint16", "int32", "uint32"], "direction": "read", "required": false },
+    "power": { "label": "功率", "dataTypes": ["float32", "float64", "int16", "uint16", "int32", "uint32"], "direction": "read", "required": false },
     "simStart": { "label": "启动信号", "dataTypes": ["bool"], "direction": "read", "required": false },
     "simStop": { "label": "停止信号", "dataTypes": ["bool"], "direction": "read", "required": false },
     "simReset": { "label": "复位信号", "dataTypes": ["bool"], "direction": "read", "required": false },

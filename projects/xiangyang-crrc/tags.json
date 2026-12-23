@@ -1,0 +1,2925 @@
+{
+  "schemaVersion": "1.0",
+  "devices": [
+    {
+      "id": "plc-1kb",
+      "protocol": "s7",
+      "enabled": false,
+      "pollIntervalMs": 1000,
+      "s7": {
+        "cpu": "S7-1200",
+        "host": "192.168.1.10",
+        "rack": 0,
+        "slot": 1,
+        "port": 102,
+        "timeoutMs": 3000
+      }
+    },
+    {
+      "id": "unwired-placeholder",
+      "protocol": "simulator",
+      "enabled": true,
+      "pollIntervalMs": 1000
+    }
+  ],
+  "tags": [
+    {
+      "id": "S1.1DB.QF1.CLOSED",
+      "name": "1D.1QF 主进线断路器合位（MVS 12N 3D502，1250A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.0"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF2.CLOSED",
+      "name": "1D.2QF 1UC 进线断路器合位（NS-1000 N 3P，1000A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.1"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF3.CLOSED",
+      "name": "1D.3QF 1UC 配电馈线断路器合位（iC65N-C63A/3P，63A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.2"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF4.CLOSED",
+      "name": "1D.4QF 特种水冷 29kW 供电断路器合位（CVS63FS TMD 3P，63A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.3"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF5.CLOSED",
+      "name": "1D.5QF 轨交水冷 29kW 供电断路器合位（CVS63FS TMD 3P，63A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.4"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF6.CLOSED",
+      "name": "1D.6QF 控制电源馈线断路器合位（32A；2P/3P 待核）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.5"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF7.CLOSED",
+      "name": "1D.7QF UPS 2kVA 馈线断路器合位（iC65N-C16A/2P，16A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.6"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF8.CLOSED",
+      "name": "1D.8QF 备用馈线断路器合位（iC65N-C63A/3P，63A）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I0.7"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QC_REMOTE",
+      "name": "1D.1QC 就地/远方（true=远方）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.0"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF1.CLOSE_CMD",
+      "name": "1D.1QF 合闸控制输出（1K.1DS1KA，未来控制用）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.0"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF1.OPEN_CMD",
+      "name": "1D.1QF 分闸控制输出（1K.1DS2KA，未来控制用）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.1"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF2.CLOSE_CMD",
+      "name": "1D.2QF 合闸控制输出（1K.1DS3KA，未来控制用）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.2"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.QF2.OPEN_CMD",
+      "name": "1D.2QF 分闸控制输出（1K.1DS4KA，未来控制用）",
+      "group": "special-bench/1DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.3"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.PZ_U",
+      "name": "1D.1PZ 进线电压 U（ZW3432B-RS，1200/5A，500V）",
+      "group": "special-bench/1DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 398.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD16"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 440
+      }
+    },
+    {
+      "id": "S1.1DB.PZ_I",
+      "name": "1D.1PZ 进线电流 I（ZW3432B-RS，1200/5A）",
+      "group": "special-bench/1DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 412.6,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD20"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1250
+      }
+    },
+    {
+      "id": "S1.1DB.PZ_P",
+      "name": "1D.1PZ 进线有功功率 P（ZW3432B-RS）",
+      "group": "special-bench/1DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 281.4,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD24"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.PZ_PF",
+      "name": "1D.1PZ 进线功率因数 PF（ZW3432B-RS）",
+      "group": "special-bench/1DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0.00",
+      "initialValue": 0.96,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD28"
+        }
+      }
+    },
+    {
+      "id": "S1.1DB.PZ_F",
+      "name": "1D.1PZ 进线频率 f（ZW3432B-RS）",
+      "group": "special-bench/1DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "Hz",
+      "format": "0.0",
+      "initialValue": 50.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD32"
+        }
+      }
+    },
+    {
+      "id": "S1.1UC.RUNNING",
+      "name": "1UC 运行状态（ANEVT1200-1000C，500kW，DC 24~1200V/1000A）",
+      "group": "special-bench/1UC",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.0"
+        }
+      }
+    },
+    {
+      "id": "S1.1UC.FAULT",
+      "name": "1UC 故障（1KB DI X028/I3.4）",
+      "group": "special-bench/1UC",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.4"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "S1.1UC.DC_U",
+      "name": "1UC 直流输出电压 Udc",
+      "group": "special-bench/1UC",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 750.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD36"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1200
+      }
+    },
+    {
+      "id": "S1.1UC.DC_I",
+      "name": "1UC 直流输出电流 Idc",
+      "group": "special-bench/1UC",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 365.2,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD40"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1000
+      }
+    },
+    {
+      "id": "S1.1UC.DC_P",
+      "name": "1UC 直流输出功率 Pdc",
+      "group": "special-bench/1UC",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 273.9,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD44"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "medium",
+        "h": 550
+      }
+    },
+    {
+      "id": "S1.1UC.MAIN_FAULT_CMD",
+      "name": "1UC 主控故障至1UC 输出（PLC DO，1K.1US1KA）",
+      "group": "special-bench/1UC",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.3"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.DUT_DC_FUSE",
+      "name": "2D.1FU 被试主直流熔断器（CPD5-1500A/1200VDC，无监测）",
+      "group": "special-bench/2DB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.2DB.DUT_CTRL_FUSE",
+      "name": "2D.2FU 被试直流控制熔断器（KD20-2A/1500VDC，无监测）",
+      "group": "special-bench/2DB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.2DB.PEER_DC_FUSE",
+      "name": "2D.3FU 陪试主直流熔断器（CPD5-1500A/1200VDC，无监测）",
+      "group": "special-bench/2DB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.2DB.PEER_CTRL_FUSE",
+      "name": "2D.4FU 陪试直流控制熔断器（KD20-2A/1500VDC，无监测）",
+      "group": "special-bench/2DB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.2DB.DUT_DC_I",
+      "name": "2D.1TA 被试直流电流传感器（NACGL.2000-S1/R，1500A；仅被试通道切入时有效）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 364.8,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD48"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "S1.2DB.PEER_DC_I",
+      "name": "2D.2TA 陪试直流电流传感器（NACGL.2000-S1/R，1500A；仅陪试通道切入时有效）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 0.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD52"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "S1.2DB.DUT_DC_U",
+      "name": "2D.1TV 被试直流电压传感器（NVDL.1500B-11/R，1500V；仅被试通道切入时有效）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 749.8,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD56"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "S1.2DB.PEER_DC_U",
+      "name": "2D.2TV 陪试直流电压传感器（NVDL.1500B-11/R，1500V；仅陪试通道切入时有效）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 0.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD60"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "S1.2DB.SHARED_DC_U",
+      "name": "WT5000 直流共享通道电压（被试/陪试切换共用）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 749.8,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD64"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "S1.2DB.SHARED_DC_I",
+      "name": "WT5000 直流共享通道电流（被试/陪试切换共用）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 364.8,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD68"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "S1.2DB.SHARED_DC_P",
+      "name": "WT5000 直流共享通道功率（被试/陪试切换共用）",
+      "group": "special-bench/2DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 273.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD72"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA1_SHORT_FB",
+      "name": "2D.1TA 被试二次短接反馈（2D.A1KA，PLC DI X009/I1.1）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.1"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA1_MEASURE_FB",
+      "name": "2D.1TA 被试二次测量反馈（2D.A2KA，PLC DI X010/I1.2）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.2"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA2_SHORT_FB",
+      "name": "2D.2TA 陪试二次短接反馈（2D.A3KA，PLC DI X011/I1.3；图纸注释对调）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.3"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA2_MEASURE_FB",
+      "name": "2D.2TA 陪试二次测量反馈（2D.A4KA，PLC DI X012/I1.4；图纸注释对调）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.4"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TV1_1500V_RANGE_FB",
+      "name": "2D.1TV 1500V 量程反馈（2D.V1KA，PLC DI X013/I1.5）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.5"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TV2_1500V_RANGE_FB",
+      "name": "2D.2TV 1500V 量程反馈（2D.V2KA，PLC DI X014/I1.6）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.6"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA1_SHORT_CMD",
+      "name": "2D.A1KA 2D.1TA 二次短接控制（PLC DO Y004/Q0.4，未来控制用）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.4"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA1_MEASURE_CMD",
+      "name": "2D.A2KA 2D.1TA 二次测量控制（PLC DO Y005/Q0.5，未来控制用）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.5"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA2_SHORT_CMD",
+      "name": "2D.A3KA 2D.2TA 二次短接控制（PLC DO Y006/Q0.6，未来控制用）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.6"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TA2_MEASURE_CMD",
+      "name": "2D.A4KA 2D.2TA 二次测量控制（PLC DO Y007/Q0.7，未来控制用）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q0.7"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TV1_RANGE_CMD",
+      "name": "2D.V1KA 1TV 量程控制（PLC DO Y008/Q1.0，未来控制用）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.0"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.TV2_RANGE_CMD",
+      "name": "2D.V2KA 2TV 量程控制（PLC DO Y009/Q1.1，未来控制用）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.1"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.DC_SIDE_DUT",
+      "name": "2DB 直流共享测量通道：当前切入被试侧（派生）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.1"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.DC_SIDE_PEER",
+      "name": "2DB 直流共享测量通道：当前切入陪试侧（派生）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.2"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.DC_SIDE_NONE",
+      "name": "2DB 直流共享测量通道：当前未切入（派生）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "derived": {
+        "op": "boolMatch",
+        "allFalse": [
+          "S1.2DB.DC_SIDE_DUT",
+          "S1.2DB.DC_SIDE_PEER",
+          "S1.2DB.DC_SIDE_CONFLICT"
+        ]
+      }
+    },
+    {
+      "id": "S1.2DB.DC_SIDE_CONFLICT",
+      "name": "2DB 直流共享测量通道：切换状态冲突（派生）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.4"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      },
+      "derived": {
+        "op": "allTrue",
+        "inputs": [
+          "S1.2DB.DC_SIDE_DUT",
+          "S1.2DB.DC_SIDE_PEER"
+        ],
+        "combineWithSource": true
+      }
+    },
+    {
+      "id": "S1.2DB.TA_STATE_CONFLICT",
+      "name": "2DB TA 二次短接/测量状态冲突（派生）",
+      "group": "special-bench/2DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.5"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "S1.CDM1.STATUS",
+      "name": "CDM1 被试电机控制器状态（DC/AC；无1KB反馈）",
+      "group": "special-bench/CDM",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.CDM2.STATUS",
+      "name": "CDM2 陪试电机控制器状态（DC/AC；无1KB反馈）",
+      "group": "special-bench/CDM",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.3DB.KM1.CLOSED",
+      "name": "3D.1KM 被试运行接触器合位（CKJ5-1.14kV/1000A）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I1.7"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.KM2.CLOSED",
+      "name": "3D.2KM 被试三相短路旁路接触器合位（CKJ20-1.14kV/1250A；与3D.1KM互锁）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.0"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.KM3.CLOSED",
+      "name": "3D.3KM 陪试运行接触器合位（CKJ5-1.14kV/1000A）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.1"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.QC_REMOTE",
+      "name": "3D.1QC 就地/远方（true=远方）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.4"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.TA1_SHORT_FB",
+      "name": "3D.1TA 被试电流传感器二次短接反馈（PLC DI X018/I2.2）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.2"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.TA2_SHORT_FB",
+      "name": "3D.2TA 陪试电流传感器二次短接反馈（PLC DI X019/I2.3）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.3"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.KM1_CMD",
+      "name": "3D.1KM 合分控制（PLC DO Y010/Q1.2，未来控制用）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.2"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.KM2_CMD",
+      "name": "3D.2KM 合分控制（PLC DO Y011/Q1.3，未来控制用）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.3"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.KM3_CMD",
+      "name": "3D.3KM 合分控制（PLC DO Y012/Q1.4，未来控制用）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.4"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.TA1_SHORT_CMD",
+      "name": "3D.1TA 二次短接控制（PLC DO Y013/Q1.5，未来控制用）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.5"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.TA2_SHORT_CMD",
+      "name": "3D.2TA 二次短接控制（PLC DO Y014/Q1.6，未来控制用）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.6"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.KM_CONFLICT",
+      "name": "3DB 3D.1KM/3D.2KM 合位冲突（派生）",
+      "group": "special-bench/3DB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.6"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "critical",
+        "onState": true
+      },
+      "derived": {
+        "op": "allTrue",
+        "inputs": [
+          "S1.3DB.KM1.CLOSED",
+          "S1.3DB.KM2.CLOSED"
+        ],
+        "combineWithSource": true
+      }
+    },
+    {
+      "id": "S1.3DB.DUT_AC_U",
+      "name": "3DB 被试三相交流电压 U（3D.1TV，AC1000V）",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 682.4,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD76"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1000
+      }
+    },
+    {
+      "id": "S1.3DB.DUT_AC_I",
+      "name": "3DB 被试三相交流电流 I（3D.1TA）",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 540.2,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD80"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1200
+      }
+    },
+    {
+      "id": "S1.3DB.DUT_AC_P",
+      "name": "3DB 被试三相有功功率 P",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 312.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD84"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.DUT_AC_F",
+      "name": "3DB 被试三相频率 f",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "Hz",
+      "format": "0.0",
+      "initialValue": 50.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD88"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.DUT_AC_PF",
+      "name": "3DB 被试三相功率因数 PF",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0.00",
+      "initialValue": 0.91,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD92"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.PEER_AC_U",
+      "name": "3DB 陪试三相交流电压 U（3D.2TV，AC1000V）",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 680.8,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD96"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1000
+      }
+    },
+    {
+      "id": "S1.3DB.PEER_AC_I",
+      "name": "3DB 陪试三相交流电流 I（3D.2TA）",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 532.6,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD100"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1200
+      }
+    },
+    {
+      "id": "S1.3DB.PEER_AC_P",
+      "name": "3DB 陪试三相有功功率 P",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": -298.4,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD104"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.PEER_AC_F",
+      "name": "3DB 陪试三相频率 f",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "Hz",
+      "format": "0.0",
+      "initialValue": 50.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD108"
+        }
+      }
+    },
+    {
+      "id": "S1.3DB.PEER_AC_PF",
+      "name": "3DB 陪试三相功率因数 PF",
+      "group": "special-bench/3DB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0.00",
+      "initialValue": 0.9,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD112"
+        }
+      }
+    },
+    {
+      "id": "S1.1TT.TORQUE",
+      "name": "1TT 对拖台架 HBM T40B 转矩（M1 被试 702V/867A — M2 陪试 702V/867A）",
+      "group": "special-bench/1TT",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "N·m",
+      "format": "0.0",
+      "initialValue": 1280.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD116"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 5000
+      }
+    },
+    {
+      "id": "S1.1TT.SPEED",
+      "name": "1TT 对拖台架 HBM T40B 转速",
+      "group": "special-bench/1TT",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "r/min",
+      "format": "0.0",
+      "initialValue": 1500.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD120"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 10000
+      }
+    },
+    {
+      "id": "S1.1TT.MECH_POWER",
+      "name": "1TT 对拖台架 HBM T40B 机械功率",
+      "group": "special-bench/1TT",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 201.1,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBD124"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.DC_FUSE_MAIN",
+      "name": "1G.1FU 主直流熔断器（SDF23-500A/4000VDC，无监测）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.1GB.DC_FUSE_CTRL",
+      "name": "1G.2FU 直流控制熔断器（KD20-1A/3000V，无监测；CS-11 标 4000VDC 待核）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.1GB.AC_FUSE",
+      "name": "1G.3FU 交流熔断器（XRNP1-3.6/1，无监测）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.1GB.DC_U",
+      "name": "1G.1TV 4000V 直流电压传感器（NVDL.4000D-11/SP1R）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 3000.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD16"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 4000
+      }
+    },
+    {
+      "id": "R1.1GB.DC_I",
+      "name": "1G.1TA 600A 直流电流传感器（NACGL.600-S3/R）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 194.8,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD20"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 600
+      }
+    },
+    {
+      "id": "R1.1GB.DC_P",
+      "name": "1GB 直流功率 P（Udc×Idc 派生）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 584.4,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD24"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "medium",
+        "h": 2400
+      }
+    },
+    {
+      "id": "R1.1GB.KM1.CLOSED",
+      "name": "1G.1KM 被试运行接触器合位（JCZ3-3.6，400A）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.5"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.KM2.CLOSED",
+      "name": "1G.2KM 被试三相短路旁路接触器合位（JCZ3-3.6，400A；与1G.1KM互锁）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.6"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.QC_REMOTE",
+      "name": "1G.1QC 就地/远方（true=远方）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.1"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.TA1_SHORT_FB",
+      "name": "1G.1TA 直流电流传感器二次短接反馈（PLC DI X023/I2.7）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I2.7"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.TA2_SHORT_FB",
+      "name": "1G.2TA 交流电流传感器二次短接反馈（PLC DI X024/I3.0）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.0"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.KM1_CMD",
+      "name": "1G.1KM 合分控制（PLC DO Y015/Q1.7，未来控制用）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q1.7"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.KM2_CMD",
+      "name": "1G.2KM 合分控制（PLC DO Y016/Q2.0，未来控制用）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.0"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.TA1_SHORT_CMD",
+      "name": "1G.1TA 二次短接控制（PLC DO Y017/Q2.1，未来控制用）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.1"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.TA2_SHORT_CMD",
+      "name": "1G.2TA 二次短接控制（PLC DO Y018/Q2.2，未来控制用）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.2"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.KM_CONFLICT",
+      "name": "1GB 1G.1KM/1G.2KM 合位冲突（派生）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBX0.0"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "critical",
+        "onState": true
+      },
+      "derived": {
+        "op": "allTrue",
+        "inputs": [
+          "R1.1GB.KM1.CLOSED",
+          "R1.1GB.KM2.CLOSED"
+        ],
+        "combineWithSource": true
+      }
+    },
+    {
+      "id": "R1.1GB.AC_U",
+      "name": "1GB 三相交流电压 U（1G.2TV，NVDL.3000D-11/SP1R，3000V）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 2240.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD28"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 3000
+      }
+    },
+    {
+      "id": "R1.1GB.AC_I",
+      "name": "1GB 三相交流电流 I（1G.2TA，NACGL.600-S3/R，600A）",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 186.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD32"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 600
+      }
+    },
+    {
+      "id": "R1.1GB.AC_P",
+      "name": "1GB 三相有功功率 P",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 562.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD36"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.AC_F",
+      "name": "1GB 三相频率 f",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "Hz",
+      "format": "0.0",
+      "initialValue": 65.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD40"
+        }
+      }
+    },
+    {
+      "id": "R1.1GB.AC_PF",
+      "name": "1GB 三相功率因数 PF",
+      "group": "rail-new-bench/1GB",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0.00",
+      "initialValue": 0.92,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD44"
+        }
+      }
+    },
+    {
+      "id": "R1.CDM1.STATUS",
+      "name": "1#新增台位 被试电机控制器 CDM1 状态（无1KB反馈）",
+      "group": "rail-new-bench/CDM",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.CDM2.STATUS",
+      "name": "1#新增台位 陪试电机控制器 CDM2 状态（无1KB反馈）",
+      "group": "rail-new-bench/CDM",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.2TT1.TORQUE",
+      "name": "1#新增台位 HBM 转矩（M1 被试最高2808V/258A — M2 陪试1304V/425A）",
+      "group": "rail-new-bench/2TT-1#",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "N·m",
+      "format": "0.0",
+      "initialValue": 1650.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD48"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 3000
+      }
+    },
+    {
+      "id": "R1.2TT1.SPEED",
+      "name": "1#新增台位 HBM 转速",
+      "group": "rail-new-bench/2TT-1#",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "r/min",
+      "format": "0.0",
+      "initialValue": 3200.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD52"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 7500
+      }
+    },
+    {
+      "id": "R1.2TT1.MECH_POWER",
+      "name": "1#新增台位 HBM 机械功率",
+      "group": "rail-new-bench/2TT-1#",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 552.9,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBD56"
+        }
+      }
+    },
+    {
+      "id": "R1.2TT1.M1_STATUS",
+      "name": "1#新增台位 被试电机 M1 状态（由1G.1KM/AC测量派生）",
+      "group": "rail-new-bench/2TT-1#",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": null,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.2TT1.M2_STATUS",
+      "name": "1#新增台位 陪试电机 M2 状态（无1KB开关反馈）",
+      "group": "rail-new-bench/2TT-1#",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R2.ORIG_CAB.DUT_RUN_KM_STATUS",
+      "name": "原接线柜 被试运行开关状态（既有改造，无1KB反馈）",
+      "group": "rail-legacy-bench/ORIG-CAB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R2.ORIG_CAB.DUT_SHORT_KM_STATUS",
+      "name": "原接线柜 被试三相短路旁路开关状态（无1KB反馈）",
+      "group": "rail-legacy-bench/ORIG-CAB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R2.ORIG_CAB.PEER_RUN_KM_STATUS",
+      "name": "原接线柜 陪试运行开关状态（无1KB反馈）",
+      "group": "rail-legacy-bench/ORIG-CAB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R2.ORIG_CAB.QC_MODE",
+      "name": "原接线柜 就地/远方状态（无1KB反馈）",
+      "group": "rail-legacy-bench/ORIG-CAB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R2.PA3000.U",
+      "name": "PA3000mini 电压 U（1Y.2WT，既有台位遥测）",
+      "group": "rail-legacy-bench/PA3000MINI",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 1120.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD28"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1500
+      }
+    },
+    {
+      "id": "R2.PA3000.I",
+      "name": "PA3000mini 电流 I（1Y.2WT）",
+      "group": "rail-legacy-bench/PA3000MINI",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 342.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD32"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 1700
+      }
+    },
+    {
+      "id": "R2.PA3000.P",
+      "name": "PA3000mini 有功功率 P（1Y.2WT）",
+      "group": "rail-legacy-bench/PA3000MINI",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 412.6,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD36"
+        }
+      }
+    },
+    {
+      "id": "R2.PA3000.F",
+      "name": "PA3000mini 频率 f（1Y.2WT）",
+      "group": "rail-legacy-bench/PA3000MINI",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "Hz",
+      "format": "0.0",
+      "initialValue": 55.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD40"
+        }
+      }
+    },
+    {
+      "id": "R2.PA3000.PF",
+      "name": "PA3000mini 功率因数 PF（1Y.2WT）",
+      "group": "rail-legacy-bench/PA3000MINI",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0.00",
+      "initialValue": 0.89,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD44"
+        }
+      }
+    },
+    {
+      "id": "R2.2TT2.TORQUE",
+      "name": "2#既有台位 HBM T40B 转矩（10000 N·m）",
+      "group": "rail-legacy-bench/2TT-2#",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "N·m",
+      "format": "0.0",
+      "initialValue": 2150.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD48"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 10000
+      }
+    },
+    {
+      "id": "R2.2TT2.SPEED",
+      "name": "2#既有台位 转速",
+      "group": "rail-legacy-bench/2TT-2#",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "r/min",
+      "format": "0.0",
+      "initialValue": 1800.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD52"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 10000
+      }
+    },
+    {
+      "id": "R2.2TT2.MECH_POWER",
+      "name": "2#既有台位 机械功率",
+      "group": "rail-legacy-bench/2TT-2#",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 405.3,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD56"
+        }
+      }
+    },
+    {
+      "id": "R2.2TT2.M1_STATUS",
+      "name": "2#既有台位 被试电机 M1 状态（无1KB开关反馈）",
+      "group": "rail-legacy-bench/2TT-2#",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R2.2TT2.M2_STATUS",
+      "name": "2#既有台位 陪试电机 M2 状态（无1KB开关反馈）",
+      "group": "rail-legacy-bench/2TT-2#",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.RAIL.INCOMING_STATUS",
+      "name": "原进线柜 380V 进线状态（无监测）",
+      "group": "common/rail-upstream",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.RAIL.2UC.FAULT",
+      "name": "2UC 故障汇总（1KB DI X029/I3.5；仅一路，不能区分2UC(1)/2UC(2)）",
+      "group": "common/rail-upstream",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.5"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC1.STATUS",
+      "name": "2UC(1) 状态（双向直流电源 EVD-S-400-2000，DC2000V/400A；通信待核实）",
+      "group": "common/rail-upstream",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": 2,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBW16"
+        }
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC1.FAULT",
+      "name": "2UC(1) 故障（通信/外部推数暂定）",
+      "group": "common/rail-upstream",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.0"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC1.DC_U",
+      "name": "2UC(1) 直流输出电压 Udc",
+      "group": "common/rail-upstream",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 1500.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD60"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 2000
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC1.DC_I",
+      "name": "2UC(1) 直流输出电流 Idc",
+      "group": "common/rail-upstream",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 195.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD64"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 400
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC1.DC_P",
+      "name": "2UC(1) 直流输出功率 Pdc",
+      "group": "common/rail-upstream",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 292.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD68"
+        }
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC2.STATUS",
+      "name": "2UC(2) 状态（双向直流电源 EVD-S-400-2000，DC2000V/400A；通信待核实）",
+      "group": "common/rail-upstream",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": 2,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBW18"
+        }
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC2.FAULT",
+      "name": "2UC(2) 故障（通信/外部推数暂定）",
+      "group": "common/rail-upstream",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.1"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC2.DC_U",
+      "name": "2UC(2) 直流输出电压 Udc",
+      "group": "common/rail-upstream",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "V",
+      "format": "0.0",
+      "initialValue": 1500.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD72"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 2000
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC2.DC_I",
+      "name": "2UC(2) 直流输出电流 Idc",
+      "group": "common/rail-upstream",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "A",
+      "format": "0.0",
+      "initialValue": 195.0,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD76"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "h": 400
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC2.DC_P",
+      "name": "2UC(2) 直流输出功率 Pdc",
+      "group": "common/rail-upstream",
+      "dataType": "float32",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "unit": "kW",
+      "format": "0.0",
+      "initialValue": 292.5,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBD80"
+        }
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC.MAIN_FAULT_CMD",
+      "name": "2UC 主控故障至2UC 输出（PLC DO Y020/Q2.4，1K.2US1KA/1K.1US2KA 重号）",
+      "group": "common/rail-upstream",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.4"
+        }
+      }
+    },
+    {
+      "id": "COMMON.RAIL.SERIES_PARALLEL.MODE",
+      "name": "原串并联箱 串联/并联模式（40~4000V/400~800A；无PLC接点，待核对）",
+      "group": "common/rail-upstream",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.RAIL.SERIES_PARALLEL.SERIES_FB",
+      "name": "原串并联箱 串联反馈（无PLC接点，0=未监测/待核对）",
+      "group": "common/rail-upstream",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.RAIL.SERIES_PARALLEL.PARALLEL_FB",
+      "name": "原串并联箱 并联反馈（无PLC接点，0=未监测/待核对）",
+      "group": "common/rail-upstream",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "format": "0",
+      "initialValue": 0,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.SAFE.ESTOP_1TT",
+      "name": "1TT 急停动作（true=急停按下；1K.1TT1KA）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.2"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "critical",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.SAFE.ESTOP_2TT",
+      "name": "2TT 急停动作（true=急停按下；1K.2TT1KA，图纸误标1K.1TT1KA）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.3"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "critical",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.SAFE.DOOR1_CLOSED",
+      "name": "安全门1关闭状态（true=关闭；至安全门1）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.6"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": false
+      }
+    },
+    {
+      "id": "COMMON.SAFE.DOOR2_CLOSED",
+      "name": "安全门2关闭状态（true=关闭；至安全门2）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "I3.7"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": false
+      }
+    },
+    {
+      "id": "COMMON.SAFE.TOWER1_GREEN",
+      "name": "三色灯1绿灯输出（PLC DO Y021/Q2.5）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.5"
+        }
+      }
+    },
+    {
+      "id": "COMMON.SAFE.TOWER1_RED",
+      "name": "三色灯1红灯输出（PLC DO Y022/Q2.6）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.6"
+        }
+      }
+    },
+    {
+      "id": "COMMON.SAFE.TOWER1_YELLOW",
+      "name": "三色灯1黄灯输出（PLC DO Y023/Q2.7）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q2.7"
+        }
+      }
+    },
+    {
+      "id": "COMMON.SAFE.BUZZER1",
+      "name": "蜂鸣器1报警输出（PLC DO Y024/Q3.0）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q3.0"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.SAFE.TOWER2_GREEN",
+      "name": "三色灯2绿灯输出（PLC DO Y025/Q3.1）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q3.1"
+        }
+      }
+    },
+    {
+      "id": "COMMON.SAFE.TOWER2_RED",
+      "name": "三色灯2红灯输出（PLC DO Y026/Q3.2）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q3.2"
+        }
+      }
+    },
+    {
+      "id": "COMMON.SAFE.TOWER2_YELLOW",
+      "name": "三色灯2黄灯输出（PLC DO Y027/Q3.3）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q3.3"
+        }
+      }
+    },
+    {
+      "id": "COMMON.SAFE.BUZZER2",
+      "name": "蜂鸣器2报警输出（PLC DO Y028/Q3.4）",
+      "group": "common/safety",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "Q3.4"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": true
+      }
+    },
+    {
+      "id": "COMMON.PLC.ONLINE",
+      "name": "1KB 主站 PLC 在线（S7-1214C）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.2"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "high",
+        "onState": false
+      }
+    },
+    {
+      "id": "COMMON.PLC.CPU_DI_COUNT",
+      "name": "1KB CPU 数字量输入点数（实际14DI；图纸误标11GI/10DO）",
+      "group": "common/system",
+      "dataType": "int16",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": 14,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBW26"
+        }
+      }
+    },
+    {
+      "id": "COMMON.PLC.AI_MODULE_PRESENT",
+      "name": "1KB AI 扩展模块在位（规格书要求≥4路AI，图纸未画）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": false,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.3"
+        }
+      }
+    },
+    {
+      "id": "COMMON.NET.ZLAN_ONLINE",
+      "name": "ZLAN 5243A 网关在线（2路485转以太网）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.4"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "medium",
+        "onState": false
+      }
+    },
+    {
+      "id": "COMMON.NET.WT5000_ONLINE",
+      "name": "WT5000 功率分析仪在线（1Y.1WT）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.5"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "medium",
+        "onState": false
+      }
+    },
+    {
+      "id": "COMMON.NET.PA3000_ONLINE",
+      "name": "PA3000mini 功率分析仪在线（1Y.2WT）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.6"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "medium",
+        "onState": false
+      }
+    },
+    {
+      "id": "COMMON.NET.HD2100_ONLINE",
+      "name": "HD2100 振动采集仪在线（1Y.3WT）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX0.7"
+        }
+      },
+      "alarm": {
+        "enabled": true,
+        "priority": "medium",
+        "onState": false
+      }
+    },
+    {
+      "id": "S1.CDM1.RUNNING",
+      "name": "CDM1 被试电机控制器运行（仿真暂定，1KB无反馈）",
+      "group": "special-bench/CDM",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX0.7"
+        }
+      }
+    },
+    {
+      "id": "S1.CDM2.RUNNING",
+      "name": "CDM2 陪试电机控制器运行（仿真暂定，1KB无反馈）",
+      "group": "special-bench/CDM",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB100.DBX1.0"
+        }
+      }
+    },
+    {
+      "id": "S1.2DB.DC_SIDE_MODE",
+      "name": "2DB 直流共享通道模式（0未切入/1被试/2陪试/3冲突）",
+      "group": "special-bench/2DB",
+      "dataType": "uint16",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": 1,
+      "initialQuality": "simulated",
+      "derived": {
+        "op": "intCases",
+        "cases": [
+          {
+            "allTrue": [
+              "S1.2DB.DC_SIDE_CONFLICT"
+            ],
+            "value": 3
+          },
+          {
+            "allTrue": [
+              "S1.2DB.DC_SIDE_DUT"
+            ],
+            "allFalse": [
+              "S1.2DB.DC_SIDE_PEER"
+            ],
+            "value": 1
+          },
+          {
+            "allTrue": [
+              "S1.2DB.DC_SIDE_PEER"
+            ],
+            "allFalse": [
+              "S1.2DB.DC_SIDE_DUT"
+            ],
+            "value": 2
+          }
+        ],
+        "defaultValue": 0
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC1.RUNNING",
+      "name": "2UC(1) 运行状态（暂定DB）",
+      "group": "common/rail-upstream",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX1.0"
+        }
+      }
+    },
+    {
+      "id": "COMMON.RAIL.2UC2.RUNNING",
+      "name": "2UC(2) 运行状态（暂定DB）",
+      "group": "common/rail-upstream",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX1.1"
+        }
+      }
+    },
+    {
+      "id": "R1.CDM1.RUNNING",
+      "name": "1#新增台位 CDM1 被试控制器运行（仿真暂定，1KB无反馈）",
+      "group": "rail-new-bench/CDM",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB200.DBX0.1"
+        }
+      }
+    },
+    {
+      "id": "COMMON.POWER.AC380_LIVE",
+      "name": "380V 站用电进线带电状态（仿真基准源）",
+      "group": "common/system",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "plc-1kb",
+      "format": "0",
+      "initialValue": true,
+      "initialQuality": "simulated",
+      "address": {
+        "s7": {
+          "spec": "DB300.DBX1.2"
+        }
+      }
+    },
+    {
+      "id": "S1.1TT.M1_RUNNING",
+      "name": "1TT 被试电机 M1 运行反馈（未接1KB硬接点，待核对）",
+      "group": "special-bench/1TT",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "initialValue": null,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "S1.1TT.M2_RUNNING",
+      "name": "1TT 陪试电机 M2 运行反馈（未接1KB硬接点，待核对）",
+      "group": "special-bench/1TT",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "initialValue": null,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "R1.2TT1.M1_RUNNING",
+      "name": "2TT-1# 被试电机 M1 运行反馈（未接1KB硬接点，待核对）",
+      "group": "rail-new-bench/2TT-1#",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "initialValue": null,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.RAIL.SERIES_PARALLEL.BRANCH1_CLOSED",
+      "name": "原串并联箱 2UC(1) 支路合闸反馈（无1KB接点，待现场确认）",
+      "group": "common/rail-power",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "initialValue": null,
+      "initialQuality": "uncertain"
+    },
+    {
+      "id": "COMMON.RAIL.SERIES_PARALLEL.BRANCH2_CLOSED",
+      "name": "原串并联箱 2UC(2) 支路合闸反馈（无1KB接点，待现场确认）",
+      "group": "common/rail-power",
+      "dataType": "bool",
+      "access": "ro",
+      "deviceId": "unwired-placeholder",
+      "initialValue": null,
+      "initialQuality": "uncertain"
+    }
+  ]
+}

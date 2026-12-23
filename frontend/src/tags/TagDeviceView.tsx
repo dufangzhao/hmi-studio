@@ -11,7 +11,7 @@ import { AdsImportPanel, type AdsImportPanelProps } from './import/AdsImportPane
 import { ADS_READ_LABEL, formatAdsError } from './import/adsTree'
 import type { EditableDevice, EditableTag, ModbusByteOrder } from './tagDraft'
 import { toTagsJson, canonicalJson, formatDeviceEndpoint, isBlankTagId, protocolLabel, tagsUsingDevice } from './tagDraft'
-import { MODBUS_BYTE_ORDERS, parseModbusOffset } from './tagAddress'
+import { MODBUS_BYTE_ORDERS, parseModbusOffset, S7_CPU_OPTIONS } from './tagAddress'
 import type { DeviceFormState } from './tagForm'
 import { deviceFormFromDevice, deviceFormWithProtocol, parseAdsTestRequest, parseDeviceForm } from './tagForm'
 import { MODBUS_BECKHOFF_HINT } from './tagType'
@@ -377,7 +377,7 @@ function DeviceForm({
   const adsFormDirty = canonicalJson(form) !== canonicalJson(deviceFormFromDevice(device))
   const browseAdsDisabled = busy || adsFormDirty || !onBrowseAds
   const canChoose = isNew && online && form.protocol === 'beckhoff-ads' && adsTest.kind === 'result' && adsTest.result.reachable
-  const unsupported = form.protocol === 's7' || form.protocol === 'modbus-rtu'
+  const unsupported = form.protocol === 'modbus-rtu'
   const simulatedPlc = isNew && simulatorMode && form.protocol !== 'simulator'
   const acquisitionNotice = (unsupported || simulatedPlc) && (
     <p className="hmi-tagmanager__warn" role="status">
@@ -685,16 +685,63 @@ function DeviceForm({
           ? (
             <div className="hmi-tagmanager__grid2">
               <Field label="CPU / 型号" error={error('device.s7cpu')}>
-                <input className="hmi-input" value={form.s7cpu} placeholder="S71500" onChange={(event) => patch('s7cpu', event.target.value)} />
+                <select
+                  className="hmi-input"
+                  aria-label="CPU / 型号"
+                  value={form.s7cpu}
+                  onChange={(event) => patch('s7cpu', event.target.value)}
+                >
+                  {!form.s7cpu && <option value="">请选择 CPU 型号</option>}
+                  {form.s7cpu && !(S7_CPU_OPTIONS as readonly string[]).includes(form.s7cpu) && (
+                    <option value={form.s7cpu}>{form.s7cpu}</option>
+                  )}
+                  {S7_CPU_OPTIONS.map((cpu) => (
+                    <option key={cpu} value={cpu}>{cpu}</option>
+                  ))}
+                </select>
               </Field>
               <Field label="PLC 地址" error={error('device.s7host')}>
-                <input className="hmi-input" value={form.s7host} placeholder="192.168.1.10" onChange={(event) => patch('s7host', event.target.value)} />
+                <input
+                  className="hmi-input"
+                  aria-label="PLC 地址"
+                  value={form.s7host}
+                  placeholder="192.168.1.10"
+                  onChange={(event) => patch('s7host', event.target.value)}
+                />
+              </Field>
+              <Field label="端口" error={error('device.s7port')}>
+                <input
+                  className="hmi-input hmi-input--num"
+                  aria-label="S7 端口"
+                  value={form.s7port}
+                  placeholder="102"
+                  onChange={(event) => patch('s7port', event.target.value)}
+                />
               </Field>
               <Field label="机架号" error={error('device.s7rack')}>
-                <input className="hmi-input hmi-input--num" value={form.s7rack} onChange={(event) => patch('s7rack', event.target.value)} />
+                <input
+                  className="hmi-input hmi-input--num"
+                  aria-label="机架号"
+                  value={form.s7rack}
+                  onChange={(event) => patch('s7rack', event.target.value)}
+                />
               </Field>
               <Field label="槽号" error={error('device.s7slot')}>
-                <input className="hmi-input hmi-input--num" value={form.s7slot} onChange={(event) => patch('s7slot', event.target.value)} />
+                <input
+                  className="hmi-input hmi-input--num"
+                  aria-label="槽号"
+                  value={form.s7slot}
+                  onChange={(event) => patch('s7slot', event.target.value)}
+                />
+              </Field>
+              <Field label="超时" unit="ms" error={error('device.s7timeoutMs')}>
+                <input
+                  className="hmi-input hmi-input--num"
+                  aria-label="S7 超时（毫秒）"
+                  value={form.s7timeoutMs}
+                  placeholder="3000"
+                  onChange={(event) => patch('s7timeoutMs', event.target.value)}
+                />
               </Field>
             </div>
           )
@@ -751,7 +798,7 @@ function DeviceForm({
           )
           : null}
 
-        {form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu'
+        {form.protocol === 's7' || form.protocol === 'modbus-tcp' || form.protocol === 'modbus-rtu'
           ? (
             <>
               <section className="hmi-tagmanager__section hmi-tagmanager__heartbeat" aria-label="PLC 心跳监视">

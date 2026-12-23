@@ -200,7 +200,9 @@ public static class ProjectLoader
             var evaluationPath = result.EvaluationPath.ToString();
             if (result.IsValid || evaluationPath.EndsWith("/if", StringComparison.Ordinal)) yield break;
             var path = result.InstanceLocation.ToString();
-            if (path.EndsWith("/address/modbus/scale", StringComparison.Ordinal))
+            if (path.EndsWith("/address/s7/scale", StringComparison.Ordinal))
+                yield return Create(path, "S7 scale must be a nonzero number.");
+            else if (path.EndsWith("/address/modbus/scale", StringComparison.Ordinal))
                 yield return Create(path, "Modbus scale must be a nonzero number.");
             else if (result.Errors is { } messages)
                 foreach (var message in messages.Values)
@@ -213,6 +215,7 @@ public static class ProjectLoader
         {
             var code = path.EndsWith("/alarm/deadband", StringComparison.Ordinal) ||
                        path.EndsWith("/alarm/delaySec", StringComparison.Ordinal) ? "HMI010" :
+                       path.Contains("/address/s7/", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/scale", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/byteOrder", StringComparison.Ordinal) ||
                        path.EndsWith("/address/modbus/rawType", StringComparison.Ordinal) ||
@@ -247,6 +250,11 @@ public static class ProjectLoader
                 var s7Prefix = prefix + "/s7";
                 CheckDecimalInteger(s7, "rack", s7Prefix, file, errors, "S7 rack must be an integer.");
                 CheckDecimalInteger(s7, "slot", s7Prefix, file, errors, "S7 slot must be an integer.");
+                CheckDecimalInteger(s7, "port", s7Prefix, file, errors, "S7 port must be an integer.");
+                CheckDecimalInteger(s7, "timeoutMs", s7Prefix, file, errors, "S7 timeoutMs must be an integer.");
+                if (s7["heartbeat"] is JsonObject pulse)
+                    CheckDecimalInteger(pulse, "timeoutMs", s7Prefix + "/heartbeat", file, errors,
+                        "S7 heartbeat timeoutMs must be an integer.");
             }
             if (device["modbus"] is JsonObject modbus)
             {
@@ -330,6 +338,23 @@ public static class ProjectLoader
         {
             if (tags[index] is not JsonObject tag) continue;
             var prefix = $"/tags/{index}";
+            if (tag["derived"] is JsonObject rule)
+            {
+                CheckDecimalInteger(rule, "defaultValue", prefix + "/derived", file, errors,
+                    "Derived defaultValue must be an integer.");
+                if (rule["cases"] is JsonArray cases)
+                    for (var i = 0; i < cases.Count; i++)
+                        if (cases[i] is JsonObject branch)
+                            CheckDecimalInteger(branch, "value", $"{prefix}/derived/cases/{i}", file, errors,
+                                "Derived case value must be an integer.");
+            }
+            if (tag["address"] is JsonObject address && address["s7"] is JsonObject s7)
+            {
+                var path = prefix + "/address/s7";
+                CheckDecimalInteger(s7, "stringLength", path, file, errors, "S7 stringLength must be an integer.");
+                CheckFiniteFloat(s7, "scale", path, file, errors, "HMI011", "S7 scale must be a finite number.");
+                CheckFiniteFloat(s7, "bias", path, file, errors, "HMI011", "S7 bias must be a finite number.");
+            }
             if (tag["writeLimits"] is JsonObject limits)
             {
                 // Compare against the original token before schema evaluation or decimal rounding.

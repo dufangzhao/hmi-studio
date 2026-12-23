@@ -12,6 +12,16 @@
     "defaultScreen": { "type": "string", "minLength": 1, "description": "引用 screens 中的 id。" },
     "defaultTheme": { "type": "string", "minLength": 1, "description": "内置或工程自定义主题 ID。" },
     "dataSourceMode": { "enum": ["simulator", "live"] },
+    "branding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "subtitle": { "type": "string" },
+        "logo": { "type": "string", "minLength": 1 },
+        "hidePlatformBrand": { "type": "boolean" }
+      }
+    },
     "equipment": {
       "type": "array",
       "description": "画面共用的逻辑设备。变量编号按原文保存，通信数据源仍由点表管理。",

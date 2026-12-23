@@ -78,6 +78,7 @@ const WIDGET_SHORT_NAME: Readonly<Record<string, string>> = {
   'instrument-transformer': '互感器',
   'vfd-converter': '变频器',
   'bus-junction': '母线节点',
+  'torque-sensor': '扭矩转速',
 }
 
 export function widgetShortName(manifest: { id: string; name: string }): string {
@@ -276,7 +277,7 @@ export type WidgetGlyphKind =
   | 'synchroscope' | 'group-frame' | 'image'
   | 'telemetry-card' | 'telemetry-table' | 'led-matrix' | 'bar-gauge' | 'multi-state-text'
   | 'alarm-panel' | 'trend-panel' | 'transformer-3w' | 'instrument-transformer'
-  | 'vfd-converter' | 'bus-junction'
+  | 'vfd-converter' | 'bus-junction' | 'torque-sensor'
   | 'control' | 'electrical' | 'display' | 'equipment' | 'annotation' | 'generic'
 
 const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
@@ -323,6 +324,7 @@ const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
   'instrument-transformer': 'instrument-transformer',
   'vfd-converter': 'vfd-converter',
   'bus-junction': 'bus-junction',
+  'torque-sensor': 'torque-sensor',
 }
 
 const CATEGORY_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
@@ -705,6 +707,18 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
     <>
       <path d="M3 12h18M12 3v18" />
       <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 扭矩转速传感器：左右机械联轴轴段 + 法兰盘 + 中间传感器鼓。
+  'torque-sensor': (
+    <>
+      <path d="M2 12h3.5M18.5 12H22" />
+      <path d="M5.5 8.5v7M18.5 8.5v7" />
+      <rect x="7.2" y="6.8" width="9.6" height="10.4" rx="2" />
+      <text
+        x="12" y="12.2" textAnchor="middle" dominantBaseline="central" fontSize="6.4"
+        fontFamily="var(--hmi-font-mono)" fontWeight="700" fill="currentColor" stroke="none"
+      >T</text>
     </>
   ),
   // 以下为按 category 的兜底图标，供后续自定义控件复用。

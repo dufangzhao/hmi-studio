@@ -142,6 +142,7 @@ export interface HmiCanvasProps {
   editSize?: ScreenJson['canvas']
   tagsMap?: ReadonlyMap<string, TagDefinition>
   store?: RealtimeStore
+  topology?: TopologyState
   onOpenFaceplate?: (faceplateId: string, nodeId: string) => void
   focusedRunNodeId?: string | null
   alarmLocation?: AlarmLocation | null
@@ -162,6 +163,7 @@ interface CanvasRuntime {
   screenId: string
   mode: CanvasMode
   store: RealtimeStore
+  topologyOverride?: TopologyState
   tagsMap?: ReadonlyMap<string, TagDefinition>
   faceplate: ReturnType<typeof createFaceplateActivation>
   pickOrder: Map<string, number>
@@ -176,9 +178,16 @@ function useNodeTopology(graph: Graph, node: Node, runtime: CanvasRuntime): Node
   const selector = useMemo(() => {
     let previous: NodeTopologyState = { state: 'unknown', ports: {} }
     return {
-      subscribe: (listener: () => void) => runtime.store.subscribeTopology(runtime.screenId, listener),
+      subscribe: (listener: () => void) => {
+        const unsubStore = runtime.store.subscribeTopology(runtime.screenId, listener)
+        runtime.viewListeners.add(listener)
+        return () => {
+          unsubStore()
+          runtime.viewListeners.delete(listener)
+        }
+      },
       snapshot: () => {
-        const topology = runtime.store.getTopology(runtime.screenId)
+        const topology = runtime.topologyOverride ?? runtime.store.getTopology(runtime.screenId)
         const ids = node.getPorts().flatMap(({ id }) => id === undefined ? [] : [id])
         const state = topology?.nodes[node.id] ?? 'unknown'
         const portState = (id: string) => topology?.ports[topologyPortKey(node.id, id)] ?? 'unknown'
@@ -732,6 +741,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     graph.getGridSize = () => (snapToGridEnabled ? gridSize() : 1)
     const runtime: CanvasRuntime = {
       screenId: screen.id, mode, store,
+      topologyOverride: latest.current.topology,
       tagsMap: latest.current.tagsMap,
       controlCatalog: latest.current.controlCatalog, controlReadonly: latest.current.controlReadonly,
       pickOrder: pickOrder(props.aiPickedNodeIds), focusedRunNodeId: editing ? null : props.focusedRunNodeId ?? null,
@@ -745,7 +755,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       type: 'dot',
       args: { color: getComputedStyle(container).getPropertyValue('--hmi-grid-dot').trim(), thickness: 1 },
     })
-    const topology = () => store.getTopology(screen.id)
+    const topology = () => runtime.topologyOverride ?? store.getTopology(screen.id)
     const unbindLayerOrder = editing ? bindLayerOrder(graph, screen) : undefined
     graph.fromJSON(screenToX6Cells(screen, widgetManifests, mode, topology()))
     const initial = stableJson(snapshot(screen, graph))
@@ -1004,6 +1014,14 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     runtime.pickOrder = pickOrder(props.aiPickedNodeIds)
     runtime.viewListeners.forEach((listener) => listener())
   }, [props.aiPickedNodeIds])
+
+  useLayoutEffect(() => {
+    const session = active.current
+    if (!session) return
+    session.runtime.topologyOverride = props.topology
+    if (!session.editing) refreshTopology(session.graph, props.topology ?? store.getTopology(screen.id))
+    session.runtime.viewListeners.forEach((listener) => listener())
+  }, [props.topology, screen.id, store])
 
   useLayoutEffect(() => {
     const runtime = active.current?.runtime

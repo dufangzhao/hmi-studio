@@ -33,6 +33,9 @@ export type ImportFieldKey =
   | 'initialValue'
   | 'initialQuality'
   | 's7Spec'
+  | 's7StringLength'
+  | 's7Scale'
+  | 's7Bias'
   | 'adsSymbolPath'
   | 'adsRawType'
   | 'adsStringLength'
@@ -65,6 +68,7 @@ export type ImportFieldKey =
   | 'historyIntervalSec'
   | 'historyDeadband'
   | 'historyRetentionDays'
+  | 'derived'
 
 export type ImportFieldGroup = '基础信息' | '通信地址' | '报警' | '历史记录'
 

@@ -77,7 +77,7 @@ function addressHint(protocol: EditableDevice['protocol'], bitArea: boolean): st
     case 'beckhoff-ads':
       return '按 TwinCAT 声明填写完整变量路径和原始类型。\nSTRING 长度应与声明一致。'
     case 's7':
-      return '按 PLC 地址表填写。位地址如 DB2.DBX0.0，字地址如 DB1.DBW6。'
+      return '按 PLC 地址表填写。位地址如 DB2.DBX0.0，字地址如 DB1.DBW6，字符串如 DB1.DBS16.20。'
   }
 }
 
@@ -778,15 +778,51 @@ export function TagSignalDetail({
 
           </>}
           {device.protocol === 's7' && (
-            <Field label="S7 地址" error={fieldError(preview.errors, 's7')}>
-              <input
-                className="hmi-input hmi-input--code"
-                value={form.s7}
-                spellCheck={false}
-                placeholder="DB2.DBX0.0"
-                onChange={(event) => patchField('s7', event.target.value)}
-              />
-            </Field>
+            <div className="hmi-tagmanager__grid2" role="group" aria-label="西门子 S7 地址参数">
+              <Field label="S7 地址" error={fieldError(preview.errors, 's7')}>
+                <input
+                  className="hmi-input hmi-input--code"
+                  aria-label="S7 地址"
+                  value={form.s7}
+                  spellCheck={false}
+                  placeholder="DB2.DBX0.0 / DB1.DBS16.20"
+                  onChange={(event) => patchField('s7', event.target.value)}
+                />
+              </Field>
+              {(form.dataType === 'string' || form.s7StringLength.trim() !== '') && (
+                <Field label="STRING 长度（可选）" error={fieldError(preview.errors, 's7StringLength')} hint="1–254；未在地址中写 .长度 时必填">
+                  <input
+                    className="hmi-input hmi-input--num"
+                    aria-label="S7 STRING 长度"
+                    value={form.s7StringLength}
+                    placeholder="20"
+                    onChange={(event) => patchField('s7StringLength', event.target.value)}
+                  />
+                </Field>
+              )}
+              {(numericType || form.s7Scale.trim() !== '' || form.s7Bias.trim() !== '') && (
+                <>
+                  <Field label="比例" error={fieldError(preview.errors, 's7Scale')}>
+                    <input
+                      className="hmi-input hmi-input--num"
+                      aria-label="S7 比例"
+                      value={form.s7Scale}
+                      placeholder="1"
+                      onChange={(event) => patchField('s7Scale', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="偏置" error={fieldError(preview.errors, 's7Bias')}>
+                    <input
+                      className="hmi-input hmi-input--num"
+                      aria-label="S7 偏置"
+                      value={form.s7Bias}
+                      placeholder="0"
+                      onChange={(event) => patchField('s7Bias', event.target.value)}
+                    />
+                  </Field>
+                </>
+              )}
+            </div>
           )}
         </Section>}
         {(!showModbus || !form.modbusArea) && overlapWarnings.length > 0 ? (

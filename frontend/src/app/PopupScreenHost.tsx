@@ -6,7 +6,7 @@ import type { AlarmLocation } from '../panels/alarmTraceModel'
 import { isOpenSelectTarget } from '../components/selectInteraction'
 import type { ControlCatalog, ProjectResponse, ScreenJson, TagDataType, TagDefinition } from '../contracts'
 import { apiClient } from '../services/apiClient'
-import { realtimeStore } from '../services/realtimeStore'
+import { realtimeStore, useScreenTopology } from '../services/realtimeStore'
 import { wsClient } from '../services/wsClient'
 import { FaceplateHost } from './FaceplateHost'
 import type { OpenFaceplate } from './FaceplateHost'
@@ -31,6 +31,7 @@ export interface PopupScreenHostProps {
   sessionVersion: number
   embed: boolean
   readonly: boolean
+  neutralBrand?: boolean
   expectedTagsEtag: string | null
   requireVersionContext: boolean
   onClose: () => void
@@ -49,6 +50,7 @@ export function PopupScreenHost({
   sessionVersion,
   embed,
   readonly,
+  neutralBrand = false,
   expectedTagsEtag,
   requireVersionContext,
   onClose,
@@ -127,7 +129,10 @@ export function PopupScreenHost({
       setError(null)
     } catch (cause) {
       if (!isCurrent()) return
-      const message = cause instanceof Error ? cause.message : String(cause)
+      const rawMessage = cause instanceof Error ? cause.message : String(cause)
+      const message = neutralBrand
+        ? rawMessage.replace(/HMI\s*API\s*请求失败/g, '服务请求失败').replace(/HMI\s*服务/g, '监控服务').replace(/\bHMI\b/g, '系统')
+        : rawMessage
       setLoaded(null)
       setFaceplate(null)
       setError({ screenId: id, message: `弹窗加载失败：${message}` })
@@ -137,7 +142,7 @@ export function PopupScreenHost({
         setReloadingScreenId((current) => (current === id ? null : current))
       }
     }
-  }, [])
+  }, [neutralBrand])
 
   useEffect(() => {
     setQuick(null)
@@ -155,6 +160,14 @@ export function PopupScreenHost({
       requestSeqRef.current += 1
     }
   }, [loadPopup, popupScreenId])
+
+  useEffect(() => {
+    if (!popupScreenId || entry?.kind !== 'popup') return
+    wsClient.subscribeAuxScreen(popupScreenId)
+    return () => {
+      wsClient.unsubscribeAuxScreen(popupScreenId)
+    }
+  }, [entry?.kind, popupScreenId])
 
   useEffect(() => {
     if (!popupScreenId) return
@@ -199,6 +212,7 @@ export function PopupScreenHost({
 
   // 严格校验已加载画面 ID 与当前弹窗 ID 一致：切换瞬间或加载失败时绝不暴露旧画面的操作入口或确认框。
   const activeLoaded = entry?.kind === 'popup' && popupScreenId !== null && loaded?.screen.id === popupScreenId ? loaded : null
+  const popupTopology = useScreenTopology(activeLoaded?.screen.id ?? null)
   const activeError = popupScreenId !== null && error?.screenId === popupScreenId ? error.message : null
   const activeReloading = popupScreenId !== null && reloadingScreenId === popupScreenId
   const activeFaceplate = activeLoaded && !activeError && !activeReloading ? faceplate : null
@@ -292,6 +306,7 @@ export function PopupScreenHost({
               embed={embed}
               tagsMap={tagsMap}
               store={realtimeStore}
+              topology={popupTopology}
               onRunWidgetContextMenu={embed ? undefined : request => {
                 if (activePopupIdRef.current !== activeLoaded.screen.id || activeReloading) return
                 setFaceplate(null)

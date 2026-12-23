@@ -85,6 +85,7 @@ public sealed class ModbusReadPlan
         for (var index = 0; index < catalog.Data.Tags.Count; index++)
         {
             var tag = catalog.Data.Tags[index];
+            if (!tag.UsesSource) continue;
             if (!devices.ContainsKey(tag.DeviceId) || tag.Access is not ("ro" or "rw")) continue;
             if (duplicateIds.Contains(tag.Id))
             {

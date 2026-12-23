@@ -32,6 +32,7 @@ export interface AlarmDrawerProps {
   /** 活动报警来自 WS 实时表；历史报警按需从 `GET /api/alarms?scope=history` 拉取。 */
   activeAlarms: readonly AlarmEvent[]
   canAck: boolean
+  neutralBrand?: boolean
   onClose: () => void
   onNotify: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void
   /** 确认成功后通知壳层（同步 WS 之外的即时反馈，例如浮条收起）。 */
@@ -89,7 +90,7 @@ function dispatchTraceAlarm(alarm: AlarmEvent) {
  * 保证与顶部徽标、浮条完全一致；「历史报警」页签按需查询数据库。
  */
 export function AlarmDrawer(props: AlarmDrawerProps) {
-  const { open, activeAlarms, canAck, onClose, onNotify, onAcknowledged } = props
+  const { open, activeAlarms, canAck, neutralBrand = false, onClose, onNotify, onAcknowledged } = props
   const [scope, setScope] = useState<AlarmScope>('active')
   const [priority, setPriority] = useState<AlarmPriority | 'all'>('all')
   const [stateFilter, setStateFilter] = useState<AlarmState | 'all'>('all')
@@ -168,14 +169,14 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
         if (current()) {
           setHistoryState(null)
           // 输入又撤销时可能不会发起新查询。保留本次错误，由下方的条件匹配决定是否显示。
-          setError({ key: requestKey, message: describeAlarmError(cause, '读取历史报警失败') })
+          setError({ key: requestKey, message: describeAlarmError(cause, '读取历史报警失败', neutralBrand) })
         }
       } finally {
         if (current()) setLoading(false)
       }
     })()
     return () => { cancelled = true }
-  }, [open, scope, priority, stateFilter, debouncedQuery, fromInput, toInput, nonce, revision, range.fromMs, range.toMs, range.error])
+  }, [open, scope, priority, stateFilter, debouncedQuery, fromInput, toInput, nonce, revision, range.fromMs, range.toMs, range.error, neutralBrand])
 
   useEffect(() => {
     if (!open) return
@@ -246,7 +247,7 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
       onAcknowledged?.([result.alarm])
       onNotify(`已确认报警 ${alarm.tagId}`, 'success')
     } catch (cause) {
-      onNotify(describeAlarmError(cause, '确认报警失败'), 'error')
+      onNotify(describeAlarmError(cause, '确认报警失败', neutralBrand), 'error')
     } finally {
       setBusy((current) => {
         const next = new Set(current)
@@ -267,7 +268,7 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
       onAcknowledged?.(result.alarms)
       onNotify(`已批量确认 ${result.count} 条报警`, 'success')
     } catch (cause) {
-      onNotify(describeAlarmError(cause, '批量确认失败'), 'error')
+      onNotify(describeAlarmError(cause, '批量确认失败', neutralBrand), 'error')
     } finally {
       setAckingAll(false)
     }
@@ -468,13 +469,16 @@ export function AlarmDrawer(props: AlarmDrawerProps) {
   )
 }
 
-function describeAlarmError(cause: unknown, prefix: string): string {
+function describeAlarmError(cause: unknown, prefix: string, neutralBrand = false): string {
+  const clean = (text: string) => (neutralBrand
+    ? text.replace(/HMI\s*API\s*请求失败/g, '服务请求失败').replace(/HMI\s*服务/g, '监控服务').replace(/\bHMI\b/g, '系统')
+    : text)
   if (cause instanceof HmiApiError) {
     if (cause.status === 401) return '登录已失效，请重新登录（401）。'
     if (cause.status === 403) return '当前账号无权确认报警（403），需要操作员及以上。'
     if (cause.status === 404) return '报警记录不存在或已被清理（404）。'
     return `${prefix}（HTTP ${cause.status}）`
   }
-  if (cause instanceof Error) return `${prefix}：${cause.message}`
+  if (cause instanceof Error) return `${prefix}：${clean(cause.message)}`
   return `${prefix}，请稍后重试。`
 }

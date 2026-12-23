@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Tooltip } from '../components/Tooltip'
-import type { HmiRole } from '../contracts'
-import { HmiApiError } from '../services/apiClient'
+import type { HmiRole, ProjectBranding } from '../contracts'
+import { getAssetUrl, HmiApiError } from '../services/apiClient'
 import { authStore } from '../services/authStore'
 import { IconClose, IconLock, IconUser } from '../app/icons'
 import { roleLabel } from './format'
@@ -20,11 +20,24 @@ export interface LoginModalProps {
   devQuickAccounts?: readonly HmiRole[]
   /** 打开登录框的原因（如「执行控制需要操作员及以上账号」），显示为顶部提示。 */
   hint?: string | null
+  branding?: ProjectBranding
+  projectName?: string
+  displayMode?: boolean
   onClose: () => void
   onSuccess?: (username: string) => void
 }
 
-export function LoginModal({ open, devQuickAccounts = [], hint, onClose, onSuccess }: LoginModalProps) {
+function resolveLogoUrl(logo: string | undefined): string | null {
+  const trimmed = logo?.trim()
+  if (!trimmed) return null
+  try {
+    return getAssetUrl(trimmed)
+  } catch {
+    return null
+  }
+}
+
+export function LoginModal({ open, devQuickAccounts = [], hint, branding, projectName, displayMode = false, onClose, onSuccess }: LoginModalProps) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
@@ -78,11 +91,17 @@ export function LoginModal({ open, devQuickAccounts = [], hint, onClose, onSucce
       onSuccess?.(user.username)
       onClose()
     } catch (cause) {
-      setError(describeLoginFailure(cause))
+      setError(describeLoginFailure(cause, branding?.hidePlatformBrand === true || displayMode))
     } finally {
       setPending(false)
     }
   }
+
+  const hidePlatformBrand = branding?.hidePlatformBrand === true || displayMode
+  const logoUrl = resolveLogoUrl(branding?.logo)
+  const modalTitle = hidePlatformBrand
+    ? (branding?.title?.trim() || projectName?.trim() || '系统登录')
+    : '登录 HMI'
 
   return (
     <div
@@ -94,7 +113,14 @@ export function LoginModal({ open, devQuickAccounts = [], hint, onClose, onSucce
         aria-labelledby="hmi-login-title" onSubmit={(event) => void submit(event)}
       >
         <header className="hmi-dialog__head">
-          <span className="hmi-dialog__title" id="hmi-login-title">登录 HMI</span>
+          <div className="hmi-login__head-brand">
+            {logoUrl ? (
+              <span className="hmi-brand-logo-badge hmi-brand-logo-badge--compact">
+                <img className="hmi-brand-logo-img" src={logoUrl} alt={modalTitle} />
+              </span>
+            ) : null}
+            <span className="hmi-dialog__title" id="hmi-login-title">{modalTitle}</span>
+          </div>
           <button type="button" className="hmi-icon-btn" aria-label="关闭登录框" onClick={onClose}>
             <IconClose size={14} />
           </button>
@@ -171,13 +197,19 @@ export function LoginModal({ open, devQuickAccounts = [], hint, onClose, onSucce
   )
 }
 
-function describeLoginFailure(cause: unknown): string {
+function describeLoginFailure(cause: unknown, neutralBrand = false): string {
+  const clean = (text: string) => (neutralBrand
+    ? text.replace(/HMI\s*API\s*请求失败/g, '服务请求失败').replace(/HMI\s*服务/g, '监控服务').replace(/\bHMI\b/g, '系统')
+    : text)
   if (cause instanceof HmiApiError) {
     if (cause.status === 401) return '用户名或口令不正确。'
     if (cause.status === 403) return '该账号已被停用，请联系管理员。'
     if (cause.status === 400) return '用户名或口令格式不合法。'
+    if (cause.serverMessage) return `登录失败：${clean(cause.serverMessage)}`
     return `登录失败（HTTP ${cause.status}）。`
   }
-  if (cause instanceof Error) return `登录失败：${cause.message}`
+  if (cause instanceof Error) {
+    return `登录失败：${clean(cause.message)}`
+  }
   return '登录失败，请稍后重试。'
 }

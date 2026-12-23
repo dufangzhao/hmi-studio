@@ -32,11 +32,19 @@ export interface EquipmentUse {
   tagBindings: Record<string, string>
 }
 
+export interface ProjectBranding {
+  title?: string
+  subtitle?: string
+  logo?: string
+  hidePlatformBrand?: boolean
+}
+
 export interface ProjectJson {
   equipment?: EquipmentDefinition[]
   schemaVersion: '1.0'
   id: string
   name: string
+  branding?: ProjectBranding
   defaultScreen: string
   defaultTheme: string
   dataSourceMode: DataSourceMode

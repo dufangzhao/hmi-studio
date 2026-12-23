@@ -669,6 +669,175 @@
   background: var(--hmi-alarm-high);
 }
 
+.hmi-status-pill[data-tone='sim'] {
+  color: var(--hmi-accent);
+  border-color: color-mix(in srgb, var(--hmi-accent) 42%, var(--hmi-border));
+}
+
+.hmi-status-pill[data-tone='sim'] .hmi-status-pill__dot {
+  background: var(--hmi-accent);
+}
+
+.hmi-status-pill[data-tone='muted'] {
+  color: var(--hmi-text-muted);
+  border-color: var(--hmi-border);
+}
+
+.hmi-status-pill[data-tone='muted'] .hmi-status-pill__dot {
+  background: var(--hmi-deenergized);
+}
+
+/* ---------- 品牌标志与监控展示态顶栏 ---------- */
+
+.hmi-brand-logo-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-text-inverse);
+}
+
+[data-hmi-theme='control-dark'] .hmi-brand-logo-badge {
+  background: color-mix(in srgb, var(--hmi-text-inverse) 94%, var(--hmi-bg-shell));
+  border-color: var(--hmi-border-strong);
+}
+
+.hmi-brand-logo-badge--compact {
+  height: 24px;
+  padding: 2px 6px;
+}
+
+.hmi-brand-logo-img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 120px;
+  object-fit: contain;
+}
+
+.hmi-topbar__titles {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 1px;
+}
+
+.hmi-topbar__subtitle {
+  font: 400 11px/1.2 var(--hmi-font-sans);
+  color: var(--hmi-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hmi-topbar--display {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  flex: 0 0 56px;
+  height: 56px;
+  padding: 0 18px;
+  gap: 16px;
+}
+
+.hmi-topbar__left--display {
+  flex: initial;
+  gap: 10px;
+}
+
+.hmi-topbar__project--display {
+  max-width: none;
+  font: 600 15px/1.25 var(--hmi-font-sans);
+}
+
+.hmi-topbar__center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.hmi-tabs--display {
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--hmi-border);
+  border-radius: var(--hmi-radius-md);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-tabs--display .hmi-tab {
+  height: 30px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hmi-tabs--display .hmi-tab[data-active='true'] {
+  background: var(--hmi-surface);
+  color: var(--hmi-accent);
+  box-shadow: var(--hmi-shadow-sm);
+}
+
+.hmi-topbar__right--display {
+  gap: 10px;
+}
+
+.hmi-topbar__clock {
+  font: 600 13px/1 var(--hmi-font-mono);
+  color: var(--hmi-text-primary);
+  letter-spacing: 0.03em;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.hmi-app[data-mode='display'] .hmi-main:hover .hmi-zoombar[data-variant='embed'] {
+  opacity: 0.85;
+}
+
+.hmi-missing-screen {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
+  background: var(--hmi-bg-canvas);
+}
+
+.hmi-missing-screen__card {
+  width: min(560px, 100%);
+  padding: 28px 32px;
+  border: 1px solid color-mix(in srgb, var(--hmi-alarm-high) 45%, var(--hmi-border));
+  border-radius: var(--hmi-radius-lg);
+  background: var(--hmi-surface);
+  box-shadow: var(--hmi-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hmi-missing-screen__title {
+  margin: 0;
+  font: 600 18px/1.35 var(--hmi-font-sans);
+  color: var(--hmi-alarm-high);
+}
+
+.hmi-missing-screen__desc {
+  margin: 0;
+  font: 400 13px/1.6 var(--hmi-font-sans);
+  color: var(--hmi-text-muted);
+}
+
+.hmi-missing-screen__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
 /* ---------- 主区域与画布 ---------- */
 
 .hmi-main {

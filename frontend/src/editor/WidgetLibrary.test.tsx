@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { widgetManifests } from '../core/widgetRegistry'
 import { WidgetGlyph, WidgetLibrary, widgetGlyphKind, widgetShortName } from './WidgetLibrary'
 
-/** 43 个内置控件必须各有专属图标，不能退化成同一个比例方框。 */
+/** 44 个内置控件必须各有专属图标，不能退化成同一个比例方框。 */
 const BUILTIN_GLYPHS = [
   'breaker', 'disconnector', 'contactor', 'busbar', 'power-source',
   'numeric-box', 'status-led', 'equipment-image', 'text-label',
@@ -14,7 +14,7 @@ const BUILTIN_GLYPHS = [
   'synchroscope', 'group-frame', 'image',
   'telemetry-card', 'telemetry-table', 'led-matrix', 'bar-gauge', 'multi-state-text',
   'alarm-panel', 'trend-panel', 'transformer-3w', 'instrument-transformer',
-  'vfd-converter', 'bus-junction',
+  'vfd-converter', 'bus-junction', 'torque-sensor',
 ] as const
 
 const noop = () => {}
@@ -89,10 +89,10 @@ describe('widget library glyphs', () => {
     expect(shapeCount(generic)).toBeGreaterThanOrEqual(2)
   })
 
-  it('renders a compact grid with 24px glyphs and short names for all forty-three widgets', () => {
+  it('renders a compact grid with 24px glyphs and short names for all forty-four widgets', () => {
     const markup = renderToStaticMarkup(<WidgetLibrary onAdd={noop} />)
-    expect(markup.match(/class="hmi-library__item"/g)).toHaveLength(43)
-    expect(markup.match(/width="24" height="24"/g)).toHaveLength(43)
+    expect(markup.match(/class="hmi-library__item"/g)).toHaveLength(44)
+    expect(markup.match(/width="24" height="24"/g)).toHaveLength(44)
     // 可见名称使用短名，完整名称与型号仍在 title/aria-label 中，搜索与拖拽载荷不变。
     for (const manifest of widgetManifests.values()) {
       const short = widgetShortName(manifest)
@@ -102,7 +102,7 @@ describe('widget library glyphs', () => {
       expect(markup).toContain(`>${short}</span>`)
       expect(markup).toContain(`aria-label="${manifest.name}（${manifest.id}）"`)
     }
-    for (const short of ['断路器', '变压器', '状态灯', '设备图', '文本', '同期表']) {
+    for (const short of ['断路器', '变压器', '状态灯', '设备图', '文本', '同期表', '扭矩转速']) {
       expect(markup).toContain(`>${short}</span>`)
     }
   })

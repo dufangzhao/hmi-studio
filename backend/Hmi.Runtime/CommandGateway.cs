@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Hmi.Core;
 using Hmi.Runtime.Ads.Control;
 using Hmi.Runtime.Modbus;
+using Hmi.Runtime.S7;
 using Hmi.Storage;
 
 namespace Hmi.Runtime;
@@ -144,7 +145,8 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
             var drive = drives.Find(tag.Id);
             if (drive is not null && (!simulated || drives.Errors.Count != 0))
                 return Reject("INVALID_DRIVE_SIMULATION", "变频器仿真绑定无效，不能下发。");
-            if (tag.Access is not ("rw" or "wo")) return Reject("READ_ONLY", "The target tag is read-only.");
+            if (tag.Derived is not null || tag.Access is not ("rw" or "wo"))
+                return Reject("READ_ONLY", "The target tag is read-only.");
             if (!HmiJson.IsCompatible(tag.DataType, command.Value))
                 return Reject("INVALID_VALUE", $"Expected a non-null {tag.DataType} value.");
             if (physical)
@@ -252,6 +254,7 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
                 {
                     "beckhoff-ads" => AdsWriteDriver.Create(_live, device, tag, command.Value),
                     "modbus-tcp" => ModbusWriteDriver.Create(_live, project, device, tag, command.Value),
+                    "s7" => S7WriteDriver.Create(_live, device, tag, command.Value),
                     _ => null
                 };
             }
@@ -402,7 +405,7 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
             .Any(n => SimulatedSwitch.UsesCommand(n, tag.Id) && SimulatedSwitch.Mode(n) != "legacy"))
             return null;
         if (project.Tags.Data.Tags.Where(t => t.Id == status).Take(2).ToArray() is not
-            [{ DataType: "bool", Access: "ro" } position] || position.DeviceId != tag.DeviceId ||
+            [{ DataType: "bool", Access: "ro", Derived: null } position] || position.DeviceId != tag.DeviceId ||
             project.Tags.Data.Devices.Where(d => d.Id == tag.DeviceId).Take(2).ToArray() is not
                 [{ Enabled: true, Protocol: "simulator" }] || SimulatedSwitch.IsControlTarget(project, status))
             return null;
@@ -521,7 +524,7 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
                 permit && blocks.Any(block => definitions[block].Any(other =>
                     CommandConditions.SameSignal(gate, other, devices, project.LocalAmsNetId))) ||
                 devices.GetValueOrDefault(gate.DeviceId) is not { Enabled: true } owner ||
-                physical && owner.Protocol is not ("beckhoff-ads" or "modbus-tcp") ||
+                physical && owner.Protocol is not ("beckhoff-ads" or "modbus-tcp" or "s7") ||
                 !physical && readOnly && owner.Protocol != "simulator" ||
                 target is { } address && Target(gate) is { } trip && address.Overlaps(trip))
                 return new Condition(id, null, permit);

@@ -13,6 +13,8 @@
     "subtitle": { "type": "string", "title": "副标题", "default": "" },
     "columns": { "type": "enum", "title": "列数", "options": ["1", "2"], "default": "1" },
     "compact": { "type": "boolean", "title": "紧凑行高", "default": true },
+    "inactiveText": { "type": "string", "title": "未切入提示", "default": "未切入" },
+    "conflictText": { "type": "string", "title": "通道冲突提示", "default": "通道冲突" },
     "rows": {
       "type": "array",
       "title": "监测行列表",
@@ -23,7 +25,11 @@
       ]
     }
   },
-  "tagSlots": {},
+  "tagSlots": {
+    "activeGate": { "label": "通道切入使能", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "conflict": { "label": "通道状态冲突", "dataTypes": ["bool"], "direction": "read", "required": false },
+    "exclusivePeer": { "label": "互斥另一侧切入", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
   "dynamicSlots": {
     "^row([1-9]|[12][0-9]|3[0-2])$": {
       "label": "行测点",
@@ -44,6 +50,7 @@
     "--hmi-good",
     "--hmi-alarm-high",
     "--hmi-alarm-medium",
+    "--hmi-interlock-bg",
     "--hmi-unknown",
     "--hmi-radius-sm",
     "--hmi-radius-md",

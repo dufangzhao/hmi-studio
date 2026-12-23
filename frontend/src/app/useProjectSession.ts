@@ -69,6 +69,8 @@ export interface ProjectSession {
   revision: number | null
   retainedDraft: boolean
   activeScreenId: string | null
+  /** 严格画面校验模式下，请求了不存在的主画面编号（不静默回落到 defaultScreen）。 */
+  missingRequestedScreenId: string | null
   /** 当前活动画面收到新 ETag 重载通知且正在拉取新版画面。 */
   reloadingScreen: boolean
   pendingReload: ReloadHint | null
@@ -90,6 +92,7 @@ export interface ProjectSession {
   saveTagCatalog: (catalog: TagsJson, etag: string, signal: AbortSignal) => Promise<TagsVersion>
   refreshProject: (options?: RefreshProjectOptions) => Promise<'ok' | 'unauthorized' | 'error' | 'stale'>
   clearForAccessLoss: (reason: 'unauthorized' | 'forbidden', message?: string) => void
+  markActiveScreenMissing: (screenId: string) => void
   cancelPendingScreenOps: () => void
   readSessionGeneration: () => number
   beginSave: (saveStartSeq: number) => { etag: string; revision: number } | undefined
@@ -102,12 +105,21 @@ export interface ProjectSession {
 
 interface SessionOptions {
   requestedScreenId: string | null
+  /** URL 查询串是否显式包含 `screen` 参数（用于拦截 `?mode=display&screen=` 空值）。 */
+  requestedScreenProvided?: boolean
+  /** 监控展示态开启严格校验：当 `?screen=` 指定的画面不存在时，不回退到 defaultScreen。 */
+  strictScreen?: boolean
+  /** 监控大屏态对服务晚启或 503 持续低频重试，不提前停止自动恢复。 */
+  persistentBootRetry?: boolean
   readEdits: () => { editSeq: number; dirty: boolean }
   onAdoptScreen: (screen: ScreenJson) => void
   onProjectAccepted?: (project: ProjectResponse) => void
 }
 
-export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen, onProjectAccepted }: SessionOptions): ProjectSession {
+export function useProjectSession({
+  requestedScreenId, requestedScreenProvided = false, strictScreen = false, persistentBootRetry = false,
+  readEdits, onAdoptScreen, onProjectAccepted,
+}: SessionOptions): ProjectSession {
   const [project, setProjectState] = useState<ProjectResponse | null>(null)
   const projectRef = useRef<ProjectResponse | null>(null)
   const [projectAcceptSeq, setProjectAcceptSeq] = useState(0)
@@ -135,6 +147,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
   const [error, setError] = useState<string | null>(null)
   const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [authRequired, setAuthRequired] = useState(false)
+  const [missingRequestedScreenId, setMissingRequestedScreenId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [screenRead, setScreenReadState] = useState<ScreenRead | null>(null)
   const screenReadRef = useRef<ScreenRead | null>(null)
@@ -175,6 +188,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
       setBaseline(next, replaceDraft) {
         const changedScreen = baselineRef.current?.screen.id !== next.screen.id
         baselineRef.current = next
+        setMissingRequestedScreenId(null)
         observeScreenEtag(next.etag)
         if (replaceDraft) onAdoptScreen(next.screen)
         setBaseline(next)
@@ -302,10 +316,22 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
     observeTagsEtag(null)
     baselineRef.current = null
     setBaseline(null)
+    setMissingRequestedScreenId(null)
     observeScreenEtag(null)
     setPendingReload(null)
+    realtimeStore.clearAlarms()
     wsClient.disconnect()
   }, [invalidateTagUnits, observeScreenEtag, observeTagsEtag, setProject, setScreenRead, sync])
+
+  const markActiveScreenMissing = useCallback((screenId: string) => {
+    setScreenRead(null)
+    sync.resetSession()
+    baselineRef.current = null
+    setBaseline(null)
+    observeScreenEtag(null)
+    setPendingReload(null)
+    setMissingRequestedScreenId(screenId)
+  }, [observeScreenEtag, setScreenRead, sync])
 
   const clearForAccessLoss = useCallback((reason: 'unauthorized' | 'forbidden', message?: string) => {
     projectRefresh.current += 1
@@ -343,8 +369,24 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
       if (isStale()) return 'stale'
       if (options?.loadMissing && (!baselineRef.current || !tagsRef.current)) {
         const screens = next.project.screens
-        const initialId = resolveDestination(screens, requestedScreenId) ?? next.project.defaultScreen
+        const resolvedRequested = resolveDestination(screens, requestedScreenId, strictScreen ? 'screen' : undefined)
         const tagsRequest = ++tagReads.current.issued
+        const strictExplicitScreen = strictScreen && (requestedScreenProvided || requestedScreenId !== null)
+        if (strictExplicitScreen && (requestedScreenId === null || resolvedRequested === null)) {
+          const tagsVersion = await loadTagsVersion()
+          if (isStale()) return 'stale'
+          setProject(next)
+          publishTags(tagsRequest, tagsVersion)
+          setMissingRequestedScreenId(requestedScreenId ?? '（空画面编号）')
+          initializedRef.current = true
+          setControlRulesVerified(subscriptionReady.current)
+          setAuthRequired(false)
+          setError(null)
+          setErrorStatus(null)
+          setLoading(false)
+          return 'ok'
+        }
+        const initialId = resolvedRequested ?? next.project.defaultScreen
         const [tagsVersion, version] = await Promise.all([
           loadTagsVersion(),
           apiClient.getScreen(initialId),
@@ -352,6 +394,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
         if (isStale()) return 'stale'
         setProject(next)
         publishTags(tagsRequest, tagsVersion)
+        setMissingRequestedScreenId(null)
         sync.adoptScreen(version)
         initializedRef.current = true
         setControlRulesVerified(subscriptionReady.current)
@@ -389,7 +432,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
       }
       return 'error'
     }
-  }, [clearSessionData, publishTags, requestedScreenId, setProject, sync])
+  }, [clearSessionData, publishTags, requestedScreenId, requestedScreenProvided, setProject, strictScreen, sync])
 
   useEffect(() => {
     let cancelled = false
@@ -436,10 +479,11 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
     setError(null)
     setErrorStatus(null)
     setAuthRequired(false)
+    setMissingRequestedScreenId(null)
 
     // Only retry the initial reads. A newer session, access check or manual retry supersedes this one.
     const bootRequest = ++projectRefresh.current
-    const delays = [1000, 2000, 4000]
+    const delays = persistentBootRetry ? [1000, 2000, 4000, 5000] : [1000, 2000, 4000]
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const boot = async (retries: number) => {
       if (cancelled || projectRefresh.current !== bootRequest) return
@@ -447,23 +491,39 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
         const projectResponse = await apiClient.getProject()
         if (cancelled || projectRefresh.current !== bootRequest) return
         const screens = projectResponse.project.screens
-        const initialId = resolveDestination(screens, requestedScreenId) ?? projectResponse.project.defaultScreen
+        const resolvedRequested = resolveDestination(screens, requestedScreenId, strictScreen ? 'screen' : undefined)
         const tagsRequest = ++tagReads.current.issued
-        const [tagsVersion, version] = await Promise.all([
-          loadTagsVersion(),
-          apiClient.getScreen(initialId),
-        ])
-        if (cancelled || projectRefresh.current !== bootRequest) return
-        setProject(projectResponse)
-        publishTags(tagsRequest, tagsVersion)
-        sync.adoptScreen(version)
-        initializedRef.current = true
-        wsClient.connect()
+        const strictExplicitScreen = strictScreen && (requestedScreenProvided || requestedScreenId !== null)
+        if (strictExplicitScreen && (requestedScreenId === null || resolvedRequested === null)) {
+          const tagsVersion = await loadTagsVersion()
+          if (cancelled || projectRefresh.current !== bootRequest) return
+          setProject(projectResponse)
+          publishTags(tagsRequest, tagsVersion)
+          setMissingRequestedScreenId(requestedScreenId ?? '（空画面编号）')
+          initializedRef.current = true
+          wsClient.connect()
+        } else {
+          const initialId = resolvedRequested ?? projectResponse.project.defaultScreen
+          const [tagsVersion, version] = await Promise.all([
+            loadTagsVersion(),
+            apiClient.getScreen(initialId),
+          ])
+          if (cancelled || projectRefresh.current !== bootRequest) return
+          setProject(projectResponse)
+          publishTags(tagsRequest, tagsVersion)
+          setMissingRequestedScreenId(null)
+          sync.adoptScreen(version)
+          initializedRef.current = true
+          wsClient.connect()
+        }
       } catch (cause) {
         if (cancelled || projectRefresh.current !== bootRequest) return
-        if (cause instanceof HmiReadConnectionError && retries < delays.length) {
+        const retryable = cause instanceof HmiReadConnectionError ||
+          (cause instanceof HmiApiError && (cause.status === 502 || cause.status === 503 || cause.status === 504))
+        if (retryable && (persistentBootRetry || retries < delays.length)) {
           setBootRetry(retries + 1)
-          retryTimer = setTimeout(() => void boot(retries + 1), delays[retries])
+          const delay = delays[Math.min(retries, delays.length - 1)]
+          retryTimer = setTimeout(() => void boot(retries + 1), delay)
           return
         }
         if (cause instanceof HmiApiError && cause.status === 401) {
@@ -494,7 +554,7 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
       unbind()
       wsClient.disconnect()
     }
-  }, [requestedScreenId, attempt, clearSessionData, invalidateTagUnits, publishTags, refreshProject, refreshTags, setProject, sync])
+  }, [requestedScreenId, requestedScreenProvided, strictScreen, persistentBootRetry, attempt, clearSessionData, invalidateTagUnits, publishTags, refreshProject, refreshTags, setProject, sync])
 
   // 手动重载和切屏共用忙碌状态。失败也要通知界面，旧读取不能清除新请求。
   const loadScreen = useCallback(async (
@@ -602,9 +662,10 @@ export function useProjectSession({ requestedScreenId, readEdits, onAdoptScreen,
     revision: baseline?.revision ?? null,
     retainedDraft: baseline?.retainedDraft ?? false,
     activeScreenId: baseline?.screen.id ?? null,
+    missingRequestedScreenId,
     reloadingScreen,
     pendingReload, reloadError, reconnectUnverified,
-    retry, switchScreen, cancelScreenSwitch, reloadScreen, refreshTags, readTagCatalog, saveTagCatalog, refreshProject, clearForAccessLoss,
+    retry, switchScreen, cancelScreenSwitch, reloadScreen, refreshTags, readTagCatalog, saveTagCatalog, refreshProject, clearForAccessLoss, markActiveScreenMissing,
     cancelPendingScreenOps, readSessionGeneration,
     beginSave: sync.beginSave, currentSaveToken: sync.currentSaveToken, isSaveActive: sync.isSaveActive, endSave: sync.endSave,
     dismissPendingReload, dismissReloadError, autoSyncCount,

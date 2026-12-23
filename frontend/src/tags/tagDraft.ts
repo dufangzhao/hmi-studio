@@ -1,5 +1,5 @@
 import type {
-  AdsAddress, AdsDevice, DeviceDefinition, TagAccess, TagAddress, TagAlarm, TagDataType, TagDefinition, TagHistory,
+  AdsAddress, AdsDevice, DeviceDefinition, S7Address, TagAccess, TagAddress, TagAlarm, TagDataType, TagDefinition, TagDerivedRule, TagHistory,
   TagQuality, TagRuntimeValue, TagSourceMeta, TagValue, TagsJson, TagsVersion,
 } from '../contracts'
 
@@ -9,7 +9,15 @@ export interface EditableDevice {
   enabled: boolean
   pollIntervalMs?: number
   protocol: DeviceDefinition['protocol']
-  s7?: { cpu: string; host: string; rack: number; slot: number }
+  s7?: {
+    cpu: string
+    host: string
+    rack: number
+    slot: number
+    port?: number
+    timeoutMs?: number
+    heartbeat?: { tagId?: string; timeoutMs?: number }
+  }
   modbus?: {
     host?: string
     port?: number
@@ -39,6 +47,7 @@ export interface EditableTag {
   initialQuality?: TagQuality
   initialValue?: TagValue
   address?: TagAddress
+  derived?: TagDerivedRule
   sourceMeta?: TagSourceMeta
   alarm?: TagAlarm
   history?: TagHistory
@@ -67,7 +76,12 @@ export type ModbusRawType = NonNullable<ModbusAddress['rawType']>
 export type ModbusWriteFunc = NonNullable<ModbusAddress['writeFunc']>
 
 export interface TagAddressPatch {
-  s7?: { spec: string } | null
+  s7?: {
+    spec?: string
+    stringLength?: number | null
+    scale?: number | null
+    bias?: number | null
+  } | null
   modbus?: {
     area?: ModbusArea
     offset?: number
@@ -343,7 +357,7 @@ export function deviceDefaults(protocol: DeviceDefinition['protocol'], id: strin
     case 's7':
       return {
         id, protocol, enabled: false, pollIntervalMs: 1000,
-        s7: { cpu: '', host: '', rack: 0, slot: 1 },
+        s7: { cpu: 'S7-1500', host: '', rack: 0, slot: 1, port: 102, timeoutMs: 3000 },
       }
     case 'modbus-tcp':
       return {
@@ -395,7 +409,12 @@ export function switchDeviceProtocol(
 export function formatDeviceEndpoint(device: EditableDevice): string {
   switch (device.protocol) {
     case 'simulator': return '本地模拟'
-    case 's7': return device.s7 ? `${device.s7.host} · CPU ${device.s7.cpu} · 机架 ${device.s7.rack} / 槽 ${device.s7.slot}` : '未填写 S7 参数'
+    case 's7': {
+      if (!device.s7) return '未填写 S7 参数'
+      const host = device.s7.host || '未填写主机'
+      const portSuffix = device.s7.port !== undefined && device.s7.port !== 102 ? `:${device.s7.port}` : ''
+      return `${host}${portSuffix} · CPU ${device.s7.cpu} · 机架 ${device.s7.rack} / 槽 ${device.s7.slot}`
+    }
     case 'modbus-tcp': return device.modbus ? `${device.modbus.host ?? '未填写主机'}:${device.modbus.port ?? 502} · 站号 ${device.modbus.unitId ?? 1}` : '未填写 Modbus 参数'
     case 'modbus-rtu': {
       if (!device.modbus) return '未填写串口参数'
@@ -439,6 +458,21 @@ function mergeModbus(
   return next
 }
 
+function mergeS7(
+  current: S7Address | undefined,
+  patch: NonNullable<TagAddressPatch['s7']>,
+): S7Address {
+  const next: S7Address = { ...(current ?? { spec: '' }) }
+  if (patch.spec !== undefined) next.spec = patch.spec
+  for (const key of ['stringLength', 'scale', 'bias'] as const) {
+    if (!(key in patch)) continue
+    const value = patch[key]
+    if (value === null || value === undefined) delete next[key]
+    else next[key] = value
+  }
+  return next
+}
+
 function mergeAds(patch: AdsAddress): AdsAddress {
   const next: AdsAddress = { symbolPath: patch.symbolPath, rawType: patch.rawType }
   if (patch.stringLength !== undefined) next.stringLength = patch.stringLength
@@ -451,7 +485,7 @@ function mergeAddress(current: TagAddress | undefined, patch: TagAddressPatch): 
   if (!current && !patch.s7 && !patch.modbus && !patch.ads) return undefined
   const next: TagAddress = { ...(current ?? {}) }
   if (patch.s7 === null) delete next.s7
-  else if (patch.s7 !== undefined) next.s7 = { ...patch.s7 }
+  else if (patch.s7 !== undefined) next.s7 = mergeS7(next.s7, patch.s7)
   if (patch.modbus === null) delete next.modbus
   else if (patch.modbus !== undefined) next.modbus = mergeModbus(next.modbus, patch.modbus)
   if (patch.ads === null) delete next.ads

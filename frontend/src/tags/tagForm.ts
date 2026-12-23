@@ -1,5 +1,8 @@
-import type { AdsAddress, AdsTestRequest, TagAccess, TagDataType, TagQuality, TagValue } from '../contracts'
-import { classifyS7Address, parseInteger, parseModbusOffset, parseOptionalNumber } from './tagAddress'
+import type { AdsAddress, AdsTestRequest, S7Address, TagAccess, TagDataType, TagQuality, TagValue } from '../contracts'
+import {
+  classifyS7Address, isValidS7Cpu, parseInteger, parseModbusOffset, parseOptionalNumber, parseS7Address,
+  parseS7StringLengthFromSpec, s7HostError,
+} from './tagAddress'
 import type {
   EditableDevice, EditableTag, ModbusArea, ModbusAddress, ModbusByteOrder, ModbusRawType,
   ModbusWriteFunc, TagPatch, WriteRole,
@@ -26,6 +29,9 @@ export interface TagFormState {
   initialValue: string
   initialValueCleared: boolean
   s7: string
+  s7StringLength: string
+  s7Scale: string
+  s7Bias: string
   modbusArea: '' | ModbusArea
   modbusOffset: string
   modbusBitOffset: string
@@ -91,6 +97,9 @@ export function tagFormFromTag(tag: EditableTag): TagFormState {
     initialValue: initialValueText(tag.initialValue),
     initialValueCleared: tag.initialValue === null,
     s7: tag.address?.s7?.spec ?? '',
+    s7StringLength: text(tag.address?.s7?.stringLength),
+    s7Scale: text(tag.address?.s7?.scale),
+    s7Bias: text(tag.address?.s7?.bias),
     modbusArea: tag.address?.modbus?.area ?? '',
     modbusOffset: text(tag.address?.modbus?.offset),
     modbusBitOffset: text(tag.address?.modbus?.bitOffset),
@@ -186,7 +195,7 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
 export type WritePolicyTag = Pick<
   EditableTag,
   'id' | 'dataType' | 'access' | 'deviceId' | 'allowWrite' | 'writeLimits' | 'minWriteRole' | 'permissives'
-  | 'interlocks' | 'address'
+  | 'interlocks' | 'address' | 'derived'
 >
 
 export interface WritePolicyIssue extends FormIssue {
@@ -227,12 +236,19 @@ export function hasLiveWritePolicy(
   device: Pick<EditableDevice, 'protocol'>,
   tag: WritePolicyTag,
 ): boolean {
+  if (tag.derived) return false
   if (tag.access !== 'rw' && tag.access !== 'wo') return false
   // 含寄存器位偏移的信号共享同一寄存器字，禁止写入以避免读-改-写竞争。
   if (tag.address?.modbus?.bitOffset !== undefined) return false
   if (tag.dataType !== 'bool' && tag.dataType !== 'string') {
     const limits = tag.writeLimits
     if (!limits || !writeLimitsValid(limits) || limits.min === undefined || limits.max === undefined) return false
+  }
+  if (device.protocol === 's7') {
+    const s7 = tag.address?.s7
+    if (!s7) return false
+    const parsed = parseS7Address(s7, tag.dataType)
+    return parsed.ok && parsed.mapping.area !== 'I'
   }
   if (device.protocol !== 'modbus-tcp') return true
   const modbus = tag.address?.modbus
@@ -515,17 +531,89 @@ export function patchFromForm(
   if (initial.issue) errors.push(initial.issue)
   else if (!initialValueEqual(tag.initialValue, initial.value)) patch.initialValue = initial.value
 
+  const originalS7Obj = tag.address?.s7
   const s7 = form.s7.trim()
-  const originalS7 = tag.address?.s7?.spec?.trim() ?? ''
-  if (s7 !== originalS7) {
-    const classification = classifyS7Address(s7)
-    if (classification.kind === 'invalid') errors.push({ field: 's7', message: classification.message })
-    else if (classification.kind === 'symbolic') warnings.push(classification.message)
-    patch.address = { s7: s7 ? { spec: s7 } : null }
-  } else if (s7) {
-    const classification = classifyS7Address(s7)
-    if (classification.kind === 'invalid') errors.push({ field: 's7', message: classification.message })
-    else if (classification.kind === 'symbolic') warnings.push(classification.message)
+  const originalS7 = originalS7Obj?.spec?.trim() ?? ''
+  const s7StringLength = parseInteger(form.s7StringLength, 'S7 字符串长度', 1, 254)
+  if (!s7StringLength.ok) {
+    errors.push({ field: 's7StringLength', message: s7StringLength.message ?? 'S7 字符串长度无效。' })
+  }
+  const s7Scale = parseOptionalNumber(form.s7Scale, 'S7 比例')
+  if (!s7Scale.ok) {
+    errors.push({ field: 's7Scale', message: s7Scale.message ?? 'S7 比例无效。' })
+  } else if (s7Scale.value === 0) {
+    errors.push({ field: 's7Scale', message: 'S7 比例不能为 0。' })
+  }
+  const s7Bias = parseOptionalNumber(form.s7Bias, 'S7 偏置')
+  if (!s7Bias.ok) {
+    errors.push({ field: 's7Bias', message: s7Bias.message ?? 'S7 偏置无效。' })
+  }
+
+  const isS7Device = device?.protocol === 's7'
+  const s7ExtrasPresent = form.s7StringLength.trim() !== '' || form.s7Scale.trim() !== '' || form.s7Bias.trim() !== ''
+  if (!s7) {
+    if (s7ExtrasPresent) {
+      errors.push({ field: 's7', message: '配置 S7 字符串长度、比例或偏置前需填写 S7 地址。' })
+    } else if (isS7Device && (!tag.derived || tag.derived.combineWithSource === true)) {
+      errors.push({ field: 's7', message: '属于西门子 S7 数据源的变量必须填写 S7 绝对地址。' })
+    } else if (originalS7Obj) {
+      patch.address = { ...(patch.address ?? {}), s7: null }
+    }
+  } else {
+    if (isS7Device) {
+      if (s7StringLength.ok && s7Scale.ok && s7Scale.value !== 0 && s7Bias.ok) {
+        const effectiveS7: S7Address = { spec: s7 }
+        if (s7StringLength.value !== null) effectiveS7.stringLength = s7StringLength.value
+        if (s7Scale.value !== null) effectiveS7.scale = s7Scale.value
+        if (s7Bias.value !== null) effectiveS7.bias = s7Bias.value
+        const parsedS7 = parseS7Address(effectiveS7, form.dataType)
+        if (!parsedS7.ok) {
+          const fieldMap = { spec: 's7', stringLength: 's7StringLength', scale: 's7Scale', bias: 's7Bias' } as const
+          errors.push({ field: fieldMap[parsedS7.field], message: parsedS7.message })
+        } else if (parsedS7.mapping.area === 'I' && (form.access === 'rw' || form.access === 'wo')) {
+          errors.push({ field: 'access', message: 'S7 过程输入区（I）只能读取，不能设为读写或只写。' })
+        }
+      }
+    } else {
+      const classification = classifyS7Address(s7)
+      if (classification.kind === 'invalid') errors.push({ field: 's7', message: classification.message })
+      else if (classification.kind === 'symbolic') warnings.push(classification.message)
+
+      if (s7StringLength.ok && s7StringLength.value !== null) {
+        if (form.dataType !== 'string') {
+          errors.push({ field: 's7StringLength', message: 'S7 字符串长度仅可用于字符串（string）类型。' })
+        } else {
+          const inlineLen = parseS7StringLengthFromSpec(s7)
+          if (inlineLen !== null && inlineLen !== s7StringLength.value) {
+            errors.push({
+              field: 's7StringLength',
+              message: `S7 字符串长度 ${s7StringLength.value} 与地址中的长度 ${inlineLen} 冲突。`,
+            })
+          }
+        }
+      }
+      if ((form.dataType === 'bool' || form.dataType === 'string') && s7Scale.ok && s7Scale.value !== null && s7Scale.value !== 1) {
+        errors.push({ field: 's7Scale', message: '布尔和字符串信号只能使用默认比例（1）和偏置（0）。' })
+      }
+      if ((form.dataType === 'bool' || form.dataType === 'string') && s7Bias.ok && s7Bias.value !== null && s7Bias.value !== 0) {
+        errors.push({ field: 's7Bias', message: '布尔和字符串信号只能使用默认比例（1）和偏置（0）。' })
+      }
+    }
+
+    const s7Patch: NonNullable<NonNullable<TagPatch['address']>['s7']> = {}
+    if (!originalS7Obj || s7 !== originalS7) s7Patch.spec = s7
+    if (s7StringLength.ok && !numberEqual(originalS7Obj?.stringLength, s7StringLength.value)) {
+      s7Patch.stringLength = s7StringLength.value
+    }
+    if (s7Scale.ok && s7Scale.value !== 0 && !numberEqual(originalS7Obj?.scale, s7Scale.value)) {
+      s7Patch.scale = s7Scale.value
+    }
+    if (s7Bias.ok && !numberEqual(originalS7Obj?.bias, s7Bias.value)) {
+      s7Patch.bias = s7Bias.value
+    }
+    if (Object.keys(s7Patch).length > 0) {
+      patch.address = { ...(patch.address ?? {}), s7: s7Patch }
+    }
   }
 
   const originalModbus = tag.address?.modbus
@@ -643,6 +731,7 @@ export function patchFromForm(
   }
 
   const originalAds = tag.address?.ads
+  const pureDerived = Boolean(tag.derived && !tag.derived.combineWithSource)
   const adsInputPresent = Boolean(
     trimBlankText(form.adsSymbolPath)
     || trimBlankText(form.adsRawType)
@@ -650,10 +739,10 @@ export function patchFromForm(
     || form.adsSourceIndexGroup.trim()
     || form.adsSourceIndexOffset.trim(),
   )
-  const adsShouldRemove = originalAds !== undefined && !isAdsDevice && !adsInputPresent
+  const adsShouldRemove = originalAds !== undefined && (!isAdsDevice || pureDerived) && !adsInputPresent
   if (adsShouldRemove) {
     patch.address = { ...(patch.address ?? {}), ads: null }
-  } else if (isAdsDevice || originalAds !== undefined || adsInputPresent) {
+  } else if ((isAdsDevice && !pureDerived) || originalAds !== undefined || adsInputPresent) {
     let adsInvalid = false
     const addAdsIssue = (field: string, message: string): void => {
       adsInvalid = true
@@ -880,8 +969,10 @@ export interface DeviceFormState {
   protocol: EditableDevice['protocol']
   s7cpu: string
   s7host: string
+  s7port: string
   s7rack: string
   s7slot: string
+  s7timeoutMs: string
   modbusHost: string
   modbusPort: string
   modbusUnitId: string
@@ -912,8 +1003,10 @@ export function deviceFormFromDevice(device: EditableDevice): DeviceFormState {
     protocol: device.protocol,
     s7cpu: device.s7?.cpu ?? '',
     s7host: device.s7?.host ?? '',
+    s7port: text(device.s7?.port),
     s7rack: text(device.s7?.rack),
     s7slot: text(device.s7?.slot),
+    s7timeoutMs: text(device.s7?.timeoutMs),
     modbusHost: device.modbus?.host ?? '',
     modbusPort: text(device.modbus?.port),
     modbusUnitId: text(device.modbus?.unitId),
@@ -922,8 +1015,12 @@ export function deviceFormFromDevice(device: EditableDevice): DeviceFormState {
     dataBits: String(device.modbus?.dataBits ?? 8) as '7' | '8',
     parity: device.modbus?.parity ?? 'none',
     stopBits: String(device.modbus?.stopBits ?? 1) as '1' | '2',
-    heartbeatTagId: device.modbus?.heartbeat?.tagId ?? '',
-    heartbeatTimeoutMs: text(device.modbus?.heartbeat?.timeoutMs),
+    heartbeatTagId: device.protocol === 's7'
+      ? (device.s7?.heartbeat?.tagId ?? '')
+      : (device.modbus?.heartbeat?.tagId ?? ''),
+    heartbeatTimeoutMs: device.protocol === 's7'
+      ? text(device.s7?.heartbeat?.timeoutMs)
+      : text(device.modbus?.heartbeat?.timeoutMs),
     adsAmsNetId: device.ads?.amsNetId ?? '',
     adsPort: device.ads ? text(device.ads.adsPort ?? 851) : '',
     adsTargetHost: device.ads?.targetHost ?? '',
@@ -944,7 +1041,14 @@ export function deviceFormWithProtocol(form: DeviceFormState, protocol: Editable
       : undefined,
   }
   if (form.protocol === 's7') {
-    base.s7 = { cpu: form.s7cpu, host: form.s7host, rack: Number(form.s7rack) || 0, slot: Number(form.s7slot) || 0 }
+    base.s7 = {
+      cpu: form.s7cpu,
+      host: form.s7host,
+      rack: Number(form.s7rack) || 0,
+      slot: Number(form.s7slot) || 0,
+      ...(form.s7port.trim() ? { port: Number(form.s7port) } : {}),
+      ...(form.s7timeoutMs.trim() ? { timeoutMs: Number(form.s7timeoutMs) } : {}),
+    }
   } else if (isModbusProtocol(form.protocol)) {
     base.modbus = {
       host: form.modbusHost || undefined,
@@ -1023,7 +1127,7 @@ export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { dev
   const errors: FormIssue[] = []
   const id = (deviceId ?? form.id).trim()
   if (!id) errors.push({ field: 'device.id', message: '数据源编号不能为空。' })
-  const poll = parseInteger(form.pollIntervalMs, '读取间隔', 50, 60000)
+  const poll = parseInteger(form.pollIntervalMs, '读取间隔', 1, 2147483647)
   if (!poll.ok) errors.push({ field: 'device.poll', message: poll.message ?? '读取间隔无效。' })
   const device: EditableDevice = {
     id,
@@ -1032,18 +1136,34 @@ export function parseDeviceForm(form: DeviceFormState, deviceId?: string): { dev
     pollIntervalMs: poll.value ?? undefined,
   }
   if (form.protocol === 's7') {
-    if (!form.s7cpu.trim()) errors.push({ field: 'device.s7cpu', message: '请填写 PLC 型号或 CPU 名称。' })
-    if (!form.s7host.trim()) errors.push({ field: 'device.s7host', message: '请填写 PLC 地址。' })
-    const rack = parseInteger(form.s7rack, '机架号', 0, 15)
-    const slot = parseInteger(form.s7slot, '槽号', 0, 63)
+    const cpu = form.s7cpu.trim()
+    if (!cpu) errors.push({ field: 'device.s7cpu', message: '请填写 PLC 型号或 CPU 名称。' })
+    else if (!isValidS7Cpu(cpu)) {
+      errors.push({ field: 'device.s7cpu', message: '不支持的 S7 CPU 型号，可选 S7-1200、S7-1500、S7-300、S7-400 或 S7-200Smart。' })
+    }
+    const host = form.s7host.trim()
+    const hostErr = s7HostError(host)
+    if (hostErr) errors.push({ field: 'device.s7host', message: hostErr })
+    const port = parseInteger(form.s7port, 'S7 端口', 1, 65535)
+    if (!port.ok) errors.push({ field: 'device.s7port', message: port.message ?? 'S7 端口无效。' })
+    const rack = parseInteger(form.s7rack, '机架号', 0, 7)
+    const slot = parseInteger(form.s7slot, '槽号', 0, 31)
     if (!rack.ok) errors.push({ field: 'device.s7rack', message: rack.message ?? '机架号无效。' })
     if (!slot.ok) errors.push({ field: 'device.s7slot', message: slot.message ?? '槽号无效。' })
-    device.s7 = {
-      cpu: form.s7cpu.trim(),
-      host: form.s7host.trim(),
+    const timeout = parseInteger(form.s7timeoutMs, 'S7 超时时间', 200, 30000)
+    if (!timeout.ok) errors.push({ field: 'device.s7timeoutMs', message: timeout.message ?? 'S7 超时时间无效。' })
+    const heartbeat = parseDeviceHeartbeat(form)
+    errors.push(...heartbeat.errors)
+    const s7: NonNullable<EditableDevice['s7']> = {
+      cpu,
+      host,
       rack: rack.value ?? 0,
       slot: slot.value ?? 0,
     }
+    if (port.value !== null) s7.port = port.value
+    if (timeout.value !== null) s7.timeoutMs = timeout.value
+    if (heartbeat.heartbeat) s7.heartbeat = heartbeat.heartbeat
+    device.s7 = s7
   } else if (form.protocol === 'modbus-tcp') {
     if (!form.modbusHost.trim()) errors.push({ field: 'device.modbusHost', message: '请填写 Modbus TCP 主机地址。' })
     const port = parseInteger(form.modbusPort, '端口', 1, 65535)

@@ -1,9 +1,10 @@
 import type { DiagnosticItem, ScreenJson, TagSourceMeta } from '../contracts'
-import { classifyS7Address } from './tagAddress'
+import { classifyS7Address, isValidS7Cpu, parseS7Address, parseS7StringLengthFromSpec, s7HostError } from './tagAddress'
 import { adsPathKey, isBlankTagId, trimBlankText, type CatalogDraft, type CatalogDiff, type EditableDevice, type EditableTag } from './tagDraft'
 import { adsTypeMismatchMessage, mapAdsRawTypeToHmi } from './tagType'
 import { describeModbusOverlap, findModbusOverlaps, modbusAddressProblems } from './modbusMapping'
 import { adsNetIdError, validateWritePolicy } from './tagForm'
+import { validateDerivedCatalog } from './import/values'
 
 export interface CatalogIssue {
   severity: 'error' | 'warn'
@@ -105,13 +106,65 @@ function checkTag(
     }
   }
 
-  const s7 = tag.address?.s7?.spec
-  if (s7) {
-    const classification = classifyS7Address(s7)
-    if (classification.kind === 'invalid') {
-      issues.push({ severity: 'error', code: 'TAG_S7_ADDRESS', message: `${where}：${classification.message}`, tagId: tag.id, field: 'address.s7' })
-    } else if (classification.kind === 'symbolic') {
-      issues.push({ severity: 'warn', code: 'TAG_S7_SYMBOLIC', message: `${where}：${classification.message}`, tagId: tag.id, field: 'address.s7' })
+  const device = devices.get(tag.deviceId)
+  const s7Addr = tag.address?.s7
+  if (device?.protocol === 's7' && (!tag.derived || tag.derived.combineWithSource === true || tag.address !== undefined)) {
+    if (!s7Addr || !s7Addr.spec?.trim()) {
+      issues.push({ severity: 'error', code: 'HMI011', message: `${where}：缺少 S7 地址。`, tagId: tag.id, field: 'address.s7' })
+    } else {
+      const parsedS7 = parseS7Address(s7Addr, tag.dataType)
+      if (!parsedS7.ok) {
+        const fieldMap = {
+          spec: 'address.s7',
+          stringLength: 'address.s7.stringLength',
+          scale: 'address.s7.scale',
+          bias: 'address.s7.bias',
+        } as const
+        const primaryField = fieldMap[parsedS7.field]
+        issues.push({ severity: 'error', code: 'HMI011', message: `${where}：${parsedS7.message}`, tagId: tag.id, field: primaryField })
+        if (primaryField !== 'address.s7.scale' && s7Addr.scale !== undefined && (!finite(s7Addr.scale) || s7Addr.scale === 0)) {
+          issues.push({ severity: 'error', code: 'HMI011', message: `${where}：S7 比例必须为非零有限数字。`, tagId: tag.id, field: 'address.s7.scale' })
+        }
+        if (primaryField !== 'address.s7.bias' && s7Addr.bias !== undefined && !finite(s7Addr.bias)) {
+          issues.push({ severity: 'error', code: 'HMI011', message: `${where}：S7 偏置必须为有限数字。`, tagId: tag.id, field: 'address.s7.bias' })
+        }
+      } else if (parsedS7.mapping.area === 'I' && (tag.access === 'rw' || tag.access === 'wo')) {
+        issues.push({ severity: 'error', code: 'HMI011', message: `${where}：S7 过程输入区只能读取。`, tagId: tag.id, field: 'access' })
+      }
+    }
+  } else if (s7Addr) {
+    const s7 = s7Addr.spec
+    if (s7) {
+      const classification = classifyS7Address(s7)
+      if (classification.kind === 'invalid') {
+        issues.push({ severity: 'error', code: 'TAG_S7_ADDRESS', message: `${where}：${classification.message}`, tagId: tag.id, field: 'address.s7' })
+      } else if (classification.kind === 'symbolic') {
+        issues.push({ severity: 'warn', code: 'TAG_S7_SYMBOLIC', message: `${where}：${classification.message}`, tagId: tag.id, field: 'address.s7' })
+      }
+    }
+    if (s7Addr.stringLength !== undefined) {
+      if (!Number.isInteger(s7Addr.stringLength) || s7Addr.stringLength < 1 || s7Addr.stringLength > 254) {
+        issues.push({ severity: 'error', code: 'TAG_S7_STRING_LENGTH', message: `${where}：S7 字符串长度需为 1–254 之间的整数。`, tagId: tag.id, field: 'address.s7.stringLength' })
+      } else if (tag.dataType !== 'string') {
+        issues.push({ severity: 'error', code: 'TAG_S7_STRING_LENGTH', message: `${where}：S7 字符串长度仅可用于字符串（string）类型。`, tagId: tag.id, field: 'address.s7.stringLength' })
+      } else if (s7) {
+        const inlineLen = parseS7StringLengthFromSpec(s7)
+        if (inlineLen !== null && inlineLen !== s7Addr.stringLength) {
+          issues.push({ severity: 'error', code: 'TAG_S7_STRING_LENGTH', message: `${where}：S7 字符串长度 ${s7Addr.stringLength} 与地址中的长度 ${inlineLen} 冲突。`, tagId: tag.id, field: 'address.s7.stringLength' })
+        }
+      }
+    }
+    if (s7Addr.scale !== undefined && (!finite(s7Addr.scale) || s7Addr.scale === 0)) {
+      issues.push({ severity: 'error', code: 'TAG_S7_SCALE', message: `${where}：S7 比例必须为非零有限数字。`, tagId: tag.id, field: 'address.s7.scale' })
+    }
+    if (s7Addr.bias !== undefined && !finite(s7Addr.bias)) {
+      issues.push({ severity: 'error', code: 'TAG_S7_BIAS', message: `${where}：S7 偏置必须为有限数字。`, tagId: tag.id, field: 'address.s7.bias' })
+    }
+    if ((tag.dataType === 'bool' || tag.dataType === 'string') && s7Addr.scale !== undefined && s7Addr.scale !== 1) {
+      issues.push({ severity: 'error', code: 'TAG_S7_SCALE', message: `${where}：布尔和字符串信号只能使用默认比例（1）和偏置（0）。`, tagId: tag.id, field: 'address.s7.scale' })
+    }
+    if ((tag.dataType === 'bool' || tag.dataType === 'string') && s7Addr.bias !== undefined && s7Addr.bias !== 0) {
+      issues.push({ severity: 'error', code: 'TAG_S7_BIAS', message: `${where}：布尔和字符串信号只能使用默认比例（1）和偏置（0）。`, tagId: tag.id, field: 'address.s7.bias' })
     }
   }
 
@@ -150,13 +203,12 @@ function checkTag(
   }
 
   const ads = tag.address?.ads
-  const device = devices.get(tag.deviceId)
   const metaError = sourceMetaError(tag)
   if (metaError) {
     issues.push({ severity: 'error', code: 'TAG_SOURCE_META', message: `${where}：${metaError}`, tagId: tag.id, field: 'sourceMeta' })
   }
   if (device?.protocol === 'beckhoff-ads') {
-    if (!ads) {
+    if (!ads && (!tag.derived || tag.derived.combineWithSource === true)) {
       issues.push({
         severity: 'error',
         code: 'HMI011',
@@ -334,8 +386,12 @@ function checkDevice(
   if (!PROTOCOLS.has(device.protocol)) {
     issues.push({ severity: 'error', code: 'DEVICE_PROTOCOL', message: `${where}：协议 ${String(device.protocol)} 不受支持。`, deviceId: device.id, field: 'protocol' })
   }
-  if (device.pollIntervalMs !== undefined && (!Number.isInteger(device.pollIntervalMs) || device.pollIntervalMs < 50)) {
-    issues.push({ severity: 'warn', code: 'DEVICE_POLL', message: `${where}：读取间隔低于 50 ms 可能给数据源带来压力。`, deviceId: device.id, field: 'pollIntervalMs' })
+  if (device.pollIntervalMs !== undefined) {
+    if (!Number.isInteger(device.pollIntervalMs) || device.pollIntervalMs < 1) {
+      issues.push({ severity: 'error', code: 'DEVICE_POLL', message: `${where}：读取间隔必须是大于 0 的整数（毫秒）。`, deviceId: device.id, field: 'pollIntervalMs' })
+    } else if (device.pollIntervalMs < 50) {
+      issues.push({ severity: 'warn', code: 'DEVICE_POLL', message: `${where}：读取间隔低于 50 ms 可能给数据源带来压力。`, deviceId: device.id, field: 'pollIntervalMs' })
+    }
   }
   if (device.protocol !== 'beckhoff-ads' && device.ads !== undefined) {
     issues.push({
@@ -347,10 +403,23 @@ function checkDevice(
     })
   }
   if (device.protocol === 's7') {
-    if (!device.s7?.cpu.trim()) issues.push({ severity: 'error', code: 'DEVICE_S7_CPU', message: `${where}：缺少 PLC 型号/CPU。`, deviceId: device.id, field: 's7.cpu' })
-    if (!device.s7?.host.trim()) issues.push({ severity: 'error', code: 'DEVICE_S7_HOST', message: `${where}：缺少 PLC 地址。`, deviceId: device.id, field: 's7.host' })
-    if (device.s7 && (!Number.isInteger(device.s7.rack) || device.s7.rack < 0 || !Number.isInteger(device.s7.slot) || device.s7.slot < 0)) {
-      issues.push({ severity: 'error', code: 'DEVICE_S7_SLOT', message: `${where}：机架号和槽号必须是非负整数。`, deviceId: device.id, field: 's7' })
+    if (!device.s7?.cpu?.trim()) {
+      issues.push({ severity: 'error', code: 'DEVICE_S7_CPU', message: `${where}：缺少 PLC 型号/CPU。`, deviceId: device.id, field: 's7.cpu' })
+    } else if (!isValidS7Cpu(device.s7.cpu)) {
+      issues.push({ severity: 'error', code: 'DEVICE_S7_CPU', message: `${where}：不支持的 S7 型号「${device.s7.cpu}」。`, deviceId: device.id, field: 's7.cpu' })
+    }
+    const hostErr = s7HostError(device.s7?.host ?? '')
+    if (hostErr) {
+      issues.push({ severity: 'error', code: 'DEVICE_S7_HOST', message: `${where}：${hostErr}`, deviceId: device.id, field: 's7.host' })
+    }
+    if (device.s7 && (!Number.isInteger(device.s7.rack) || device.s7.rack < 0 || device.s7.rack > 7 || !Number.isInteger(device.s7.slot) || device.s7.slot < 0 || device.s7.slot > 31)) {
+      issues.push({ severity: 'error', code: 'DEVICE_S7_SLOT', message: `${where}：机架号需为 0–7、槽号需为 0–31 的整数。`, deviceId: device.id, field: 's7' })
+    }
+    if (device.s7?.port !== undefined && (!Number.isInteger(device.s7.port) || device.s7.port < 1 || device.s7.port > 65535)) {
+      issues.push({ severity: 'error', code: 'DEVICE_S7_PORT', message: `${where}：S7 端口需在 1–65535 之间。`, deviceId: device.id, field: 's7.port' })
+    }
+    if (device.s7?.timeoutMs !== undefined && (!Number.isInteger(device.s7.timeoutMs) || device.s7.timeoutMs < 200 || device.s7.timeoutMs > 30000)) {
+      issues.push({ severity: 'error', code: 'DEVICE_S7_TIMEOUT', message: `${where}：S7 超时时间需为 200–30000 之间的整数（毫秒）。`, deviceId: device.id, field: 's7.timeoutMs' })
     }
   }
   if (device.protocol === 'modbus-tcp') {
@@ -448,7 +517,8 @@ function checkDevice(
       })
     }
   }
-  const heartbeat = device.modbus?.heartbeat
+  const heartbeatPrefix = device.protocol === 's7' ? 's7' : 'modbus'
+  const heartbeat = device.protocol === 's7' ? device.s7?.heartbeat : device.modbus?.heartbeat
   if (heartbeat) {
     const tagId = typeof heartbeat.tagId === 'string' ? heartbeat.tagId : ''
     if (!tagId || isBlankTagId(tagId)) {
@@ -457,7 +527,7 @@ function checkDevice(
         code: 'HMI006',
         message: `数据源「${device.id}」的心跳变量编号不能为空。`,
         deviceId: device.id,
-        field: 'modbus.heartbeat.tagId',
+        field: `${heartbeatPrefix}.heartbeat.tagId`,
       })
     } else {
       const tag = tags.get(tagId)
@@ -467,7 +537,7 @@ function checkDevice(
           code: 'HMI006',
           message: `数据源「${device.id}」引用的心跳变量「${tagId}」不存在。`,
           deviceId: device.id,
-          field: 'modbus.heartbeat.tagId',
+          field: `${heartbeatPrefix}.heartbeat.tagId`,
         })
       } else if (tag.deviceId !== device.id) {
         issues.push({
@@ -475,7 +545,7 @@ function checkDevice(
           code: 'HMI011',
           message: `心跳变量「${tag.id}」必须属于数据源「${device.id}」。`,
           deviceId: device.id,
-          field: 'modbus.heartbeat.tagId',
+          field: `${heartbeatPrefix}.heartbeat.tagId`,
         })
       } else if (tag.access !== 'ro' && tag.access !== 'rw') {
         issues.push({
@@ -483,7 +553,15 @@ function checkDevice(
           code: 'HMI008',
           message: `数据源「${device.id}」需要读取心跳变量「${tag.id}」，请保留读权限。`,
           deviceId: device.id,
-          field: 'modbus.heartbeat.tagId',
+          field: `${heartbeatPrefix}.heartbeat.tagId`,
+        })
+      } else if (tag.derived) {
+        issues.push({
+          severity: 'error',
+          code: 'HMI011',
+          message: `数据源「${device.id}」的心跳变量「${tag.id}」必须使用设备原始读数，不能使用派生信号。`,
+          deviceId: device.id,
+          field: `${heartbeatPrefix}.heartbeat.tagId`,
         })
       }
     }
@@ -494,7 +572,7 @@ function checkDevice(
         code: 'HMI001',
         message: `数据源「${device.id}」的心跳超时时间需为 500–300000 之间的整数（毫秒）。`,
         deviceId: device.id,
-        field: 'modbus.heartbeat.timeoutMs',
+        field: `${heartbeatPrefix}.heartbeat.timeoutMs`,
       })
     }
   }
@@ -557,6 +635,48 @@ export function validateCatalog(catalog: CatalogDraft): CatalogIssue[] {
       message: describeModbusOverlap(overlap),
       tagId: overlap.secondId,
       field: overlap.bitOffset !== undefined ? 'address.modbus.bitOffset' : 'address.modbus.offset',
+    })
+  }
+  const s7Entries: { endpoint: string; area: string; start: number; end: number; tag: EditableTag }[] = []
+  for (const tag of catalog.tags) {
+    const dev = devices.get(tag.deviceId)
+    if (dev?.protocol !== 's7' || !dev.s7 || !tag.address?.s7) continue
+    const parsed = parseS7Address(tag.address.s7, tag.dataType)
+    if (!parsed.ok) continue
+    const endpoint = `${dev.s7.host}:${dev.s7.port ?? 102}:r${dev.s7.rack}:s${dev.s7.slot}`
+    s7Entries.push({
+      endpoint,
+      area: parsed.mapping.area,
+      start: parsed.mapping.bitOffset,
+      end: parsed.mapping.bitOffset + parsed.mapping.bitWidth,
+      tag,
+    })
+  }
+  for (let i = 0; i < s7Entries.length; i++) {
+    const first = s7Entries[i]
+    for (let j = i + 1; j < s7Entries.length; j++) {
+      const second = s7Entries[j]
+      if (first.endpoint !== second.endpoint || first.area !== second.area) continue
+      if (first.start >= second.end || second.start >= first.end) continue
+      const writable = first.tag.access !== 'ro' || second.tag.access !== 'ro'
+      issues.push({
+        severity: writable ? 'error' : 'warn',
+        code: writable ? 'HMI_WRITE_ALIAS' : 'HMI013',
+        message: writable
+          ? `信号「${first.tag.id}」与「${second.tag.id}」的 S7 物理地址重叠（${first.area}），且含写权限，禁止写入。`
+          : `信号「${first.tag.id}」与「${second.tag.id}」的 S7 物理地址存在重叠（${first.area}），请核对地址偏移与数据类型。`,
+        tagId: second.tag.id,
+        field: 'address.s7',
+      })
+    }
+  }
+  for (const derivedIssue of validateDerivedCatalog(catalog.tags)) {
+    issues.push({
+      severity: 'error',
+      code: 'HMI015',
+      message: derivedIssue.message,
+      tagId: derivedIssue.tagId,
+      field: derivedIssue.field,
     })
   }
   return issues
