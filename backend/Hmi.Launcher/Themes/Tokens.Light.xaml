@@ -1,0 +1,47 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Neutral Surface Scale (De-AI + Apple HIG Light) -->
+  <SolidColorBrush x:Key="CanvasBrush" Color="#F5F5F7" />
+  <SolidColorBrush x:Key="SidebarBrush" Color="#ECECEF" />
+  <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#EFEFF2" />
+  <SolidColorBrush x:Key="HoverBrush" Color="#0C0F172A" />
+  <SolidColorBrush x:Key="InputBgBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="LogBgBrush" Color="#FAFAFB" />
+
+  <!-- Subtle Hairline Dividers & Borders -->
+  <SolidColorBrush x:Key="HairlineBorderBrush" Color="#150F172A" />
+  <SolidColorBrush x:Key="InputBorderBrush" Color="#240F172A" />
+  <SolidColorBrush x:Key="InsetSeparatorBrush" Color="#1F3C3C43" />
+
+  <!-- Typography Colors (WCAG AA >= 4.5:1 verified) -->
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#111827" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4B5563" />
+  <SolidColorBrush x:Key="TextMutedBrush" Color="#63636A" />
+
+  <!-- Single Brand Accent (Apple Computed >= 4.5:1 with white text) -->
+  <SolidColorBrush x:Key="AccentBrush" Color="#0071EC" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#0062CE" />
+  <SolidColorBrush x:Key="AccentTextBrush" Color="#0062CE" />
+  <SolidColorBrush x:Key="AccentSoftBgBrush" Color="#1A0071EC" />
+
+  <!-- Low-Saturation Semantic Status -->
+  <SolidColorBrush x:Key="StatusGreenTextBrush" Color="#15803D" />
+  <SolidColorBrush x:Key="StatusGreenDotBrush" Color="#22C55E" />
+  <SolidColorBrush x:Key="StatusGreenBgBrush" Color="#ECFDF3" />
+
+  <SolidColorBrush x:Key="StatusAmberTextBrush" Color="#B45309" />
+  <SolidColorBrush x:Key="StatusAmberBgBrush" Color="#FFFBEB" />
+  <SolidColorBrush x:Key="StatusAmberBorderBrush" Color="#38B45309" />
+  <SolidColorBrush x:Key="WarnSwitchOnBrush" Color="#D97706" />
+
+  <SolidColorBrush x:Key="StatusRedTextBrush" Color="#B91C1C" />
+  <SolidColorBrush x:Key="StatusRedBgBrush" Color="#FEF2F2" />
+  <SolidColorBrush x:Key="StatusRedBorderBrush" Color="#33B91C1C" />
+
+  <!-- Controls -->
+  <SolidColorBrush x:Key="SegmentTrackBrush" Color="#1F767680" />
+  <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SwitchOffBrush" Color="#D8D8DE" />
+  <SolidColorBrush x:Key="ScrollThumbBrush" Color="#330F172A" />
+</ResourceDictionary>

@@ -1,0 +1,32 @@
+<Window x:Class="Hmi.Launcher.Dialogs.ProfileNameDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="配置档名称"
+        Width="380" SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource CanvasBrush}"
+        FontFamily="{StaticResource UiFont}">
+  <StackPanel Margin="20">
+    <TextBlock x:Name="HeadingText"
+               Text="新建配置档"
+               FontSize="15" FontWeight="SemiBold"
+               Foreground="{DynamicResource TextPrimaryBrush}" />
+    <TextBlock Margin="0,6,0,10"
+               FontSize="12.5"
+               Foreground="{DynamicResource TextSecondaryBrush}"
+               Text="为当前启动参数组合起一个易于辨识的名称（例如：本地开发、PLCSIM 联调、现场生产）。"
+               TextWrapping="Wrap" />
+    <TextBox x:Name="NameInput"
+             Style="{StaticResource CleanTextBoxStyle}"
+             Height="34" />
+    <TextBlock x:Name="ErrorText" Visibility="Collapsed"
+               Margin="2,6,0,0" FontSize="11.5"
+               Foreground="{DynamicResource StatusRedTextBrush}" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+      <Button Style="{StaticResource SecondaryButtonStyle}" Content="取消" IsCancel="True" Click="OnCancel" />
+      <Button x:Name="ConfirmButton" Style="{StaticResource PrimaryButtonStyle}" Margin="8,0,0,0" Content="确定" IsDefault="True" Click="OnConfirm" />
+    </StackPanel>
+  </StackPanel>
+</Window>

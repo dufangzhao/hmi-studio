@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Hmi.Launcher.Core/Hmi.Launcher.Core.csproj" />
     <ProjectReference Include="../../Hmi.Server/Hmi.Server.csproj" />
     <None Update="Fixtures/tag-import.xls" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/TwinCAT-BCDEMO.xml;Fixtures/BCDEMO.TcGVL;Fixtures/From-HMI.xml" CopyToOutputDirectory="PreserveNewest" />
