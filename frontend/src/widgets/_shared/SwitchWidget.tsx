@@ -4,11 +4,13 @@ import { isUnreliable } from './electrical'
 import { labelStyle } from './labelStyle'
 import { booleanValue, oneOf, text } from './props'
 import { SwitchSymbol } from './SwitchSymbol'
-import type { SwitchContact } from './SwitchSymbol'
+import type { ContactType, SwitchContact, SwitchSymbolStyle } from './SwitchSymbol'
 import './widgets.css'
 
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const roleHints = ['normal', 'short-circuit'] as const
+const contactTypes: readonly ContactType[] = ['no', 'nc']
+const symbolStyles: readonly SwitchSymbolStyle[] = ['iec', 'circled']
 
 function reliableBool(sample: TagRuntimeValue | undefined, expectedId?: string): boolean | undefined {
   if (!sample) return undefined
@@ -22,7 +24,7 @@ export interface SwitchWidgetProps extends WidgetRenderProps {
 }
 
 /**
- * 三类开关共用的受控视图。
+ * 四类一次开关（QF / QS / KM / QL）共用的受控视图。
  *
  * 点击打开 Faceplate 完全交给画布 `.hmi-widget-host[data-faceplate]`，
  * 控件自身不挂 click，避免与画布激活逻辑重复触发一次弹窗。
@@ -33,6 +35,9 @@ export function SwitchWidget({ contact, props, values, topology, mode, tagBindin
   const showLabel = booleanValue(props, 'showLabel', true)
   const position = oneOf(props, 'labelPosition', labelPositions, 'top')
   const roleHint = contact === 'km' ? oneOf(props, 'roleHint', roleHints, 'normal') : 'normal'
+  const contactType = oneOf(props, 'contactType', contactTypes, 'no')
+  const symbolStyle = oneOf(props, 'symbolStyle', symbolStyles, 'iec')
+  const drawout = contact === 'qf' && booleanValue(props, 'drawout', false)
   const statusVal = reliableBool(status, tagBindings?.status)
   const conflictBound = contact === 'km' && (Boolean(tagBindings?.conflict) || Object.hasOwn(values, 'conflict'))
   const peerBound = contact === 'km' && (Boolean(tagBindings?.conflictPeer) || Object.hasOwn(values, 'conflictPeer'))
@@ -61,6 +66,8 @@ export function SwitchWidget({ contact, props, values, topology, mode, tagBindin
       className="hmi-widget hmi-switch"
       data-run={mode === 'run'}
       data-edit={mode === 'edit' ? 'true' : undefined}
+      data-contact-type={contactType}
+      data-symbol-style={symbolStyle}
       data-conflict={conflict ? 'true' : undefined}
       data-interlock-unknown={interlockUnknown ? 'true' : undefined}
       data-role-hint={roleHint !== 'normal' ? roleHint : undefined}
@@ -68,6 +75,9 @@ export function SwitchWidget({ contact, props, values, topology, mode, tagBindin
       <SwitchSymbol
         contact={contact}
         closed={closed}
+        contactType={contactType}
+        symbolStyle={symbolStyle}
+        drawout={drawout}
         conflict={conflict}
         topState={topology.ports.top ?? topology.state}
         bottomState={topology.ports.bottom ?? topology.state}

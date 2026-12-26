@@ -94,7 +94,7 @@ interface NumericConfig {
   signature: string
 }
 
-const SWITCH_WIDGET_IDS = new Set(['breaker-qf', 'disconnector-qs', 'contactor-km', 'earth-switch'])
+const SWITCH_WIDGET_IDS = new Set(['breaker-qf', 'disconnector-qs', 'contactor-km', 'load-switch-ql', 'earth-switch'])
 const TREND_WIDGET_IDS = new Set(['numeric-box', 'trend-sparkline'])
 const EMPTY_BINDINGS: Readonly<Record<string, string>> = Object.freeze({})
 
@@ -135,6 +135,7 @@ const SWITCH_KIND_LABEL: Readonly<Record<string, string>> = {
   'breaker-qf': '断路器 (QF)',
   'disconnector-qs': '隔离开关 (QS)',
   'contactor-km': '接触器 (KM)',
+  'load-switch-ql': '负荷开关 (QL)',
   'earth-switch': '接地开关 (QE)',
   'switch-pair': '分合闸组',
 }

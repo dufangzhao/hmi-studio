@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "1.0",
+  "id": "reactor",
+  "version": "1.0.0",
+  "name": "电抗器 (L)",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 56, "height": 72 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "L1" },
+    "rating": { "type": "string", "title": "参数规格", "default": "" },
+    "ironCore": { "type": "boolean", "title": "带铁芯线", "default": true },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "right"
+    }
+  },
+  "tagSlots": {},
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "conductor",
+    "conduction": {
+      "mode": "always",
+      "pairs": [["top", "bottom"]]
+    }
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-text-muted",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-font-mono",
+    "--hmi-font-sans",
+    "--hmi-radius-sm"
+  ]
+}

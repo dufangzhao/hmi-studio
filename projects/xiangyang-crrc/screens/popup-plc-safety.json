@@ -4,8 +4,8 @@
   "title": "1KB PLC 与安全联锁总览",
   "revision": 1,
   "canvas": {
-    "width": 860,
-    "height": 540,
+    "width": 880,
+    "height": 580,
     "gridSize": 10,
     "backgroundToken": "--hmi-bg-canvas"
   },
@@ -13,10 +13,10 @@
     {
       "id": "led-plc-safety",
       "widgetId": "led-matrix",
-      "x": 16,
-      "y": 14,
-      "width": 408,
-      "height": 184,
+      "x": 20,
+      "y": 16,
+      "width": 412,
+      "height": 210,
       "zIndex": 10,
       "props": {
         "title": "急停、安全门与声光信号 (1TT / 2TT · 1KB PLC)",
@@ -25,88 +25,88 @@
         "compact": true,
         "items": [
           {
+            "invert": false,
             "key": "led1",
-            "label": "1TT 急停动作 (I3.2)",
+            "label": "1TT 急停触发",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led2",
-            "label": "2TT 急停动作 (I3.3)",
+            "label": "2TT 急停触发",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led3",
-            "label": "安全门1关闭 (I3.6)",
+            "label": "1TT 安全门闭锁",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led4",
-            "label": "安全门2关闭 (I3.7)",
+            "label": "2TT 安全门闭锁",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led5",
-            "label": "三色灯1 绿灯 (Q2.5)",
+            "label": "1TT 塔灯 · 绿",
             "onTone": "good",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led6",
-            "label": "三色灯2 绿灯 (Q3.1)",
+            "label": "2TT 塔灯 · 绿",
             "onTone": "good",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led7",
-            "label": "三色灯1 黄灯 (Q2.7)",
+            "label": "1TT 塔灯 · 黄",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led8",
-            "label": "三色灯2 黄灯 (Q3.3)",
+            "label": "2TT 塔灯 · 黄",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led9",
-            "label": "三色灯1 红灯 (Q2.6)",
+            "label": "1TT 塔灯 · 红",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led10",
-            "label": "三色灯2 红灯 (Q3.2)",
+            "label": "2TT 塔灯 · 红",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led11",
-            "label": "蜂鸣器1 报警 (Q3.0)",
+            "label": "1TT 蜂鸣器",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led12",
-            "label": "蜂鸣器2 报警 (Q3.4)",
+            "label": "2TT 蜂鸣器",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           }
         ]
       },
@@ -128,10 +128,10 @@
     {
       "id": "led-plc-sys",
       "widgetId": "led-matrix",
-      "x": 436,
-      "y": 14,
-      "width": 408,
-      "height": 184,
+      "x": 448,
+      "y": 16,
+      "width": 412,
+      "height": 210,
       "zIndex": 10,
       "props": {
         "title": "1KB 主站、仪表通讯与保护故障汇总",
@@ -140,74 +140,74 @@
         "compact": true,
         "items": [
           {
+            "invert": false,
             "key": "led1",
             "label": "1KB S7-1214C 在线",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led2",
             "label": "AI 扩展模块在位 (E05)",
             "onTone": "good",
-            "offTone": "warn",
-            "invert": false
+            "offTone": "warn"
           },
           {
+            "invert": false,
             "key": "led3",
             "label": "ZLAN 5243A 网关在线",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led4",
             "label": "WT5000 (1Y.1WT) 在线",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led5",
             "label": "PA3000mini (1Y.2WT)",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led6",
             "label": "HD2100 振动仪在线",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led7",
             "label": "1UC 故障 DI (I3.4)",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led8",
             "label": "2UC 故障汇总 (I3.5)",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led9",
             "label": "3DB KM1/2 合位冲突",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led10",
             "label": "1GB KM1/2 合位冲突",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           }
         ]
       },
@@ -227,10 +227,10 @@
     {
       "id": "led-plc-interlock",
       "widgetId": "led-matrix",
-      "x": 16,
-      "y": 208,
-      "width": 408,
-      "height": 144,
+      "x": 20,
+      "y": 240,
+      "width": 412,
+      "height": 166,
       "zIndex": 10,
       "props": {
         "title": "各柜就地/远方与互感器二次状态 (DI)",
@@ -239,60 +239,60 @@
         "compact": true,
         "items": [
           {
+            "invert": false,
             "key": "led1",
             "label": "1DB 远方状态 (I1.0)",
             "onTone": "good",
-            "offTone": "warn",
-            "invert": false
+            "offTone": "warn"
           },
           {
+            "invert": false,
             "key": "led2",
             "label": "3DB 远方状态 (I2.4)",
             "onTone": "good",
-            "offTone": "warn",
-            "invert": false
+            "offTone": "warn"
           },
           {
+            "invert": false,
             "key": "led3",
             "label": "1GB 远方状态 (I3.1)",
             "onTone": "good",
-            "offTone": "warn",
-            "invert": false
+            "offTone": "warn"
           },
           {
+            "invert": false,
             "key": "led4",
             "label": "2DB 共享通道冲突",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led5",
-            "label": "2DB TA短接/测量冲突",
+            "label": "2DB TA 短接/测量冲突",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led6",
             "label": "3D.1TA 二次短接 (I2.2)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led7",
             "label": "3D.2TA 二次短接 (I2.3)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led8",
-            "label": "1G.1TA/2TA 直流短接",
+            "label": "1G.1TA 直流短接",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           }
         ]
       },
@@ -310,10 +310,10 @@
     {
       "id": "led-plc-do",
       "widgetId": "led-matrix",
-      "x": 436,
-      "y": 208,
-      "width": 408,
-      "height": 144,
+      "x": 448,
+      "y": 240,
+      "width": 412,
+      "height": 166,
       "zIndex": 10,
       "props": {
         "title": "1KB DO 输出线圈只读监视 (不开放写操作)",
@@ -322,60 +322,60 @@
         "compact": true,
         "items": [
           {
+            "invert": false,
             "key": "led1",
-            "label": "2D.1TA 测量DO (Q0.5)",
-            "onTone": "accent",
-            "offTone": "off",
-            "invert": false
+            "label": "2D.1TA 测量 DO (Q0.5)",
+            "onTone": "good",
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led2",
-            "label": "2D.2TA 短接DO (Q0.6)",
+            "label": "2D.2TA 短接 DO (Q0.6)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led3",
-            "label": "3D.1KM 运行DO (Q1.2)",
-            "onTone": "accent",
-            "offTone": "off",
-            "invert": false
+            "label": "3D.1KM 运行 DO (Q1.2)",
+            "onTone": "good",
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led4",
-            "label": "3D.2KM 短路DO (Q1.3)",
+            "label": "3D.2KM 短路 DO (Q1.3)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led5",
-            "label": "1G.1KM 运行DO (Q1.7)",
-            "onTone": "accent",
-            "offTone": "off",
-            "invert": false
+            "label": "1G.1KM 运行 DO (Q1.7)",
+            "onTone": "good",
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led6",
-            "label": "1G.2KM 短路DO (Q2.0)",
+            "label": "1G.2KM 短路 DO (Q2.0)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led7",
-            "label": "1UC 主控故障DO (Q2.3)",
+            "label": "1UC 主控故障 DO (Q2.3)",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led8",
-            "label": "2UC 主控故障DO (Q2.4)",
+            "label": "2UC 主控故障 DO (Q2.4)",
             "onTone": "alarm",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           }
         ]
       },
@@ -393,19 +393,18 @@
     {
       "id": "num-cpu-di",
       "widgetId": "numeric-box",
-      "x": 16,
-      "y": 364,
+      "x": 20,
+      "y": 420,
       "width": 210,
-      "height": 42,
+      "height": 34,
       "zIndex": 10,
       "props": {
         "label": "CPU 1214C 实配 DI",
         "unit": "路",
         "decimals": 0,
-        "align": "right",
-        "compact": true,
         "format": "integer",
-        "valueTone": "auto"
+        "align": "right",
+        "compact": true
       },
       "tagBindings": {
         "value": "COMMON.PLC.CPU_DI_COUNT"
@@ -414,13 +413,13 @@
     {
       "id": "note-plc-hw",
       "widgetId": "text-label",
-      "x": 16,
-      "y": 414,
-      "width": 210,
-      "height": 112,
+      "x": 244,
+      "y": 420,
+      "width": 616,
+      "height": 34,
       "zIndex": 10,
       "props": {
-        "text": "1KB 硬件配置：CPU 1214C AC/DC/RELAY (14DI/10DO) + 3×SM1223 (8DI/8DO)，合计 38DI / 34DO；当前已映射 32DI / 29DO，全部只读监视。",
+        "text": "1KB 硬件：CPU 1214C (14DI/10DO) + 3×SM1223 (8DI/8DO)，合计 38DI/34DO；当前已映射 32DI/29DO，全部只读。",
         "fontSize": 10.5,
         "fontWeight": "normal",
         "align": "left",
@@ -431,13 +430,13 @@
     {
       "id": "note-e01-e08",
       "widgetId": "text-label",
-      "x": 238,
-      "y": 364,
-      "width": 606,
-      "height": 162,
+      "x": 20,
+      "y": 466,
+      "width": 840,
+      "height": 100,
       "zIndex": 10,
       "props": {
-        "text": "图纸笔误与现场核对清单 (E01–E08)：\n• E01：1KB 图纸标 CPU 11GI/10DO，实为 CPU 1214C 14DI/10DO；I0.0–I3.7 / Q0.0–Q3.4 为仿真压缩映射，现场需核对 TIA 实际模块基地址。\n• E02：2TT 急停继电器图纸误标 1K.1TT1KA，应为 1K.2TT1KA（与 1TT 急停区分）。\n• E03/E07/E08：2DB 2D.2TA 反馈 X011/X012 注释对调且回路误标 2D.A1KA/A2KA，应为 2D.A3KA(短接)/2D.A4KA(测量)。\n• E04：2UC 故障输出继电器重号（1K.1US2KA / 1K.2US1KA），待厂家确认。\n• E05：规格书要求预留 ≥4 路 AI，1KB 图纸未画 SM1231 AI 模块。\n• E06：2DB 2D01/2D02 回路设备标 2D.1KM/2D.2KM，实为继电器 2D.A1KA/2D.A2KA。",
+        "text": "图纸现场核对清单 (E01–E08)：\n• E01：1KB CPU 实为 1214C 14DI/10DO；I0.0–I3.7 / Q0.0–Q3.4 为仿真压缩映射，现场需核对 TIA 模块基地址。\n• E02–E04：核对 2TT 急停继电器位号、2D.2TA 反馈 X011/X012 注释及 2UC 故障继电器重号。\n• E05–E06：核对 SM1231 AI 模块选配与 2DB 2D01/2D02 继电器位号。",
         "fontSize": 10.5,
         "fontWeight": "normal",
         "align": "left",

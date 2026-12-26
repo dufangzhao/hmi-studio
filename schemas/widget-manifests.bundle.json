@@ -314,6 +314,94 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "battery-dc",
+      "version": "1.0.0",
+      "name": "直流电源/蓄电池 (GB)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 64,
+        "height": 56
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "DC24V"
+        },
+        "voltageLevel": {
+          "type": "string",
+          "title": "电压等级",
+          "default": "DC 24V"
+        },
+        "batteryKind": {
+          "type": "enum",
+          "title": "电源符号",
+          "options": [
+            "cell",
+            "stack",
+            "dc-source"
+          ],
+          "default": "stack"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "left"
+        }
+      },
+      "tagSlots": {
+        "active": {
+          "label": "电源带电",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "out",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "source",
+        "sourceWhen": {
+          "whenSlot": "active",
+          "equals": true
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-radius-sm",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-text-primary",
+        "--hmi-font-sans",
+        "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "breaker-qf",
       "version": "1.0.0",
       "name": "断路器 (QF)",
@@ -351,6 +439,29 @@
           "type": "string",
           "title": "联锁提示",
           "default": "禁止并网"
+        },
+        "contactType": {
+          "type": "enum",
+          "title": "触点型式",
+          "options": [
+            "no",
+            "nc"
+          ],
+          "default": "no"
+        },
+        "symbolStyle": {
+          "type": "enum",
+          "title": "符号风格",
+          "options": [
+            "iec",
+            "circled"
+          ],
+          "default": "iec"
+        },
+        "drawout": {
+          "type": "boolean",
+          "title": "抽屉式双箭头",
+          "default": false
         },
         "simulationFeedback": {
           "type": "enum",
@@ -813,6 +924,97 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "capacitor",
+      "version": "1.0.0",
+      "name": "电容器 (C)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "C1"
+        },
+        "rating": {
+          "type": "string",
+          "title": "参数规格",
+          "default": ""
+        },
+        "capacitorKind": {
+          "type": "enum",
+          "title": "电容类型",
+          "options": [
+            "standard",
+            "polarized",
+            "bank"
+          ],
+          "default": "standard"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "clock-display",
       "version": "1.0.0",
       "name": "时钟",
@@ -950,6 +1152,92 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "connector-plug",
+      "version": "1.0.0",
+      "name": "快接插件/插头",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 44,
+        "height": 56
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "L1"
+        },
+        "plugKind": {
+          "type": "enum",
+          "title": "插件形式",
+          "options": [
+            "chevron-down",
+            "chevron-up",
+            "plug-socket",
+            "circle-slash"
+          ],
+          "default": "chevron-down"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "contactor-km",
       "version": "1.0.0",
       "name": "接触器 (KM)",
@@ -996,6 +1284,24 @@
             "short-circuit"
           ],
           "default": "normal"
+        },
+        "contactType": {
+          "type": "enum",
+          "title": "触点型式",
+          "options": [
+            "no",
+            "nc"
+          ],
+          "default": "no"
+        },
+        "symbolStyle": {
+          "type": "enum",
+          "title": "符号风格",
+          "options": [
+            "iec",
+            "circled"
+          ],
+          "default": "iec"
         },
         "simulationFeedback": {
           "type": "enum",
@@ -1122,6 +1428,100 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "diode-rectifier",
+      "version": "1.0.0",
+      "name": "二极管/晶闸管 (VD/VT)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "VD1"
+        },
+        "deviceKind": {
+          "type": "enum",
+          "title": "器件类型",
+          "options": [
+            "diode",
+            "thyristor",
+            "igbt"
+          ],
+          "default": "diode"
+        },
+        "direction": {
+          "type": "enum",
+          "title": "导通方向",
+          "options": [
+            "down",
+            "up"
+          ],
+          "default": "down"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "disconnector-qs",
       "version": "1.0.0",
       "name": "隔离开关 (QS)",
@@ -1159,6 +1559,24 @@
           "type": "string",
           "title": "联锁提示",
           "default": "禁止并网"
+        },
+        "contactType": {
+          "type": "enum",
+          "title": "触点型式",
+          "options": [
+            "no",
+            "nc"
+          ],
+          "default": "no"
+        },
+        "symbolStyle": {
+          "type": "enum",
+          "title": "符号风格",
+          "options": [
+            "iec",
+            "circled"
+          ],
+          "default": "iec"
         },
         "simulationFeedback": {
           "type": "enum",
@@ -2183,6 +2601,77 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "ground-pe",
+      "version": "1.0.0",
+      "name": "接地/星点",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 52
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "PE"
+        },
+        "groundKind": {
+          "type": "enum",
+          "title": "接地/短接型式",
+          "options": [
+            "pe",
+            "functional",
+            "chassis",
+            "star-short"
+          ],
+          "default": "pe"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "bottom"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "terminal"
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "group-frame",
       "version": "1.0.0",
       "name": "分组框",
@@ -2485,7 +2974,8 @@
           "title": "互感器类型",
           "options": [
             "ct",
-            "pt"
+            "pt",
+            "hall"
           ],
           "default": "ct"
         },
@@ -2707,6 +3197,171 @@
         "--hmi-radius-md",
         "--hmi-font-mono",
         "--hmi-font-sans"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "load-switch-ql",
+      "version": "1.0.0",
+      "name": "负荷开关 (QL)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "1QL"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        "interlockText": {
+          "type": "string",
+          "title": "联锁提示",
+          "default": "禁止并网"
+        },
+        "contactType": {
+          "type": "enum",
+          "title": "触点型式",
+          "options": [
+            "no",
+            "nc"
+          ],
+          "default": "no"
+        },
+        "symbolStyle": {
+          "type": "enum",
+          "title": "符号风格",
+          "options": [
+            "iec",
+            "circled"
+          ],
+          "default": "iec"
+        },
+        "simulationFeedback": {
+          "type": "enum",
+          "title": "仿真位置反馈",
+          "options": [
+            "bound",
+            "manual",
+            "legacy"
+          ],
+          "default": "legacy"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "合闸反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        },
+        "cmdClose": {
+          "label": "合闸指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": false
+        },
+        "cmdOpen": {
+          "label": "分闸指令",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "write",
+          "required": false
+        },
+        "interlock": {
+          "label": "联锁禁止",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "dynamicSlots": {
+        "^entryPermit[1-8]$": {
+          "label": "本控件许可",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        },
+        "^entryBlock[1-8]$": {
+          "label": "本控件联锁",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": false
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "switch",
+        "conduction": {
+          "mode": "conditional",
+          "whenSlot": "status",
+          "equals": true,
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "faceplate": "switch-control",
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-alarm-high",
+        "--hmi-interlock-bg",
+        "--hmi-accent",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
       ]
     },
     {
@@ -3615,6 +4270,289 @@
         "--hmi-shadow-sm",
         "--hmi-font-sans",
         "--hmi-font-mono"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "reactor",
+      "version": "1.0.0",
+      "name": "电抗器 (L)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "L1"
+        },
+        "rating": {
+          "type": "string",
+          "title": "参数规格",
+          "default": ""
+        },
+        "ironCore": {
+          "type": "boolean",
+          "title": "带铁芯线",
+          "default": true
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "relay-contact",
+      "version": "1.0.0",
+      "name": "继电器触点 (KA/KT)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "KA1"
+        },
+        "contactType": {
+          "type": "enum",
+          "title": "触点型式",
+          "options": [
+            "no",
+            "nc"
+          ],
+          "default": "no"
+        },
+        "delayMode": {
+          "type": "enum",
+          "title": "延时特性",
+          "options": [
+            "none",
+            "on-delay",
+            "off-delay"
+          ],
+          "default": "none"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {
+        "status": {
+          "label": "触点闭合反馈",
+          "dataTypes": [
+            "bool"
+          ],
+          "direction": "read",
+          "required": true
+        }
+      },
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "switch",
+        "conduction": {
+          "mode": "conditional",
+          "whenSlot": "status",
+          "equals": true,
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "resistor",
+      "version": "1.0.0",
+      "name": "电阻器/负载 (R)",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 56,
+        "height": 72
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "label": {
+          "type": "string",
+          "title": "位号",
+          "default": "R1"
+        },
+        "rating": {
+          "type": "string",
+          "title": "参数规格",
+          "default": ""
+        },
+        "resistorKind": {
+          "type": "enum",
+          "title": "电阻类型",
+          "options": [
+            "fixed",
+            "variable",
+            "braking"
+          ],
+          "default": "fixed"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-text-muted",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-font-sans",
+        "--hmi-radius-sm"
       ]
     },
     {

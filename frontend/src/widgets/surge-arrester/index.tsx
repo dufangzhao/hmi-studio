@@ -50,7 +50,7 @@ export default function SurgeArrester({ props, values, topology, width, height, 
   const scale = Math.min(w / UNIT_WIDTH, h / UNIT_HEIGHT)
   const cx = w / 2
   const cy = h / 2
-  const topLeadEnd = cy + (20 - UNIT_HEIGHT / 2) * scale
+  const topLeadEnd = cy + (16 - UNIT_HEIGHT / 2) * scale
   const bottomLeadStart = cy + (66 - UNIT_HEIGHT / 2) * scale
 
   return (
@@ -75,25 +75,25 @@ export default function SurgeArrester({ props, values, topology, width, height, 
 
         <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_WIDTH / 2} ${-UNIT_HEIGHT / 2})`}>
           <rect
-            className="hmi-symbol-body" x={18} y={20} width={20} height={30} rx={1.5}
+            className="hmi-symbol-body" x={18} y={16} width={20} height={28} rx={1.5}
             fill="var(--hmi-surface)" stroke={frame} strokeWidth={2.2} strokeDasharray={dash}
           />
           <line
-            data-arrow-shaft="true" x1={28} y1={24} x2={28} y2={40} stroke={frame}
+            data-arrow-shaft="true" x1={28} y1={20} x2={28} y2={35} stroke={frame}
             strokeWidth={2} strokeDasharray={dash}
           />
           <path
-            data-arrow-head="true" d="M23 35 L28 42 L33 35" fill="none" stroke={frame}
+            data-arrow-head="true" d="M23 30 L28 37 L33 30" fill="none" stroke={frame}
             strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash}
           />
           <g data-gap="true" stroke={frame} strokeWidth={2.2} strokeLinecap="round" strokeDasharray={dash}>
-            <line x1={28} y1={50} x2={28} y2={52} />
-            <line x1={28} y1={56} x2={28} y2={58} />
+            <line x1={28} y1={44} x2={28} y2={48} />
+            <line x1={28} y1={52} x2={28} y2={56} />
           </g>
           <g data-earth="true" stroke={colorOf(bottomState)} strokeWidth={2.2} strokeLinecap="round">
-            <line data-earth-line="1" x1={17} y1={58} x2={39} y2={58} />
-            <line data-earth-line="2" x1={21} y1={62} x2={35} y2={62} />
-            <line data-earth-line="3" x1={25} y1={66} x2={31} y2={66} />
+            <line data-earth-line="1" x1={16} y1={56} x2={40} y2={56} />
+            <line data-earth-line="2" x1={20} y1={61} x2={36} y2={61} />
+            <line data-earth-line="3" x1={24} y1={66} x2={32} y2={66} />
           </g>
 
           {!reliable && <g>

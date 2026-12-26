@@ -903,6 +903,18 @@
   background: color-mix(in srgb, var(--hmi-accent) 82%, var(--hmi-surface));
 }
 
+.hmi-nav-button[data-variant='primary'][data-tone='neutral'] {
+  border-color: var(--hmi-border-strong);
+  background: var(--hmi-surface-elevated);
+  color: var(--hmi-text-primary);
+}
+
+.hmi-nav-button[data-variant='primary'][data-tone='neutral'][data-run='true']:hover {
+  border-color: color-mix(in srgb, var(--hmi-accent) 55%, var(--hmi-border-strong));
+  background: var(--hmi-accent-soft);
+  color: var(--hmi-accent);
+}
+
 .hmi-nav-button-text {
   min-width: 0;
   overflow: hidden;

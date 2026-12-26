@@ -18,6 +18,19 @@
       "default": "top"
     },
     "interlockText": { "type": "string", "title": "联锁提示", "default": "禁止并网" },
+    "contactType": {
+      "type": "enum",
+      "title": "触点型式",
+      "options": ["no", "nc"],
+      "default": "no"
+    },
+    "symbolStyle": {
+      "type": "enum",
+      "title": "符号风格",
+      "options": ["iec", "circled"],
+      "default": "iec"
+    },
+    "drawout": { "type": "boolean", "title": "抽屉式双箭头", "default": false },
     "simulationFeedback": {
       "type": "enum",
       "title": "仿真位置反馈",

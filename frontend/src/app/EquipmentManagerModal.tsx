@@ -74,7 +74,7 @@ function describeFailure(cause: unknown): string {
 
 function kindIcon(kind: string) {
   if (kind === 'vfd-converter') return <IconPulse size={12} />
-  if (['breaker-qf', 'disconnector-qs', 'contactor-km', 'earth-switch', 'switch-pair'].includes(kind)) {
+  if (['breaker-qf', 'disconnector-qs', 'contactor-km', 'load-switch-ql', 'earth-switch', 'switch-pair'].includes(kind)) {
     return <IconSwap size={12} />
   }
   return <IconSliders size={12} />

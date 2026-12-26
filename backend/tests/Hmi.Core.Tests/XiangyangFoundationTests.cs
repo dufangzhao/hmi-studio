@@ -385,23 +385,21 @@ public sealed class XiangyangFoundationTests
                     await session.SetAsync(new("COMMON.RAIL.2UC2.RUNNING", ToJson(false), "simulated"), XiangyangEngineer)).StatusCode);
                 var values = (await session.CaptureAsync(true)).Values!;
 
-                var r1 = new TopologySolver().Solve(snapshot.Screens["rail-new-bench"].Data, snapshot.Widgets.Data, values);
-                Assert.Equal("unknown", r1.Nodes["bus-r1-sp"]);
-                Assert.Equal("unknown", r1.Nodes["bus-r1-dc"]);
-                Assert.Equal("unknown", r1.Nodes["m-r1-m1"]);
-
-                var r2 = new TopologySolver().Solve(snapshot.Screens["rail-legacy-bench"].Data, snapshot.Widgets.Data, values);
-                Assert.Equal("unknown", r2.Nodes["bus-r2-sp"]);
-                Assert.Equal("unknown", r2.Nodes["bus-r2-dc"]);
+                var rail = new TopologySolver().Solve(snapshot.Screens["rail-bench"].Data, snapshot.Widgets.Data, values);
+                Assert.Equal("unknown", rail.Nodes["bus-r-sp"]);
+                Assert.Equal("unknown", rail.Nodes["bus-r-dc"]);
+                Assert.Equal("unknown", rail.Nodes["m-r1-m1"]);
+                Assert.Equal("unknown", rail.Nodes["vfd-r2-cdm1"]);
 
                 // Both 2UC(1) and 2UC(2) stopped -> everything downstream is deenergized.
                 Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
                     await session.SetAsync(new("COMMON.RAIL.2UC1.RUNNING", ToJson(false), "simulated"), XiangyangEngineer)).StatusCode);
                 var valuesOff = (await session.CaptureAsync(true)).Values!;
-                var r1Off = new TopologySolver().Solve(snapshot.Screens["rail-new-bench"].Data, snapshot.Widgets.Data, valuesOff);
-                Assert.Equal("deenergized", r1Off.Nodes["bus-r1-sp"]);
-                Assert.Equal("deenergized", r1Off.Nodes["bus-r1-dc"]);
-                Assert.Equal("deenergized", r1Off.Nodes["m-r1-m1"]);
+                var railOff = new TopologySolver().Solve(snapshot.Screens["rail-bench"].Data, snapshot.Widgets.Data, valuesOff);
+                Assert.Equal("deenergized", railOff.Nodes["bus-r-sp"]);
+                Assert.Equal("deenergized", railOff.Nodes["bus-r-dc"]);
+                Assert.Equal("deenergized", railOff.Nodes["m-r1-m1"]);
+                Assert.Equal("deenergized", railOff.Nodes["vfd-r2-cdm1"]);
             }
         }
         finally { CleanupDir(tempDir); }
@@ -423,7 +421,7 @@ public sealed class XiangyangFoundationTests
                 {
                     ("special-bench", "m-1tt-m1"),
                     ("special-bench", "m-1tt-m2"),
-                    ("rail-new-bench", "m-r1-m1"),
+                    ("rail-bench", "m-r1-m1"),
                 })
                 {
                     var node = Assert.Single(snapshot.Screens[screenId].Data.Nodes, n => n.Id == nodeId);

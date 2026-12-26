@@ -13,18 +13,23 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
   'alarm-panel': [],
   'analog-gauge': [['value', ['float32', 'float64']]],
   'bar-gauge': [['value', ['int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
+  'battery-dc': [['active', ['bool']]],
   'breaker-qf': [['status', ['bool']]],
   'bus-junction': [],
   'busbar': [],
   'cable-head': [['status', ['bool']]],
+  'capacitor': [],
   'clock-display': [],
+  'connector-plug': [],
   'contactor-km': [['status', ['bool']], ['conflict', ['bool']], ['conflictPeer', ['bool']]],
+  'diode-rectifier': [],
   'disconnector-qs': [['status', ['bool']]],
   'earth-switch': [['status', ['bool']]],
   'equipment-image': [['status', ['bool']], ['fault', ['bool']]],
   'flow-arrow': [['power', ['float32', 'float64']], ['status', ['bool']]],
   'fuse': [['blown', ['bool']]],
   'generator': [['status', ['bool']]],
+  'ground-pe': [],
   'group-frame': [],
   'image': [],
   'instrument-transformer': [
@@ -34,6 +39,7 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
     ['rangeActive', ['bool']],
   ],
   'led-matrix': [],
+  'load-switch-ql': [['status', ['bool']]],
   'motor': [['running', ['bool']], ['fault', ['bool']]],
   'multi-state-text': [['state', ['bool', 'int16', 'uint16', 'int32', 'uint32', 'string']]],
   'nav-button': [],
@@ -41,6 +47,9 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
   'numeric-input': [['value', ['int16', 'uint16', 'int32', 'uint32', 'float32', 'float64']]],
   'power-source': [['active', ['bool']]],
   'push-button': [['feedback', ['bool']]],
+  'reactor': [],
+  'relay-contact': [['status', ['bool']]],
+  'resistor': [],
   'selector-switch': [['position', ['int16', 'uint16', 'int32']]],
   'state-equipment': [['state', ['int16', 'uint16', 'int32']], ['speed', ['float32']]],
   'status-badge': [['state', ['bool']]],
@@ -123,8 +132,8 @@ function badgeNeutral(tag: TagDefinition): Record<string, unknown> {
 }
 
 describe('actual widget manifests', () => {
-  it('covers all 44 manifests and their non-interlock read slot types', () => {
-    expect(widgetManifests.size).toBe(44)
+  it('covers all 53 manifests and their non-interlock read slot types', () => {
+    expect(widgetManifests.size).toBe(53)
     expect(Object.keys(READABLE_SLOTS).sort()).toEqual([...widgetManifests.keys()].sort())
     for (const [id, manifest] of widgetManifests) {
       const actual = Object.entries(manifest.tagSlots)

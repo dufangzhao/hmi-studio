@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "1.0",
+  "id": "ground-pe",
+  "version": "1.0.0",
+  "name": "接地/星点",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 56, "height": 52 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "PE" },
+    "groundKind": {
+      "type": "enum",
+      "title": "接地/短接型式",
+      "options": ["pe", "functional", "chassis", "star-short"],
+      "default": "pe"
+    },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "bottom"
+    }
+  },
+  "tagSlots": {},
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "terminal"
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-font-mono",
+    "--hmi-font-sans",
+    "--hmi-radius-sm"
+  ]
+}

@@ -27,7 +27,7 @@
   },
   "$defs": {
     "writeWidget": {
-      "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "earth-switch", "switch-pair", "push-button", "toggle-switch", "selector-switch", "numeric-input"]
+      "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "load-switch-ql", "earth-switch", "switch-pair", "push-button", "toggle-switch", "selector-switch", "numeric-input"]
     },
     "withoutEntryConditions": {
       "propertyNames": { "not": { "pattern": "^entry(Permit|Block)[1-8]$" } }

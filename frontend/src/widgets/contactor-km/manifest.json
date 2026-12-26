@@ -24,6 +24,18 @@
       "options": ["normal", "short-circuit"],
       "default": "normal"
     },
+    "contactType": {
+      "type": "enum",
+      "title": "触点型式",
+      "options": ["no", "nc"],
+      "default": "no"
+    },
+    "symbolStyle": {
+      "type": "enum",
+      "title": "符号风格",
+      "options": ["iec", "circled"],
+      "default": "iec"
+    },
     "simulationFeedback": {
       "type": "enum",
       "title": "仿真位置反馈",

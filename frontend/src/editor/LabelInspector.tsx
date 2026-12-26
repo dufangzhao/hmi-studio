@@ -115,7 +115,7 @@ export function hasDraftChange(dirty: boolean, draft: string, committed: string)
   return dirty && draft !== committed
 }
 
-const SWITCH_WIDGETS = new Set(['breaker-qf', 'disconnector-qs', 'contactor-km'])
+const SWITCH_WIDGETS = new Set(['breaker-qf', 'disconnector-qs', 'contactor-km', 'load-switch-ql'])
 
 /** 标签类型的人话名称，用于面板标题下方确认“改的是哪一条”。 */
 export function labelTypeName(kind: LabelKind, widgetId: string): string {

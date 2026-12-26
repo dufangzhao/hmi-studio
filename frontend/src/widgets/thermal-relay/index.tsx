@@ -7,12 +7,10 @@ import '../_shared/widgets.css'
 const UNIT = 64
 
 /**
- * 热继电器热元件符号：矩形发热元件 + 斜杠。
+ * 热继电器热元件符号（GB/T 4728.7 阶梯式双金属发热元件折线）。
  *
  * `tripped` 只认可靠真值：动作时红色并追加「动作」徽标；
  * 未绑定或质量异常统一琥珀虚线，不显示动作结论。
- * 符号本体按 `min(width,height)` 等比缩放并居中，上下引线独立画到外框边缘，
- * 非正方形尺寸下端口仍然对齐，不会把斜杠符号拉扁。
  */
 export default function ThermalRelay({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
@@ -34,7 +32,7 @@ export default function ThermalRelay({ props, values, topology, width, height, m
   const cx = w / 2
   const cy = h / 2
   const topLeadEnd = cy + (16 - UNIT / 2) * scale
-  const bottomLeadStart = cy + (42 - UNIT / 2) * scale
+  const bottomLeadStart = cy + (48 - UNIT / 2) * scale
 
   return (
     <div
@@ -56,22 +54,22 @@ export default function ThermalRelay({ props, values, topology, width, height, m
         />
 
         <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
+          {/* 背景承接通用 variant 表面填充，不干扰阶梯热元件轮廓 */}
           <rect
             className="hmi-symbol-body"
-            x={20} y={16} width={24} height={26} rx={2} fill="var(--hmi-surface)"
-            stroke={color} strokeWidth={2.2} strokeDasharray={dash}
+            x={17} y={16} width={30} height={32} rx={3} fill="var(--hmi-surface)"
+            stroke="none"
           />
-          <line
-            x1={15} y1={47} x2={49} y2={11} stroke={color} strokeWidth={2}
-            strokeLinecap="round" strokeDasharray={dash}
-          />
-          <line
-            x1={26} y1={25} x2={38} y2={25} stroke={color} strokeWidth={1.6}
-            strokeLinecap="round" strokeDasharray={dash}
-          />
-          <line
-            x1={26} y1={33} x2={38} y2={33} stroke={color} strokeWidth={1.6}
-            strokeLinecap="round" strokeDasharray={dash}
+          {/* GB/T 4728.7 经典阶梯方波发热元件 */}
+          <path
+            data-thermal-element="true"
+            d="M32 16 V22 H22 V32 H42 V42 H32 V48"
+            fill="none"
+            stroke={color}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={dash}
           />
         </g>
       </svg>

@@ -7,6 +7,9 @@ import '../_shared/widgets.css'
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const UNIT = 112
 
+/**
+ * 三绕组变压器（GB/T 4728.6 品字形空心三环相交画法，全部圆弧完整可见）。
+ */
 export default function Transformer3W({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
   const ratio = text(props, 'ratio')
@@ -29,6 +32,10 @@ export default function Transformer3W({ props, values, topology, width, height, 
   const scale = Math.min(w, h) / UNIT
   const cx = w / 2
   const cy = h / 2
+  const topLeadEnd = cy + (18 - UNIT / 2) * scale
+  const blLeadX = cx + (38 - UNIT / 2) * scale
+  const brLeadX = cx + (74 - UNIT / 2) * scale
+  const bottomLeadStart = cy + (88 - UNIT / 2) * scale
 
   return (
     <div className="hmi-widget hmi-transformer" data-edit={mode === 'edit' ? 'true' : undefined}>
@@ -39,21 +46,21 @@ export default function Transformer3W({ props, values, topology, width, height, 
         role="img"
         aria-label={`${label || '三绕组变压器'} ${reliable ? (energized ? '带电' : '失电') : '未知'}`}
       >
-        <line x1={cx} y1={0} x2={cx} y2={cy - 34 * scale} stroke={colorOf(topState)} strokeDasharray={dashOf(topState)} strokeWidth={2.2} />
-        <line x1={w * 0.28} y1={cy + 34 * scale} x2={w * 0.28} y2={h} stroke={colorOf(blState)} strokeDasharray={dashOf(blState)} strokeWidth={2.2} />
-        <line x1={w * 0.72} y1={cy + 34 * scale} x2={w * 0.72} y2={h} stroke={colorOf(brState)} strokeDasharray={dashOf(brState)} strokeWidth={2.2} />
+        <line data-lead="top" x1={cx} y1={0} x2={cx} y2={topLeadEnd} stroke={colorOf(topState)} strokeDasharray={dashOf(topState)} strokeWidth={2.2} />
+        <line data-lead="bottomLeft" x1={w * 0.28} y1={h} x2={blLeadX} y2={bottomLeadStart} stroke={colorOf(blState)} strokeDasharray={dashOf(blState)} strokeWidth={2.2} />
+        <line data-lead="bottomRight" x1={w * 0.72} y1={h} x2={brLeadX} y2={bottomLeadStart} stroke={colorOf(brState)} strokeDasharray={dashOf(brState)} strokeWidth={2.2} />
 
         <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
-          <circle cx={56} cy={38} r={20} fill="var(--hmi-surface)" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
-          <circle cx={40} cy={68} r={20} fill="var(--hmi-surface)" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
-          <circle cx={72} cy={68} r={20} fill="var(--hmi-surface)" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
-          <path d="M 56 30 L 56 38 M 56 38 L 49 44 M 56 38 L 63 44" fill="none" stroke={color} strokeWidth={1.6} />
-          <polygon points="40,59 33,73 47,73" fill="none" stroke={color} strokeWidth={1.5} />
-          <path d="M 72 60 L 72 68 M 72 68 L 65 74 M 72 68 L 79 74" fill="none" stroke={color} strokeWidth={1.5} />
+          <circle cx={56} cy={38} r={20} fill="none" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
+          <circle cx={38} cy={68} r={20} fill="none" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
+          <circle cx={74} cy={68} r={20} fill="none" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
+          <path d="M 56 26 L 56 34 M 56 34 L 50 40 M 56 34 L 62 40" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeDasharray={dash} />
+          <polygon points="35,62 29,75 41,75" fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" strokeDasharray={dash} />
+          <path d="M 77 62 L 77 70 M 77 70 L 71 75 M 77 70 L 83 75" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeDasharray={dash} />
           {!reliable && (
             <g>
-              <circle cx={90} cy={22} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
-              <text x={90} y={22} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={9} fontWeight={700}>?</text>
+              <circle cx={92} cy={20} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+              <text x={92} y={20} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={9} fontWeight={700}>?</text>
             </g>
           )}
         </g>

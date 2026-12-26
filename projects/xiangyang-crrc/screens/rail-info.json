@@ -1,0 +1,1199 @@
+{
+  "schemaVersion": "1.0",
+  "id": "rail-info",
+  "title": "轨交电机遥测与状态 (2TT)",
+  "revision": 1,
+  "canvas": {
+    "width": 1920,
+    "height": 980,
+    "gridSize": 10,
+    "backgroundToken": "--hmi-bg-canvas"
+  },
+  "nodes": [
+    {
+      "id": "gf-ri-up",
+      "widgetId": "group-frame",
+      "x": 30,
+      "y": 20,
+      "width": 590,
+      "height": 940,
+      "zIndex": -10,
+      "props": {
+        "title": "一、共用 2UC 电源、串并联箱与 2TT 安全联锁",
+        "subtitle": "2UC(1)/2UC(2) 双向直流源 · 2TT 急停/安全门/声光",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "gf-ri-new",
+      "widgetId": "group-frame",
+      "x": 650,
+      "y": 20,
+      "width": 610,
+      "height": 940,
+      "zIndex": -10,
+      "props": {
+        "title": "二、1# 新增台位 (1GB 综合测量柜 + 2TT-1#)",
+        "subtitle": "DC 4000V / AC 3000V 遥测 · 机械参量 · 互感器短接",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "gf-ri-leg",
+      "widgetId": "group-frame",
+      "x": 1290,
+      "y": 20,
+      "width": 600,
+      "height": 940,
+      "zIndex": -10,
+      "props": {
+        "title": "三、2# 既有台位 (原接线柜 + 2TT-2#) 与导航",
+        "subtitle": "PA3000mini 电参量 · 既有机械参量 · 辅助在线",
+        "showTitle": true,
+        "tone": "auto",
+        "variant": "outline",
+        "density": "normal",
+        "radius": "md"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "card-r-2uc1",
+      "widgetId": "telemetry-card",
+      "x": 50,
+      "y": 66,
+      "width": 550,
+      "height": 152,
+      "zIndex": 10,
+      "props": {
+        "title": "2UC(1) 双向直流电源 (EVD-S-400-2000)",
+        "subtitle": "DC 2000V / 400A",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "直流电压 Udc",
+            "unit": "V",
+            "alarmHigh": 2050,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row2",
+            "label": "直流电流 Idc",
+            "unit": "A",
+            "alarmHigh": 420,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "直流功率 Pdc",
+            "unit": "kW",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "COMMON.RAIL.2UC1.DC_U",
+        "row2": "COMMON.RAIL.2UC1.DC_I",
+        "row3": "COMMON.RAIL.2UC1.DC_P"
+      }
+    },
+    {
+      "id": "card-r-2uc2",
+      "widgetId": "telemetry-card",
+      "x": 50,
+      "y": 234,
+      "width": 550,
+      "height": 152,
+      "zIndex": 10,
+      "props": {
+        "title": "2UC(2) 双向直流电源 (EVD-S-400-2000)",
+        "subtitle": "DC 2000V / 400A",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "直流电压 Udc",
+            "unit": "V",
+            "alarmHigh": 2050,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row2",
+            "label": "直流电流 Idc",
+            "unit": "A",
+            "alarmHigh": 420,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "直流功率 Pdc",
+            "unit": "kW",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "COMMON.RAIL.2UC2.DC_U",
+        "row2": "COMMON.RAIL.2UC2.DC_I",
+        "row3": "COMMON.RAIL.2UC2.DC_P"
+      }
+    },
+    {
+      "id": "led-r-2uc-fault",
+      "widgetId": "led-matrix",
+      "x": 50,
+      "y": 402,
+      "width": 550,
+      "height": 96,
+      "zIndex": 10,
+      "props": {
+        "title": "2UC 故障与主控信号",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "invert": false,
+            "key": "led1",
+            "label": "2UC 故障汇总 (I3.5)",
+            "onTone": "alarm",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led2",
+            "label": "2UC 主控故障 DO (Q2.4)",
+            "onTone": "warn",
+            "offTone": "off"
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "COMMON.RAIL.2UC.FAULT",
+        "led2": "COMMON.RAIL.2UC.MAIN_FAULT_CMD"
+      }
+    },
+    {
+      "id": "mst-r-inc",
+      "widgetId": "multi-state-text",
+      "x": 50,
+      "y": 514,
+      "width": 268,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "原进线柜",
+        "fallbackText": "无监测",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "无监测/待核",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "带电",
+            "tone": "good"
+          },
+          {
+            "match": "2",
+            "text": "失电",
+            "tone": "warn"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "COMMON.RAIL.INCOMING_STATUS"
+      }
+    },
+    {
+      "id": "mst-r-sp-mode",
+      "widgetId": "multi-state-text",
+      "x": 332,
+      "y": 514,
+      "width": 268,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "串并联模式",
+        "fallbackText": "待核对",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接PLC反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "串联 (4000V/400A)",
+            "tone": "good"
+          },
+          {
+            "match": "2",
+            "text": "并联 (2000V/800A)",
+            "tone": "good"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "COMMON.RAIL.SERIES_PARALLEL.MODE"
+      }
+    },
+    {
+      "id": "mst-r-sp-ser",
+      "widgetId": "multi-state-text",
+      "x": 50,
+      "y": 568,
+      "width": 268,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "串联反馈",
+        "fallbackText": "未监测",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未监测/待核",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "串联合位",
+            "tone": "good"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "COMMON.RAIL.SERIES_PARALLEL.SERIES_FB"
+      }
+    },
+    {
+      "id": "mst-r-sp-par",
+      "widgetId": "multi-state-text",
+      "x": 332,
+      "y": 568,
+      "width": 268,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "并联反馈",
+        "fallbackText": "未监测",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未监测/待核",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "并联合位",
+            "tone": "good"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "COMMON.RAIL.SERIES_PARALLEL.PARALLEL_FB"
+      }
+    },
+    {
+      "id": "led-r-safety",
+      "widgetId": "led-matrix",
+      "x": 50,
+      "y": 628,
+      "width": 550,
+      "height": 198,
+      "zIndex": 10,
+      "props": {
+        "title": "2TT 安全联锁与声光信号 (1KB PLC)",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "invert": false,
+            "key": "led1",
+            "label": "2TT 急停触发",
+            "onTone": "alarm",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led2",
+            "label": "2TT 安全门闭锁",
+            "onTone": "good",
+            "offTone": "alarm"
+          },
+          {
+            "invert": false,
+            "key": "led3",
+            "label": "2TT 塔灯 · 绿",
+            "onTone": "good",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led4",
+            "label": "2TT 塔灯 · 黄",
+            "onTone": "warn",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led5",
+            "label": "2TT 塔灯 · 红",
+            "onTone": "alarm",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led6",
+            "label": "2TT 声光蜂鸣器",
+            "onTone": "alarm",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led7",
+            "label": "2UC 电源故障",
+            "onTone": "alarm",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led8",
+            "label": "1KB PLC 在线",
+            "onTone": "good",
+            "offTone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "COMMON.SAFE.ESTOP_2TT",
+        "led2": "COMMON.SAFE.DOOR2_CLOSED",
+        "led3": "COMMON.SAFE.TOWER2_GREEN",
+        "led4": "COMMON.SAFE.TOWER2_YELLOW",
+        "led5": "COMMON.SAFE.TOWER2_RED",
+        "led6": "COMMON.SAFE.BUZZER2",
+        "led7": "COMMON.RAIL.2UC.FAULT",
+        "led8": "COMMON.PLC.ONLINE"
+      }
+    },
+    {
+      "id": "nav-ri-back",
+      "widgetId": "nav-button",
+      "x": 50,
+      "y": 848,
+      "width": 550,
+      "height": 44,
+      "zIndex": 10,
+      "props": {
+        "label": "◂ 返回轨交电机一次系统图 (2TT)",
+        "openMode": "screen",
+        "targetScreen": "rail-bench",
+        "variant": "primary",
+        "tone": "neutral"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "nav-ri-plc",
+      "widgetId": "nav-button",
+      "x": 50,
+      "y": 904,
+      "width": 550,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "1KB PLC 与安全联锁总览弹窗",
+        "openMode": "popup",
+        "targetPopup": "popup-plc-safety",
+        "variant": "primary",
+        "tone": "neutral"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "card-1gb-dc",
+      "widgetId": "telemetry-card",
+      "x": 670,
+      "y": 66,
+      "width": 570,
+      "height": 152,
+      "zIndex": 10,
+      "props": {
+        "title": "1GB 直流遥测 (DC 4000V)",
+        "subtitle": "1G.1TA / 1G.1TV",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "直流电压 Udc",
+            "unit": "V",
+            "alarmHigh": 4000,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row2",
+            "label": "直流电流 Idc",
+            "unit": "A",
+            "alarmHigh": 500,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "直流功率 Pdc",
+            "unit": "kW",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R1.1GB.DC_U",
+        "row2": "R1.1GB.DC_I",
+        "row3": "R1.1GB.DC_P"
+      }
+    },
+    {
+      "id": "card-1gb-ac",
+      "widgetId": "telemetry-card",
+      "x": 670,
+      "y": 234,
+      "width": 570,
+      "height": 212,
+      "zIndex": 10,
+      "props": {
+        "title": "1GB 交流遥测 (AC 3000V)",
+        "subtitle": "1G.2TA / 1G.2TV",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "交流电压 Uac",
+            "unit": "V",
+            "alarmHigh": 3000,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row2",
+            "label": "交流电流 Iac",
+            "unit": "A",
+            "alarmHigh": 500,
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "交流功率 Pac",
+            "unit": "kW",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row4",
+            "label": "输出频率 f",
+            "unit": "Hz",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 2,
+            "key": "row5",
+            "label": "功率因数 PF",
+            "unit": "",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R1.1GB.AC_U",
+        "row2": "R1.1GB.AC_I",
+        "row3": "R1.1GB.AC_P",
+        "row4": "R1.1GB.AC_F",
+        "row5": "R1.1GB.AC_PF"
+      }
+    },
+    {
+      "id": "card-2tt1-mech",
+      "widgetId": "telemetry-card",
+      "x": 670,
+      "y": 462,
+      "width": 570,
+      "height": 184,
+      "zIndex": 10,
+      "props": {
+        "title": "2TT-1# 新增台架机械参量",
+        "subtitle": "新增 HBM 扭矩仪",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "实时扭矩 T",
+            "unit": "N·m",
+            "valueTone": "auto"
+          },
+          {
+            "format": "integer",
+            "decimals": 0,
+            "key": "row2",
+            "label": "实时转速 n",
+            "unit": "r/min",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "机械功率 Pmech",
+            "unit": "kW",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row4",
+            "label": "1GB 直流功率",
+            "unit": "kW",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R1.2TT1.TORQUE",
+        "row2": "R1.2TT1.SPEED",
+        "row3": "R1.2TT1.MECH_POWER",
+        "row4": "R1.1GB.DC_P"
+      }
+    },
+    {
+      "id": "mst-r1-cdm1",
+      "widgetId": "multi-state-text",
+      "x": 670,
+      "y": 662,
+      "width": 278,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "1# CDM1",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "待机",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "运行",
+            "tone": "good"
+          },
+          {
+            "match": "3",
+            "text": "故障",
+            "tone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R1.CDM1.STATUS"
+      }
+    },
+    {
+      "id": "mst-r1-cdm2",
+      "widgetId": "multi-state-text",
+      "x": 962,
+      "y": 662,
+      "width": 278,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "1# CDM2",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "待机",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "运行",
+            "tone": "good"
+          },
+          {
+            "match": "3",
+            "text": "故障",
+            "tone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R1.CDM2.STATUS"
+      }
+    },
+    {
+      "id": "mst-r1-m1",
+      "widgetId": "multi-state-text",
+      "x": 670,
+      "y": 716,
+      "width": 278,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "1# M1 状态",
+        "fallbackText": "未知",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未知",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "待机",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "运行",
+            "tone": "good"
+          },
+          {
+            "match": "3",
+            "text": "故障",
+            "tone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R1.2TT1.M1_STATUS"
+      }
+    },
+    {
+      "id": "mst-r1-m2",
+      "widgetId": "multi-state-text",
+      "x": 962,
+      "y": 716,
+      "width": 278,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "1# M2 状态",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "待机",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "运行",
+            "tone": "good"
+          },
+          {
+            "match": "3",
+            "text": "故障",
+            "tone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R1.2TT1.M2_STATUS"
+      }
+    },
+    {
+      "id": "led-r1-aux",
+      "widgetId": "led-matrix",
+      "x": 670,
+      "y": 774,
+      "width": 570,
+      "height": 168,
+      "zIndex": 10,
+      "props": {
+        "title": "1GB 互感器短接、水冷与仪表在线",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "invert": false,
+            "key": "led1",
+            "label": "1D.5QF 轨交水冷供电",
+            "onTone": "good",
+            "offTone": "warn"
+          },
+          {
+            "invert": false,
+            "key": "led2",
+            "label": "1G.1QC 远方状态",
+            "onTone": "good",
+            "offTone": "warn"
+          },
+          {
+            "invert": false,
+            "key": "led3",
+            "label": "1G.1TA 直流二次短接",
+            "onTone": "warn",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led4",
+            "label": "1G.2TA 交流二次短接",
+            "onTone": "warn",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led5",
+            "label": "PA3000mini 在线",
+            "onTone": "good",
+            "offTone": "alarm"
+          },
+          {
+            "invert": false,
+            "key": "led6",
+            "label": "HD2100 振动仪在线",
+            "onTone": "good",
+            "offTone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "S1.1DB.QF5.CLOSED",
+        "led2": "R1.1GB.QC_REMOTE",
+        "led3": "R1.1GB.TA1_SHORT_FB",
+        "led4": "R1.1GB.TA2_SHORT_FB",
+        "led5": "COMMON.NET.PA3000_ONLINE",
+        "led6": "COMMON.NET.HD2100_ONLINE"
+      }
+    },
+    {
+      "id": "card-pa3000",
+      "widgetId": "telemetry-card",
+      "x": 1310,
+      "y": 66,
+      "width": 560,
+      "height": 212,
+      "zIndex": 10,
+      "props": {
+        "title": "PA3000mini 既有台位电参量 (1Y.2WT)",
+        "subtitle": "2# 既有台位 · 交流输出",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "输出电压 Uac",
+            "unit": "V",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row2",
+            "label": "输出电流 Iac",
+            "unit": "A",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "有功功率 Pac",
+            "unit": "kW",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row4",
+            "label": "输出频率 f",
+            "unit": "Hz",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 2,
+            "key": "row5",
+            "label": "功率因数 PF",
+            "unit": "",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R2.PA3000.U",
+        "row2": "R2.PA3000.I",
+        "row3": "R2.PA3000.P",
+        "row4": "R2.PA3000.F",
+        "row5": "R2.PA3000.PF"
+      }
+    },
+    {
+      "id": "card-2tt2-mech",
+      "widgetId": "telemetry-card",
+      "x": 1310,
+      "y": 294,
+      "width": 560,
+      "height": 184,
+      "zIndex": 10,
+      "props": {
+        "title": "2TT-2# 既有台架机械参量 (HBM T40B)",
+        "subtitle": "既有对拖轴系",
+        "columns": "1",
+        "compact": true,
+        "rows": [
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row1",
+            "label": "实时扭矩 T",
+            "unit": "N·m",
+            "valueTone": "auto"
+          },
+          {
+            "format": "integer",
+            "decimals": 0,
+            "key": "row2",
+            "label": "实时转速 n",
+            "unit": "r/min",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row3",
+            "label": "机械功率 Pmech",
+            "unit": "kW",
+            "valueTone": "auto"
+          },
+          {
+            "format": "decimal",
+            "decimals": 1,
+            "key": "row4",
+            "label": "PA3000mini 功率",
+            "unit": "kW",
+            "valueTone": "auto"
+          }
+        ]
+      },
+      "tagBindings": {
+        "row1": "R2.2TT2.TORQUE",
+        "row2": "R2.2TT2.SPEED",
+        "row3": "R2.2TT2.MECH_POWER",
+        "row4": "R2.PA3000.P"
+      }
+    },
+    {
+      "id": "mst-r2-dut-run",
+      "widgetId": "multi-state-text",
+      "x": 1310,
+      "y": 494,
+      "width": 272,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "原柜被试运行",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "分位",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "合位",
+            "tone": "good"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R2.ORIG_CAB.DUT_RUN_KM_STATUS"
+      }
+    },
+    {
+      "id": "mst-r2-peer-run",
+      "widgetId": "multi-state-text",
+      "x": 1598,
+      "y": 494,
+      "width": 272,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "原柜陪试运行",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "分位",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "合位",
+            "tone": "good"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R2.ORIG_CAB.PEER_RUN_KM_STATUS"
+      }
+    },
+    {
+      "id": "mst-r2-qc",
+      "widgetId": "multi-state-text",
+      "x": 1310,
+      "y": 548,
+      "width": 272,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "原柜就地/远方",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "就地",
+            "tone": "warn"
+          },
+          {
+            "match": "2",
+            "text": "远方",
+            "tone": "good"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R2.ORIG_CAB.QC_MODE"
+      }
+    },
+    {
+      "id": "mst-r2-m1",
+      "widgetId": "multi-state-text",
+      "x": 1598,
+      "y": 548,
+      "width": 272,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "2# M1 状态",
+        "fallbackText": "无反馈",
+        "align": "center",
+        "mappings": [
+          {
+            "match": "0",
+            "text": "未接1KB反馈",
+            "tone": "neutral"
+          },
+          {
+            "match": "1",
+            "text": "待机",
+            "tone": "neutral"
+          },
+          {
+            "match": "2",
+            "text": "运行",
+            "tone": "good"
+          },
+          {
+            "match": "3",
+            "text": "故障",
+            "tone": "alarm"
+          }
+        ]
+      },
+      "tagBindings": {
+        "state": "R2.2TT2.M1_STATUS"
+      }
+    },
+    {
+      "id": "led-r2-aux",
+      "widgetId": "led-matrix",
+      "x": 1310,
+      "y": 606,
+      "width": 560,
+      "height": 152,
+      "zIndex": 10,
+      "props": {
+        "title": "2# 既有台位直流源运行与通讯状态",
+        "columns": 2,
+        "labelPosition": "right",
+        "compact": true,
+        "items": [
+          {
+            "invert": false,
+            "key": "led1",
+            "label": "1D.5QF 轨交水冷供电",
+            "onTone": "good",
+            "offTone": "warn"
+          },
+          {
+            "invert": false,
+            "key": "led2",
+            "label": "PA3000mini 在线",
+            "onTone": "good",
+            "offTone": "alarm"
+          },
+          {
+            "invert": false,
+            "key": "led3",
+            "label": "HD2100 振动仪在线",
+            "onTone": "good",
+            "offTone": "alarm"
+          },
+          {
+            "invert": false,
+            "key": "led4",
+            "label": "1KB PLC 在线",
+            "onTone": "good",
+            "offTone": "alarm"
+          },
+          {
+            "invert": false,
+            "key": "led5",
+            "label": "2UC(1) 运行中",
+            "onTone": "good",
+            "offTone": "off"
+          },
+          {
+            "invert": false,
+            "key": "led6",
+            "label": "2UC(2) 运行中",
+            "onTone": "good",
+            "offTone": "off"
+          }
+        ]
+      },
+      "tagBindings": {
+        "led1": "S1.1DB.QF5.CLOSED",
+        "led2": "COMMON.NET.PA3000_ONLINE",
+        "led3": "COMMON.NET.HD2100_ONLINE",
+        "led4": "COMMON.PLC.ONLINE",
+        "led5": "COMMON.RAIL.2UC1.RUNNING",
+        "led6": "COMMON.RAIL.2UC2.RUNNING"
+      }
+    },
+    {
+      "id": "note-r-boundary",
+      "widgetId": "text-label",
+      "x": 1310,
+      "y": 774,
+      "width": 560,
+      "height": 110,
+      "zIndex": 10,
+      "props": {
+        "text": "【2TT 轨交台监测边界说明】\n• 原串并联箱未接入 1KB PLC 接点，2UC 运行时汇流母线及下游保守呈现「未知」态，杜绝误判带电。\n• 1# 新增台位 1GB 已接 1KB 互锁监测；2# 既有原接线柜保持既有架构，电参量来自 PA3000mini。",
+        "fontSize": 11,
+        "fontWeight": "normal",
+        "align": "left",
+        "variant": "card"
+      },
+      "tagBindings": {}
+    },
+    {
+      "id": "nav-ri-1db",
+      "widgetId": "nav-button",
+      "x": 1310,
+      "y": 902,
+      "width": 560,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "label": "1DB 低压配电与 8 路馈线弹窗",
+        "openMode": "popup",
+        "targetPopup": "popup-1db-feeders",
+        "variant": "primary",
+        "tone": "neutral"
+      },
+      "tagBindings": {}
+    }
+  ],
+  "edges": []
+}

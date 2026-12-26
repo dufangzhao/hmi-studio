@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.0",
+  "id": "connector-plug",
+  "version": "1.0.0",
+  "name": "快接插件/插头",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 44, "height": 56 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "L1" },
+    "plugKind": {
+      "type": "enum",
+      "title": "插件形式",
+      "options": ["chevron-down", "chevron-up", "plug-socket", "circle-slash"],
+      "default": "chevron-down"
+    },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "right"
+    }
+  },
+  "tagSlots": {},
+  "ports": [
+    { "id": "top", "side": "top", "offset": 0.5, "electrical": true },
+    { "id": "bottom", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "conductor",
+    "conduction": {
+      "mode": "always",
+      "pairs": [["top", "bottom"]]
+    }
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-text-primary",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-font-mono",
+    "--hmi-font-sans",
+    "--hmi-radius-sm"
+  ]
+}

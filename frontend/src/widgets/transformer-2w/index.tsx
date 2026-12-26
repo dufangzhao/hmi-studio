@@ -8,15 +8,11 @@ const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const UNIT = 96
 
 /**
- * 双绕组变压器 / 三绕组 PT。
+ * 双绕组变压器 / 三绕组 PT（GB/T 4728.6 空心相交双环 / 三环画法）。
  *
- * 绕组填充与描边只跟随 `status` 绑定点：可靠真值为带电色、可靠假值为失电色、
+ * 绕组描边只跟随 `status` 绑定点：可靠真值为带电色、可靠假值为失电色、
  * 未绑定或质量异常为琥珀色虚线并标注 `?`，绝不把未知态画成确定状态。
- *
- * 符号本体在 `min(width,height)` 的内接正方形里等比缩放；上下引线在独立坐标系里
- * 画到外框上下边缘，因此 96×144 这类非正方形尺寸也不会留空或把本体拉变形。
- * 引线颜色直接跟随拓扑求解器给出的端口状态，与画布外部连线保持一致；
- * 绕组本体仍只表达自身 `status` 遥信，独立反送电时不伪造绕组带电。
+ * 相交绕组圆均采用 `fill="none"`，避免后绘圆遮挡前绘圆圆弧。
  */
 export default function Transformer2W({ props, values, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
@@ -41,8 +37,8 @@ export default function Transformer2W({ props, values, topology, width, height, 
   const scale = Math.min(w, h) / UNIT
   const cx = w / 2
   const cy = h / 2
-  const bodyTop = variant === 'pt' ? 12 : 28
-  const bodyBottom = variant === 'pt' ? 84 : 68
+  const bodyTop = variant === 'pt' ? 10 : 18
+  const bodyBottom = variant === 'pt' ? 86 : 78
   const topLeadEnd = cy + (bodyTop - UNIT / 2) * scale
   const bottomLeadStart = cy + (bodyBottom - UNIT / 2) * scale
 
@@ -67,42 +63,44 @@ export default function Transformer2W({ props, values, topology, width, height, 
 
         <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
           {variant === 'pt'
-            ? [24, 48, 72].map((cy) => (
-                <g key={cy}>
+            ? [24, 48, 72].map((ringY) => (
+                <g key={ringY}>
                   <circle
-                    cx={48} cy={cy} r={14} fill="var(--hmi-surface)" stroke={color}
+                    cx={48} cy={ringY} r={14} fill="none" stroke={color}
                     strokeWidth={2.2} strokeDasharray={dash}
-                  />
-                  <path
-                    d={`M 48 ${cy - 8} a 8 8 0 0 1 0 16`} fill="none" stroke={color}
-                    strokeWidth={1.6} strokeDasharray={dash}
                   />
                 </g>
               ))
             : (
                 <g>
-                  {[38, 58].map((windingX, index) => (
-                    <g key={windingX}>
-                      <circle
-                        cx={windingX} cy={48} r={20} fill="var(--hmi-surface)" stroke={color}
-                        strokeWidth={2.4} strokeDasharray={dash}
-                      />
-                      <path
-                        d={`M ${windingX} ${38} a 10 10 0 0 ${index === 0 ? 1 : 0} 0 20`}
-                        fill="none" stroke={color} strokeWidth={1.8} strokeDasharray={dash}
-                      />
-                    </g>
-                  ))}
+                  {/* 纵向相交空心双环：上下引线直连外圆顶点，两圆完整可见 */}
+                  <circle
+                    cx={48} cy={36} r={18} fill="none" stroke={color}
+                    strokeWidth={2.4} strokeDasharray={dash}
+                  />
+                  <circle
+                    cx={48} cy={60} r={18} fill="none" stroke={color}
+                    strokeWidth={2.4} strokeDasharray={dash}
+                  />
+                  {/* 上 Y / 下 △ 简洁接线标识 */}
+                  <path
+                    d="M 48 25 L 48 32 M 48 32 L 43 37 M 48 32 L 53 37"
+                    fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeDasharray={dash}
+                  />
+                  <polygon
+                    points="48,58 42,69 54,69"
+                    fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round" strokeDasharray={dash}
+                  />
                 </g>
               )}
 
           {!reliable && (
             <g>
               <circle
-                cx={76} cy={22} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5}
+                cx={76} cy={20} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5}
               />
               <text
-                x={76} y={22} textAnchor="middle" dominantBaseline="central"
+                x={76} y={20} textAnchor="middle" dominantBaseline="central"
                 fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={9} fontWeight={700}
               >?</text>
             </g>

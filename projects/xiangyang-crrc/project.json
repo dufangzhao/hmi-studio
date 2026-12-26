@@ -14,20 +14,26 @@
   "screens": [
     {
       "id": "special-bench",
-      "title": "特种电机试验台 (1TT)",
+      "title": "特种电机一次图 (1TT)",
       "file": "screens/special-bench.json",
       "kind": "screen"
     },
     {
-      "id": "rail-new-bench",
-      "title": "轨交 1#新增台位 (2TT-1#)",
-      "file": "screens/rail-new-bench.json",
+      "id": "special-info",
+      "title": "特种电机遥测与状态 (1TT)",
+      "file": "screens/special-info.json",
       "kind": "screen"
     },
     {
-      "id": "rail-legacy-bench",
-      "title": "轨交 2#既有台位 (2TT-2#)",
-      "file": "screens/rail-legacy-bench.json",
+      "id": "rail-bench",
+      "title": "轨交电机一次图 (2TT)",
+      "file": "screens/rail-bench.json",
+      "kind": "screen"
+    },
+    {
+      "id": "rail-info",
+      "title": "轨交电机遥测与状态 (2TT)",
+      "file": "screens/rail-info.json",
       "kind": "screen"
     },
     {
@@ -36,8 +42,8 @@
       "file": "screens/popup-1db-feeders.json",
       "kind": "popup",
       "popup": {
-        "width": 800,
-        "height": 540,
+        "width": 840,
+        "height": 560,
         "closeOnBackdrop": true
       }
     },

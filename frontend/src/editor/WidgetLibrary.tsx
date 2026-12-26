@@ -79,6 +79,15 @@ const WIDGET_SHORT_NAME: Readonly<Record<string, string>> = {
   'vfd-converter': '变频器',
   'bus-junction': '母线节点',
   'torque-sensor': '扭矩转速',
+  'load-switch-ql': '负荷开关',
+  'relay-contact': '继电器触点',
+  'connector-plug': '快接插件',
+  'ground-pe': '接地星点',
+  'reactor': '电抗器',
+  'capacitor': '电容器',
+  'resistor': '电阻器',
+  'diode-rectifier': '半导体器件',
+  'battery-dc': '直流蓄电池',
 }
 
 export function widgetShortName(manifest: { id: string; name: string }): string {
@@ -278,6 +287,8 @@ export type WidgetGlyphKind =
   | 'telemetry-card' | 'telemetry-table' | 'led-matrix' | 'bar-gauge' | 'multi-state-text'
   | 'alarm-panel' | 'trend-panel' | 'transformer-3w' | 'instrument-transformer'
   | 'vfd-converter' | 'bus-junction' | 'torque-sensor'
+  | 'load-switch-ql' | 'relay-contact' | 'connector-plug' | 'ground-pe'
+  | 'reactor' | 'capacitor' | 'resistor' | 'diode-rectifier' | 'battery-dc'
   | 'control' | 'electrical' | 'display' | 'equipment' | 'annotation' | 'generic'
 
 const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
@@ -325,6 +336,15 @@ const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
   'vfd-converter': 'vfd-converter',
   'bus-junction': 'bus-junction',
   'torque-sensor': 'torque-sensor',
+  'load-switch-ql': 'load-switch-ql',
+  'relay-contact': 'relay-contact',
+  'connector-plug': 'connector-plug',
+  'ground-pe': 'ground-pe',
+  'reactor': 'reactor',
+  'capacitor': 'capacitor',
+  'resistor': 'resistor',
+  'diode-rectifier': 'diode-rectifier',
+  'battery-dc': 'battery-dc',
 }
 
 const CATEGORY_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
@@ -352,31 +372,31 @@ export function widgetGlyphKind(manifest: WidgetGlyphSource): WidgetGlyphKind {
 }
 
 const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
-  // 断路器 QF：圆框内叉号静触点 + 上下引线。
+  // 断路器 QF：国标无外圆叉号静触点 + 明显断口动触刀。
   breaker: (
     <>
-      <circle cx="12" cy="12" r="6.4" />
-      <path d="M12 2.2V5.6M12 18.4v3.4" />
-      <path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8" />
+      <path d="M12 2.2v5.4M12 16.6v5.2" />
+      <path d="M9.6 5.4l4.8 4.8M14.4 5.4l-4.8 4.8" />
+      <path d="M12 16.6L6.6 10.2" />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
     </>
   ),
-  // 隔离开关 QS：圆框内横杠静触点 + 斜向刀闸。
+  // 隔离开关 QS：国标横杠静触点 + 明显断口刀闸。
   disconnector: (
     <>
-      <circle cx="12" cy="12" r="6.4" />
-      <path d="M12 2.2V6.6M12 17.4v3.4" />
-      <path d="M8.8 8.8h6.4" />
-      <path d="M12 16.6L9.8 9.8" />
-      <circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M12 2.2v5.6M12 16.6v5.2" />
+      <path d="M8.6 7.8h6.8" />
+      <path d="M12 16.6L6.6 10.2" />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
     </>
   ),
-  // 接触器 KM：圆框内半圆弧钩静触点 + 竖直动触点。
+  // 接触器 KM：国标左侧半圆弧静触点 + 明显断口动触刀。
   contactor: (
     <>
-      <circle cx="12" cy="12" r="6.4" />
-      <path d="M12 2.2V6.6M12 17.4v3.4" />
-      <path d="M12 7.2a2.6 2.6 0 0 1 0 5.2" />
-      <path d="M12 16.6v-4.2" />
+      <path d="M12 2.2v5.6M12 16.6v5.2" />
+      <path d="M12 5.4a2.4 2.4 0 0 0 0 4.8" />
+      <path d="M12 16.6L6.6 10.2" />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
     </>
   ),
   // 母线：实心导条 + 三路下引分支。
@@ -426,22 +446,19 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
       <path d="M18.4 14.6v5.6" />
     </>
   ),
-  // 双绕组变压器：两个交叠圆 + 上下引线 + 内侧绕组弧。
+  // 双绕组变压器：纵向空心相交双环 + 上下引线。
   transformer: (
     <>
-      <circle cx="9.4" cy="12" r="5.4" />
-      <circle cx="14.6" cy="12" r="5.4" />
-      <path d="M12 2.2v4.4M12 17.4v4.4" />
-      <path d="M7.6 9.2a3.4 3.4 0 0 1 0 5.6M16.4 9.2a3.4 3.4 0 0 0 0 5.6" />
+      <circle cx="12" cy="9.2" r="4.8" />
+      <circle cx="12" cy="14.8" r="4.8" />
+      <path d="M12 2.2v2.2M12 19.6v2.2" />
     </>
   ),
-  // 热继电器：矩形热元件 + 斜杠 + 上下引线。
+  // 热继电器：国标阶梯式发热元件 + 上下引线。
   'thermal-relay': (
     <>
-      <rect x="7" y="6.6" width="10" height="10.8" rx="1.4" />
-      <path d="M12 2.2v4.4M12 17.4v4.4" />
-      <path d="M5.4 19.4L18.6 4.6" />
-      <path d="M9.2 10.4h5.6M9.2 13.6h5.6" />
+      <path d="M12 2.2v4.6H7.6v5.2h8.8v5.2H12v4.6" />
+      <circle cx="12" cy="2.2" r="0.8" fill="currentColor" stroke="none" />
     </>
   ),
   // 命令按钮：圆角按钮轮廓 + 中心圆点。
@@ -719,6 +736,75 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
         x="12" y="12.2" textAnchor="middle" dominantBaseline="central" fontSize="6.4"
         fontFamily="var(--hmi-font-mono)" fontWeight="700" fill="currentColor" stroke="none"
       >T</text>
+    </>
+  ),
+  // 负荷开关 QL：实心圆点静触点 + 明显断口动触刀。
+  'load-switch-ql': (
+    <>
+      <path d="M12 2.2v5.4M12 16.6v5.2" />
+      <circle cx="12" cy="7.8" r="1.8" fill="currentColor" stroke="none" />
+      <path d="M12 16.6L6.6 10.2" />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 继电器触点 KA/KT：无灭弧普通常闭/常开触点。
+  'relay-contact': (
+    <>
+      <path d="M12 2.2v5.6h3.4v2M12 16.6v5.2" />
+      <path d="M12 16.6l3-9.2" />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // 快接插件/插头：上下引线 + 箭头插头符号。
+  'connector-plug': (
+    <>
+      <path d="M12 2.4v19.2" />
+      <path d="M7.6 9.6L12 14.4l4.4-4.8" />
+    </>
+  ),
+  // 接地/星点：保护接地外圆 + 递减三横线。
+  'ground-pe': (
+    <>
+      <path d="M12 2.4v8.2" />
+      <circle cx="12" cy="13.8" r="6.8" />
+      <path d="M7.6 11.4h8.8M9 14.4h6M10.6 17.2h2.8" />
+    </>
+  ),
+  // 电抗器 L：三段半圆弧电感 + 铁芯竖线。
+  reactor: (
+    <>
+      <path d="M11 2.2v3.6M11 18.2v3.6" />
+      <path d="M11 5.8a2.1 2.1 0 0 1 0 4.2a2.1 2.1 0 0 1 0 4.2a2.1 2.1 0 0 1 0 4" />
+      <path d="M16.2 5.8v12.4" />
+    </>
+  ),
+  // 电容器 C：双平行极板 + 上下引线。
+  capacitor: (
+    <>
+      <path d="M12 2.4v7.4M12 14.2v7.4" />
+      <path d="M5.6 9.8h12.8M5.6 14.2h12.8" />
+    </>
+  ),
+  // 电阻器 R：标准 IEC 矩形电阻框 + 上下引线。
+  resistor: (
+    <>
+      <path d="M12 2.4v3.4M12 18.2v3.4" />
+      <rect x="8.2" y="5.8" width="7.6" height="12.4" rx="1" />
+    </>
+  ),
+  // 半导体器件 VD/VT：正向导通三角 + 阴极横杠。
+  'diode-rectifier': (
+    <>
+      <path d="M12 2.4v4.4M12 16.4v5.2" />
+      <path d="M7.4 6.8h9.2L12 16.2z" />
+      <path d="M7.4 16.2h9.2" />
+    </>
+  ),
+  // 直流蓄电池 GB：长细正极 + 短粗负极。
+  'battery-dc': (
+    <>
+      <path d="M5.4 7.8h13.2M8.8 11.6h6.4M5.4 15.4h13.2M8.8 19.2h6.4" />
+      <path d="M12 19.2v2.6" />
     </>
   ),
   // 以下为按 category 的兜底图标，供后续自定义控件复用。

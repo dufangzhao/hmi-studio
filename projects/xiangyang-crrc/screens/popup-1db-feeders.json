@@ -4,8 +4,8 @@
   "title": "1DB 低压配电与馈线状态",
   "revision": 1,
   "canvas": {
-    "width": 780,
-    "height": 500,
+    "width": 840,
+    "height": 560,
     "gridSize": 10,
     "backgroundToken": "--hmi-bg-canvas"
   },
@@ -13,14 +13,14 @@
     {
       "id": "gf-p1db-bus",
       "widgetId": "group-frame",
-      "x": 14,
-      "y": 12,
-      "width": 752,
-      "height": 292,
+      "x": 20,
+      "y": 16,
+      "width": 800,
+      "height": 326,
       "zIndex": -10,
       "props": {
         "title": "1DB 低压配电柜 380V 一次接线 (8路断路器 · 100% 只读监视)",
-        "subtitle": "1D.1QF 总进线 + 1D.2QF~1D.8QF 馈线",
+        "subtitle": "1D.1QF 主进线 1250A + 7路馈线出线",
         "showTitle": true,
         "tone": "auto",
         "variant": "outline",
@@ -32,10 +32,10 @@
     {
       "id": "p1db-ps",
       "widgetId": "power-source",
-      "x": 158,
-      "y": 42,
+      "x": 388,
+      "y": 52,
       "width": 64,
-      "height": 42,
+      "height": 40,
       "zIndex": 10,
       "props": {
         "label": "3Φ~380V",
@@ -48,16 +48,19 @@
     {
       "id": "p1db-qf1",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 162,
-      "y": 96,
+      "x": 392,
+      "y": 102,
       "width": 56,
-      "height": 54,
+      "height": 58,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
-        "label": "1D.1QF 主进线 (1250A)",
+        "label": "1D.1QF (1250A)",
         "showLabel": true,
-        "labelPosition": "right"
+        "labelPosition": "right",
+        "drawout": true,
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF1.CLOSED"
@@ -66,14 +69,15 @@
     {
       "id": "p1db-qc",
       "widgetId": "status-badge",
-      "x": 546,
-      "y": 46,
-      "width": 204,
+      "x": 44,
+      "y": 62,
+      "width": 140,
       "height": 28,
       "zIndex": 10,
       "props": {
-        "onText": "1D.1QC：远方模式 (I1.0)",
-        "offText": "1D.1QC：就地模式 (I1.0)",
+        "onText": "1D.1QC 远方",
+        "offText": "1D.1QC 就地",
+        "unknownText": "远方未知",
         "onTone": "good",
         "offTone": "warn",
         "blink": false,
@@ -86,14 +90,14 @@
     {
       "id": "p1db-note",
       "widgetId": "text-label",
-      "x": 546,
-      "y": 82,
-      "width": 204,
-      "height": 64,
+      "x": 600,
+      "y": 56,
+      "width": 200,
+      "height": 48,
       "zIndex": 10,
       "props": {
-        "text": "注：1D.4QF/5QF 仅水冷供电空开反馈，无水冷运行/流量信号；1D.6QF 2P/3P 图纸待核。",
-        "fontSize": 10,
+        "text": "1D.1QF/2QF DO 线圈仅只读监视，\n不开放任何远程合分闸操作。",
+        "fontSize": 10.5,
         "fontWeight": "normal",
         "align": "left",
         "variant": "card"
@@ -103,9 +107,9 @@
     {
       "id": "bus-p1db",
       "widgetId": "busbar",
-      "x": 34,
-      "y": 164,
-      "width": 712,
+      "x": 40,
+      "y": 174,
+      "width": 760,
       "height": 22,
       "zIndex": 10,
       "props": {
@@ -125,14 +129,14 @@
           "bottom"
         ],
         "portOffsets": [
-          0.2191,
-          0.0646,
-          0.2051,
-          0.3455,
-          0.486,
-          0.6264,
-          0.7669,
-          0.9073
+          0.5,
+          0.08,
+          0.22,
+          0.36,
+          0.5,
+          0.64,
+          0.78,
+          0.92
         ]
       },
       "tagBindings": {}
@@ -140,243 +144,257 @@
     {
       "id": "p1db-qf2",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 52,
-      "y": 212,
+      "x": 73,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.2QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF2.CLOSED"
       }
     },
     {
+      "id": "lbl-p1db-f2",
+      "widgetId": "text-label",
+      "x": 55,
+      "y": 286,
+      "width": 92,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "text": "1UC 主电源\n1000A",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
       "id": "p1db-qf3",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 152,
-      "y": 212,
+      "x": 179,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.3QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF3.CLOSED"
       }
     },
     {
+      "id": "lbl-p1db-f3",
+      "widgetId": "text-label",
+      "x": 161,
+      "y": 286,
+      "width": 92,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "text": "1UC 配电\n63A",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
       "id": "p1db-qf4",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 252,
-      "y": 212,
+      "x": 286,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.4QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF4.CLOSED"
       }
     },
     {
+      "id": "lbl-p1db-f4",
+      "widgetId": "text-label",
+      "x": 268,
+      "y": 286,
+      "width": 92,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "text": "特种水冷\n29kW",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
       "id": "p1db-qf5",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 352,
-      "y": 212,
+      "x": 392,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.5QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF5.CLOSED"
       }
     },
     {
+      "id": "lbl-p1db-f5",
+      "widgetId": "text-label",
+      "x": 374,
+      "y": 286,
+      "width": 92,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "text": "轨交水冷\n29kW",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
       "id": "p1db-qf6",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 452,
-      "y": 212,
+      "x": 498,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.6QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF6.CLOSED"
       }
     },
     {
+      "id": "lbl-p1db-f6",
+      "widgetId": "text-label",
+      "x": 480,
+      "y": 286,
+      "width": 92,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "text": "控制电源\n32A",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
       "id": "p1db-qf7",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 552,
-      "y": 212,
+      "x": 605,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.7QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF7.CLOSED"
       }
     },
     {
+      "id": "lbl-p1db-f7",
+      "widgetId": "text-label",
+      "x": 587,
+      "y": 286,
+      "width": 92,
+      "height": 40,
+      "zIndex": 10,
+      "props": {
+        "text": "UPS 电源\n2kVA",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
+        "align": "center",
+        "variant": "plain"
+      },
+      "tagBindings": {}
+    },
+    {
       "id": "p1db-qf8",
       "widgetId": "breaker-qf",
-      "operationMode": "monitor",
-      "x": 652,
-      "y": 212,
+      "x": 711,
+      "y": 214,
       "width": 56,
-      "height": 50,
+      "height": 62,
       "zIndex": 10,
+      "operationMode": "monitor",
       "props": {
         "label": "1D.8QF",
         "showLabel": true,
-        "labelPosition": "top"
+        "labelPosition": "top",
+        "symbolStyle": "iec",
+        "contactType": "no"
       },
       "tagBindings": {
         "status": "S1.1DB.QF8.CLOSED"
       }
     },
     {
-      "id": "lbl-p1db-f2",
-      "widgetId": "text-label",
-      "x": 34,
-      "y": 266,
-      "width": 92,
-      "height": 32,
-      "zIndex": 10,
-      "props": {
-        "text": "1UC 主进线\n1000A",
-        "fontSize": 10,
-        "fontWeight": "medium",
-        "align": "center",
-        "variant": "plain"
-      },
-      "tagBindings": {}
-    },
-    {
-      "id": "lbl-p1db-f3",
-      "widgetId": "text-label",
-      "x": 134,
-      "y": 266,
-      "width": 92,
-      "height": 32,
-      "zIndex": 10,
-      "props": {
-        "text": "1UC 配电\n63A/3P",
-        "fontSize": 10,
-        "fontWeight": "medium",
-        "align": "center",
-        "variant": "plain"
-      },
-      "tagBindings": {}
-    },
-    {
-      "id": "lbl-p1db-f4",
-      "widgetId": "text-label",
-      "x": 234,
-      "y": 266,
-      "width": 92,
-      "height": 32,
-      "zIndex": 10,
-      "props": {
-        "text": "特种水冷供电\n29kW(仅空开)",
-        "fontSize": 10,
-        "fontWeight": "medium",
-        "align": "center",
-        "variant": "plain"
-      },
-      "tagBindings": {}
-    },
-    {
-      "id": "lbl-p1db-f5",
-      "widgetId": "text-label",
-      "x": 334,
-      "y": 266,
-      "width": 92,
-      "height": 32,
-      "zIndex": 10,
-      "props": {
-        "text": "轨交水冷供电\n29kW(仅空开)",
-        "fontSize": 10,
-        "fontWeight": "medium",
-        "align": "center",
-        "variant": "plain"
-      },
-      "tagBindings": {}
-    },
-    {
-      "id": "lbl-p1db-f6",
-      "widgetId": "text-label",
-      "x": 434,
-      "y": 266,
-      "width": 92,
-      "height": 32,
-      "zIndex": 10,
-      "props": {
-        "text": "控制电源\n32A(待核)",
-        "fontSize": 10,
-        "fontWeight": "medium",
-        "align": "center",
-        "variant": "plain"
-      },
-      "tagBindings": {}
-    },
-    {
-      "id": "lbl-p1db-f7",
-      "widgetId": "text-label",
-      "x": 534,
-      "y": 266,
-      "width": 92,
-      "height": 32,
-      "zIndex": 10,
-      "props": {
-        "text": "UPS 2kVA\n16A/2P",
-        "fontSize": 10,
-        "fontWeight": "medium",
-        "align": "center",
-        "variant": "plain"
-      },
-      "tagBindings": {}
-    },
-    {
       "id": "lbl-p1db-f8",
       "widgetId": "text-label",
-      "x": 634,
-      "y": 266,
+      "x": 693,
+      "y": 286,
       "width": 92,
-      "height": 32,
+      "height": 40,
       "zIndex": 10,
       "props": {
-        "text": "备用馈线\n63A/3P",
-        "fontSize": 10,
-        "fontWeight": "medium",
+        "text": "备用馈线\n63A",
+        "fontSize": 10.5,
+        "fontWeight": "normal",
         "align": "center",
         "variant": "plain"
       },
@@ -385,57 +403,57 @@
     {
       "id": "card-p1db-pz",
       "widgetId": "telemetry-card",
-      "x": 14,
-      "y": 316,
-      "width": 370,
-      "height": 170,
+      "x": 20,
+      "y": 356,
+      "width": 390,
+      "height": 188,
       "zIndex": 10,
       "props": {
         "title": "1D.1PZ 进线表计 (ZW3432B-RS)",
-        "subtitle": "1200/5A · Modbus/ZLAN",
-        "columns": "2",
+        "subtitle": "1200/5A · AC 380V",
+        "columns": "1",
         "compact": true,
         "rows": [
           {
+            "format": "decimal",
+            "decimals": 1,
             "key": "row1",
             "label": "进线电压 U",
             "unit": "V",
-            "decimals": 1,
-            "format": "decimal",
-            "valueTone": "auto",
-            "alarmHigh": 440
+            "alarmHigh": 440,
+            "valueTone": "auto"
           },
           {
+            "format": "decimal",
+            "decimals": 1,
             "key": "row2",
             "label": "进线电流 I",
             "unit": "A",
-            "decimals": 1,
-            "format": "decimal",
-            "valueTone": "auto",
-            "alarmHigh": 1250
+            "alarmHigh": 1250,
+            "valueTone": "auto"
           },
           {
+            "format": "decimal",
+            "decimals": 1,
             "key": "row3",
             "label": "有功功率 P",
             "unit": "kW",
-            "decimals": 1,
-            "format": "decimal",
             "valueTone": "auto"
           },
           {
+            "format": "decimal",
+            "decimals": 2,
             "key": "row4",
             "label": "功率因数 PF",
             "unit": "",
-            "decimals": 2,
-            "format": "decimal",
             "valueTone": "auto"
           },
           {
+            "format": "decimal",
+            "decimals": 1,
             "key": "row5",
             "label": "电网频率 f",
             "unit": "Hz",
-            "decimals": 1,
-            "format": "decimal",
             "valueTone": "auto"
           }
         ]
@@ -451,10 +469,10 @@
     {
       "id": "led-p1db-do",
       "widgetId": "led-matrix",
-      "x": 396,
-      "y": 316,
-      "width": 370,
-      "height": 170,
+      "x": 430,
+      "y": 356,
+      "width": 390,
+      "height": 188,
       "zIndex": 10,
       "props": {
         "title": "1DB 远方输出线圈与通讯监视 (PLC DO · 只读)",
@@ -463,46 +481,46 @@
         "compact": true,
         "items": [
           {
+            "invert": false,
             "key": "led1",
-            "label": "1D.1QF 合闸DO (Q0.0)",
-            "onTone": "accent",
-            "offTone": "off",
-            "invert": false
+            "label": "1D.1QF 合闸 DO (Q0.0)",
+            "onTone": "good",
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led2",
-            "label": "1D.1QF 分闸DO (Q0.1)",
+            "label": "1D.1QF 分闸 DO (Q0.1)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led3",
-            "label": "1D.2QF 合闸DO (Q0.2)",
-            "onTone": "accent",
-            "offTone": "off",
-            "invert": false
+            "label": "1D.2QF 合闸 DO (Q0.2)",
+            "onTone": "good",
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led4",
-            "label": "1D.2QF 分闸DO (Q0.3)",
+            "label": "1D.2QF 分闸 DO (Q0.3)",
             "onTone": "warn",
-            "offTone": "off",
-            "invert": false
+            "offTone": "off"
           },
           {
+            "invert": false,
             "key": "led5",
             "label": "ZLAN 5243A 网关在线",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           },
           {
+            "invert": false,
             "key": "led6",
-            "label": "1KB 主站 PLC 在线",
+            "label": "1KB S7-1214C 在线",
             "onTone": "good",
-            "offTone": "alarm",
-            "invert": false
+            "offTone": "alarm"
           }
         ]
       },
@@ -518,7 +536,7 @@
   ],
   "edges": [
     {
-      "id": "e-p1db-ps-qf1",
+      "id": "ep1-ps-qf1",
       "source": {
         "nodeId": "p1db-ps",
         "portId": "out"
@@ -527,11 +545,11 @@
         "nodeId": "p1db-qf1",
         "portId": "top"
       },
-      "kind": "bus",
+      "kind": "cable",
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-qf1-bus",
+      "id": "ep1-qf1-bus",
       "source": {
         "nodeId": "p1db-qf1",
         "portId": "bottom"
@@ -544,7 +562,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf2",
+      "id": "ep1-bus-qf2",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p2"
@@ -557,7 +575,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf3",
+      "id": "ep1-bus-qf3",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p3"
@@ -570,7 +588,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf4",
+      "id": "ep1-bus-qf4",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p4"
@@ -583,7 +601,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf5",
+      "id": "ep1-bus-qf5",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p5"
@@ -596,7 +614,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf6",
+      "id": "ep1-bus-qf6",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p6"
@@ -609,7 +627,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf7",
+      "id": "ep1-bus-qf7",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p7"
@@ -622,7 +640,7 @@
       "voltageLevel": "AC 380V"
     },
     {
-      "id": "e-p1db-bus-qf8",
+      "id": "ep1-bus-qf8",
       "source": {
         "nodeId": "bus-p1db",
         "portId": "p8"

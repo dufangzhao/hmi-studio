@@ -22,7 +22,7 @@ const map = new Map(tags.map(tag => [tag.id, tag]))
 
 describe('equipment bindings', () => {
   it('covers all control manifests and only standard binding keys', () => {
-    expect(equipmentKinds).toHaveLength(10)
+    expect(equipmentKinds).toHaveLength(11)
     for (const kind of equipmentKinds) {
       const keys = equipmentSlots(kind)
       expect(keys.length).toBeGreaterThan(0)
@@ -30,6 +30,7 @@ describe('equipment bindings', () => {
       expect(keys).not.toContain('interlock')
     }
     expect(acceptsEquipment('switch-pair', device)).toBe(true)
+    expect(acceptsEquipment('load-switch-ql', device)).toBe(true)
     expect(acceptsEquipment('vfd-converter', device)).toBe(false)
   })
   it('replaces command and feedback together while preserving legacy and local gates', () => {

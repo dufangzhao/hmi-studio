@@ -95,8 +95,8 @@ const NEW_WIDGETS = [
 ] as const
 
 describe('phase 3 control/display/annotation manifests', () => {
-  it('registers all forty-four built-in widgets', () => {
-    expect(widgetManifests.size).toBe(44)
+  it('registers all fifty-three built-in widgets', () => {
+    expect(widgetManifests.size).toBe(53)
   })
 
   it.each(NEW_WIDGETS)('%s 声明完整样式能力且属性面板只暴露已声明选项', (id) => {

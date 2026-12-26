@@ -33,7 +33,7 @@
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "not": { "pattern": "[^a-z0-9_-]" } },
           "name": { "type": "string", "pattern": "\\S" },
           "kind": {
-            "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "earth-switch", "switch-pair", "push-button", "toggle-switch", "selector-switch", "numeric-input", "vfd-converter"]
+            "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "load-switch-ql", "earth-switch", "switch-pair", "push-button", "toggle-switch", "selector-switch", "numeric-input", "vfd-converter"]
           },
           "bindings": {
             "type": "object",
@@ -43,7 +43,7 @@
         },
         "allOf": [
           {
-            "if": { "properties": { "kind": { "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "earth-switch", "switch-pair"] } } },
+            "if": { "properties": { "kind": { "enum": ["breaker-qf", "disconnector-qs", "contactor-km", "load-switch-ql", "earth-switch", "switch-pair"] } } },
             "then": { "properties": { "bindings": { "required": ["status"], "propertyNames": { "enum": ["status", "cmdClose", "cmdOpen"] } } } }
           },
           {

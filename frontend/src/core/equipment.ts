@@ -2,7 +2,7 @@ import type { EquipmentDefinition, EquipmentUse, ScreenIndexEntry, ScreenNode, T
 import { getWidgetManifest } from './widgetRegistry'
 import { isTagCompatible } from '../editor/tagFilter'
 
-const switches = ['breaker-qf', 'disconnector-qs', 'contactor-km', 'earth-switch', 'switch-pair']
+const switches = ['breaker-qf', 'disconnector-qs', 'contactor-km', 'load-switch-ql', 'earth-switch', 'switch-pair']
 export const equipmentKinds: readonly string[] = [
   ...switches, 'push-button', 'toggle-switch', 'numeric-input', 'selector-switch', 'vfd-converter',
 ]

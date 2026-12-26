@@ -18,7 +18,7 @@ public sealed class EquipmentCatalog
     internal bool IsValid(ScreenNode node) => !_invalidNodes.Contains(node);
 
     internal static bool IsSwitch(string kind) =>
-        kind is "breaker-qf" or "disconnector-qs" or "contactor-km" or "earth-switch" or "switch-pair";
+        kind is "breaker-qf" or "disconnector-qs" or "contactor-km" or "load-switch-ql" or "earth-switch" or "switch-pair";
 
     internal static bool IsCommand(string kind, string key) =>
         IsSwitch(kind) ? key is "cmdClose" or "cmdOpen" :

@@ -58,7 +58,7 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
     : (toneColor(style.tone) ?? stateColor)
   const dash = closed === undefined ? '4 3' : undefined
   const blade = closed === undefined
-    ? { d: 'M28 50 L21 31', dash: '4 3' }
+    ? { d: 'M28 50 L19 32', dash: '4 3' }
     : closed
       ? { d: 'M28 50 L28 28', dash: undefined }
       : { d: 'M28 50 L17 30', dash: undefined }
@@ -93,7 +93,7 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
             fill={bodyFill(style.variant)} stroke="none"
           />
           <line
-            data-contact="fixed" x1={23} y1={26} x2={33} y2={26} stroke={colorOf(topState)}
+            data-contact="fixed" x1={22} y1={24} x2={34} y2={24} stroke={colorOf(topState)}
             strokeWidth={2.2} strokeLinecap="round" strokeDasharray={dashOf(topState)}
           />
           <circle data-hinge="true" cx={28} cy={50} r={2.2} fill={colorOf(bottomState)} />

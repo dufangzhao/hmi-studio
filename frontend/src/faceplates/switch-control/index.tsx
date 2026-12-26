@@ -79,6 +79,7 @@ const kindText: Record<string, string> = {
   'breaker-qf': '断路器 (QF)',
   'disconnector-qs': '隔离开关 (QS)',
   'contactor-km': '接触器 (KM)',
+  'load-switch-ql': '负荷开关 (QL)',
 }
 
 function clock(at: number): string {

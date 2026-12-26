@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "id": "battery-dc",
+  "version": "1.0.0",
+  "name": "直流电源/蓄电池 (GB)",
+  "category": "electrical",
+  "renderKind": "svg",
+  "defaultSize": { "width": 64, "height": 56 },
+  "resizable": true,
+  "rotatable": true,
+  "propsSchema": {
+    "label": { "type": "string", "title": "位号", "default": "DC24V" },
+    "voltageLevel": { "type": "string", "title": "电压等级", "default": "DC 24V" },
+    "batteryKind": {
+      "type": "enum",
+      "title": "电源符号",
+      "options": ["cell", "stack", "dc-source"],
+      "default": "stack"
+    },
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "left"
+    }
+  },
+  "tagSlots": {
+    "active": { "label": "电源带电", "dataTypes": ["bool"], "direction": "read", "required": false }
+  },
+  "ports": [
+    { "id": "out", "side": "bottom", "offset": 0.5, "electrical": true }
+  ],
+  "topology": {
+    "role": "source",
+    "sourceWhen": { "whenSlot": "active", "equals": true }
+  },
+  "themeTokens": [
+    "--hmi-surface",
+    "--hmi-border",
+    "--hmi-radius-sm",
+    "--hmi-energized",
+    "--hmi-deenergized",
+    "--hmi-unknown",
+    "--hmi-text-primary",
+    "--hmi-font-sans",
+    "--hmi-font-mono"
+  ]
+}

@@ -2,7 +2,7 @@
 
 由控件清单生成。
 
-共 44 个控件。
+共 53 个控件。
 
 ## alarm-panel — 嵌入式报警表
 
@@ -160,6 +160,61 @@
 }
 ```
 
+## battery-dc — 直流电源/蓄电池 (GB)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 64 × 56 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-radius-sm, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-text-primary, --hmi-font-sans, --hmi-font-mono
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "DC24V" | — |
+| voltageLevel | 电压等级 | string | "DC 24V" | — |
+| batteryKind | 电源符号 | enum | "stack" | cell, stack, dc-source |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "left" | top, left, right, bottom |
+
+### 点位绑定
+
+| 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
+| --- | --- | --- | --- | --- | --- |
+| 静态 | active | 电源带电 | bool | read | false |
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| out | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "source",
+  "sourceWhen": {
+    "whenSlot": "active",
+    "equals": true
+  }
+}
+```
+
 ## breaker-qf — 断路器 (QF)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
@@ -189,6 +244,9 @@
 | showLabel | 显示位号 | boolean | true | — |
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
+| contactType | 触点型式 | enum | "no" | no, nc |
+| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
+| drawout | 抽屉式双箭头 | boolean | false | — |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -421,6 +479,65 @@
 }
 ```
 
+## capacitor — 电容器 (C)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "C1" | — |
+| rating | 参数规格 | string | "" | — |
+| capacitorKind | 电容类型 | enum | "standard" | standard, polarized, bank |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "conductor",
+  "conduction": {
+    "mode": "always",
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
+}
+```
+
 ## clock-display — 时钟
 
 - 版本 1.0.0 · 分类 display · 渲染 composite
@@ -472,6 +589,64 @@
 }
 ```
 
+## connector-plug — 快接插件/插头
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 44 × 56 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "L1" | — |
+| plugKind | 插件形式 | enum | "chevron-down" | chevron-down, chevron-up, plug-socket, circle-slash |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "conductor",
+  "conduction": {
+    "mode": "always",
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
+}
+```
+
 ## contactor-km — 接触器 (KM)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
@@ -502,6 +677,8 @@
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
 | roleHint | 回路用途 | enum | "normal" | normal, short-circuit |
+| contactType | 触点型式 | enum | "no" | no, nc |
+| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -543,6 +720,65 @@
 }
 ```
 
+## diode-rectifier — 二极管/晶闸管 (VD/VT)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "VD1" | — |
+| deviceKind | 器件类型 | enum | "diode" | diode, thyristor, igbt |
+| direction | 导通方向 | enum | "down" | down, up |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "conductor",
+  "conduction": {
+    "mode": "always",
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
+}
+```
+
 ## disconnector-qs — 隔离开关 (QS)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
@@ -572,6 +808,8 @@
 | showLabel | 显示位号 | boolean | true | — |
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
+| contactType | 触点型式 | enum | "no" | no, nc |
+| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -923,6 +1161,54 @@
 }
 ```
 
+## ground-pe — 接地/星点
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 52 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "PE" | — |
+| groundKind | 接地/短接型式 | enum | "pe" | pe, functional, chassis, star-short |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "bottom" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "terminal"
+}
+```
+
 ## group-frame — 分组框
 
 - 版本 1.0.0 · 分类 annotation · 渲染 composite
@@ -1051,7 +1337,7 @@
 | 键 | 名称 | 类型 | 默认值 | 枚举选项 |
 | --- | --- | --- | --- | --- |
 | label | 位号 | string | "CT1" | — |
-| kind | 互感器类型 | enum | "ct" | ct, pt |
+| kind | 互感器类型 | enum | "ct" | ct, pt, hall |
 | ratio | 变比 | string | "" | — |
 | showStatusBadge | 显示二次状态徽标 | boolean | false | — |
 | rangeLabel | 量程标签 | string | "" | — |
@@ -1137,6 +1423,76 @@
 ```json
 {
   "role": "none"
+}
+```
+
+## load-switch-ql — 负荷开关 (QL)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- Faceplate switch-control
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-interlock-bg, --hmi-accent, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "1QL" | — |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
+| interlockText | 联锁提示 | string | "禁止并网" | — |
+| contactType | 触点型式 | enum | "no" | no, nc |
+| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
+| simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
+
+### 点位绑定
+
+| 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
+| --- | --- | --- | --- | --- | --- |
+| 静态 | status | 合闸反馈 | bool | read | true |
+| 静态 | cmdClose | 合闸指令 | bool | write | false |
+| 静态 | cmdOpen | 分闸指令 | bool | write | false |
+| 静态 | interlock | 联锁禁止 | bool | read | false |
+| 动态 | ^entryPermit[1-8]$ | 本控件许可 | bool | read | false |
+| 动态 | ^entryBlock[1-8]$ | 本控件联锁 | bool | read | false |
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "switch",
+  "conduction": {
+    "mode": "conditional",
+    "whenSlot": "status",
+    "equals": true,
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
 }
 ```
 
@@ -1513,6 +1869,187 @@
 ```json
 {
   "role": "none"
+}
+```
+
+## reactor — 电抗器 (L)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "L1" | — |
+| rating | 参数规格 | string | "" | — |
+| ironCore | 带铁芯线 | boolean | true | — |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "conductor",
+  "conduction": {
+    "mode": "always",
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
+}
+```
+
+## relay-contact — 继电器触点 (KA/KT)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "KA1" | — |
+| contactType | 触点型式 | enum | "no" | no, nc |
+| delayMode | 延时特性 | enum | "none" | none, on-delay, off-delay |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+| 槽位 | 键或表达式 | 名称 | 数据类型 | 方向 | 必填 |
+| --- | --- | --- | --- | --- | --- |
+| 静态 | status | 触点闭合反馈 | bool | read | true |
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "switch",
+  "conduction": {
+    "mode": "conditional",
+    "whenSlot": "status",
+    "equals": true,
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
+}
+```
+
+## resistor — 电阻器/负载 (R)
+
+- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| label | 位号 | string | "R1" | — |
+| rating | 参数规格 | string | "" | — |
+| resistorKind | 电阻类型 | enum | "fixed" | fixed, variable, braking |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "conductor",
+  "conduction": {
+    "mode": "always",
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
 }
 ```
 

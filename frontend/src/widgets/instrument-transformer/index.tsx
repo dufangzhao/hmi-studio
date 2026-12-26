@@ -5,6 +5,8 @@ import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import '../_shared/widgets.css'
 
+const UNIT_W = 52
+const UNIT_H = 64
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 
 function reliableBool(sample: TagRuntimeValue | undefined, expectedId?: string): boolean | undefined {
@@ -16,7 +18,7 @@ function reliableBool(sample: TagRuntimeValue | undefined, expectedId?: string):
 
 export default function InstrumentTransformer({ props, values, tagBindings, topology, width, height, mode }: WidgetRenderProps) {
   const label = text(props, 'label')
-  const kind = oneOf(props, 'kind', ['ct', 'pt'] as const, 'ct')
+  const kind = oneOf(props, 'kind', ['ct', 'pt', 'hall'] as const, 'ct')
   const ratio = text(props, 'ratio')
   const showStatusBadge = booleanValue(props, 'showStatusBadge', false)
   const rangeLabel = text(props, 'rangeLabel')
@@ -84,30 +86,57 @@ export default function InstrumentTransformer({ props, values, tagBindings, topo
 
   const secondaryColor = hasConflict ? 'var(--hmi-alarm-high)' : color
 
-  const w = width > 0 ? width : 52
-  const h = height > 0 ? height : 64
+  const w = width > 0 ? width : UNIT_W
+  const h = height > 0 ? height : UNIT_H
+  const scale = Math.min(w / UNIT_W, h / UNIT_H)
   const cx = w / 2
   const cy = h / 2
+  const ptTopEnd = cy + (16 - UNIT_H / 2) * scale
+  const ptBottomStart = cy + (48 - UNIT_H / 2) * scale
 
   return (
     <div
       className="hmi-widget hmi-transformer"
       data-edit={mode === 'edit' ? 'true' : undefined}
+      data-kind={kind}
       data-secondary-state={secondaryState}
     >
-      <svg className="hmi-transformer-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label={`${label || kind.toUpperCase()} 互感器`}>
+      <svg
+        className="hmi-transformer-svg"
+        viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`${label || kind.toUpperCase()} 互感器`}
+      >
         {kind === 'ct' ? (
           <>
-            <line x1={cx} y1={0} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
-            <circle cx={cx} cy={cy} r={Math.min(w, h) * 0.24} fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2} />
-            <line x1={cx + Math.min(w, h) * 0.24} y1={cy} x2={w - 4} y2={cy} stroke={secondaryColor} strokeWidth={1.6} />
+            <line data-lead="through" x1={cx} y1={0} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
+            <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+              <circle cx={26} cy={32} r={11} fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2.1} />
+              <line x1={37} y1={32} x2={48} y2={32} stroke={secondaryColor} strokeWidth={1.8} strokeLinecap="round" />
+            </g>
+          </>
+        ) : kind === 'hall' ? (
+          <>
+            <line data-lead="through" x1={cx} y1={0} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
+            <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+              <rect
+                x={14} y={22} width={24} height={20} rx={2}
+                fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2}
+              />
+              <line x1={38} y1={32} x2={48} y2={32} stroke={secondaryColor} strokeWidth={1.8} strokeLinecap="round" />
+              <circle cx={48} cy={32} r={1.8} fill={secondaryColor} />
+            </g>
           </>
         ) : (
           <>
-            <line x1={cx} y1={0} x2={cx} y2={cy - 14} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
-            <line x1={cx} y1={cy + 14} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
-            <circle cx={cx} cy={cy - 6} r={9} fill="var(--hmi-surface)" stroke={color} strokeDasharray={dash} strokeWidth={2} />
-            <circle cx={cx} cy={cy + 6} r={9} fill="var(--hmi-surface)" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2} />
+            <line data-lead="top" x1={cx} y1={0} x2={cx} y2={ptTopEnd} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
+            <line data-lead="bottom" x1={cx} y1={ptBottomStart} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
+            <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+              {/* 双绕组空心相交圆环（fill="none"），保证上下两个绕组圆弧均完整可见 */}
+              <circle cx={26} cy={26} r={10} fill="none" stroke={color} strokeDasharray={dash} strokeWidth={2.1} />
+              <circle cx={26} cy={38} r={10} fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2.1} />
+            </g>
           </>
         )}
       </svg>

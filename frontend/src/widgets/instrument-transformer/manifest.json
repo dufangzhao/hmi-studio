@@ -10,7 +10,7 @@
   "rotatable": true,
   "propsSchema": {
     "label": { "type": "string", "title": "位号", "default": "CT1" },
-    "kind": { "type": "enum", "title": "互感器类型", "options": ["ct", "pt"], "default": "ct" },
+    "kind": { "type": "enum", "title": "互感器类型", "options": ["ct", "pt", "hall"], "default": "ct" },
     "ratio": { "type": "string", "title": "变比", "default": "" },
     "showStatusBadge": { "type": "boolean", "title": "显示二次状态徽标", "default": false },
     "rangeLabel": { "type": "string", "title": "量程标签", "default": "" },
