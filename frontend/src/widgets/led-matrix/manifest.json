@@ -5,7 +5,7 @@
   "name": "状态灯阵",
   "category": "display",
   "renderKind": "composite",
-  "defaultSize": { "width": 260, "height": 140 },
+  "defaultSize": { "width": 260, "height": 100 },
   "resizable": true,
   "rotatable": false,
   "propsSchema": {

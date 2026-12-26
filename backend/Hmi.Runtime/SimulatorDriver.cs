@@ -8,6 +8,7 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
     public bool DriftEnabled { get; set; }
     private int _driftStep;
     private HashSet<string> _pausedDevices = new(StringComparer.Ordinal);
+    private Dictionary<string, JsonElement> _simulationValues = new(StringComparer.Ordinal);
     private SimulatedDrives? _drives;
 
     public void ConfigureDrives(ProjectSnapshot project)
@@ -66,9 +67,11 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
     {
         foreach (var tag in catalog.Tags.DistinctBy(t => t.Id))
         {
-            if (tag.Derived is not null || _drives?.Find(tag.Id) is not null || _pausedDevices.Contains(tag.DeviceId) ||
-                tag.Access != "ro" || tag.InitialValue.ValueKind != JsonValueKind.Number ||
-                !tag.InitialValue.TryGetDouble(out var initial) || !double.IsFinite(initial) || initial == 0 ||
+            var independent = _simulationValues.TryGetValue(tag.Id, out var seed);
+            if (!independent) seed = tag.InitialValue;
+            if (tag.Derived is not null || _drives?.Find(tag.Id) is not null || !independent && _pausedDevices.Contains(tag.DeviceId) ||
+                tag.Access != "ro" || seed.ValueKind != JsonValueKind.Number ||
+                !seed.TryGetDouble(out var initial) || !double.IsFinite(initial) || initial == 0 ||
                 store.Get(tag.Id) is not { } current || !HmiJson.IsUsableQuality(current.Quality)) continue;
             if (tag.DataType is not ("float32" or "float64") && Math.Abs(initial * 0.015) < 1) continue;
             yield return (tag, initial, current);
@@ -99,9 +102,12 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
         return changes.Count > 0;
     }
 
-    public void Configure(TagCatalog catalog, bool enabled, TagCatalog? previous = null)
+    public void Configure(TagCatalog catalog, bool enabled, TagCatalog? previous = null,
+        IReadOnlyDictionary<string, JsonElement>? simulationValues = null)
     {
         ConfigureSampling(catalog, live: false);
+        var oldSeeds = _simulationValues;
+        _simulationValues = new(StringComparer.Ordinal);
         var before = previous?.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ids = catalog.Tags.Select(tag => tag.Id).ToHashSet(StringComparer.Ordinal);
@@ -110,15 +116,21 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
         foreach (var tag in catalog.Tags.DistinctBy(tag => tag.Id))
         {
             if (!tag.UsesSource) continue;
+            // Explicit offline samples never modify the device's enabled flag, live inputs or write targets.
+            if (enabled && tag.Access == "ro" && simulationValues is not null &&
+                simulationValues.TryGetValue(tag.Id, out var sample) && HmiJson.IsCompatible(tag.DataType, sample))
+                _simulationValues[tag.Id] = sample;
+            var seeded = _simulationValues.TryGetValue(tag.Id, out var seed);
             // A retained command value is not a new read-only permissive after a role change.
             if (before?.GetValueOrDefault(tag.Id) is { } old && old.DeviceId == tag.DeviceId && old.DataType == tag.DataType &&
                 SameSource(old, tag) &&
                 old.Access == tag.Access &&
+                SameInitialValue(oldSeeds.GetValueOrDefault(tag.Id), seed) &&
                 (old.InitialQuality == tag.InitialQuality && SameInitialValue(old.InitialValue, tag.InitialValue) ||
                  _drives is { Errors.Count: 0 } && _drives.Find(tag.Id)?["simState"] == tag.Id))
                 continue;
-            var value = enabled && HmiJson.IsCompatible(tag.DataType, tag.InitialValue) ? tag.InitialValue : HmiJson.Null;
-            initial.Add(new(tag.Id, value, enabled ? tag.InitialQuality ?? "simulated" : "bad", now));
+            var value = seeded ? seed : enabled && HmiJson.IsCompatible(tag.DataType, tag.InitialValue) ? tag.InitialValue : HmiJson.Null;
+            initial.Add(new(tag.Id, value, seeded ? "simulated" : enabled ? tag.InitialQuality ?? "simulated" : "bad", now));
         }
         store.Apply(initial, removed, catalog, simulator: true);
 
@@ -136,6 +148,9 @@ public sealed class SimulatorDriver(InMemoryTagStore store)
         TagCatalog? previousTags = null, HashSet<string>? previousDriverOwnedTagIds = null,
         IReadOnlyList<TagRuntimeValue>? resets = null)
     {
+        _simulationValues.Clear();
+        DriftEnabled = false;
+        _driftStep = 0;
         ConfigureSampling(catalog, live: true);
         var before = previousTags?.Tags.DistinctBy(tag => tag.Id).ToDictionary(tag => tag.Id, StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

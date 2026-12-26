@@ -975,6 +975,7 @@ export function RunQuickActionBar({
         reason: REASON,
         ...(item.interlockTag !== undefined ? { interlockTag: item.interlockTag } : {}),
         clientCommandId: item.clientCommandId,
+        ...(controlCatalog ? { expectedDataSourceMode: controlCatalog.live ? 'live' : 'simulator' } : {}),
         // 只提交进入确认时冻结的版本快照，绝不读取更新后的新版本。
         ...(item.frozenTagsEtag !== null ? { expectedTagsEtag: item.frozenTagsEtag } : {}),
         ...(item.frozenScreenRevision !== null ? { expectedScreenRevision: item.frozenScreenRevision } : {}),

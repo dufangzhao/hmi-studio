@@ -285,10 +285,10 @@ describe('S7 device & tag draft/form/validation', () => {
   })
 
   it.each(['CSV', 'Excel'] as const)(
-    'Xiangyang CRRC real catalog round-trips losslessly into an empty catalog via %s including all derived conflict rules (P1-7)',
+    'round-trips combined and calculation-only tags into an empty catalog via %s',
     async (kind) => {
-      const xiangyangPath = resolve(process.cwd(), '../projects/xiangyang-crrc/tags.json')
-      const source = JSON.parse(readFileSync(xiangyangPath, 'utf8')) as TagsJson
+      const catalogPath = resolve(process.cwd(), '../backend/tests/Hmi.Core.Tests/Fixtures/monitor-tags.json')
+      const source = JSON.parse(readFileSync(catalogPath, 'utf8')) as TagsJson
 
       const parseCsvLine = (line: string): string[] => {
         const cells: string[] = []
@@ -358,17 +358,13 @@ describe('S7 device & tag draft/form/validation', () => {
       expect(preview.applicable).toBe(true)
       expect(preview.catalog.tags).toHaveLength(source.tags.length)
 
-      for (const derivedId of [
-        'S1.3DB.KM_CONFLICT',
-        'R1.1GB.KM_CONFLICT',
-        'S1.2DB.DC_SIDE_CONFLICT',
-        'S1.2DB.DC_SIDE_NONE',
-        'S1.2DB.DC_SIDE_MODE',
-      ]) {
-        const expected = source.tags.find((t) => t.id === derivedId)
-        const imported = preview.catalog.tags.find((t) => t.id === derivedId)
-        expect(imported?.derived, `${kind} ${derivedId}`).toEqual(expected?.derived)
-        expect(imported?.address, `${kind} ${derivedId}`).toEqual(expected?.address)
+      const rules = source.tags.filter(tag => tag.derived)
+      expect(rules).toHaveLength(5)
+      expect(rules.filter(tag => tag.derived?.combineWithSource)).toHaveLength(3)
+      for (const expected of rules) {
+        const imported = preview.catalog.tags.find(tag => tag.id === expected.id)
+        expect(imported?.derived, expected.id).toEqual(expected.derived)
+        expect(imported?.address, expected.id).toEqual(expected.address)
       }
     },
   )

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScreenConflictError } from '../contracts'
 import type {
-  DiagnosticItem, ProjectResponse, ScreenJson, ScreenVersion, TagDefinition, TagsJson, TagsResponse, TagsVersion,
+  DataSourceMode, DiagnosticItem, ProjectResponse, ScreenJson, ScreenVersion, TagDefinition, TagsJson, TagsResponse, TagsVersion,
 } from '../contracts'
 import { setTagsMapUnitsVerified } from '../core/tagCatalogFreshness'
 import { resolveDestination } from '../core/screenTarget'
@@ -43,6 +43,7 @@ type ScreenRead = { kind: 'switch'; token?: object } | { kind: 'reload' }
 
 export interface ProjectSession {
   controlRulesVerified: boolean
+  sourceModeMismatch: boolean
   loading: boolean
   bootRetry: number
   error: string | null
@@ -158,6 +159,7 @@ export function useProjectSession({
   const sessionGenerationRef = useRef(0)
   const readSessionGeneration = useCallback(() => sessionGenerationRef.current, [])
   const [controlRulesVerified, setControlRulesVerified] = useState(false)
+  const [streamMode, setStreamMode] = useState<DataSourceMode>()
   const [reloadingScreen, setReloadingScreen] = useState(false)
   const [pendingReload, setPendingReload] = useState<ReloadHint | null>(null)
   const [reloadError, setReloadError] = useState<ProjectReloadError | null>(null)
@@ -309,6 +311,7 @@ export function useProjectSession({
     invalidateTagUnits()
     initializedRef.current = false
     subscriptionReady.current = false
+    setStreamMode(undefined)
     setControlRulesVerified(false)
     setProject(null)
     tagsRef.current = null
@@ -454,6 +457,7 @@ export function useProjectSession({
       if (!initializedRef.current) return
       if (status === 'reconnecting' || status === 'disconnected') {
         subscriptionReady.current = false
+        setStreamMode(undefined)
         projectRefresh.current += 1
         setControlRulesVerified(false)
         needsReconnectSync = true
@@ -465,7 +469,9 @@ export function useProjectSession({
     // The server registers the subscription before sending its first tag snapshot.
     // An open socket alone leaves a gap in which a different screen can gain an inhibit.
     const offSnapshot = wsClient.onFrame(frame => {
-      if (!initializedRef.current || subscriptionReady.current || frame.type !== 'tag_snapshot') return
+      if (!initializedRef.current || frame.type !== 'tag_snapshot') return
+      setStreamMode(frame.payload.dataSourceMode)
+      if (subscriptionReady.current) return
       subscriptionReady.current = true
       tagReads.current.accepted = tagReads.current.issued
       invalidateTagUnits()
@@ -648,6 +654,7 @@ export function useProjectSession({
     return map
   }, [tags])
   tagsMapRef.current = tagsMap
+  const sourceModeMismatch = streamMode !== undefined && streamMode !== project?.project.dataSourceMode
 
   return {
     loading, bootRetry, error, errorStatus, authRequired, project, readProject,
@@ -655,7 +662,8 @@ export function useProjectSession({
     screenBusy: screenRead !== null || sync.isBusy(), isScreenBusy,
     projectAcceptSeq, readProjectAcceptSeq, readLoadingScreenId,
     tags, tagsEtag, readTagsEtag, tagsMap,
-    controlRulesVerified: controlRulesVerified && tagsUnitsVerifiedRef.current,
+    sourceModeMismatch,
+    controlRulesVerified: controlRulesVerified && tagsUnitsVerifiedRef.current && !sourceModeMismatch,
     screen: baseline?.screen ?? null,
     observedScreenEtag,
     readScreenVersions,

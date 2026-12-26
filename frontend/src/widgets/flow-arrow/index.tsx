@@ -3,6 +3,8 @@ import { formatTagValue, isQualityReliable } from '../../core/quality'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, numberValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
+import { fitSymbol } from '../_shared/electrical'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
@@ -63,11 +65,7 @@ export default function FlowArrow({ props, values, topology, width, height, mode
   const flow = unknown ? 'unknown' : active ? (reverse ? 'reverse' : 'forward') : 'none'
   const stateText = unknown ? '状态未知' : active ? '有流' : '无流'
 
-  const w = width > 0 ? width : 40
-  const h = height > 0 ? height : 64
-  const scale = Math.min(w / 40, h / 64)
-  const cx = w / 2
-  const cy = h / 2
+  const { w, h, transform } = fitSymbol(width, height, defaultSize, 20, 34, ANGLE[direction])
 
   return (
     <div
@@ -79,7 +77,7 @@ export default function FlowArrow({ props, values, topology, width, height, mode
         className="hmi-flow-arrow-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
         role="img" aria-label={`${label || '潮流'} ${DIRECTION_TEXT[direction]} ${stateText}`.trim()}
       >
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) rotate(${ANGLE[direction]}) translate(-20 -32)`}>
+        <g transform={transform}>
           <line
             data-arrow-shaft="true" x1={20} y1={16} x2={20} y2={41} stroke={arrowColor}
             strokeWidth={2.6} strokeLinecap="round" strokeDasharray={dash}
@@ -90,9 +88,9 @@ export default function FlowArrow({ props, values, topology, width, height, mode
           />
         </g>
         {unknown && <g>
-          <circle cx={w - 8} cy={9} r={5.5} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+          <circle cx={w - 7} cy={9} r={5.5} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
           <text
-            x={w - 8} y={9} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)"
+            x={w - 7} y={9} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)"
             fontFamily="var(--hmi-font-mono)" fontSize={7.5} fontWeight={700}
           >?</text>
         </g>}

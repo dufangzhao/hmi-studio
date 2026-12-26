@@ -344,6 +344,22 @@ describe('Wave 2 primary electrical & instrumentation widgets', () => {
     expect(conflict).not.toContain('320.2')
   })
 
+  it('keeps the shaft and bad quality indication when the diagram hides the sensor readings', () => {
+    const diagram = renderToStaticMarkup(
+      <TorqueSensor {...makeProps({
+        props: { showMetrics: false, showLabel: false },
+        tagBindings: { torque: 'T40B.T', speed: 'T40B.N' },
+        values: { torque: val('T40B.T', 123, 'bad'), speed: val('T40B.N', 1480) },
+      })} />,
+    )
+    expect(diagram).toContain('data-shaft="left"')
+    expect(diagram).toContain('data-shaft="right"')
+    expect(diagram).toContain('T/n')
+    expect(diagram).toContain('data-quality="unknown"')
+    expect(diagram).not.toContain('hmi-torque-sensor__metrics')
+    expect(diagram).not.toContain('1480')
+  })
+
   it('torque-sensor renders live torque, speed and power, handles bad quality and declares non-electrical ports', () => {
     const manifest = getWidgetManifest('torque-sensor')!
     expect(manifest.ports).toEqual([

@@ -1,13 +1,12 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { isInterlockActive } from '../../core/quality'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { bodyFill, readStyle, styleData, toneColor } from '../_shared/style'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_WIDTH = 56
-const UNIT_HEIGHT = 72
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 
 /**
@@ -64,13 +63,9 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
       : { d: 'M28 50 L17 30', dash: undefined }
   const statusText = closed === undefined ? '状态未知' : closed ? '合位' : '分位'
 
-  const w = width > 0 ? width : UNIT_WIDTH
-  const h = height > 0 ? height : UNIT_HEIGHT
-  const scale = Math.min(w / UNIT_WIDTH, h / UNIT_HEIGHT)
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (26 - UNIT_HEIGHT / 2) * scale
-  const bottomLeadStart = cy + (66 - UNIT_HEIGHT / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 28, 40)
+  const topLeadEnd = y(26)
+  const bottomLeadStart = y(66)
 
   return (
     <div
@@ -86,7 +81,7 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
         className="hmi-earth-switch-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
         role="img" aria-label={`${label || '接地开关'} ${statusText}`.trim()}
       >
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_WIDTH / 2} ${-UNIT_HEIGHT / 2})`}>
+        <g transform={transform}>
           {/* 符号表面：variant 只改这层填充，刀闸/触点/接地与端口颜色不受影响。 */}
           <rect
             className="hmi-symbol-body" x={13} y={19} width={30} height={39} rx={3}
@@ -110,9 +105,9 @@ export default function EarthSwitch({ props, values, topology, width, height, mo
           </g>
 
           {closed === undefined && <g>
-            <circle cx={44} cy={18} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+            <circle cx={42} cy={18} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
             <text
-              x={44} y={18} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)"
+              x={42} y={18} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)"
               fontFamily="var(--hmi-font-mono)" fontSize={8} fontWeight={700}
             >?</text>
           </g>}

@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import type { ComponentType } from 'react'
 import { parseConnectionPoints, supportsConnectionPoints } from './connectionPoints'
+import { cableTerminalLayout } from './cableTerminal'
 import type {
   FaceplateProps, ScreenEdge, ScreenNode, WidgetManifest, WidgetPort, WidgetRenderProps, WidgetSlot,
 } from '../contracts'
@@ -71,6 +72,10 @@ export function resolveBusbarPorts(
     return parseConnectionPoints(node.props.connectionPoints) ?? []
   }
   const props = { ...widgetDefaults(manifest), ...node.props }
+  if (manifest.id === 'cable-terminal') {
+    const layout = cableTerminalLayout(props)
+    return manifest.ports.filter(({ id }) => id === 'top' ? layout.top : id === 'bottom' && layout.bottom)
+  }
   const enabled = props.enabledPorts
   const ports = Array.isArray(enabled)
     ? manifest.ports.filter((port) => enabled.includes(port.id))

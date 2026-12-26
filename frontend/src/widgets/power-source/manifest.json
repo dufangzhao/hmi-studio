@@ -5,7 +5,7 @@
   "name": "电源点",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 64, "height": 48 },
+  "defaultSize": { "width": 44, "height": 44 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

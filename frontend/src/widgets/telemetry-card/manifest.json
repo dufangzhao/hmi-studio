@@ -5,7 +5,7 @@
   "name": "多参量监测卡",
   "category": "display",
   "renderKind": "composite",
-  "defaultSize": { "width": 220, "height": 240 },
+  "defaultSize": { "width": 220, "height": 110 },
   "resizable": true,
   "rotatable": false,
   "propsSchema": {

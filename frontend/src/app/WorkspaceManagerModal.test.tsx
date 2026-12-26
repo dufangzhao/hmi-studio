@@ -19,6 +19,7 @@ import { FaceplateHost } from './FaceplateHost'
 import { PopupScreenHost } from './PopupScreenHost'
 import { ProjectExplorerSidebar } from './ProjectExplorerSidebar'
 import { ProjectOnboardingModal } from './ProjectOnboardingModal'
+import { SimulatorDrawer } from './SimulatorDrawer'
 import { TagManagementDialog } from './TagManagementDialog'
 import { TopBar } from './TopBar'
 import { WorkspaceManagerModal } from './WorkspaceManagerModal'
@@ -230,6 +231,11 @@ describe('App personal workspace integration and hmi:direct-write removal', () =
     expect(getProps(draftTree, ProjectOnboardingModal)?.open).toBe(false)
     expect(getProps(draftTree, HmiCanvas)?.fitPage).toBe(true)
     expect(TestSocket.instances[0]?.url).toBe(`ws://localhost/ws?workspace=${WS_A}`)
+    draftTop.onToggleSimulator()
+    const drawer = getProps(draftApp.render(), SimulatorDrawer)!
+    expect(drawer.offline).toBe(true)
+    expect(drawer.onOfflineChange).toBeUndefined()
+    drawer.onClose()
 
     // 切入编辑态后必须关闭 fitPage，避免影响画布编辑缩放。
     draftTop.onToggleEdit()

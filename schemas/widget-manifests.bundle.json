@@ -320,8 +320,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 64,
-        "height": 56
+        "width": 48,
+        "height": 48
       },
       "resizable": true,
       "rotatable": true,
@@ -408,8 +408,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 48,
+        "height": 60
       },
       "resizable": true,
       "rotatable": true,
@@ -453,10 +453,10 @@
           "type": "enum",
           "title": "符号风格",
           "options": [
-            "iec",
-            "circled"
+            "circled",
+            "iec"
           ],
-          "default": "iec"
+          "default": "circled"
         },
         "drawout": {
           "type": "boolean",
@@ -578,8 +578,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 32,
-        "height": 32
+        "width": 24,
+        "height": 24
       },
       "resizable": true,
       "rotatable": false,
@@ -682,7 +682,7 @@
     {
       "schemaVersion": "1.0",
       "id": "busbar",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "name": "母线",
       "category": "electrical",
       "renderKind": "svg",
@@ -706,12 +706,12 @@
         },
         "portCount": {
           "type": "number",
-          "title": "端口数量",
+          "title": "上下支路端口数",
           "default": 4
         },
         "portSide": {
           "type": "enum",
-          "title": "端口所在边",
+          "title": "支路默认方向",
           "options": [
             "bottom",
             "top"
@@ -720,12 +720,12 @@
         },
         "portSides": {
           "type": "array",
-          "title": "逐端口方位",
+          "title": "各支路方向",
           "default": []
         },
         "portOffsets": {
           "type": "array",
-          "title": "自定义端口偏移",
+          "title": "各支路位置",
           "default": []
         },
         "orientation": {
@@ -739,7 +739,20 @@
         }
       },
       "tagSlots": {},
-      "ports": [],
+      "ports": [
+        {
+          "id": "left",
+          "side": "left",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "right",
+          "side": "right",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
       "topology": {
         "role": "conductor"
       },
@@ -760,8 +773,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 64,
-        "height": 72
+        "width": 44,
+        "height": 56
       },
       "resizable": true,
       "rotatable": true,
@@ -924,14 +937,111 @@
     },
     {
       "schemaVersion": "1.0",
+      "id": "cable-terminal",
+      "version": "1.2.0",
+      "name": "电缆终端头（空心三角箭头）",
+      "category": "electrical",
+      "renderKind": "svg",
+      "defaultSize": {
+        "width": 24,
+        "height": 20
+      },
+      "resizable": true,
+      "rotatable": true,
+      "propsSchema": {
+        "terminalMode": {
+          "type": "enum",
+          "title": "终端形式",
+          "options": [
+            "end",
+            "through"
+          ],
+          "default": "end"
+        },
+        "terminalDirection": {
+          "type": "enum",
+          "title": "符号方向",
+          "options": [
+            "down",
+            "up"
+          ],
+          "default": "down"
+        },
+        "triangleWidth": {
+          "type": "number",
+          "title": "三角宽度（px）",
+          "default": 14
+        },
+        "label": {
+          "type": "string",
+          "title": "位号（可选）",
+          "default": ""
+        },
+        "showLabel": {
+          "type": "boolean",
+          "title": "显示位号",
+          "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "right"
+        }
+      },
+      "tagSlots": {},
+      "ports": [
+        {
+          "id": "top",
+          "side": "top",
+          "offset": 0.5,
+          "electrical": true
+        },
+        {
+          "id": "bottom",
+          "side": "bottom",
+          "offset": 0.5,
+          "electrical": true
+        }
+      ],
+      "topology": {
+        "role": "conductor",
+        "conduction": {
+          "mode": "always",
+          "pairs": [
+            [
+              "top",
+              "bottom"
+            ]
+          ]
+        }
+      },
+      "themeTokens": [
+        "--hmi-surface",
+        "--hmi-border",
+        "--hmi-text-primary",
+        "--hmi-energized",
+        "--hmi-deenergized",
+        "--hmi-unknown",
+        "--hmi-font-mono",
+        "--hmi-radius-sm"
+      ]
+    },
+    {
+      "schemaVersion": "1.0",
       "id": "capacitor",
       "version": "1.0.0",
       "name": "电容器 (C)",
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 40,
+        "height": 40
       },
       "resizable": true,
       "rotatable": true,
@@ -1152,100 +1262,14 @@
     },
     {
       "schemaVersion": "1.0",
-      "id": "connector-plug",
-      "version": "1.0.0",
-      "name": "快接插件/插头",
-      "category": "electrical",
-      "renderKind": "svg",
-      "defaultSize": {
-        "width": 44,
-        "height": 56
-      },
-      "resizable": true,
-      "rotatable": true,
-      "propsSchema": {
-        "label": {
-          "type": "string",
-          "title": "位号",
-          "default": "L1"
-        },
-        "plugKind": {
-          "type": "enum",
-          "title": "插件形式",
-          "options": [
-            "chevron-down",
-            "chevron-up",
-            "plug-socket",
-            "circle-slash"
-          ],
-          "default": "chevron-down"
-        },
-        "showLabel": {
-          "type": "boolean",
-          "title": "显示位号",
-          "default": true
-        },
-        "labelPosition": {
-          "type": "enum",
-          "title": "位号位置",
-          "options": [
-            "top",
-            "left",
-            "right",
-            "bottom"
-          ],
-          "default": "right"
-        }
-      },
-      "tagSlots": {},
-      "ports": [
-        {
-          "id": "top",
-          "side": "top",
-          "offset": 0.5,
-          "electrical": true
-        },
-        {
-          "id": "bottom",
-          "side": "bottom",
-          "offset": 0.5,
-          "electrical": true
-        }
-      ],
-      "topology": {
-        "role": "conductor",
-        "conduction": {
-          "mode": "always",
-          "pairs": [
-            [
-              "top",
-              "bottom"
-            ]
-          ]
-        }
-      },
-      "themeTokens": [
-        "--hmi-surface",
-        "--hmi-border",
-        "--hmi-text-primary",
-        "--hmi-energized",
-        "--hmi-deenergized",
-        "--hmi-unknown",
-        "--hmi-font-mono",
-        "--hmi-font-sans",
-        "--hmi-radius-sm"
-      ]
-    },
-    {
-      "schemaVersion": "1.0",
       "id": "contactor-km",
       "version": "1.0.0",
       "name": "接触器 (KM)",
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 48,
+        "height": 60
       },
       "resizable": true,
       "rotatable": true,
@@ -1298,10 +1322,10 @@
           "type": "enum",
           "title": "符号风格",
           "options": [
-            "iec",
-            "circled"
+            "circled",
+            "iec"
           ],
-          "default": "iec"
+          "default": "circled"
         },
         "simulationFeedback": {
           "type": "enum",
@@ -1434,8 +1458,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 42,
+        "height": 48
       },
       "resizable": true,
       "rotatable": true,
@@ -1528,8 +1552,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 48,
+        "height": 60
       },
       "resizable": true,
       "rotatable": true,
@@ -1573,10 +1597,10 @@
           "type": "enum",
           "title": "符号风格",
           "options": [
-            "iec",
-            "circled"
+            "circled",
+            "iec"
           ],
-          "default": "iec"
+          "default": "circled"
         },
         "simulationFeedback": {
           "type": "enum",
@@ -1693,8 +1717,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 44,
+        "height": 64
       },
       "resizable": true,
       "rotatable": true,
@@ -2079,8 +2103,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 40,
-        "height": 64
+        "width": 36,
+        "height": 48
       },
       "resizable": true,
       "rotatable": true,
@@ -2258,8 +2282,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 40,
+        "height": 48
       },
       "resizable": true,
       "rotatable": true,
@@ -2440,8 +2464,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 88,
-        "height": 88
+        "width": 76,
+        "height": 76
       },
       "resizable": true,
       "rotatable": true,
@@ -2607,8 +2631,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 52
+        "width": 40,
+        "height": 40
       },
       "resizable": true,
       "rotatable": true,
@@ -2958,8 +2982,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 52,
-        "height": 64
+        "width": 40,
+        "height": 44
       },
       "resizable": true,
       "rotatable": true,
@@ -3098,7 +3122,7 @@
       "renderKind": "composite",
       "defaultSize": {
         "width": 260,
-        "height": 140
+        "height": 100
       },
       "resizable": true,
       "rotatable": false,
@@ -3207,8 +3231,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 48,
+        "height": 60
       },
       "resizable": true,
       "rotatable": true,
@@ -3252,10 +3276,10 @@
           "type": "enum",
           "title": "符号风格",
           "options": [
-            "iec",
-            "circled"
+            "circled",
+            "iec"
           ],
-          "default": "iec"
+          "default": "circled"
         },
         "simulationFeedback": {
           "type": "enum",
@@ -3372,8 +3396,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 88,
-        "height": 88
+        "width": 76,
+        "height": 76
       },
       "resizable": true,
       "rotatable": true,
@@ -3855,7 +3879,7 @@
       "category": "control",
       "renderKind": "composite",
       "defaultSize": {
-        "width": 132,
+        "width": 208,
         "height": 40
       },
       "resizable": true,
@@ -4057,8 +4081,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 64,
-        "height": 48
+        "width": 44,
+        "height": 44
       },
       "resizable": true,
       "rotatable": true,
@@ -4119,7 +4143,7 @@
       "category": "control",
       "renderKind": "composite",
       "defaultSize": {
-        "width": 96,
+        "width": 120,
         "height": 36
       },
       "resizable": true,
@@ -4280,8 +4304,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 32,
+        "height": 56
       },
       "resizable": true,
       "rotatable": true,
@@ -4366,8 +4390,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 48,
+        "height": 52
       },
       "resizable": true,
       "rotatable": true,
@@ -4472,8 +4496,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 40,
+        "height": 56
       },
       "resizable": true,
       "rotatable": true,
@@ -4563,7 +4587,7 @@
       "category": "control",
       "renderKind": "composite",
       "defaultSize": {
-        "width": 132,
+        "width": 196,
         "height": 36
       },
       "resizable": true,
@@ -4721,6 +4745,11 @@
           "type": "string",
           "title": "缺图占位",
           "default": "设备图缺失"
+        },
+        "motorPlaceholder": {
+          "type": "boolean",
+          "title": "未配置图片时显示电机符号",
+          "default": false
         },
         "clickAction": {
           "type": "enum",
@@ -5022,8 +5051,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 56,
-        "height": 72
+        "width": 44,
+        "height": 68
       },
       "resizable": true,
       "rotatable": true,
@@ -5199,7 +5228,7 @@
       "category": "control",
       "renderKind": "composite",
       "defaultSize": {
-        "width": 132,
+        "width": 184,
         "height": 40
       },
       "resizable": true,
@@ -5576,7 +5605,7 @@
       "renderKind": "composite",
       "defaultSize": {
         "width": 220,
-        "height": 240
+        "height": 110
       },
       "resizable": true,
       "rotatable": false,
@@ -5719,8 +5748,8 @@
       "category": "display",
       "renderKind": "composite",
       "defaultSize": {
-        "width": 360,
-        "height": 180
+        "width": 300,
+        "height": 124
       },
       "resizable": true,
       "rotatable": false,
@@ -5952,8 +5981,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 64,
-        "height": 64
+        "width": 40,
+        "height": 52
       },
       "resizable": true,
       "rotatable": true,
@@ -5967,6 +5996,17 @@
           "type": "boolean",
           "title": "显示位号",
           "default": true
+        },
+        "labelPosition": {
+          "type": "enum",
+          "title": "位号位置",
+          "options": [
+            "top",
+            "left",
+            "right",
+            "bottom"
+          ],
+          "default": "bottom"
         }
       },
       "tagSlots": {
@@ -6026,7 +6066,7 @@
       "category": "control",
       "renderKind": "composite",
       "defaultSize": {
-        "width": 120,
+        "width": 168,
         "height": 36
       },
       "resizable": true,
@@ -6205,8 +6245,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 148,
-        "height": 84
+        "width": 64,
+        "height": 36
       },
       "resizable": true,
       "rotatable": false,
@@ -6224,6 +6264,11 @@
         "showLabel": {
           "type": "boolean",
           "title": "显示位号",
+          "default": true
+        },
+        "showMetrics": {
+          "type": "boolean",
+          "title": "显示测量值",
           "default": true
         },
         "showPower": {
@@ -6321,8 +6366,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 96,
-        "height": 96
+        "width": 60,
+        "height": 80
       },
       "resizable": true,
       "rotatable": true,
@@ -6427,8 +6472,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 112,
-        "height": 112
+        "width": 88,
+        "height": 92
       },
       "resizable": true,
       "rotatable": true,
@@ -6787,8 +6832,8 @@
       "category": "electrical",
       "renderKind": "svg",
       "defaultSize": {
-        "width": 72,
-        "height": 76
+        "width": 64,
+        "height": 64
       },
       "resizable": true,
       "rotatable": false,

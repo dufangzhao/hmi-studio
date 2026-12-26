@@ -72,13 +72,13 @@
 }
 
 .hmi-switch-label[data-position='left'] {
-  right: calc(100% + 4px);
+  right: calc(100% + 8px);
   top: 50%;
   transform: translateY(-50%);
 }
 
 .hmi-switch-label[data-position='right'] {
-  left: calc(100% + 4px);
+  left: calc(100% + 8px);
   top: 50%;
   transform: translateY(-50%);
 }
@@ -619,24 +619,31 @@
   transform: translateX(-50%);
 }
 
+.hmi-cable-terminal[data-direction='down'] .hmi-symbol-label[data-position='bottom'] {
+  bottom: -20px;
+}
+
+.hmi-cable-terminal[data-direction='up'] .hmi-symbol-label[data-position='top'] {
+  top: -20px;
+}
+
 .hmi-symbol-label[data-position='left'] {
-  right: calc(100% + 4px);
+  right: calc(100% + 8px);
   top: 50%;
   transform: translateY(-50%);
 }
 
 .hmi-symbol-label[data-position='right'] {
-  left: calc(100% + 4px);
+  left: calc(100% + 8px);
   top: 50%;
   transform: translateY(-50%);
 }
 
-/* 变比/容量小字：贴左下角，避开上下引线。 */
+/* 变比和容量位于位号下方。 */
 .hmi-symbol-caption {
   position: absolute;
-  left: 0;
-  bottom: -17px;
-  max-width: 100%;
+  width: max-content;
+  max-width: 180px;
   padding: 0 3px;
   border-radius: var(--hmi-radius-sm);
   background: var(--hmi-surface);
@@ -650,6 +657,7 @@
   pointer-events: none;
 }
 
+.hmi-cable-terminal-svg,
 .hmi-transformer-svg,
 .hmi-thermal-relay-svg {
   display: block;
@@ -660,8 +668,6 @@
 
 .hmi-thermal-badge {
   position: absolute;
-  top: -8px;
-  right: -8px;
   padding: 0 4px;
   border: 1px solid var(--hmi-alarm-high);
   border-radius: var(--hmi-radius-sm);
@@ -1001,8 +1007,6 @@
 
 .hmi-symbol-badge {
   position: absolute;
-  top: -8px;
-  right: -8px;
   padding: 0 4px;
   border: 1px solid var(--hmi-border);
   border-radius: var(--hmi-radius-sm);
@@ -1058,12 +1062,27 @@
 
 .hmi-it-badges {
   position: absolute;
-  top: -8px;
-  right: -8px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
   pointer-events: none;
+}
+
+/* 位号居中，状态在上、参数在下。徽标和参数不参与图形尺寸，也不挡住接线点。 */
+.hmi-widget > :is(.hmi-symbol-badge, .hmi-it-badges, .hmi-thermal-badge, .hmi-symbol-caption) {
+  left: calc(100% + 8px);
+  top: calc(50% - 31px);
+}
+
+.hmi-widget > .hmi-symbol-caption {
+  top: calc(50% + 13px);
+}
+
+.hmi-widget:has(> :is(.hmi-symbol-label, .hmi-switch-label)[data-position='left']) >
+  :is(.hmi-symbol-badge, .hmi-it-badges, .hmi-thermal-badge, .hmi-symbol-caption),
+.hmi-widget:has(> .hmi-interlock-badge) > .hmi-symbol-badge {
+  left: auto;
+  right: calc(100% + 8px);
 }
 
 .hmi-switch-role {

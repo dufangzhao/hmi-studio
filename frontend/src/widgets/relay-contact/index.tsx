@@ -1,11 +1,10 @@
 import type { ElectricalState, WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_W = 56
-const UNIT_H = 72
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const contactTypes = ['no', 'nc'] as const
 const delayModes = ['none', 'on-delay', 'off-delay'] as const
@@ -51,13 +50,9 @@ export default function RelayContact({ props, values, tagBindings, topology, wid
         ? { d: 'M28 50 L28 22', dash: undefined }
         : { d: 'M28 50 L14 29', dash: undefined }
 
-  const w = width > 0 ? width : UNIT_W
-  const h = height > 0 ? height : UNIT_H
-  const scale = Math.min(w / UNIT_W, h / UNIT_H)
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (22 - UNIT_H / 2) * scale
-  const bottomLeadStart = cy + (50 - UNIT_H / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 28, 34)
+  const topLeadEnd = y(22)
+  const bottomLeadStart = y(50)
 
   // 延时伞形弧：挂在动触刀中段左侧；on-delay 弧背朝左（阻尼吸合），off-delay 弧背朝右（阻尼释放）
   const delayArc = delayMode === 'on-delay'
@@ -84,7 +79,7 @@ export default function RelayContact({ props, values, tagBindings, topology, wid
         <line data-lead="top" x1={cx} y1={0} x2={cx} y2={topLeadEnd} stroke={topColor} strokeWidth={2.2} strokeDasharray={topDash} />
         <line data-lead="bottom" x1={cx} y1={bottomLeadStart} x2={cx} y2={h} stroke={bottomColor} strokeWidth={2.2} strokeDasharray={bottomDash} />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+        <g transform={transform}>
           <circle cx={28} cy={50} r={2.2} fill={bottomColor} />
           {contactType === 'nc' && (
             <path
@@ -115,9 +110,9 @@ export default function RelayContact({ props, values, tagBindings, topology, wid
           )}
           {unknown && (
             <g>
-              <circle cx={45} cy={15} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+              <circle cx={43} cy={16} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
               <text
-                x={45} y={15} textAnchor="middle" dominantBaseline="central"
+                x={43} y={16} textAnchor="middle" dominantBaseline="central"
                 fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={8} fontWeight={700}
               >?</text>
             </g>

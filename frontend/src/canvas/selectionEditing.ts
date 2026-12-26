@@ -58,9 +58,13 @@ function copyFragment(screen: ScreenJson, nodes: Node[], edges: Edge[]): Fragmen
   for (const node of draft.nodes) {
     const manifest = widgetManifests.get(node.widgetId)
     if (!manifest?.dynamicPorts) continue
-    // A cable outside the selection can be the only reason a busbar has e.g. p6.
-    const count = originals.get(node.id)!.getPorts().length
-    if (count > resolveBusbarPorts(node, manifest, draft.edges).length) node.props.portCount = count
+    // An external cable can be the only reason p6 exists. Fixed end ports do
+    // not contribute to the branch count or the spacing of numbered ports.
+    const original = originals.get(node.id)!.getPorts()
+    const retained = resolveBusbarPorts(node, manifest, draft.edges)
+    if (original.length > retained.length) {
+      node.props.portCount = original.filter(port => /^p[1-9]\d*$/.test(port.id ?? '')).length
+    }
   }
   return { nodes: draft.nodes, edges: draft.edges }
 }

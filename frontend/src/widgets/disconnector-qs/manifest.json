@@ -5,7 +5,7 @@
   "name": "隔离开关 (QS)",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 56, "height": 72 },
+  "defaultSize": { "width": 48, "height": 60 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {
@@ -27,8 +27,8 @@
     "symbolStyle": {
       "type": "enum",
       "title": "符号风格",
-      "options": ["iec", "circled"],
-      "default": "iec"
+      "options": ["circled", "iec"],
+      "default": "circled"
     },
     "simulationFeedback": {
       "type": "enum",

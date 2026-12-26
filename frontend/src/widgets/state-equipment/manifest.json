@@ -19,6 +19,7 @@
     "spin": { "type": "boolean", "title": "运行旋转", "default": false },
     "spinSpeed": { "type": "number", "title": "旋转基准系数", "default": 1.2 },
     "fallbackText": { "type": "string", "title": "缺图占位", "default": "设备图缺失" },
+    "motorPlaceholder": { "type": "boolean", "title": "未配置图片时显示电机符号", "default": false },
     "clickAction": { "type": "enum", "title": "点击动作", "options": ["none", "open-popup", "navigate"], "default": "none" },
     "targetPopup": { "type": "string", "title": "目标弹窗", "default": "" },
     "targetScreen": { "type": "string", "title": "目标画面", "default": "" }

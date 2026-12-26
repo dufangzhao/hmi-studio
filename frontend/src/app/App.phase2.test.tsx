@@ -27,6 +27,7 @@ import { DiagnosticsDialog } from './DiagnosticsDialog'
 import { FaceplateHost } from './FaceplateHost'
 import { RunQuickActionBar } from './RunQuickActionBar'
 import { SimulatorDrawer } from './SimulatorDrawer'
+import { ProjectOnboardingModal } from './ProjectOnboardingModal'
 import { TopBar } from './TopBar'
 
 const notify = vi.hoisted(() => vi.fn())
@@ -98,6 +99,8 @@ function setup(options: {
   tags?: TagDefinition[]
   initialScreen?: ScreenJson
   dataSourceMode?: DataSourceMode
+  offlineSwitch?: 'allowed' | 'conflict'
+  plcEnabled?: boolean
   liveControlEnabled?: boolean
   mountCanvas?: (props: HmiCanvasProps) => Partial<HmiCanvasHandle>
 } = {}) {
@@ -105,6 +108,8 @@ function setup(options: {
   let readAuth = options.readAuth ?? false
   let drift = options.initialDrift ?? false
   let disk = options.initialScreen ?? screen
+  let dataMode = options.dataSourceMode ?? 'simulator'
+  let projectEtag = 'project-1'
   const browser = Object.assign(new EventTarget(), { location: { search: options.embed ? '?mode=embed&readonly=1' : '' } })
   vi.stubGlobal('window', browser)
   vi.stubGlobal('document', { querySelector: vi.fn(() => null) })
@@ -121,11 +126,22 @@ function setup(options: {
     }
     if (url === '/api/project') {
       if (readAuth && role === null) return new Response(null, { status: 401 })
+      if (init?.method === 'PUT' && options.offlineSwitch) {
+        if (options.offlineSwitch === 'conflict') return new Response(null, { status: 409 })
+        dataMode = JSON.parse(String(init.body)).dataSourceMode
+        projectEtag += '-next'
+      }
       return Response.json({
         ...project, mode: readAuth ? 'production' : 'dev', liveControlEnabled: options.liveControlEnabled,
-        project: { ...project.project, dataSourceMode: options.dataSourceMode ?? 'simulator' },
+        ...(options.offlineSwitch ? { projectEtag, workspaceEnabled: dataMode === 'simulator' } : {}),
+        project: { ...project.project, dataSourceMode: dataMode },
       })
     }
+    if (url === '/api/devices/health') return Response.json({ mode: dataMode, devices: [] })
+    if (url === '/api/workspaces' && options.offlineSwitch) return Response.json({ projects: [] })
+    if (url === '/api/tags' && options.offlineSwitch) return Response.json({
+      devices: [{ id: 'plc', protocol: 's7', enabled: !!options.plcEnabled }], tags: [], values: {},
+    }, { headers: { ETag: '"tags-1"' } })
     if (url === '/api/tags') return Response.json({ devices: [], tags: options.tags ?? [], values: {} })
     if (url === '/api/screens/main') return Response.json(disk, { headers: { ETag: `"rev${disk.revision}"` } })
     if (url === '/api/screens/alarm') {
@@ -478,6 +494,146 @@ it('keeps listening for another gesture after failed unlock and clears pending a
   await app.settle()
   app.browser.dispatchEvent(new Event('keydown'))
   expect(unlock).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the simulator panel open through versioned mode changes without resuming a paused PLC', async () => {
+  const app = setup({ dataSourceMode: 'live', offlineSwitch: 'allowed' })
+  const bar = () => getProps(app.render(), TopBar)!
+  const panel = () => getProps(app.render(), SimulatorDrawer)!
+  app.render()
+  await app.settle()
+  const socket = TestSocket.instances[0]
+  socket.open()
+  socket.frame('tag_snapshot', { values: {}, dataSourceMode: 'live' })
+  await app.settle()
+  const live = bar()
+  const markup = renderToStaticMarkup(<TopBar {...live} />)
+  expect(markup).not.toContain('type="checkbox"')
+  expect(markup).toContain('aria-label="仿真面板"')
+  expect(markup).toContain('采集暂停')
+  live.onToggleSimulator()
+  const initial = panel()
+  expect(initial.sourceBusy).toBe(false)
+  expect(initial.offline).toBe(false)
+  expect(initial.fieldPaused).toBe(true)
+  expect(initial.simulationValues).toBeUndefined()
+  expect(renderToStaticMarkup(<SimulatorDrawer {...initial} />)).toContain('aria-label="离线模拟"')
+  initial.onDriftChange(true)
+  expect(app.fetch.mock.calls.some(([url]) => url.startsWith('/api/simulator/'))).toBe(false)
+  initial.onOfflineChange!(true)
+  initial.onOfflineChange!(true)
+  expect(bar().dataSourceMode).toBe('live')
+  await app.settle()
+  expect(panel().sourceBusy).toBe(true)
+  socket.frame('tag_snapshot', { values: {}, dataSourceMode: 'simulator' })
+  const offline = bar()
+  expect(offline.dataSourceMode).toBe('simulator')
+  expect(renderToStaticMarkup(<TopBar {...offline} />)).toContain('离线模拟')
+  expect(renderToStaticMarkup(<TopBar {...offline} />)).not.toContain('type="checkbox"')
+  expect(panel().offline).toBe(true)
+  expect(renderToStaticMarkup(<SimulatorDrawer {...panel()} />)).toContain('checked=""')
+  expect(offline.simulatorAvailable).toBe(true)
+  await app.settle()
+  expect(getProps(app.render(), ProjectOnboardingModal)?.open).toBe(false)
+  const onDrift = panel().onDriftChange
+  panel().onOfflineChange!(false)
+  await app.settle()
+  socket.frame('tag_snapshot', { values: {}, dataSourceMode: 'live' })
+  expect(bar().dataSourceMode).toBe('live')
+  expect(panel().offline).toBe(false)
+  expect(panel().fieldPaused).toBe(true)
+  expect(panel().values).toEqual({})
+  onDrift(true)
+  expect(app.fetch.mock.calls.some(([url, opts]) => url.startsWith('/api/simulator/') && opts?.method === 'POST')).toBe(false)
+  panel().onClose()
+  expect(getProps(app.render(), SimulatorDrawer)).toBeUndefined()
+  const writes = app.fetch.mock.calls.filter(([, opt]) => opt?.method === 'PUT')
+  expect(writes.map(([url, opt]) => [url, JSON.parse(String(opt?.body)).dataSourceMode])).toEqual([
+    ['/api/project', 'simulator'], ['/api/project', 'live'],
+  ])
+  expect(new Headers(writes[0][1]?.headers).get('If-Match')).toBe('project-1')
+  expect(new Headers(writes[0][1]?.headers).get('X-Hmi-Tags-Etag')?.replaceAll('"', '')).toBe('tags-1')
+})
+
+it('asks before reconnecting an enabled PLC and leaves the checkbox checked on a conflict', async () => {
+  const app = setup({ offlineSwitch: 'conflict', plcEnabled: true })
+  app.render()
+  await app.settle()
+  const socket = TestSocket.instances[0]
+  socket.open()
+  socket.frame('tag_snapshot', { values: {}, dataSourceMode: 'simulator' })
+  const bar = getProps(await app.settle(), TopBar)!
+  bar.onToggleSimulator()
+  getProps(app.render(), SimulatorDrawer)!.onOfflineChange!(false)
+  const dialog = getProps(app.render(), ConfirmDialog)!
+  expect(dialog.request.message).toContain('plc')
+  expect(app.fetch.mock.calls.some(([, opt]) => opt?.method === 'PUT')).toBe(false)
+  dialog.request.onConfirm()
+  expect(getProps(await app.settle(), TopBar)?.dataSourceMode).toBe('simulator')
+  expect(getProps(app.render(), SimulatorDrawer)?.offline).toBe(true)
+  expect(notify).toHaveBeenCalledWith(expect.stringContaining('工程版本冲突'), 'warn')
+})
+
+it('keeps the drawer in sync when another page goes live during a drift request', async () => {
+  const app = setup({ offlineSwitch: 'allowed' })
+  const original = app.fetch.getMockImplementation()!
+  let reply: (response: Response) => void = () => {}
+  let live = false
+  app.fetch.mockImplementation((url, init) => {
+    if (url === '/api/simulator/drift' && init?.method === 'POST') {
+      return new Promise<Response>(resolve => { reply = resolve })
+    }
+    if (live && url === '/api/project') return Promise.resolve(Response.json({
+      ...project, projectEtag: 'project-2', project: { ...project.project, dataSourceMode: 'live' },
+    }))
+    return original(url, init)
+  })
+  const drawer = () => getProps(app.render(), SimulatorDrawer)!
+  app.render()
+  await app.settle()
+  const socket = TestSocket.instances[0]
+  socket.open()
+  socket.frame('tag_snapshot', { values: {}, dataSourceMode: 'simulator' })
+  getProps(await app.settle(), TopBar)!.onToggleSimulator()
+  drawer().onDriftChange(true)
+  expect(drawer().driftPending).toBe(true)
+  live = true
+  socket.frame('project_reloaded', { scope: 'project', etag: 'project-2' })
+  socket.frame('tag_snapshot', { values: {}, dataSourceMode: 'live' })
+  await app.settle()
+  reply(Response.json({ enabled: true, eligibleCount: 20 }))
+  await app.settle()
+  expect(drawer()).toMatchObject({ offline: false, drift: false, fieldPaused: true, sourceBusy: false, values: {} })
+  expect(app.fetch.mock.calls.filter(([url, init]) => url === '/api/simulator/drift' && init?.method === 'POST')).toHaveLength(1)
+})
+
+it.each(['viewer', 'operator'] as const)('does not offer mode switching to a %s', async role => {
+  const app = setup({ role, offlineSwitch: 'allowed' })
+  app.render()
+  const bar = getProps(await app.settle(), TopBar)!
+  expect(bar.simulatorAvailable).toBe(false)
+  expect(renderToStaticMarkup(<TopBar {...bar} />)).not.toContain('aria-label="仿真面板"')
+  bar.onToggleSimulator()
+  expect(getProps(app.render(), SimulatorDrawer)).toBeUndefined()
+})
+
+it('keeps only the requested drawer visible when opening simulation from alarms or audit', async () => {
+  const app = setup()
+  const bar = () => getProps(app.render(), TopBar)!
+  app.render()
+  await app.settle()
+  bar().onToggleAlarmDrawer()
+  expect(bar().alarmDrawerOpen).toBe(true)
+  bar().onToggleSimulator()
+  expect(bar().alarmDrawerOpen).toBe(false)
+  expect(bar().simulatorOpen).toBe(true)
+  bar().onOpenAudit()
+  expect(bar().simulatorOpen).toBe(false)
+  expect(bar().auditDrawerOpen).toBe(true)
+  bar().onToggleSimulator()
+  expect(bar().auditDrawerOpen).toBe(false)
+  bar().onToggleAlarmDrawer()
+  expect(bar().simulatorOpen).toBe(false)
 })
 
 it('preserves the simulator switch and its pending request across drawer remounts', async () => {

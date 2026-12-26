@@ -17,6 +17,7 @@ import type {
 import type { ControlCatalog } from '../contracts'
 import { parseConnectionPoints, supportsConnectionPoints } from '../core/connectionPoints'
 import { computeWidgetSwap } from '../core/swapWidget'
+import { disconnectedCablePort } from '../core/cableTerminal'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import { getWidgetComponent, getWidgetManifest, resolveBusbarPorts, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
 import { radiusValue, readStyle, resolveWidgetStyle, styleDefaults, toneColor } from '../widgets/_shared/style'
@@ -281,8 +282,8 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   const topology = useNodeTopology(graph, node, runtime, isElectricalHost && Boolean(appearanceColor))
   const portLeads = useNodePortLeads(graph, node, data.widgetId)
   const leadHost = useMemo(
-    () => portLeadHostBindings(portLeads, data.widgetId, size.width),
-    [portLeads, data.widgetId, size.width],
+    () => portLeadHostBindings(portLeads),
+    [portLeads],
   )
   const selector = useMemo(() => ({
     subscribe: (listener: () => void) => {
@@ -927,7 +928,14 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       graph.use(selection)
       const canTransform = (node: Node) => graph.getSelectedCellCount() === 1 && graph.isSelected(node) && !locked(node)
       const transform = new Transform({
-        resizing: { enabled: (node) => canTransform(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.resizable },
+        resizing: {
+          enabled: (node) => canTransform(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.resizable,
+          // 固定端口就在边中点。用四角调整大小，避免手柄截走连线操作。
+          orthogonal: (node) => {
+            const manifest = getWidgetManifest(node.getData<ScreenNode>().widgetId)
+            return manifest?.category !== 'electrical' || manifest.ports.length === 0
+          },
+        },
         rotating: { enabled: (node) => canTransform(node) && !!getWidgetManifest(node.getData<ScreenNode>().widgetId)?.rotatable },
       })
       graph.use(transform)
@@ -1291,6 +1299,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       const next = applyNodePatch(current, patch)
       const edges = snapshot(screen, graph).edges
       const manifest = getWidgetManifest(next.widgetId)
+      if (next.widgetId === 'cable-terminal' && disconnectedCablePort(nodeId, next.props, edges)) return
       if (manifest && supportsConnectionPoints(next.widgetId) &&
         (Object.hasOwn(current.props, 'connectionPoints') !== Object.hasOwn(next.props, 'connectionPoints') ||
           stableJson(current.props.connectionPoints) !== stableJson(next.props.connectionPoints))) {

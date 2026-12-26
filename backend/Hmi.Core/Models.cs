@@ -89,7 +89,8 @@ public static class HmiJson
 
 public sealed record ProjectDefinition(string SchemaVersion, string Id, string Name, string DefaultScreen,
     string DefaultTheme, string DataSourceMode, IReadOnlyList<ScreenIndex> Screens,
-    IReadOnlyList<EquipmentDefinition>? Equipment = null, ProjectBranding? Branding = null);
+    IReadOnlyList<EquipmentDefinition>? Equipment = null, ProjectBranding? Branding = null,
+    IReadOnlyDictionary<string, JsonElement>? SimulationValues = null);
 public sealed record ProjectBranding(string? Title = null, string? Subtitle = null, string? Logo = null,
     bool? HidePlatformBrand = null);
 public sealed record EquipmentDefinition(string Id, string Name, string Kind, IReadOnlyDictionary<string, string> Bindings);

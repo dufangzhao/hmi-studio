@@ -74,6 +74,7 @@ export interface TopBarProps {
   canEdit: boolean
   simulatorAvailable: boolean
   simulatorOpen: boolean
+  fieldPaused?: boolean
   diagnosticErrors: number | null
   switching: boolean
   saving: boolean
@@ -159,6 +160,11 @@ export function TopBar(props: TopBarProps) {
   const hidePlatformBrand = branding?.hidePlatformBrand === true
   const logoUrl = !emptyWorkspace ? resolveBrandLogoUrl(branding?.logo) : null
   const showPlatformLogo = !logoUrl && !hidePlatformBrand
+  const offline = props.dataSourceMode === 'simulator'
+  const modeLabel = offline ? '离线模拟' : props.fieldPaused ? '采集暂停' : '现场模式'
+  const modeHint = offline ? '工程正在使用仿真数据' : props.fieldPaused
+    ? '当前没有启用的现场设备，未采集 PLC 读数' : '已选择现场数据，实际 PLC 连接状态请查看点表管理'
+  const statusLabel = status === 'connected' ? modeLabel : STATUS_TEXT[status]
   const brandTitle = emptyWorkspace
     ? (hidePlatformBrand ? '工程工作台' : 'HMI 组态平台')
     : (branding?.title?.trim() || projectName)
@@ -166,7 +172,8 @@ export function TopBar(props: TopBarProps) {
 
   if (displayMode) {
     const healthIndicator = resolveDisplayHealth(
-      status, props.dataSourceMode, props.deviceHealth, props.deviceHealthUnavailable,
+      status, props.dataSourceMode, props.deviceHealth?.mode === props.dataSourceMode ? props.deviceHealth : null,
+      !offline && props.deviceHealthUnavailable,
     )
     const healthToneAttr = healthIndicator.tone === 'ok'
       ? 'good'
@@ -436,14 +443,14 @@ export function TopBar(props: TopBarProps) {
       <div className="hmi-topbar__right">
         {!emptyWorkspace && (
           <div className="hmi-topbar__signals">
-            <Tooltip content={`浏览器与上位机服务 · ${STATUS_TEXT[status]} · 最近同步 ${props.lastSyncLabel}`}>
+            <Tooltip content={`${modeHint} · 上位机服务${STATUS_TEXT[status]} · 最近同步 ${props.lastSyncLabel}`}>
               <span
-                className="hmi-status-pill"
-                data-tone={STATUS_TONE[status]}
-                aria-label={`连接状态：${STATUS_TEXT[status]}`}
+                className="hmi-status-pill hmi-source-status"
+                data-tone={status !== 'connected' ? STATUS_TONE[status] : offline ? 'sim' : props.fieldPaused ? 'muted' : 'good'}
+                aria-label={`${statusLabel}，上位机服务${STATUS_TEXT[status]}`}
               >
                 <span className="hmi-status-pill__dot" aria-hidden="true" />
-                <span className="hmi-status-pill__text">{STATUS_TEXT[status]}</span>
+                <span>{statusLabel}</span>
               </span>
             </Tooltip>
           </div>
@@ -552,17 +559,17 @@ export function TopBar(props: TopBarProps) {
             )}
 
             {simulatorAvailable && (
-              <Tooltip content="仿真变量面板">
+              <Tooltip content={props.workspaceMode === 'root' ? '仿真面板 · 切换离线模拟与现场模式' : '仿真变量面板'}>
                 <button
                   type="button"
-                  className="hmi-btn hmi-btn--ghost hmi-topbar__icon-action"
+                  className="hmi-btn hmi-btn--ghost hmi-topbar__simulator"
                   data-active={simulatorOpen}
                   aria-label="仿真面板"
                   aria-pressed={simulatorOpen}
                   onClick={props.onToggleSimulator}
                 >
                   <IconPulse size={15} />
-                  <span className="hmi-topbar__sr">仿真面板</span>
+                  <span>仿真面板</span>
                 </button>
               </Tooltip>
             )}

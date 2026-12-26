@@ -5,7 +5,7 @@
   "name": "互感器 (CT/PT)",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 52, "height": 64 },
+  "defaultSize": { "width": 40, "height": 44 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

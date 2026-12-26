@@ -18,9 +18,9 @@ const READABLE_SLOTS: Record<string, readonly SlotSpec[]> = {
   'bus-junction': [],
   'busbar': [],
   'cable-head': [['status', ['bool']]],
+  'cable-terminal': [],
   'capacitor': [],
   'clock-display': [],
-  'connector-plug': [],
   'contactor-km': [['status', ['bool']], ['conflict', ['bool']], ['conflictPeer', ['bool']]],
   'diode-rectifier': [],
   'disconnector-qs': [['status', ['bool']]],
@@ -132,8 +132,8 @@ function badgeNeutral(tag: TagDefinition): Record<string, unknown> {
 }
 
 describe('actual widget manifests', () => {
-  it('covers all 53 manifests and their non-interlock read slot types', () => {
-    expect(widgetManifests.size).toBe(53)
+  it('covers all manifests and their non-interlock read slot types', () => {
+    expect(widgetManifests.size).toBe(Object.keys(READABLE_SLOTS).length)
     expect(Object.keys(READABLE_SLOTS).sort()).toEqual([...widgetManifests.keys()].sort())
     for (const [id, manifest] of widgetManifests) {
       const actual = Object.entries(manifest.tagSlots)

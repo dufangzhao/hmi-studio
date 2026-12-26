@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { TagRuntimeValue, WidgetRenderProps } from '../contracts'
 import BreakerQf from './breaker-qf'
 import CableHead from './cable-head'
+import CableTerminal from './cable-terminal'
 import ContactorKm from './contactor-km'
 import DisconnectorQs from './disconnector-qs'
 import EarthSwitch from './earth-switch'
@@ -108,6 +109,7 @@ describe('可单独编辑标签的命中标记', () => {
       fuse: Fuse,
       surge: SurgeArrester,
       cable: CableHead,
+      terminal: CableTerminal,
       generator: Generator,
       motor: Motor,
       earth: EarthSwitch,

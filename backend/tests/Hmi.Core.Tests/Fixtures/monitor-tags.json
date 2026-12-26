@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "devices": [
+    {"id": "plc", "protocol": "s7", "enabled": false, "pollIntervalMs": 1000, "s7": {"cpu": "S7-1500", "host": "192.0.2.20", "rack": 0, "slot": 1, "port": 102}},
+    {"id": "spare", "protocol": "simulator", "enabled": false, "pollIntervalMs": 500}
+  ],
+  "tags": [
+    {"id": "Feed", "name": "Feed", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.0"}}},
+    {"id": "Left.Run", "name": "Left.Run", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.1"}}},
+    {"id": "Left.Fault", "name": "Left.Fault", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.2"}}},
+    {"id": "Right.Run", "name": "Right.Run", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.3"}}},
+    {"id": "Right.Fault", "name": "Right.Fault", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.4"}}},
+    {"id": "A.Contact", "name": "A.Contact", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.5"}}},
+    {"id": "A.Bypass", "name": "A.Bypass", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.6"}}},
+    {"id": "B.Contact", "name": "B.Contact", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX0.7"}}},
+    {"id": "B.Bypass", "name": "B.Bypass", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX1.0"}}},
+    {"id": "Select.Left", "name": "Select.Left", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX1.1"}}},
+    {"id": "Select.Right", "name": "Select.Right", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX1.2"}}},
+    {"id": "A.Trip", "name": "A.Trip", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX2.0"}}, "derived": {"op": "allTrue", "inputs": ["A.Contact", "A.Bypass"], "combineWithSource": true}, "alarm": {"enabled": true, "priority": "critical", "onState": true}},
+    {"id": "B.Trip", "name": "B.Trip", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX2.1"}}, "derived": {"op": "allTrue", "inputs": ["B.Contact", "B.Bypass"], "combineWithSource": true}, "alarm": {"enabled": true, "priority": "critical", "onState": true}},
+    {"id": "Select.Conflict", "name": "Select.Conflict", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBX2.2"}}, "derived": {"op": "allTrue", "inputs": ["Select.Left", "Select.Right"], "combineWithSource": true}, "alarm": {"enabled": true, "priority": "critical", "onState": true}},
+    {"id": "Select.Idle", "name": "Select.Idle", "deviceId": "plc", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "bad", "derived": {"op": "boolMatch", "allFalse": ["Select.Left", "Select.Right", "Select.Conflict"]}},
+    {"id": "Select.Mode", "name": "Select.Mode", "deviceId": "plc", "access": "ro", "dataType": "int16", "initialValue": null, "initialQuality": "bad", "derived": {"op": "intCases", "cases": [{"allTrue": ["Select.Conflict"], "value": 3}, {"allTrue": ["Select.Left"], "allFalse": ["Select.Right"], "value": 1}, {"allTrue": ["Select.Right"], "allFalse": ["Select.Left"], "value": 2}], "defaultValue": 0}},
+    {"id": "Left.Position", "name": "Left.Position", "deviceId": "spare", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "uncertain"},
+    {"id": "Right.Position", "name": "Right.Position", "deviceId": "spare", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "uncertain"},
+    {"id": "Fan.Feedback", "name": "Fan.Feedback", "deviceId": "spare", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "uncertain"},
+    {"id": "Pump.Feedback", "name": "Pump.Feedback", "deviceId": "spare", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "uncertain"},
+    {"id": "Drive.Feedback", "name": "Drive.Feedback", "deviceId": "spare", "access": "ro", "dataType": "bool", "initialValue": null, "initialQuality": "uncertain"},
+    {"id": "Sample.Left", "name": "Sample.Left", "deviceId": "plc", "access": "ro", "dataType": "float32", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBD4"}}},
+    {"id": "Sample.Right", "name": "Sample.Right", "deviceId": "plc", "access": "ro", "dataType": "float32", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBD8"}}},
+    {"id": "Shared.Power", "name": "Shared.Power", "deviceId": "plc", "access": "ro", "dataType": "float32", "initialValue": null, "initialQuality": "bad", "address": {"s7": {"spec": "DB5.DBD12"}}}
+  ]
+}

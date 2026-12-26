@@ -1,12 +1,11 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { isQualityReliable } from '../../core/quality'
-import { colorOf, dashOf } from '../_shared/electrical'
+import { colorOf, dashOf, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_W = 52
-const UNIT_H = 64
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 
 function reliableBool(sample: TagRuntimeValue | undefined, expectedId?: string): boolean | undefined {
@@ -86,13 +85,9 @@ export default function InstrumentTransformer({ props, values, tagBindings, topo
 
   const secondaryColor = hasConflict ? 'var(--hmi-alarm-high)' : color
 
-  const w = width > 0 ? width : UNIT_W
-  const h = height > 0 ? height : UNIT_H
-  const scale = Math.min(w / UNIT_W, h / UNIT_H)
-  const cx = w / 2
-  const cy = h / 2
-  const ptTopEnd = cy + (16 - UNIT_H / 2) * scale
-  const ptBottomStart = cy + (48 - UNIT_H / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 26, 32)
+  const ptTopEnd = y(16)
+  const ptBottomStart = y(48)
 
   return (
     <div
@@ -111,28 +106,28 @@ export default function InstrumentTransformer({ props, values, tagBindings, topo
         {kind === 'ct' ? (
           <>
             <line data-lead="through" x1={cx} y1={0} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
-            <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+            <g transform={transform}>
               <circle cx={26} cy={32} r={11} fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2.1} />
-              <line x1={37} y1={32} x2={48} y2={32} stroke={secondaryColor} strokeWidth={1.8} strokeLinecap="round" />
+              <line x1={37} y1={32} x2={43} y2={32} stroke={secondaryColor} strokeWidth={1.8} strokeLinecap="round" />
             </g>
           </>
         ) : kind === 'hall' ? (
           <>
             <line data-lead="through" x1={cx} y1={0} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
-            <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+            <g transform={transform}>
               <rect
                 x={14} y={22} width={24} height={20} rx={2}
                 fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2}
               />
-              <line x1={38} y1={32} x2={48} y2={32} stroke={secondaryColor} strokeWidth={1.8} strokeLinecap="round" />
-              <circle cx={48} cy={32} r={1.8} fill={secondaryColor} />
+              <line x1={38} y1={32} x2={43} y2={32} stroke={secondaryColor} strokeWidth={1.8} strokeLinecap="round" />
+              <circle cx={43} cy={32} r={1.8} fill={secondaryColor} />
             </g>
           </>
         ) : (
           <>
             <line data-lead="top" x1={cx} y1={0} x2={cx} y2={ptTopEnd} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
             <line data-lead="bottom" x1={cx} y1={ptBottomStart} x2={cx} y2={h} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
-            <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+            <g transform={transform}>
               {/* 双绕组空心相交圆环（fill="none"），保证上下两个绕组圆弧均完整可见 */}
               <circle cx={26} cy={26} r={10} fill="none" stroke={color} strokeDasharray={dash} strokeWidth={2.1} />
               <circle cx={26} cy={38} r={10} fill="none" stroke={secondaryColor} strokeDasharray={dash} strokeWidth={2.1} />

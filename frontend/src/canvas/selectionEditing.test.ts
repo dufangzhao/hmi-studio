@@ -74,6 +74,36 @@ function setup(source = screen) {
   }
 }
 
+it('keeps a direct right-to-left bus connection through copy, undo and redo without adding branches', () => {
+  const buses: ScreenJson = {
+    ...screen,
+    nodes: [
+      { ...screen.nodes[0], id: 'a', props: { portCount: 0 } },
+      { ...screen.nodes[0], id: 'b', x: 490, props: { portCount: 2, portSide: 'top' } },
+    ],
+    edges: [{
+      id: 'link', kind: 'bus',
+      source: { nodeId: 'a', portId: 'right' }, target: { nodeId: 'b', portId: 'left' },
+    }],
+  }
+  const { model, run, read, history } = setup(buses)
+  const router = model.getEdges()[0].getRouter()
+  expect(typeof router === 'string' ? router : router?.name).toBe('normal')
+  run('selectAll')
+  run('copy')
+  run('paste')
+  const copied = read()
+  const [a, b] = copied.nodes.slice(2)
+  expect([a.props.portCount, b.props.portCount]).toEqual([0, 2])
+  expect(copied.edges[1]).toMatchObject({
+    source: { nodeId: a.id, portId: 'right' }, target: { nodeId: b.id, portId: 'left' },
+  })
+  history.undo()
+  expect(read()).toEqual(buses)
+  history.redo()
+  expect(read()).toEqual(copied)
+})
+
 it('copies live geometry, bindings, custom and inferred ports and only internal wires to independent new cells', () => {
   const { model, run, read, selected, history, clipboard } = setup()
   const owner = model.getCell('A')
@@ -96,6 +126,9 @@ it('copies live geometry, bindings, custom and inferred ports and only internal 
   expect(selected()).toEqual([bus.id, a.id])
   expect(bus.props.portCount).toBe(6)
   expect(model.getNodes().find((node) => node.id === bus.id)?.hasPort('p6')).toBe(true)
+  expect(model.getNodes().find((node) => node.id === bus.id)?.getPorts().map(p => p.id)).toEqual(
+    ['left', 'right', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6'],
+  )
   expect(a).toEqual({ ...screen.nodes[1], id: a.id, x: 190, y: 125 })
   expect([bus.x, bus.y]).toEqual([80, 40])
   expect(once.edges).toEqual([...before.edges, {

@@ -29,14 +29,14 @@ export interface SwitchWidgetProps extends WidgetRenderProps {
  * 点击打开 Faceplate 完全交给画布 `.hmi-widget-host[data-faceplate]`，
  * 控件自身不挂 click，避免与画布激活逻辑重复触发一次弹窗。
  */
-export function SwitchWidget({ contact, props, values, topology, mode, tagBindings }: SwitchWidgetProps) {
+export function SwitchWidget({ contact, width, height, props, values, topology, mode, tagBindings }: SwitchWidgetProps) {
   const status = values.status
   const label = text(props, 'label')
   const showLabel = booleanValue(props, 'showLabel', true)
   const position = oneOf(props, 'labelPosition', labelPositions, 'top')
   const roleHint = contact === 'km' ? oneOf(props, 'roleHint', roleHints, 'normal') : 'normal'
   const contactType = oneOf(props, 'contactType', contactTypes, 'no')
-  const symbolStyle = oneOf(props, 'symbolStyle', symbolStyles, 'iec')
+  const symbolStyle = oneOf(props, 'symbolStyle', symbolStyles, 'circled')
   const drawout = contact === 'qf' && booleanValue(props, 'drawout', false)
   const statusVal = reliableBool(status, tagBindings?.status)
   const conflictBound = contact === 'km' && (Boolean(tagBindings?.conflict) || Object.hasOwn(values, 'conflict'))
@@ -73,6 +73,8 @@ export function SwitchWidget({ contact, props, values, topology, mode, tagBindin
       data-role-hint={roleHint !== 'normal' ? roleHint : undefined}
     >
       <SwitchSymbol
+        width={width}
+        height={height}
         contact={contact}
         closed={closed}
         contactType={contactType}

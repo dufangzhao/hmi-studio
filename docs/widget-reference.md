@@ -163,7 +163,7 @@
 ## battery-dc — 直流电源/蓄电池 (GB)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 64 × 56 · 可缩放 true · 可旋转 true
+- 默认尺寸 48 × 48 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-radius-sm, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-text-primary, --hmi-font-sans, --hmi-font-mono
@@ -218,7 +218,7 @@
 ## breaker-qf — 断路器 (QF)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 48 × 60 · 可缩放 true · 可旋转 true
 - Faceplate switch-control
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-interlock-bg, --hmi-accent, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -245,7 +245,7 @@
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
 | contactType | 触点型式 | enum | "no" | no, nc |
-| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
+| symbolStyle | 符号风格 | enum | "circled" | circled, iec |
 | drawout | 抽屉式双箭头 | boolean | false | — |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
@@ -289,7 +289,7 @@
 ## bus-junction — 节点/回路标识
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 32 × 32 · 可缩放 true · 可旋转 false
+- 默认尺寸 24 × 24 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: 控件自有属性；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans
@@ -368,7 +368,7 @@
 
 ## busbar — 母线
 
-- 版本 1.0.0 · 分类 electrical · 渲染 svg
+- 版本 1.1.0 · 分类 electrical · 渲染 svg
 - 默认尺寸 320 × 24 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
@@ -393,10 +393,10 @@
 | --- | --- | --- | --- | --- |
 | label | 母线名 | string | "1AH" | — |
 | voltageLevel | 电压等级 | string | "" | — |
-| portCount | 端口数量 | number | 4 | — |
-| portSide | 端口所在边 | enum | "bottom" | bottom, top |
-| portSides | 逐端口方位 | array | [] | — |
-| portOffsets | 自定义端口偏移 | array | [] | — |
+| portCount | 上下支路端口数 | number | 4 | — |
+| portSide | 支路默认方向 | enum | "bottom" | bottom, top |
+| portSides | 各支路方向 | array | [] | — |
+| portOffsets | 各支路位置 | array | [] | — |
 | orientation | 走向 | enum | "horizontal" | horizontal, vertical |
 
 ### 点位绑定
@@ -405,7 +405,10 @@
 
 ### 静态端口
 
-无
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| left | left | 0.5 | true |
+| right | right | 0.5 | true |
 
 ### 拓扑
 
@@ -418,7 +421,7 @@
 ## cable-head — 电缆头
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 64 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 44 × 56 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -479,10 +482,70 @@
 }
 ```
 
+## cable-terminal — 电缆终端头（空心三角箭头）
+
+- 版本 1.2.0 · 分类 electrical · 渲染 svg
+- 默认尺寸 24 × 20 · 可缩放 true · 可旋转 true
+- Faceplate —
+- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
+- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-radius-sm
+- 动态端口 无
+
+### 样式能力
+
+| 维度 | 可选值 | 属性入口 |
+| --- | --- | --- |
+| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
+| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
+| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
+| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
+| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
+| icon | 不提供 | 通用样式 |
+
+### 属性
+
+| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
+| --- | --- | --- | --- | --- |
+| terminalMode | 终端形式 | enum | "end" | end, through |
+| terminalDirection | 符号方向 | enum | "down" | down, up |
+| triangleWidth | 三角宽度（px） | number | 14 | — |
+| label | 位号（可选） | string | "" | — |
+| showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
+
+### 点位绑定
+
+无
+
+### 静态端口
+
+| ID | 所在边 | 偏移比例 | 电气端口 |
+| --- | --- | --- | --- |
+| top | top | 0.5 | true |
+| bottom | bottom | 0.5 | true |
+
+### 拓扑
+
+```json
+{
+  "role": "conductor",
+  "conduction": {
+    "mode": "always",
+    "pairs": [
+      [
+        "top",
+        "bottom"
+      ]
+    ]
+  }
+}
+```
+
 ## capacitor — 电容器 (C)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 40 × 40 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -589,68 +652,10 @@
 }
 ```
 
-## connector-plug — 快接插件/插头
-
-- 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 44 × 56 · 可缩放 true · 可旋转 true
-- Faceplate —
-- 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
-- 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
-- 动态端口 无
-
-### 样式能力
-
-| 维度 | 可选值 | 属性入口 |
-| --- | --- | --- |
-| tone | auto, neutral, accent, warning, alarm, success（未声明 style，按全部支持） | 通用样式 |
-| variant | solid, soft, outline, ghost（未声明 style，按全部支持） | 通用样式 |
-| density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
-| radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
-| showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
-| labelPosition | top, left, right, bottom | 动态属性 |
-| icon | 不提供 | 通用样式 |
-
-### 属性
-
-| 键 | 名称 | 类型 | 默认值 | 枚举选项 |
-| --- | --- | --- | --- | --- |
-| label | 位号 | string | "L1" | — |
-| plugKind | 插件形式 | enum | "chevron-down" | chevron-down, chevron-up, plug-socket, circle-slash |
-| showLabel | 显示位号 | boolean | true | — |
-| labelPosition | 位号位置 | enum | "right" | top, left, right, bottom |
-
-### 点位绑定
-
-无
-
-### 静态端口
-
-| ID | 所在边 | 偏移比例 | 电气端口 |
-| --- | --- | --- | --- |
-| top | top | 0.5 | true |
-| bottom | bottom | 0.5 | true |
-
-### 拓扑
-
-```json
-{
-  "role": "conductor",
-  "conduction": {
-    "mode": "always",
-    "pairs": [
-      [
-        "top",
-        "bottom"
-      ]
-    ]
-  }
-}
-```
-
 ## contactor-km — 接触器 (KM)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 48 × 60 · 可缩放 true · 可旋转 true
 - Faceplate switch-control
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-interlock-bg, --hmi-accent, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -678,7 +683,7 @@
 | interlockText | 联锁提示 | string | "禁止并网" | — |
 | roleHint | 回路用途 | enum | "normal" | normal, short-circuit |
 | contactType | 触点型式 | enum | "no" | no, nc |
-| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
+| symbolStyle | 符号风格 | enum | "circled" | circled, iec |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -723,7 +728,7 @@
 ## diode-rectifier — 二极管/晶闸管 (VD/VT)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 42 × 48 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -782,7 +787,7 @@
 ## disconnector-qs — 隔离开关 (QS)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 48 × 60 · 可缩放 true · 可旋转 true
 - Faceplate switch-control
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-interlock-bg, --hmi-accent, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -809,7 +814,7 @@
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
 | contactType | 触点型式 | enum | "no" | no, nc |
-| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
+| symbolStyle | 符号风格 | enum | "circled" | circled, iec |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -852,7 +857,7 @@
 ## earth-switch — 接地开关 (QE)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 44 × 64 · 可缩放 true · 可旋转 true
 - Faceplate switch-control
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-interlock-bg, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -985,7 +990,7 @@
 ## flow-arrow — 潮流箭头
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 40 × 64 · 可缩放 true · 可旋转 true
+- 默认尺寸 36 × 48 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -1041,7 +1046,7 @@
 ## fuse — 熔断器 (FU)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 40 × 48 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-interlock-bg, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -1108,7 +1113,7 @@
 ## generator — 发电机 (G)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 88 × 88 · 可缩放 true · 可旋转 true
+- 默认尺寸 76 × 76 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-good, --hmi-accent, --hmi-alarm-high, --hmi-alarm-warn, --hmi-interlock-bg, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -1164,7 +1169,7 @@
 ## ground-pe — 接地/星点
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 52 · 可缩放 true · 可旋转 true
+- 默认尺寸 40 × 40 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -1314,7 +1319,7 @@
 ## instrument-transformer — 互感器 (CT/PT)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 52 × 64 · 可缩放 true · 可旋转 true
+- 默认尺寸 40 × 44 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-alarm-warn, --hmi-interlock-bg, --hmi-good, --hmi-accent, --hmi-radius-sm, --hmi-font-mono, --hmi-font-sans
@@ -1380,7 +1385,7 @@
 ## led-matrix — 状态灯阵
 
 - 版本 1.0.0 · 分类 display · 渲染 composite
-- 默认尺寸 260 × 140 · 可缩放 true · 可旋转 false
+- 默认尺寸 260 × 100 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-good, --hmi-alarm-high, --hmi-alarm-medium, --hmi-accent, --hmi-deenergized, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-font-mono, --hmi-font-sans
@@ -1429,7 +1434,7 @@
 ## load-switch-ql — 负荷开关 (QL)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 48 × 60 · 可缩放 true · 可旋转 true
 - Faceplate switch-control
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-alarm-high, --hmi-interlock-bg, --hmi-accent, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -1456,7 +1461,7 @@
 | labelPosition | 位号位置 | enum | "top" | top, left, right, bottom |
 | interlockText | 联锁提示 | string | "禁止并网" | — |
 | contactType | 触点型式 | enum | "no" | no, nc |
-| symbolStyle | 符号风格 | enum | "iec" | iec, circled |
+| symbolStyle | 符号风格 | enum | "circled" | circled, iec |
 | simulationFeedback | 仿真位置反馈 | enum | "legacy" | bound, manual, legacy |
 
 ### 点位绑定
@@ -1499,7 +1504,7 @@
 ## motor — 电动机 (M)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 88 × 88 · 可缩放 true · 可旋转 true
+- 默认尺寸 76 × 76 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-good, --hmi-accent, --hmi-alarm-high, --hmi-alarm-warn, --hmi-interlock-bg, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -1707,7 +1712,7 @@
 ## numeric-input — 数值设定
 
 - 版本 1.0.0 · 分类 control · 渲染 composite
-- 默认尺寸 132 × 40 · 可缩放 true · 可旋转 false
+- 默认尺寸 208 × 40 · 可缩放 true · 可旋转 false
 - Faceplate command-panel
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-shadow-sm, --hmi-font-mono, --hmi-font-sans
@@ -1766,7 +1771,7 @@
 ## power-source — 电源点
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 64 × 48 · 可缩放 true · 可旋转 true
+- 默认尺寸 44 × 44 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-radius-sm, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-text-primary, --hmi-font-sans, --hmi-font-mono
@@ -1818,7 +1823,7 @@
 ## push-button — 命令按钮
 
 - 版本 1.0.0 · 分类 control · 渲染 composite
-- 默认尺寸 96 × 36 · 可缩放 true · 可旋转 false
+- 默认尺寸 120 × 36 · 可缩放 true · 可旋转 false
 - Faceplate command-panel
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: 控件自有属性；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 支持
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-text-inverse, --hmi-alarm-high, --hmi-deenergized, --hmi-good, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-shadow-sm, --hmi-font-sans, --hmi-font-mono
@@ -1875,7 +1880,7 @@
 ## reactor — 电抗器 (L)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 32 × 56 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -1934,7 +1939,7 @@
 ## relay-contact — 继电器触点 (KA/KT)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 48 × 52 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -1997,7 +2002,7 @@
 ## resistor — 电阻器/负载 (R)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 40 × 56 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans, --hmi-radius-sm
@@ -2056,7 +2061,7 @@
 ## selector-switch — 档位选择
 
 - 版本 1.0.0 · 分类 control · 渲染 composite
-- 默认尺寸 132 × 36 · 可缩放 true · 可旋转 false
+- 默认尺寸 196 × 36 · 可缩放 true · 可旋转 false
 - Faceplate command-panel
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-text-inverse, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-font-sans, --hmi-font-mono
@@ -2140,6 +2145,7 @@
 | spin | 运行旋转 | boolean | false | — |
 | spinSpeed | 旋转基准系数 | number | 1.2 | — |
 | fallbackText | 缺图占位 | string | "设备图缺失" | — |
+| motorPlaceholder | 未配置图片时显示电机符号 | boolean | false | — |
 | clickAction | 点击动作 | enum | "none" | none, open-popup, navigate |
 | targetPopup | 目标弹窗 | string | "" | — |
 | targetScreen | 目标画面 | string | "" | — |
@@ -2270,7 +2276,7 @@
 ## surge-arrester — 避雷器 (F)
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 56 × 72 · 可缩放 true · 可旋转 true
+- 默认尺寸 44 × 68 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-good, --hmi-alarm-warn, --hmi-alarm-high, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-font-mono, --hmi-font-sans
@@ -2327,7 +2333,7 @@
 ## switch-pair — 分合闸组
 
 - 版本 1.0.0 · 分类 control · 渲染 composite
-- 默认尺寸 132 × 40 · 可缩放 true · 可旋转 false
+- 默认尺寸 184 × 40 · 可缩放 true · 可旋转 false
 - Faceplate command-panel
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-good, --hmi-deenergized, --hmi-unknown, --hmi-alarm-warn, --hmi-alarm-high, --hmi-accent, --hmi-text-inverse, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-shadow-sm, --hmi-font-mono, --hmi-font-sans
@@ -2442,7 +2448,7 @@
 ## telemetry-card — 多参量监测卡
 
 - 版本 1.0.0 · 分类 display · 渲染 composite
-- 默认尺寸 220 × 240 · 可缩放 true · 可旋转 false
+- 默认尺寸 220 × 110 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-good, --hmi-alarm-high, --hmi-alarm-medium, --hmi-interlock-bg, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-font-mono, --hmi-font-sans
@@ -2496,7 +2502,7 @@
 ## telemetry-table — 多行列监测表
 
 - 版本 1.0.0 · 分类 display · 渲染 composite
-- 默认尺寸 360 × 180 · 可缩放 true · 可旋转 false
+- 默认尺寸 300 × 124 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-accent, --hmi-unknown, --hmi-radius-sm, --hmi-radius-md, --hmi-font-mono, --hmi-font-sans
@@ -2596,7 +2602,7 @@
 ## thermal-relay — 热继电器
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 64 × 64 · 可缩放 true · 可旋转 true
+- 默认尺寸 40 × 52 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-alarm-high, --hmi-deenergized, --hmi-unknown, --hmi-interlock-bg, --hmi-radius-sm, --hmi-font-mono, --hmi-font-sans
@@ -2611,7 +2617,7 @@
 | density | compact, normal, large（未声明 style，按全部支持） | 通用样式 |
 | radius | none, sm, md, lg, pill（未声明 style，按全部支持） | 通用样式 |
 | showLabel | 支持（同义 propsSchema 属性） | 动态属性 |
-| labelPosition | 不提供 | 动态属性 |
+| labelPosition | top, left, right, bottom | 动态属性 |
 | icon | 不提供 | 通用样式 |
 
 ### 属性
@@ -2620,6 +2626,7 @@
 | --- | --- | --- | --- | --- |
 | label | 位号 | string | "FR1" | — |
 | showLabel | 显示位号 | boolean | true | — |
+| labelPosition | 位号位置 | enum | "bottom" | top, left, right, bottom |
 
 ### 点位绑定
 
@@ -2654,7 +2661,7 @@
 ## toggle-switch — 拨动开关
 
 - 版本 1.0.0 · 分类 control · 渲染 composite
-- 默认尺寸 120 × 36 · 可缩放 true · 可旋转 false
+- 默认尺寸 168 × 36 · 可缩放 true · 可旋转 false
 - Faceplate command-panel
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-good, --hmi-deenergized, --hmi-unknown, --hmi-alarm-warn, --hmi-alarm-high, --hmi-accent, --hmi-text-inverse, --hmi-radius-sm, --hmi-radius-md, --hmi-radius-lg, --hmi-shadow-sm, --hmi-font-mono, --hmi-font-sans
@@ -2710,7 +2717,7 @@
 ## torque-sensor — 扭矩转速传感器
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 148 × 84 · 可缩放 true · 可旋转 false
+- 默认尺寸 64 × 36 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-border-strong, --hmi-text-primary, --hmi-text-muted, --hmi-unknown, --hmi-accent, --hmi-radius-sm, --hmi-font-mono, --hmi-font-sans
@@ -2735,6 +2742,7 @@
 | label | 位号 | string | "T40B" | — |
 | rating | 额定参数 | string | "" | — |
 | showLabel | 显示位号 | boolean | true | — |
+| showMetrics | 显示测量值 | boolean | true | — |
 | showPower | 显示机械功率 | boolean | true | — |
 | torqueUnit | 扭矩单位 | string | "N·m" | — |
 | speedUnit | 转速单位 | string | "r/min" | — |
@@ -2766,7 +2774,7 @@
 ## transformer-2w — 双绕组变压器
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 96 × 96 · 可缩放 true · 可旋转 true
+- 默认尺寸 60 × 80 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: 控件自有属性；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-radius-sm, --hmi-font-mono, --hmi-font-sans
@@ -2830,7 +2838,7 @@
 ## transformer-3w — 三绕组变压器
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 112 × 112 · 可缩放 true · 可旋转 true
+- 默认尺寸 88 × 92 · 可缩放 true · 可旋转 true
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-font-mono, --hmi-font-sans
@@ -3006,7 +3014,7 @@
 ## vfd-converter — 变频器符号
 
 - 版本 1.0.0 · 分类 electrical · 渲染 svg
-- 默认尺寸 72 × 76 · 可缩放 true · 可旋转 false
+- 默认尺寸 64 × 64 · 可缩放 true · 可旋转 false
 - Faceplate —
 - 样式能力 tone: auto, neutral, accent, warning, alarm, success；variant: solid, soft, outline, ghost；density: compact, normal, large；radius: none, sm, md, lg, pill；icon: 不提供
 - 主题 Token --hmi-surface, --hmi-surface-elevated, --hmi-border, --hmi-text-primary, --hmi-text-muted, --hmi-good, --hmi-alarm-high, --hmi-energized, --hmi-deenergized, --hmi-unknown, --hmi-accent, --hmi-font-mono, --hmi-font-sans

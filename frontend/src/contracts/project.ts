@@ -48,5 +48,6 @@ export interface ProjectJson {
   defaultScreen: string
   defaultTheme: string
   dataSourceMode: DataSourceMode
+  simulationValues?: Record<string, number | boolean | string>
   screens: ScreenIndexEntry[]
 }

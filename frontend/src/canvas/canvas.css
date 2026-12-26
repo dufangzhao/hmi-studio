@@ -262,6 +262,16 @@
   font-size: 13px;
 }
 
+.hmi-widget-host[data-style-density='large'] .hmi-numeric-box[data-compact='false'] {
+  container-type: inline-size;
+}
+
+@container (min-width: 160px) {
+  .hmi-widget-host[data-style-density='large'] .hmi-numeric-box[data-compact='false'] .hmi-numeric-box-value {
+    font-size: 16px;
+  }
+}
+
 /* 电源点：圆环是唯一带填充的表面，variant 只改这一层，状态描边、交流符号、引线、
  * 端口与未知态 `?` 徽标保持原样；density/radius 只作用于左侧位号（与开关位号
  * 共用小标签底片），不改变 SVG 几何和 `.hmi-widget-host` 的点击区域。 */
@@ -550,6 +560,33 @@
   background: var(--hmi-accent-soft);
 }
 
+/* 缩小电气符号上的选框装饰，四角仍保留原来的拖动范围。 */
+.hmi-canvas .hmi-x6-surface .x6-widget-transform.no-orth-resize,
+.hmi-canvas .hmi-x6-surface:has(.x6-widget-transform.no-orth-resize) .x6-widget-selection-box {
+  border-radius: var(--hmi-radius-sm);
+  box-shadow: none;
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform.no-orth-resize > div {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform.no-orth-resize > div::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  border: 1px solid var(--hmi-accent);
+  border-radius: 50%;
+  background: var(--hmi-surface);
+}
+
+.hmi-canvas .hmi-x6-surface .x6-widget-transform.no-orth-resize > div:hover::after {
+  inset: 0;
+  background: var(--hmi-accent-soft);
+}
+
 .hmi-canvas .hmi-x6-surface :is(.x6-widget-snapline-vertical, .x6-widget-snapline-horizontal) {
   stroke: var(--hmi-accent);
   stroke-dasharray: 4 3;
@@ -701,3 +738,11 @@
 }
 .hmi-operation-lock[data-monitor="true"] { color: var(--hmi-text-muted); }
 .hmi-operation-lock svg { pointer-events: none; }
+
+/* 开关的右上角有未知状态问号，锁图标放在上引线左侧。 */
+:is(.hmi-switch, .hmi-earth-switch) + .hmi-operation-lock {
+  top: -5px;
+  right: calc(50% + 10px);
+  width: 16px;
+  height: 16px;
+}

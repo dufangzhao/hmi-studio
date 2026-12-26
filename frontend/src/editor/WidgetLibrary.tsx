@@ -46,6 +46,7 @@ const WIDGET_SHORT_NAME: Readonly<Record<string, string>> = {
   'earth-switch': '接地开关',
   'surge-arrester': '避雷器',
   'cable-head': '电缆头',
+  'cable-terminal': '电缆终端头',
   'motor': '电动机',
   'generator': '发电机',
   'flow-arrow': '潮流箭头',
@@ -81,7 +82,6 @@ const WIDGET_SHORT_NAME: Readonly<Record<string, string>> = {
   'torque-sensor': '扭矩转速',
   'load-switch-ql': '负荷开关',
   'relay-contact': '继电器触点',
-  'connector-plug': '快接插件',
   'ground-pe': '接地星点',
   'reactor': '电抗器',
   'capacitor': '电容器',
@@ -281,13 +281,13 @@ export type WidgetGlyphKind =
   | 'numeric-box' | 'status-led' | 'equipment-image' | 'text-label'
   | 'transformer' | 'thermal-relay' | 'push-button' | 'selector-switch' | 'nav-button'
   | 'status-badge' | 'analog-gauge' | 'state-equipment'
-  | 'fuse' | 'earth-switch' | 'surge-arrester' | 'cable-head' | 'motor' | 'generator' | 'flow-arrow'
+  | 'fuse' | 'earth-switch' | 'surge-arrester' | 'cable-head' | 'cable-terminal' | 'motor' | 'generator' | 'flow-arrow'
   | 'numeric-input' | 'switch-pair' | 'toggle-switch' | 'trend-sparkline' | 'clock-display'
   | 'synchroscope' | 'group-frame' | 'image'
   | 'telemetry-card' | 'telemetry-table' | 'led-matrix' | 'bar-gauge' | 'multi-state-text'
   | 'alarm-panel' | 'trend-panel' | 'transformer-3w' | 'instrument-transformer'
   | 'vfd-converter' | 'bus-junction' | 'torque-sensor'
-  | 'load-switch-ql' | 'relay-contact' | 'connector-plug' | 'ground-pe'
+  | 'load-switch-ql' | 'relay-contact' | 'ground-pe'
   | 'reactor' | 'capacitor' | 'resistor' | 'diode-rectifier' | 'battery-dc'
   | 'control' | 'electrical' | 'display' | 'equipment' | 'annotation' | 'generic'
 
@@ -313,6 +313,7 @@ const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
   'earth-switch': 'earth-switch',
   'surge-arrester': 'surge-arrester',
   'cable-head': 'cable-head',
+  'cable-terminal': 'cable-terminal',
   'motor': 'motor',
   'generator': 'generator',
   'flow-arrow': 'flow-arrow',
@@ -338,7 +339,6 @@ const WIDGET_GLYPH: Readonly<Record<string, WidgetGlyphKind>> = {
   'torque-sensor': 'torque-sensor',
   'load-switch-ql': 'load-switch-ql',
   'relay-contact': 'relay-contact',
-  'connector-plug': 'connector-plug',
   'ground-pe': 'ground-pe',
   'reactor': 'reactor',
   'capacitor': 'capacitor',
@@ -371,12 +371,15 @@ export function widgetGlyphKind(manifest: WidgetGlyphSource): WidgetGlyphKind {
   return 'generic'
 }
 
+const switchRing = <circle cx="12" cy="12" r="7.8" strokeWidth="1.25" />
+
 const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
-  // 断路器 QF：国标无外圆叉号静触点 + 明显断口动触刀。
+  // 断路器 QF：叉号静触点 + 明显断口动触刀。
   breaker: (
     <>
+      {switchRing}
       <path d="M12 2.2v5.4M12 16.6v5.2" />
-      <path d="M9.6 5.4l4.8 4.8M14.4 5.4l-4.8 4.8" />
+      <path d="M10 6.2l4 4M14 6.2l-4 4" />
       <path d="M12 16.6L6.6 10.2" />
       <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
     </>
@@ -384,6 +387,7 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
   // 隔离开关 QS：国标横杠静触点 + 明显断口刀闸。
   disconnector: (
     <>
+      {switchRing}
       <path d="M12 2.2v5.6M12 16.6v5.2" />
       <path d="M8.6 7.8h6.8" />
       <path d="M12 16.6L6.6 10.2" />
@@ -393,6 +397,7 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
   // 接触器 KM：国标左侧半圆弧静触点 + 明显断口动触刀。
   contactor: (
     <>
+      {switchRing}
       <path d="M12 2.2v5.6M12 16.6v5.2" />
       <path d="M12 5.4a2.4 2.4 0 0 0 0 4.8" />
       <path d="M12 16.6L6.6 10.2" />
@@ -537,6 +542,12 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
       <path d="M8 3h8v7l-2 3H10L8 10z" />
       <path d="M10 13v7.4M12 13v7.4M14 13v7.4" />
       <path d="M7 21.6h10" />
+    </>
+  ),
+  'cable-terminal': (
+    <>
+      <path d="M12 2v19" strokeWidth="2" />
+      <path d="M5 9.5h14L12 21z" />
     </>
   ),
   // 电动机：圆 + M + 两侧引线。
@@ -741,6 +752,7 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
   // 负荷开关 QL：实心圆点静触点 + 明显断口动触刀。
   'load-switch-ql': (
     <>
+      {switchRing}
       <path d="M12 2.2v5.4M12 16.6v5.2" />
       <circle cx="12" cy="7.8" r="1.8" fill="currentColor" stroke="none" />
       <path d="M12 16.6L6.6 10.2" />
@@ -753,13 +765,6 @@ const GLYPHS: Readonly<Record<WidgetGlyphKind, ReactNode>> = {
       <path d="M12 2.2v5.6h3.4v2M12 16.6v5.2" />
       <path d="M12 16.6l3-9.2" />
       <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
-    </>
-  ),
-  // 快接插件/插头：上下引线 + 箭头插头符号。
-  'connector-plug': (
-    <>
-      <path d="M12 2.4v19.2" />
-      <path d="M7.6 9.6L12 14.4l4.4-4.8" />
     </>
   ),
   // 接地/星点：保护接地外圆 + 递减三横线。

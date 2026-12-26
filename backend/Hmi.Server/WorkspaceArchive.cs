@@ -38,7 +38,7 @@ internal sealed class WorkspaceArchive
         package.Add("project.json", project.Project.Bytes);
         package.Add("tags.json", project.Tags.Bytes);
         foreach (var screen in project.Screens.Values)
-            package.Add(screen.File.Replace('\\', '/'), screen.Bytes);
+            package.Add(screen.File.Replace('\\', '/'), screen.ContentBytes);
 
         var assets = ProjectPaths.Resolve(project.Directory, "assets") ?? throw InvalidPath();
         if (!Directory.Exists(assets)) return package;

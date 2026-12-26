@@ -1,11 +1,10 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf } from '../_shared/electrical'
+import { colorOf, dashOf, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_W = 56
-const UNIT_H = 72
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 
 /**
@@ -23,13 +22,9 @@ export default function Reactor({ props, topology, width, height, mode }: Widget
   const color = colorOf(topology.state)
   const dash = dashOf(topology.state)
 
-  const w = width > 0 ? width : UNIT_W
-  const h = height > 0 ? height : UNIT_H
-  const scale = Math.min(w / UNIT_W, h / UNIT_H)
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (18 - UNIT_H / 2) * scale
-  const bottomLeadStart = cy + (54 - UNIT_H / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 28, 36)
+  const topLeadEnd = y(18)
+  const bottomLeadStart = y(54)
 
   return (
     <div className="hmi-widget hmi-reactor" data-edit={mode === 'edit' ? 'true' : undefined}>
@@ -43,7 +38,7 @@ export default function Reactor({ props, topology, width, height, mode }: Widget
         <line data-lead="top" x1={cx} y1={0} x2={cx} y2={topLeadEnd} stroke={colorOf(topState)} strokeDasharray={dashOf(topState)} strokeWidth={2.2} />
         <line data-lead="bottom" x1={cx} y1={bottomLeadStart} x2={cx} y2={h} stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2} />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+        <g transform={transform}>
           <path
             data-coil="true"
             d="M28 18 A6 6 0 0 1 28 30 A6 6 0 0 1 28 42 A6 6 0 0 1 28 54"

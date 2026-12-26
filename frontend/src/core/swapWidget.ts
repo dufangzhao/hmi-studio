@@ -1,4 +1,5 @@
 import { matchesEquipment } from './equipment'
+import { connectedCablePorts } from './cableTerminal'
 import { newWidgetExamples } from '../editor/newWidgetExamples'
 import type { ScreenEdge, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
 import { supportsConnectionPoints } from './connectionPoints'
@@ -34,6 +35,13 @@ export function computeWidgetSwap(
     }
   }
   if (Object.hasOwn(props, 'connectionPoints')) delete props.enabledPorts
+  if (newManifest.id === 'cable-terminal' && node.widgetId !== newManifest.id) {
+    const connected = connectedCablePorts(node.id, edges)
+    if (connected.has('bottom')) {
+      if (connected.has('top')) props.terminalMode = 'through'
+      else props.terminalDirection = 'up'
+    }
+  }
 
   const tagBindings = Object.fromEntries(Object.entries(node.tagBindings).filter(([slotKey, tagId]) => {
     const slot = resolveWidgetSlot(newManifest, slotKey)

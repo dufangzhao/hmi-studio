@@ -138,7 +138,10 @@ export function FaceplateBoundary(props: {
     expectedTagsEtag, expectedScreenRevision, requireVersionContext, onClose,
   } = props
   const values = useTagValues(node.tagBindings)
-  const writeCommand = useMemo(() => apiClient.writeCommand, [])
+  const live = props.controlCatalog?.live
+  const writeCommand = useMemo<FaceplateProps['writeCommand']>(() => live === undefined
+    ? apiClient.writeCommand
+    : request => apiClient.writeCommand({ ...request, expectedDataSourceMode: live ? 'live' : 'simulator' }), [live])
   const VersionedComponent = Component as React.ComponentType<
     FaceplateProps & { requireVersionContext?: boolean }
   >

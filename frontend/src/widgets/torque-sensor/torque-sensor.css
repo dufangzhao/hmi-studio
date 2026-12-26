@@ -13,10 +13,16 @@
   overflow: visible;
 }
 
+.hmi-torque-sensor .hmi-torque-sensor__label[data-position='top'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
 .hmi-torque-sensor__metrics {
   position: absolute;
   left: 50%;
-  top: calc(50% + 14px);
+  top: calc(100% + 8px);
+  width: max-content;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;

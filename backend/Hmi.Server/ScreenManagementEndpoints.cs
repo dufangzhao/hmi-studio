@@ -18,7 +18,7 @@ internal static class ScreenManagementEndpoints
             try
             {
                 return await project.Session.SaveProjectAsync(body.ToArray(), request.Headers.IfMatch.ToString(),
-                    HmiAccess.SaveActor(request.HttpContext));
+                    HmiAccess.SaveActor(request.HttpContext), request.Headers["X-Hmi-Tags-Etag"].FirstOrDefault());
             }
             catch (AuditWriteException error) { return AuditFailure(logger, error); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -138,7 +138,8 @@ internal sealed partial class ProjectSession
     private static readonly Regex ValidScreenIdRegex = new("^[a-z0-9][a-z0-9_-]{0,63}$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions IndentedJson = new(HmiJson.Options) { WriteIndented = true };
 
-    public Task<IResult> SaveProjectAsync(byte[] body, string ifMatch, SaveActor actor) => Locked<IResult>(async () =>
+    public Task<IResult> SaveProjectAsync(byte[] body, string ifMatch, SaveActor actor,
+        string? expectedTagsEtag = null) => Locked<IResult>(async () =>
     {
         var path = ProjectPaths.Resolve(Directory, "project.json");
         if (path is null)
@@ -164,7 +165,9 @@ internal sealed partial class ProjectSession
             await target.CopyToAsync(readback);
             var original = readback.ToArray();
             diskEtag = ProjectLoader.Hash(original);
-            if (!MatchesProjectVersion(ifMatch, diskEtag))
+            if (!MatchesProjectVersion(ifMatch, diskEtag) ||
+                expectedTagsEtag is not null && !string.Equals(NormalizeEtag(expectedTagsEtag),
+                    _project.Tags.Etag, StringComparison.OrdinalIgnoreCase))
                 return ProjectConflict(diskEtag);
 
             // Validate the exact screen set that will be installed, including newly indexed files.
@@ -641,13 +644,15 @@ internal sealed partial class ProjectSession
         var screens = proposedScreens ?? new Dictionary<string, ProjectFile<ScreenDefinition>>(previousScreens, StringComparer.Ordinal);
         if (addedScreen is not null) screens[addedScreen.Data.Id] = addedScreen;
         if (removedScreenId is not null) screens.Remove(removedScreenId);
-        var oldMode = _project.Project.Data.DataSourceMode;
+        var previousProject = _project.Project.Data;
         var next = _project with { Project = updatedProject, Screens = screens };
         TrackUnversionedBindings(next);
         _project = next;
         _diagnostics = ProjectValidator.Validate(_project);
-        if (oldMode != updatedProject.Data.DataSourceMode)
+        if (previousProject.DataSourceMode != updatedProject.Data.DataSourceMode)
             await ReconfigureSourcesAsync(null);
+        else if (UsesSimulator && SimulationValuesChanged(previousProject, updatedProject.Data))
+            _simulator.Configure(_project.Tags.Data, true, _project.Tags.Data, updatedProject.Data.SimulationValues);
         _simulator.ConfigureDrives(_project);
         if (UsesSimulator) await EvaluateAfterChangeAsync();
         Notice?.Invoke(new("project_reloaded", new { scope = "project", etag = updatedProject.Etag }));

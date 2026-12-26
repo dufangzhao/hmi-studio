@@ -5,7 +5,7 @@
   "name": "接地/星点",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 56, "height": 52 },
+  "defaultSize": { "width": 40, "height": 40 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

@@ -5,7 +5,7 @@
   "name": "接地开关 (QE)",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 56, "height": 72 },
+  "defaultSize": { "width": 44, "height": 64 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

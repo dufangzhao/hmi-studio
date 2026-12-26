@@ -616,6 +616,7 @@ export interface CommandWriteRequest {
   clientCommandId?: string
   expectedTagsEtag?: string
   expectedScreenRevision?: number
+  expectedDataSourceMode?: ProjectJson['dataSourceMode']
 }
 
 export type CommandWriteResponse = (
@@ -651,7 +652,7 @@ export type ProjectReloaded = { etag: string } & (
 )
 
 interface WsPayloads {
-  tag_snapshot: { values: Record<string, TagRuntimeValue> }
+  tag_snapshot: { values: Record<string, TagRuntimeValue>; dataSourceMode?: ProjectJson['dataSourceMode'] }
   tag_delta: { changes: TagRuntimeValue[] }
   topology_state: TopologyState
   project_reloaded: ProjectReloaded

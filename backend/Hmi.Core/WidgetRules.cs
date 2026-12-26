@@ -40,6 +40,7 @@ internal sealed class WidgetRules
 
     public string Role(ScreenNode node)
     {
+        if (node.WidgetId == "cable-terminal" && !IsMode(node, "terminalMode", "through")) return "terminal";
         if (node.WidgetId == "fuse" && IsMode(node, "monitoringMode", "passive") &&
             !node.TagBindings.ContainsKey("blown")) return "conductor";
         if (node.WidgetId == "vfd-converter")
@@ -71,6 +72,14 @@ internal sealed class WidgetRules
         }
 
         var ports = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (Manifest.Id == "cable-terminal")
+        {
+            var through = IsMode(node, "terminalMode", "through");
+            var endPort = IsMode(node, "terminalDirection", "up") ? "bottom" : "top";
+            foreach (var port in Manifest.Ports)
+                if (through || port.Id == endPort) ports.TryAdd(port.Id, port.Electrical);
+            return ports;
+        }
         var enabled = Property(node, "enabledPorts");
         var enabledIds = enabled.ValueKind == JsonValueKind.Array
             ? enabled.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)

@@ -2,6 +2,7 @@ import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 import './torque-sensor.css'
 
@@ -35,6 +36,7 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
   const label = text(props, 'label', 'T40B')
   const rating = text(props, 'rating')
   const showLabel = booleanValue(props, 'showLabel', true)
+  const showMetrics = booleanValue(props, 'showMetrics', true)
   const showPower = booleanValue(props, 'showPower', true)
   const torqueUnit = text(props, 'torqueUnit', 'N·m')
   const speedUnit = text(props, 'speedUnit', 'r/min')
@@ -56,18 +58,18 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
   })
 
   const hasBadQuality = metrics.some((item) => item.quality === 'unknown')
-  const round2 = (value: number) => Math.round(value * 100) / 100
-  const w = width > 0 ? width : 148
-  const h = height > 0 ? height : 84
-  const cy = round2(h / 2)
-  const drumW = round2(Math.min(34, Math.max(22, w * 0.22)))
-  const drumH = round2(Math.min(24, Math.max(16, h * 0.28)))
-  const drumX = round2((w - drumW) / 2)
-  const drumY = round2(cy - drumH / 2)
-  const flangeOffset = 5
-  const leftFlangeX = round2(drumX - flangeOffset)
-  const rightFlangeX = round2(drumX + drumW + flangeOffset)
-  const drumRightX = round2(drumX + drumW)
+  const w = width > 0 ? width : defaultSize.width
+  const h = height > 0 ? height : defaultSize.height
+  const cy = h / 2
+  // 两端短轴各占 11/64，拉宽时传感器与法兰一同伸展，轴线始终对准端口。
+  const drumW = w / 2
+  const drumH = h * 5 / 9
+  const drumX = w / 4
+  const drumY = cy - drumH / 2
+  const leftFlangeX = w * 11 / 64
+  const rightFlangeX = w - leftFlangeX
+  const flangeHalfHeight = h * 2 / 9
+  const textSize = Math.min(14, drumW / 3, drumH * 0.6)
 
   return (
     <div
@@ -91,11 +93,11 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
           stroke="var(--hmi-text-muted)" strokeWidth={3.5}
         />
         <line
-          x1={leftFlangeX} y1={cy - 8} x2={leftFlangeX} y2={cy + 8}
+          x1={leftFlangeX} y1={cy - flangeHalfHeight} x2={leftFlangeX} y2={cy + flangeHalfHeight}
           stroke="var(--hmi-text-muted)" strokeWidth={2.2} strokeLinecap="round"
         />
         <line
-          x1={rightFlangeX} y1={cy - 8} x2={rightFlangeX} y2={cy + 8}
+          x1={rightFlangeX} y1={cy - flangeHalfHeight} x2={rightFlangeX} y2={cy + flangeHalfHeight}
           stroke="var(--hmi-text-muted)" strokeWidth={2.2} strokeLinecap="round"
         />
         <line
@@ -103,7 +105,7 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
           stroke="var(--hmi-text-muted)" strokeWidth={2.5}
         />
         <line
-          x1={drumRightX} y1={cy} x2={rightFlangeX} y2={cy}
+          x1={drumX + drumW} y1={cy} x2={rightFlangeX} y2={cy}
           stroke="var(--hmi-text-muted)" strokeWidth={2.5}
         />
         <rect
@@ -117,7 +119,7 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
           x={w / 2} y={cy}
           textAnchor="middle" dominantBaseline="central"
           fill={hasBadQuality ? 'var(--hmi-unknown)' : 'var(--hmi-text-primary)'}
-          fontFamily="var(--hmi-font-mono)" fontSize={9.5} fontWeight={700}
+          fontFamily="var(--hmi-font-mono)" fontSize={textSize} fontWeight={700}
         >T/n</text>
       </svg>
 
@@ -133,20 +135,22 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
         </span>
       )}
 
-      <div className="hmi-torque-sensor__metrics" data-quality={hasBadQuality ? 'unknown' : 'good'}>
-        {metrics.map((metric) => (
-          <span
-            key={metric.slot}
-            className="hmi-torque-sensor__metric tabular-nums"
-            data-slot={metric.slot}
-            data-quality={metric.quality}
-          >
-            <span className="hmi-torque-sensor__sym">{metric.symbol}</span>
-            <strong className="hmi-torque-sensor__val">{metric.text}</strong>
-            <span className="hmi-torque-sensor__unit">{metric.unit}</span>
-          </span>
-        ))}
-      </div>
+      {showMetrics && (
+        <div className="hmi-torque-sensor__metrics" data-quality={hasBadQuality ? 'unknown' : 'good'}>
+          {metrics.map((metric) => (
+            <span
+              key={metric.slot}
+              className="hmi-torque-sensor__metric tabular-nums"
+              data-slot={metric.slot}
+              data-quality={metric.quality}
+            >
+              <span className="hmi-torque-sensor__sym">{metric.symbol}</span>
+              <strong className="hmi-torque-sensor__val">{metric.text}</strong>
+              <span className="hmi-torque-sensor__unit">{metric.unit}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

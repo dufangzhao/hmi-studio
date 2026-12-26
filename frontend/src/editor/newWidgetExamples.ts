@@ -17,6 +17,21 @@ export function newWidgetExamples(
 ): Record<string, unknown> {
   const base: Record<string, unknown> = { ...props }
   switch (widgetType) {
+    case 'breaker-qf':
+    case 'contactor-km':
+    case 'disconnector-qs':
+    case 'load-switch-ql':
+    case 'earth-switch':
+    case 'cable-head':
+    case 'fuse':
+    case 'generator':
+    case 'motor':
+    case 'surge-arrester':
+    case 'thermal-relay':
+    case 'transformer-2w':
+      // 只在新建时把位号挪到侧面，给竖向接线和端口留出位置。
+      if (base.labelPosition === (widgetType === 'thermal-relay' ? 'bottom' : 'top')) base.labelPosition = 'right'
+      return base
     case 'status-badge':
       return { ...base, onText: '状态 A（示例）', offText: '状态 B（示例）' }
     case 'analog-gauge':

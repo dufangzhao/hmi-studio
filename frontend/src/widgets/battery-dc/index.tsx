@@ -1,11 +1,10 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_W = 64
-const UNIT_H = 56
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const batteryKinds = ['cell', 'stack', 'dc-source'] as const
 
@@ -27,12 +26,8 @@ export default function BatteryDc({ props, values, topology, width, height, mode
   const color = colorOf(state)
   const dash = dashOf(state)
 
-  const w = width > 0 ? width : UNIT_W
-  const h = height > 0 ? height : UNIT_H
-  const scale = Math.min(w / UNIT_W, h / UNIT_H)
-  const cx = w / 2
-  const cy = h / 2
-  const leadStart = cy + (39 - UNIT_H / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 32, 24)
+  const leadStart = y(batteryKind === 'dc-source' ? 38 : 39)
 
   return (
     <div
@@ -51,7 +46,7 @@ export default function BatteryDc({ props, values, topology, width, height, mode
       >
         <line data-lead="out" x1={cx} y1={leadStart} x2={cx} y2={h} stroke={color} strokeWidth={2.4} strokeDasharray={dash} />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`}>
+        <g transform={transform}>
           {batteryKind === 'dc-source' ? (
             <>
               <circle
@@ -84,9 +79,9 @@ export default function BatteryDc({ props, values, topology, width, height, mode
 
           {active === undefined && (
             <g>
-              <circle cx={52} cy={10} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+              <circle cx={48} cy={11} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
               <text
-                x={52} y={10} textAnchor="middle" dominantBaseline="central"
+                x={48} y={11} textAnchor="middle" dominantBaseline="central"
                 fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={8} fontWeight={700}
               >?</text>
             </g>

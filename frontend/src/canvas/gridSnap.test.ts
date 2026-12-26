@@ -8,9 +8,9 @@ describe('port-centered grid snap and port-first smart guides', () => {
     'aligns vertical port centerlines of all uneven-width electrical widgets onto gridSize=%d dots',
     (gridSize) => {
       for (const widgetId of [
-        'contactor-km', 'breaker-qf', 'disconnector-qs', 'load-switch-ql', 'ground-pe',
+        'contactor-km', 'breaker-qf', 'disconnector-qs', 'load-switch-ql', 'ground-pe', 'cable-terminal',
         'power-source', 'motor', 'transformer-2w', 'vfd-converter', 'instrument-transformer',
-        'connector-plug', 'bus-junction',
+        'bus-junction',
       ]) {
         const manifest = getWidgetManifest(widgetId)!
         const { width, height } = manifest.defaultSize

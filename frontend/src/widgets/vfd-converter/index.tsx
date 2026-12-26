@@ -4,6 +4,7 @@ import { formatTagValue, isQualityReliable } from '../../core/quality'
 import { colorOf, dashOf } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
@@ -59,13 +60,13 @@ export default function VfdConverter({ props, values, topology, width, height, m
   const dash = hasUnknown ? '4 3' : dashOf(topology.state)
   const [topSym, bottomSym] = CONVERTER_SYMBOLS[converterMode]
 
-  const w = width > 0 ? width : 72
-  const h = height > 0 ? height : 76
+  const w = width > 0 ? width : defaultSize.width
+  const h = height > 0 ? height : defaultSize.height
   const cx = w / 2
-  const boxX = 8
-  const boxY = 12
-  const boxW = Math.max(24, w - 16)
-  const boxH = Math.max(24, h - 24)
+  const boxX = Math.min(6, w / 8)
+  const boxY = Math.min(8, h / 6)
+  const boxW = w - boxX * 2
+  const boxH = h - boxY * 2
 
   const interactive = mode === 'run' && clickAction !== 'none' &&
     Boolean(clickAction === 'open-popup' ? (targetPopup || targetScreen) : targetScreen)

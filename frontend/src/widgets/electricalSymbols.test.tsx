@@ -1,10 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { NodeTopologyState, TagRuntimeValue, WidgetRenderProps } from '../contracts'
+import type { NodeTopologyState, ScreenNode, TagRuntimeValue, WidgetRenderProps } from '../contracts'
+import { portAnchor } from '../canvas/serialization'
+import { getWidgetManifest, resolveBusbarPorts, widgetDefaults } from '../core/widgetRegistry'
 import BatteryDc from './battery-dc'
 import BreakerQf from './breaker-qf'
+import CableTerminal from './cable-terminal'
 import Capacitor from './capacitor'
-import ConnectorPlug from './connector-plug'
 import ContactorKm from './contactor-km'
 import DiodeRectifier from './diode-rectifier'
 import DisconnectorQs from './disconnector-qs'
@@ -38,8 +40,109 @@ function propsFor(overrides: Partial<WidgetRenderProps> = {}): WidgetRenderProps
   }
 }
 
+describe('cable-terminal', () => {
+  const manifest = getWidgetManifest('cable-terminal')!
+  function ports(props: ScreenNode['props']) {
+    return resolveBusbarPorts({
+      id: 't', widgetId: manifest.id, x: 0, y: 0, ...manifest.defaultSize, props, tagBindings: {},
+    }, manifest, [])
+  }
+
+  it('has one centered connection and draws a hollow triangle down to the end of the lead', () => {
+    expect(manifest.defaultSize).toEqual({ width: 24, height: 20 })
+    expect(widgetDefaults(manifest).triangleWidth).toBe(14)
+    expect(ports({})).toEqual([{ id: 'top', side: 'top', offset: 0.5, electrical: true }])
+    expect(manifest.tagSlots).toEqual({})
+    expect(manifest.rotatable).toBe(true)
+    const html = renderToStaticMarkup(<CableTerminal {...propsFor({
+      ...manifest.defaultSize, props: widgetDefaults(manifest),
+    })} />)
+    expect(html).toContain('fill="none" stroke="var(--hmi-energized)"')
+    expect(html).toContain('data-lead="top" x1="12" y1="0" x2="12" y2="20"')
+    expect(html).toContain('d="M5 8 H19 L12 20 Z"')
+    expect(html).not.toContain('data-lead="bottom"')
+    expect(html).not.toContain('data-label-key')
+  })
+
+  it('connects an upward end only from below and uses the bottom reading', () => {
+    const props = { terminalDirection: 'up' }
+    expect(ports(props).map(p => p.id)).toEqual(['bottom'])
+    const html = renderToStaticMarkup(<CableTerminal {...propsFor({
+      ...manifest.defaultSize, props, topology: { state: 'unknown', ports: { bottom: 'energized' } },
+    })} />)
+    expect(html).toContain('stroke="var(--hmi-energized)"')
+    expect(html).not.toContain('data-lead="top"')
+    expect(html).toContain('data-lead="bottom" x1="12" y1="20" x2="12" y2="0"')
+    expect(html).toContain('d="M5 12 H19 L12 0 Z"')
+  })
+
+  it.each(['up', 'down'])('connects at the %s triangle tip without a second lead', (terminalDirection) => {
+    const props = { terminalMode: 'through', terminalDirection }
+    const active = ports(props)
+    expect(active.map(p => p.id)).toEqual(['top', 'bottom'])
+    const tip = active.find(p => p.id === (terminalDirection === 'up' ? 'top' : 'bottom'))!
+    for (const mode of ['edit', 'run'] as const) {
+      for (const size of [manifest.defaultSize, { width: 44, height: 46 }, { width: 33, height: 71 }]) {
+        const anchor = portAnchor({ ...size, x: 0, y: 0 }, tip)!
+        const draw = (terminalMode: string) => renderToStaticMarkup(
+          <CableTerminal {...propsFor({ ...size, mode, props: { ...props, terminalMode } })} />,
+        )
+        const html = draw('through')
+        expect(html.match(/<line /g)).toHaveLength(1)
+        expect(html).toContain(`x2="${anchor.x}" y2="${anchor.y}"`)
+        expect(html).toContain(`L${anchor.x} ${anchor.y} Z"`)
+        expect(html.match(/<path [^>]+>/)?.[0]).toBe(draw('end').match(/<path [^>]+>/)?.[0])
+      }
+    }
+  })
+
+  it('aligns L1 and the two cooling feeders at the bottom of the existing 44×46 boxes', () => {
+    const draw = (props: Record<string, unknown>) => renderToStaticMarkup(
+      <CableTerminal {...propsFor({ width: 44, height: 46, props })} />,
+    )
+    const through = draw({ terminalMode: 'through', label: 'L1' })
+    expect(through).toContain('d="M15 34 H29 L22 46 Z"')
+    expect(through).toContain('data-lead="top" x1="22" y1="0" x2="22" y2="46"')
+    expect(through).toContain('top:40px')
+    expect(draw({ terminalMode: 'end' })).toContain('d="M15 34 H29 L22 46 Z"')
+    expect(draw({ terminalMode: 'through', triangleWidth: 21 })).toContain('d="M11.5 28 H32.5 L22 46 Z"')
+  })
+
+  it('extends the lead without stretching the triangle and follows the port state', () => {
+    const html = renderToStaticMarkup(<CableTerminal {...propsFor({
+      mode: 'edit', width: 32, height: 76, props: { label: 'L101' },
+      topology: { state: 'energized', ports: { top: 'deenergized' } },
+    })} />)
+    expect(html).toContain('stroke="var(--hmi-deenergized)"')
+    expect(html).toContain('d="M9 64 H23 L16 76 Z"')
+    expect(html).toContain('data-position="right" data-label-key="label"')
+    expect(html).toContain('>L101</span>')
+    const unknown = renderToStaticMarkup(<CableTerminal {...propsFor({
+      props: { label: 'L101', showLabel: false }, topology: { state: 'unknown', ports: {} },
+    })} />)
+    expect(unknown).toContain('stroke="var(--hmi-unknown)" stroke-dasharray="4 3"')
+    expect(unknown).not.toContain('<span')
+  })
+})
+
 describe('GB/T 4728 / IEC 60617 switch symbol standards', () => {
-  it('renders frameless IEC switches by default with wide open gap and optional outer circle', () => {
+  it.each([
+    ['breaker-qf', BreakerQf],
+    ['disconnector-qs', DisconnectorQs],
+    ['contactor-km', ContactorKm],
+    ['load-switch-ql', LoadSwitchQl],
+  ] as const)('%s defaults to an outer ring and honors an explicit frameless style', (id, Switch) => {
+    const defaults = widgetDefaults(getWidgetManifest(id)!)
+    expect(defaults.symbolStyle).toBe('circled')
+    const auto = renderToStaticMarkup(<Switch {...propsFor()} />)
+    expect(auto).toContain('data-symbol-style="circled"')
+    expect(auto).toContain('class="hmi-switch-ring"')
+    const bare = renderToStaticMarkup(<Switch {...propsFor({ props: { ...defaults, symbolStyle: 'iec' } })} />)
+    expect(bare).toContain('data-symbol-style="iec"')
+    expect(bare).not.toContain('hmi-switch-ring')
+  })
+
+  it('keeps the wide open gap and drawout arrows with the default ring', () => {
     const qfOpen = renderToStaticMarkup(
       <BreakerQf
         {...propsFor({
@@ -48,21 +151,11 @@ describe('GB/T 4728 / IEC 60617 switch symbol standards', () => {
         })}
       />,
     )
-    expect(qfOpen).toContain('data-symbol-style="iec"')
+    expect(qfOpen).toContain('data-symbol-style="circled"')
     expect(qfOpen).toContain('data-contact-type="no"')
-    expect(qfOpen).not.toContain('hmi-switch-ring')
+    expect(qfOpen).toContain('hmi-switch-ring')
     expect(qfOpen).toContain('data-blade="true" d="M28 50 L14 29"')
     expect(qfOpen).toContain('data-drawout="true"')
-
-    const qfCircled = renderToStaticMarkup(
-      <BreakerQf
-        {...propsFor({
-          props: { label: '1QF', symbolStyle: 'circled' },
-          values: { status: val('qf.st', false) },
-        })}
-      />,
-    )
-    expect(qfCircled).toContain('hmi-switch-ring')
   })
 
   it('draws contactor semicircle on the LEFT facing the moving blade', () => {
@@ -168,12 +261,7 @@ describe('Nine new GB/T 4728 electrical widgets', () => {
     expect(offDelay).toContain('data-delay-arc="off-delay"')
   })
 
-  it('renders connector-plug, ground-pe (including star-short), reactor, capacitor, resistor, diode-rectifier, and battery-dc', () => {
-    for (const plugKind of ['chevron-down', 'chevron-up', 'plug-socket', 'circle-slash'] as const) {
-      const html = renderToStaticMarkup(<ConnectorPlug {...propsFor({ props: { label: 'L1', plugKind }, width: 44, height: 56 })} />)
-      expect(html).toContain(`data-plug-kind="${plugKind}"`)
-    }
-
+  it('renders ground-pe (including star-short), reactor, capacitor, resistor, diode-rectifier, and battery-dc', () => {
     const star = renderToStaticMarkup(<GroundPe {...propsFor({ props: { label: '短路星点', groundKind: 'star-short' }, width: 56, height: 52 })} />)
     expect(star).toContain('data-star-short="true"')
 

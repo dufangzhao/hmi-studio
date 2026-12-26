@@ -5,7 +5,12 @@ using Json.Schema;
 
 namespace Hmi.Core;
 
-public sealed record ProjectFile<T>(string File, T Data, JsonElement Json, byte[] Bytes, string Etag);
+public sealed record ProjectFile<T>(string File, T Data, JsonElement Json, byte[] Bytes, string Etag)
+{
+    // Bytes and Etag identify the original file for concurrent edits and backups.
+    // Only the editor and portable exports receive the upgraded representation.
+    public byte[] ContentBytes { get; init; } = Bytes;
+}
 
 public sealed record ProjectSnapshot(string Directory, ProjectFile<ProjectDefinition> Project,
     ProjectFile<TagCatalog> Tags, ProjectFile<WidgetBundle> Widgets,
@@ -128,6 +133,13 @@ public static class ProjectLoader
             }
 
             var model = root.Deserialize<T>(HmiJson.Options)!;
+            var content = bytes;
+            if (model is ScreenDefinition screen && screen.Nodes.Any(node => node.WidgetId == "connector-plug"))
+            {
+                content = UpgradeCablePlugs(root, screen);
+                root = JsonSerializer.Deserialize<JsonElement>(content);
+                model = root.Deserialize<T>(HmiJson.Options)!;
+            }
             if (model is WidgetBundle bundle)
             {
                 for (var index = 0; index < bundle.Widgets.Count; index++)
@@ -136,7 +148,7 @@ public static class ProjectLoader
                     catch (ArgumentException error) { throw Error("HMI001", $"/widgets/{index}/dynamicSlots", error.Message); }
                 }
             }
-            return new(file, model, root.Clone(), bytes, Hash(bytes));
+            return new(file, model, root.Clone(), bytes, Hash(bytes)) { ContentBytes = content };
         }
         catch (JsonException error)
         {
@@ -156,6 +168,32 @@ public static class ProjectLoader
     }
 
     public static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    private static byte[] UpgradeCablePlugs(JsonElement original, ScreenDefinition screen)
+    {
+        var page = JsonNode.Parse(original.GetRawText())!.AsObject();
+        var nodes = page["nodes"]!.AsArray();
+        var connections = screen.Edges.SelectMany(edge => new[] { edge.Source, edge.Target })
+            .ToLookup(endpoint => endpoint.NodeId, endpoint => endpoint.PortId, StringComparer.Ordinal);
+        for (var i = 0; i < screen.Nodes.Count; i++)
+        {
+            var node = screen.Nodes[i];
+            if (node.WidgetId != "connector-plug") continue;
+            var ports = connections[node.Id];
+            var top = ports.Contains("top");
+            var bottom = ports.Contains("bottom");
+            var up = bottom && !top || top == bottom && WidgetRules.IsMode(node, "plugKind", "chevron-up");
+            var entry = nodes[i]!.AsObject();
+            entry["widgetId"] = "cable-terminal";
+            var props = entry["props"]!.AsObject();
+            props.Remove("plugKind");
+            if (!props.ContainsKey("label")) props["label"] = "L1";
+            // Keep both ports on an unwired legacy symbol. A single wired side takes precedence over the old glyph.
+            props["terminalMode"] = top == bottom ? "through" : "end";
+            props["terminalDirection"] = up ? "up" : "down";
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(page);
+    }
 
     private static byte[] ReadBundle(string path)
     {

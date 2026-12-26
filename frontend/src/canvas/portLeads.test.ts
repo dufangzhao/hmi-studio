@@ -11,7 +11,7 @@ describe('port lead thickness & mechanical shaft matching', () => {
     expect(leads.top).toEqual({ width: 2.2 })
     expect(leads.bottom).toEqual({ width: 4, mechanicalStroke: 'var(--hmi-text-muted)' })
 
-    const host = portLeadHostBindings(leads, 'motor', 88)
+    const host = portLeadHostBindings(leads)
     expect(host.attrs).toEqual({
       'data-lead-w-top': 'true',
       'data-lead-w-bottom': 'true',
@@ -43,14 +43,14 @@ describe('port lead thickness & mechanical shaft matching', () => {
     expect(mixedMechAndCable.bottom).toEqual({ width: 4 })
   })
 
-  it('compensates stroke width for fixed-viewBox switch and power-source SVGs when resized', () => {
+  it('keeps bus and signal widths in canvas units outside the scaled symbol body', () => {
     const leads = computePortLeads([
       { portId: 'top', kind: 'bus' },
       { portId: 'bottom', kind: 'signal' },
     ], 'breaker-qf')
-    const stretched = portLeadHostBindings(leads, 'breaker-qf', 112)
-    expect(stretched.vars['--hmi-lead-w-top']).toBe('2')
-    expect(stretched.vars['--hmi-lead-w-bottom']).toBe('0.75')
+    const stretched = portLeadHostBindings(leads)
+    expect(stretched.vars['--hmi-lead-w-top']).toBe('4')
+    expect(stretched.vars['--hmi-lead-w-bottom']).toBe('1.5')
   })
 
   it('synthesizes through-bus width on instrument-transformer from top/bottom ports', () => {

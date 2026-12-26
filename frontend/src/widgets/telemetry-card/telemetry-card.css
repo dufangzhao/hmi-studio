@@ -124,6 +124,12 @@
   min-height: 22px;
   padding: 2px 4px;
   border-radius: 4px;
+}
+
+/* 仅在同列还有下一条读数时画分隔线，末行与卡片底框之间留白。 */
+.hmi-telemetry-card-row[data-divider='true'] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--hmi-border) 75%, transparent);
 }
 
@@ -192,6 +198,39 @@
   font-size: 11px;
   color: var(--hmi-text-muted);
   text-align: center;
+}
+
+/* 一次图上的小型读数卡也可选用大字号。按列宽、行数留出单位和通道状态的位置。 */
+@container (min-width: 160px) and (min-height: 118px) and (max-height: 259px) {
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-header {
+    align-items: center;
+    line-height: 20px;
+  }
+
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-title {
+    font-size: 14px;
+  }
+
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-body {
+    --line-space: calc((100cqh - 38px) / var(--card-lines));
+    --reading-size: clamp(12px, min(calc(8.5cqw / var(--card-cols)), var(--line-space) * 0.58), 16px);
+    row-gap: 0;
+  }
+
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-row {
+    height: clamp(22px, var(--line-space), 36px);
+    line-height: 1.2;
+    box-sizing: border-box;
+  }
+
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-reading {
+    font-size: var(--reading-size);
+  }
+
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-label,
+  .hmi-widget-host[data-style-density='large'] .hmi-telemetry-card-unit {
+    font-size: max(11px, var(--reading-size) * 0.84);
+  }
 }
 
 /* Keep high-density cards legible when the entire screen is fitted to the viewport. */

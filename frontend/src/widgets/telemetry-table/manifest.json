@@ -5,7 +5,7 @@
   "name": "多行列监测表",
   "category": "display",
   "renderKind": "composite",
-  "defaultSize": { "width": 360, "height": 180 },
+  "defaultSize": { "width": 300, "height": 124 },
   "resizable": true,
   "rotatable": false,
   "propsSchema": {

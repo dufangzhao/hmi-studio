@@ -253,7 +253,8 @@ describe('power-source 旧控件通用样式：真实宿主装饰选择器与实
     expect(active).toContain('hmi-power-source-body')
     expect(active).toContain('stroke="var(--hmi-energized)"')
     expect(active).toContain('d="M24 20 Q28 13 32 20 T40 20"')
-    expect(active).toContain('y1="33" x2="32" y2="48"')
+    expect(active).toContain('viewBox="0 0 160 32"')
+    expect(active).toMatch(/data-lead="out" x1="80" y1="[\d.]+" x2="80" y2="32"/)
     expect(active).not.toContain('stroke-dasharray="4 3"')
 
     const off = renderToStaticMarkup(<PowerSource {...widgetWith({ label: '35kV' }, value(false))} />)
@@ -266,7 +267,7 @@ describe('power-source 旧控件通用样式：真实宿主装饰选择器与实
     expect(unknown).toContain('stroke="var(--hmi-unknown)"')
     expect(unknown).toContain('stroke-dasharray="4 3"')
     expect(unknown).toContain('>?</text>')
-    expect(unknown).toContain('y1="33" x2="32" y2="48"')
+    expect(unknown.match(/data-lead="out"[^>]+?y2="32"/)?.[0]).toBe(active.match(/data-lead="out"[^>]+?y2="32"/)?.[0])
   })
 
   it('宿主同时设置 ghost/large/pill 时属性与目标类名完整，形成真实级联输入', () => {
@@ -283,7 +284,7 @@ describe('power-source 旧控件通用样式：真实宿主装饰选择器与实
     // 装饰只落在宿主与位号，不新增可点击元素，也不改变 SVG 的端口锚点。
     expect(markup).not.toContain('tabindex')
     expect(markup).not.toContain('role="button"')
-    expect(markup).toContain('y1="33" x2="32" y2="48"')
+    expect(markup).toMatch(/data-lead="out" x1="80" y1="[\d.]+" x2="80" y2="32"/)
   })
 })
 
@@ -332,7 +333,7 @@ describe('G-P3-3-R2 · 旧控件剩余样式缺口：宿主选择器接到真实
     }
     // 状态色与端口引线仍在真实渲染中，variant 规则只写 fill。
     expect(breaker).toContain('stroke="var(--hmi-deenergized)"')
-    expect(breaker).toContain('y2="72"')
+    expect(breaker).toMatch(/data-lead="bottom" x1="80" y1="[\d.]+" x2="80" y2="32"/)
     expect(breaker).toContain('class="hmi-switch-label"')
   })
 

@@ -1,11 +1,11 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT = 88
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 
 /**
@@ -50,13 +50,9 @@ export default function Motor({ props, values, topology, width, height, mode }: 
   const topState = topology.ports.top ?? topology.state
   const bottomState = topology.ports.bottom ?? topology.state
 
-  const w = width > 0 ? width : UNIT
-  const h = height > 0 ? height : UNIT
-  const scale = Math.min(w, h) / UNIT
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (14 - UNIT / 2) * scale
-  const bottomLeadStart = cy + (74 - UNIT / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 44, 44)
+  const topLeadEnd = y(14)
+  const bottomLeadStart = y(74)
 
   return (
     <div
@@ -79,12 +75,12 @@ export default function Motor({ props, values, topology, width, height, mode }: 
           stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2}
         />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
+        <g transform={transform}>
           <circle
             className="hmi-symbol-body" cx={44} cy={44} r={30} fill="var(--hmi-surface)"
             stroke={frame} strokeWidth={2.6} strokeDasharray={dash}
           />
-          <g className="hmi-motor-rotor" style={{ transformOrigin: `${cx}px ${cy}px` }}>
+          <g className="hmi-motor-rotor" style={{ transformOrigin: '44px 44px' }}>
             <path
               data-rotor="true" d="M44 24 A20 20 0 0 1 64 44" fill="none" stroke={stateColor}
               strokeWidth={1.4} strokeDasharray="2 3" opacity={0.65}

@@ -572,6 +572,21 @@ describe('analog-gauge', () => {
 })
 
 describe('state-equipment', () => {
+  it('uses a stationary unknown motor only for a bare, unpictured motor placeholder', () => {
+    const props = { label: 'M2', motorPlaceholder: true }
+    const values = { state: tag('M2.state', 1), speed: tag('M2.speed', 1200) }
+    const diagram = renderWidget(StateEquipment, widget({ props, values }))
+    expect(diagram).toContain('hmi-motor-svg')
+    expect(diagram).toContain('data-state="unknown"')
+    expect(diagram).toContain('data-spin="false"')
+    expect(diagram).toContain('M2')
+    for (const extra of [{ src1: 'devices/motor.png' }, { subtitle: '铭牌' }, { clickAction: 'navigate', targetScreen: 'main' }]) {
+      const configured = renderWidget(StateEquipment, widget({ props: { ...props, ...extra }, values }))
+      expect(configured).toContain('hmi-state-equipment')
+      expect(configured).not.toContain('hmi-motor-svg')
+    }
+  })
+
   it('starts without project-specific image paths on an empty canvas', () => {
     const props = widgetDefaults(getWidgetManifest('state-equipment')!)
     for (const slot of ['src0', 'src1', 'src2', 'src3']) expect(props).not.toHaveProperty(slot)

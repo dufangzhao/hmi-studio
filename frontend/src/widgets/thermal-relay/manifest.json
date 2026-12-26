@@ -5,12 +5,18 @@
   "name": "热继电器",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 64, "height": 64 },
+  "defaultSize": { "width": 40, "height": 52 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {
     "label": { "type": "string", "title": "位号", "default": "FR1" },
-    "showLabel": { "type": "boolean", "title": "显示位号", "default": true }
+    "showLabel": { "type": "boolean", "title": "显示位号", "default": true },
+    "labelPosition": {
+      "type": "enum",
+      "title": "位号位置",
+      "options": ["top", "left", "right", "bottom"],
+      "default": "bottom"
+    }
   },
   "tagSlots": {
     "tripped": { "label": "动作", "dataTypes": ["bool"], "direction": "read", "required": true }

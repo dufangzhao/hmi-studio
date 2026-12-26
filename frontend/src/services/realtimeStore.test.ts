@@ -28,6 +28,18 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('drops simulated readings and both main and popup topology before accepting field data', () => {
+  const store = new RealtimeStore()
+  store.applyFrame({ type: 'tag_snapshot', tsMs: 1, payload: { dataSourceMode: 'simulator', values: { [value.id]: value } } })
+  for (const screenId of ['main', 'popup']) {
+    store.setTopology({ screenId, nodes: { breaker: 'energized' }, ports: {}, edges: {} })
+  }
+  store.applyFrame({ type: 'tag_snapshot', tsMs: 2, payload: { dataSourceMode: 'live', values: {} } })
+  expect(store.getTag(value.id)).toBeUndefined()
+  expect(store.getTopology('main')).toBeUndefined()
+  expect(store.getTopology('popup')).toBeUndefined()
+})
+
 it('notifies only subscribers to changed tags and drops removed values on a snapshot', () => {
   const store = new RealtimeStore()
   const listener = vi.fn()

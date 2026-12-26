@@ -1,11 +1,11 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
-const UNIT = 112
 
 /**
  * 三绕组变压器（GB/T 4728.6 品字形空心三环相交画法，全部圆弧完整可见）。
@@ -27,15 +27,11 @@ export default function Transformer3W({ props, values, topology, width, height, 
   const blState = topology.ports.bottomLeft ?? topology.state
   const brState = topology.ports.bottomRight ?? topology.state
 
-  const w = width > 0 ? width : UNIT
-  const h = height > 0 ? height : UNIT
-  const scale = Math.min(w, h) / UNIT
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (18 - UNIT / 2) * scale
-  const blLeadX = cx + (38 - UNIT / 2) * scale
-  const brLeadX = cx + (74 - UNIT / 2) * scale
-  const bottomLeadStart = cy + (88 - UNIT / 2) * scale
+  const { w, h, cx, transform, y, x } = fitSymbol(width, height, defaultSize, 56, 53)
+  const topLeadEnd = y(18)
+  const blLeadX = x(38)
+  const brLeadX = x(74)
+  const bottomLeadStart = y(88)
 
   return (
     <div className="hmi-widget hmi-transformer" data-edit={mode === 'edit' ? 'true' : undefined}>
@@ -50,7 +46,7 @@ export default function Transformer3W({ props, values, topology, width, height, 
         <line data-lead="bottomLeft" x1={w * 0.28} y1={h} x2={blLeadX} y2={bottomLeadStart} stroke={colorOf(blState)} strokeDasharray={dashOf(blState)} strokeWidth={2.2} />
         <line data-lead="bottomRight" x1={w * 0.72} y1={h} x2={brLeadX} y2={bottomLeadStart} stroke={colorOf(brState)} strokeDasharray={dashOf(brState)} strokeWidth={2.2} />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
+        <g transform={transform}>
           <circle cx={56} cy={38} r={20} fill="none" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
           <circle cx={38} cy={68} r={20} fill="none" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
           <circle cx={74} cy={68} r={20} fill="none" stroke={color} strokeWidth={2.3} strokeDasharray={dash} />
@@ -59,8 +55,8 @@ export default function Transformer3W({ props, values, topology, width, height, 
           <path d="M 77 62 L 77 70 M 77 70 L 71 75 M 77 70 L 83 75" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeDasharray={dash} />
           {!reliable && (
             <g>
-              <circle cx={92} cy={20} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
-              <text x={92} y={20} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={9} fontWeight={700}>?</text>
+              <circle cx={90} cy={20} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+              <text x={90} y={20} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={9} fontWeight={700}>?</text>
             </g>
           )}
         </g>

@@ -5,7 +5,7 @@
   "name": "变频器符号",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 72, "height": 76 },
+  "defaultSize": { "width": 64, "height": 64 },
   "resizable": true,
   "rotatable": false,
   "propsSchema": {

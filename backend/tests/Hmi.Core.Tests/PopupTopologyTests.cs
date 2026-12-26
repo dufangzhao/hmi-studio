@@ -1,6 +1,9 @@
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Hmi.Server;
+using Microsoft.Extensions.DependencyInjection;
 using static Hmi.Core.Tests.ApiTests;
 using static Hmi.Core.Tests.SampleProject;
 
@@ -8,7 +11,7 @@ namespace Hmi.Core.Tests;
 
 public sealed class PopupTopologyTests
 {
-    private const string Popup = "popup-1db-feeders";
+    private const string Popup = "popup-feeders";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static void Setup(SampleProject f, params string[] ids)
@@ -96,6 +99,33 @@ public sealed class PopupTopologyTests
         await Send(socket, new { type = "subscribe_aux", screenId = Popup }, ct);
         Topology(await Frame(socket, ct), Popup, "unknown", flat);
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", ct);
+    }
+
+    [Fact]
+    public async Task ReorderingSimulationValuesOrRemovingAPopupDoesNotPublishNewSamples()
+    {
+        using var f = new SampleProject();
+        Setup(f, Popup);
+        f.Edit("project.json", p => p["simulationValues"] = new JsonObject { ["km1"] = true, ["km2"] = false });
+        await using var app = HmiApplication.Build(f.ServerArgs("dev"));
+        var session = app.Services.GetRequiredService<ProjectSession>();
+        var before = (await session.CaptureAsync(true)).Values!;
+        f.Edit("project.json", p =>
+        {
+            p["screens"]!.AsArray().RemoveAt(1);
+            p["simulationValues"] = new JsonObject { ["km2"] = false, ["km1"] = true };
+        });
+        await session.ReloadAsync();
+        var after = (await session.CaptureAsync(true)).Values!;
+        Assert.Same(before[Status], after[Status]);
+        Assert.Same(before["km2"], after["km2"]);
+
+        f.Edit("project.json", p => p["simulationValues"]!["km2"] = true);
+        await session.ReloadAsync();
+        Assert.True((await session.CaptureAsync(true)).Values![Status].Value.GetBoolean());
+        f.Edit("project.json", p => p.Remove("simulationValues"));
+        await session.ReloadAsync();
+        Assert.False((await session.CaptureAsync(true)).Values![Status].Value.GetBoolean());
     }
 
     [Fact]

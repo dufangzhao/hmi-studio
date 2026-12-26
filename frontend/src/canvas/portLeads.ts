@@ -8,15 +8,6 @@ export interface ConnectedPortEdge {
   color?: AppearanceColor
 }
 
-/** 固定 viewBox（非 1:1 像素）的垂直引线控件：按 viewBox 宽度与节点宽度的比值换算 strokeWidth。 */
-const FIXED_VIEWBOX_WIDTH: Readonly<Record<string, number>> = {
-  'breaker-qf': 56,
-  'disconnector-qs': 56,
-  'contactor-km': 56,
-  'load-switch-ql': 56,
-  'power-source': 64,
-}
-
 const HOST_LEAD_PORTS = [
   ['top', 'top'],
   ['bottom', 'bottom'],
@@ -82,21 +73,14 @@ export function computePortLeads(
 
 export function portLeadHostBindings(
   portLeads: Readonly<Record<string, PortLeadStyle>>,
-  widgetId: string,
-  nodeWidth: number,
 ): { attrs: Record<string, string>; vars: Record<string, string> } {
   const attrs: Record<string, string> = {}
   const vars: Record<string, string> = {}
-  const vbWidth = FIXED_VIEWBOX_WIDTH[widgetId]
-  const scaleX = vbWidth && nodeWidth > 0 ? vbWidth / nodeWidth : 1
-
   for (const [portId, key] of HOST_LEAD_PORTS) {
     const style = portLeads[portId]
     if (!style) continue
-    // 仅垂直引线（top/bottom/out/through）在固定 viewBox 下受 X 方向缩放影响。
-    const effectiveWidth = Math.round(style.width * scaleX * 100) / 100
     attrs[`data-lead-w-${key}`] = 'true'
-    vars[`--hmi-lead-w-${key}`] = String(effectiveWidth)
+    vars[`--hmi-lead-w-${key}`] = String(style.width)
     if (style.mechanicalStroke) {
       attrs[`data-lead-m-${key}`] = 'true'
       vars[`--hmi-lead-m-${key}`] = style.mechanicalStroke

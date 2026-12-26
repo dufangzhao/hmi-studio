@@ -5,7 +5,7 @@
   "name": "双绕组变压器",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 96, "height": 96 },
+  "defaultSize": { "width": 60, "height": 80 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

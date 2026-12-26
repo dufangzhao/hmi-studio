@@ -26,6 +26,19 @@ const cable = (id: string, portId: string): ScreenEdge => ({
 })
 
 describe('computeWidgetSwap', () => {
+  it('uses the wired side or both sides when replacing another symbol with a cable terminal', () => {
+    const manifest = getWidgetManifest('cable-terminal')!
+    const bottom = cable('E1', 'bottom')
+    const upper = cable('E2', 'top')
+    const top = { ...upper, source: upper.target, target: upper.source }
+    const end = computeWidgetSwap(source, base, manifest, tags, [bottom])
+    expect(end.keptEdgeIds).toEqual(['E1'])
+    expect(end.nextNode.props).toMatchObject({ label: 'QF', terminalMode: 'end', terminalDirection: 'up' })
+    const both = computeWidgetSwap(source, base, manifest, tags, [bottom, top])
+    expect(both.nextNode.props.terminalMode).toBe('through')
+    expect(both.keptEdgeIds).toEqual(['E1', 'E2'])
+  })
+
   it('keeps geometry, same-type properties, compatible bindings and surviving edges', () => {
     const next: WidgetManifest = {
       ...base, id: 'new', propsSchema: { ...base.propsSchema, added: { type: 'number', title: 'Added', default: 3 } },

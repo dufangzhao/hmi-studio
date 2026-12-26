@@ -54,19 +54,33 @@ function collectClickable(node: ReactNode, out: ReactElement<{ onClick?: (e: unk
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Phase 12 widget library (53 widgets)', () => {
-  it('registers all 53 widgets including Phase 12 widgets, torque-sensor and GB/T 4728 electrical symbols', () => {
+describe('Phase 12 widget library', () => {
+  it('registers all widgets including Phase 12 widgets, torque-sensor and electrical symbols', () => {
     expect(widgetManifests.size).toBe(53)
+    expect(getWidgetManifest('connector-plug')).toBeUndefined()
     const newIds = [
       'telemetry-card', 'telemetry-table', 'led-matrix', 'bar-gauge', 'multi-state-text',
       'alarm-panel', 'trend-panel', 'transformer-3w', 'instrument-transformer', 'vfd-converter', 'bus-junction',
       'torque-sensor',
-      'load-switch-ql', 'relay-contact', 'connector-plug', 'ground-pe', 'reactor',
+      'load-switch-ql', 'relay-contact', 'ground-pe', 'cable-terminal', 'reactor',
       'capacitor', 'resistor', 'diode-rectifier', 'battery-dc',
     ]
     for (const id of newIds) {
       expect(getWidgetManifest(id)).toBeDefined()
     }
+  })
+
+  it.each([
+    [1, 1, [false]],
+    [1, 3, [true, true, false]],
+    [2, 2, [false, false]],
+    [2, 3, [true, false, false]],
+    [2, 4, [true, true, false, false]],
+  ] as const)('telemetry-card places dividers only between readings in the same column (%i columns, %i readings)', (columns, count, expected) => {
+    const rows = Array.from({ length: count }, (_, index) => ({ key: `row${index + 1}`, label: String(index) }))
+    const html = renderToStaticMarkup(<TelemetryCard {...baseProps({ props: { columns: String(columns), rows } })} />)
+    const markers = [...html.matchAll(/<div class="hmi-telemetry-card-row"[^>]*>/g)]
+    expect(markers.map(m => m[0].includes('data-divider="true"'))).toEqual(expected)
   })
 
   it('telemetry-card renders rows, formats hex, and degrades bad quality to ----', () => {

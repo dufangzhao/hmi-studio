@@ -719,13 +719,17 @@ export async function saveProject(
   project: ProjectJson,
   etag: string,
   signal?: AbortSignal,
+  expectedTagsEtag?: string,
 ): Promise<ProjectMutationResponse> {
   assertNotPublished('保存工程配置')
   if (isPersonalWorkspaceScope() && project.dataSourceMode !== 'simulator') {
     throw new Error('个人工程仅支持仿真数据源，不能切换为真实设备模式。')
   }
   return json(await request('/api/project', {
-    ...jsonBody('PUT', project, { 'If-Match': etag }),
+    ...jsonBody('PUT', project, {
+      'If-Match': etag,
+      ...(expectedTagsEtag ? { 'X-Hmi-Tags-Etag': expectedTagsEtag } : {}),
+    }),
     signal,
   }))
 }

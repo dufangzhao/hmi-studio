@@ -3,6 +3,7 @@ import { isQualityReliable } from '../../core/quality'
 import { EquipmentView } from '../_shared/EquipmentView'
 import { readEquipmentOverlays } from '../_shared/equipmentFigure'
 import { booleanValue, numberValue, text } from '../_shared/props'
+import Motor from '../motor'
 import '../_shared/widgets.css'
 
 const MAX_DURATION = 30
@@ -15,9 +16,8 @@ const MIN_DURATION = 0.2
  * 图片加载失败退化为 `fallbackText` 占位，保留设备位号与副标题。
  * 显示层与实物图共用：图像、读数、名称规格和端口引线分区处理。
  */
-export default function StateEquipment({
-  props, values, topology, visiblePorts, portLeads, width, height, mode,
-}: WidgetRenderProps) {
+export default function StateEquipment(widget: WidgetRenderProps) {
+  const { props, values, topology, visiblePorts, portLeads, width, height, mode } = widget
   const label = text(props, 'label', '变频器')
   const subtitle = text(props, 'subtitle')
   const fallbackText = text(props, 'fallbackText', '设备图缺失')
@@ -46,6 +46,14 @@ export default function StateEquipment({
   const faultValue = values.fault
   const fault = faultValue !== undefined && isQualityReliable(faultValue.quality) && faultValue.value === true
   const missing = fallbackText || '设备图缺失'
+  const overlays = readEquipmentOverlays(props)
+
+  // 仅用于竖直接线的无图占位。档位数值没有约定运行含义，不作为电机运行反馈。
+  if (booleanValue(props, 'motorPlaceholder', false) && !sources.some(Boolean) &&
+    !subtitle && !overlays.length && !fault && !props.connectionPoints &&
+    !portLeads?.left && !portLeads?.right && text(props, 'clickAction', 'none') === 'none') {
+    return <Motor {...widget} props={{ ...props, label, labelPosition: 'right' }} values={{}} />
+  }
 
   return (
     <EquipmentView
@@ -59,7 +67,7 @@ export default function StateEquipment({
       src={src}
       emptyText={mode === 'edit' ? '未选择状态图' : missing}
       failedText={missing}
-      overlays={readEquipmentOverlays(props)}
+      overlays={overlays}
       values={values}
       topology={topology}
       visiblePorts={visiblePorts}

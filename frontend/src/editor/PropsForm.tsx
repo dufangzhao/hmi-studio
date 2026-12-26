@@ -13,6 +13,8 @@ const CHOICE_LABELS: Record<string, string> = {
   none: '无', write: '执行指令', integer: '整数', decimal: '小数', hex: '十六进制',
   left: '左侧', right: '右侧', top: '上方', bottom: '下方', center: '居中',
   horizontal: '水平', vertical: '垂直',
+  circled: '带外圈', iec: '无外圈',
+  end: '末端出线', through: '贯通连接', up: '向上', down: '向下',
 }
 
 export type PropCustomFieldRenderer = (

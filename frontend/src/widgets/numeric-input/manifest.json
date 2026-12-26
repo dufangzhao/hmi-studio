@@ -5,7 +5,7 @@
   "name": "数值设定",
   "category": "control",
   "renderKind": "composite",
-  "defaultSize": { "width": 132, "height": 40 },
+  "defaultSize": { "width": 208, "height": 40 },
   "resizable": true,
   "rotatable": false,
   "propsSchema": {

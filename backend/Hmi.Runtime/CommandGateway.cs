@@ -11,7 +11,7 @@ namespace Hmi.Runtime;
 public sealed record WriteCommand(string? TagId = null, JsonElement Value = default, bool Confirmed = false,
     string? ScreenId = null, string? NodeId = null, string? InterlockTag = null,
     string? Reason = null, string? Actor = null, string? ClientCommandId = null, string? ExpectedTagsEtag = null,
-    long? ExpectedScreenRevision = null, bool AcknowledgeUnknown = false);
+    long? ExpectedScreenRevision = null, bool AcknowledgeUnknown = false, string? ExpectedDataSourceMode = null);
 
 public sealed record WriteResult(bool Ok, string Result, string RequestId, string? Code = null, string? Message = null,
     string? TagId = null, JsonElement? OldValue = null, JsonElement? NewValue = null, string? Quality = null,
@@ -108,6 +108,9 @@ public sealed class CommandGateway(InMemoryTagStore store, SimulatorDriver drive
                     principal is null ? "Sign in to issue commands." : "This role cannot issue commands.");
             if (invalidBody is not null) return Reject("INVALID_COMMAND", invalidBody);
             if (!command.Confirmed) return Reject("CONFIRMATION_REQUIRED", "Explicit confirmation is required.");
+            if (command.ExpectedDataSourceMode is { } expected && expected != project.Project.Data.DataSourceMode)
+                return new(false, "rejected_stale_binding", requestId, "STALE_DATA_SOURCE_MODE",
+                    "数据来源已切换，请重新核对当前模式和操作目标。");
             var physical = !simulated && _live is not null;
             var policy = CommandConditions.For(project);
             var requiresEntry = command.TagId is { } id && policy.EntryProtectedCommands.Contains(id);

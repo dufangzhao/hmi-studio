@@ -5,7 +5,7 @@
   "name": "电阻器/负载 (R)",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 56, "height": 72 },
+  "defaultSize": { "width": 40, "height": 56 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

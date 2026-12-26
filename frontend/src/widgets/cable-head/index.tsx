@@ -1,12 +1,11 @@
 import type { ElectricalState, TagRuntimeValue, WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_WIDTH = 64
-const UNIT_HEIGHT = 72
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 
 /**
@@ -72,13 +71,9 @@ export default function CableHead({ props, values, topology, width, height, mode
       : state === 'energized' ? '带电' : '失电'
   const detailText = `上端${portText(topState)}，下端${portText(bottomState)}`
 
-  const w = width > 0 ? width : UNIT_WIDTH
-  const h = height > 0 ? height : UNIT_HEIGHT
-  const scale = Math.min(w / UNIT_WIDTH, h / UNIT_HEIGHT)
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (14 - UNIT_HEIGHT / 2) * scale
-  const bottomLeadStart = cy + (50 - UNIT_HEIGHT / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 32, 32)
+  const topLeadEnd = y(14)
+  const bottomLeadStart = y(50)
 
   return (
     <div
@@ -106,7 +101,7 @@ export default function CableHead({ props, values, topology, width, height, mode
           stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2}
         />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_WIDTH / 2} ${-UNIT_HEIGHT / 2})`}>
+        <g transform={transform}>
           <path
             className="hmi-symbol-body" data-shell="true" d="M20 14 L44 14 L40 44 L24 44 Z"
             fill="var(--hmi-surface)" stroke={frame} strokeWidth={2.2}
@@ -124,9 +119,9 @@ export default function CableHead({ props, values, topology, width, height, mode
           />
 
           {state === 'unknown' || state === 'conflict' ? <g>
-            <circle cx={50} cy={12} r={6} fill="var(--hmi-surface)" stroke={frame} strokeWidth={1.5} />
+            <circle cx={46} cy={14} r={6} fill="var(--hmi-surface)" stroke={frame} strokeWidth={1.5} />
             <text
-              x={50} y={12} textAnchor="middle" dominantBaseline="central" fill={frame}
+              x={46} y={14} textAnchor="middle" dominantBaseline="central" fill={frame}
               fontFamily="var(--hmi-font-mono)" fontSize={8} fontWeight={700}
             >{state === 'conflict' ? '!' : '?'}</text>
           </g> : null}

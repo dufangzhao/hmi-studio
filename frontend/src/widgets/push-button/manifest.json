@@ -5,7 +5,7 @@
   "name": "命令按钮",
   "category": "control",
   "renderKind": "composite",
-  "defaultSize": { "width": 96, "height": 36 },
+  "defaultSize": { "width": 120, "height": 36 },
   "resizable": true,
   "rotatable": false,
   "propsSchema": {

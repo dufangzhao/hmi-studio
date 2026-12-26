@@ -167,7 +167,7 @@ export default function TelemetryCard({ props, values, tagBindings, mode }: Widg
       >
         {rows.length === 0 ? (
           <div className="hmi-telemetry-card-empty">未配置监测行</div>
-        ) : readings.map(({ row, boundTagId, runtime }) => {
+        ) : readings.map(({ row, boundTagId, runtime }, index) => {
           const display = masked ? '—' : formatCellReading(runtime, row)
           const tone = masked ? 'auto' : resolveReadingTone(runtime, row)
           const clickable = mode === 'run' && !masked && Boolean(boundTagId)
@@ -175,6 +175,7 @@ export default function TelemetryCard({ props, values, tagBindings, mode }: Widg
             <div
               key={row.key}
               className="hmi-telemetry-card-row"
+              data-divider={index + columns < readings.length || undefined}
               data-clickable={clickable}
               data-masked={masked || undefined}
               role={clickable ? 'button' : undefined}

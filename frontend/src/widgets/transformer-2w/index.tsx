@@ -1,11 +1,11 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
-const UNIT = 96
 
 /**
  * 双绕组变压器 / 三绕组 PT（GB/T 4728.6 空心相交双环 / 三环画法）。
@@ -32,15 +32,11 @@ export default function Transformer2W({ props, values, topology, width, height, 
   const bottomState = topology.ports.bottom ?? topology.state
   const statusText = reliable ? (energized ? '带电' : '失电') : '状态未知'
 
-  const w = width > 0 ? width : UNIT
-  const h = height > 0 ? height : UNIT
-  const scale = Math.min(w, h) / UNIT
-  const cx = w / 2
-  const cy = h / 2
+  const { w, h, cx, transform, y } = fitSymbol(width, height, variant === 'pt' ? { ...defaultSize, height: 92 } : defaultSize, 48, 48)
   const bodyTop = variant === 'pt' ? 10 : 18
   const bodyBottom = variant === 'pt' ? 86 : 78
-  const topLeadEnd = cy + (bodyTop - UNIT / 2) * scale
-  const bottomLeadStart = cy + (bodyBottom - UNIT / 2) * scale
+  const topLeadEnd = y(bodyTop)
+  const bottomLeadStart = y(bodyBottom)
 
   return (
     <div
@@ -61,7 +57,7 @@ export default function Transformer2W({ props, values, topology, width, height, 
           stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2}
         />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
+        <g transform={transform}>
           {variant === 'pt'
             ? [24, 48, 72].map((ringY) => (
                 <g key={ringY}>
@@ -97,10 +93,10 @@ export default function Transformer2W({ props, values, topology, width, height, 
           {!reliable && (
             <g>
               <circle
-                cx={76} cy={20} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5}
+                cx={69} cy={20} r={7} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5}
               />
               <text
-                x={76} y={20} textAnchor="middle" dominantBaseline="central"
+                x={69} y={20} textAnchor="middle" dominantBaseline="central"
                 fill="var(--hmi-unknown)" fontFamily="var(--hmi-font-mono)" fontSize={9} fontWeight={700}
               >?</text>
             </g>

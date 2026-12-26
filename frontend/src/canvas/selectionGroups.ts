@@ -162,7 +162,7 @@ export function createGroupFocus(graph: GroupGraph, notify: (info: GroupMemberFo
   }
 }
 
-function rotatedBox(node: Pick<ScreenNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>) {
+export function rotatedBox(node: Pick<ScreenNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>) {
   const angle = node.rotation ?? 0
   if (!angle) return { left: node.x, top: node.y, right: node.x + node.width, bottom: node.y + node.height }
   const rad = (angle * Math.PI) / 180

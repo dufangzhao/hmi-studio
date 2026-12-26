@@ -25,22 +25,22 @@ vi.mock('../canvas/HmiCanvas', () => ({ HmiCanvas: () => null }))
 vi.mock('../core/themes', () => ({ applyTheme: vi.fn() }))
 vi.mock('./toast', () => ({ ToastProvider: () => null, useToast: () => notify }))
 
-const crrcBranding: ProjectBranding = {
-  title: '中车电驱试验监控系统',
-  subtitle: '株洲研发中心 · 32" 现场监控',
-  logo: 'assets/crrc-logo.png',
+const demoBranding: ProjectBranding = {
+  title: '示例电驱试验监控系统',
+  subtitle: '研发中心 · 32" 现场监控',
+  logo: 'assets/sample-logo.png',
   hidePlatformBrand: true,
 }
 
 const benchProject: ProjectResponse = {
   mode: 'dev',
   themes: [],
-  projectDirName: 'crrc-bench',
+  projectDirName: 'demo-bench',
   project: {
-    id: 'crrc-bench',
+    id: 'demo-bench',
     schemaVersion: '1.0',
-    name: 'CRRC 试验台',
-    branding: crrcBranding,
+    name: 'Demo 试验台',
+    branding: demoBranding,
     defaultScreen: 'bench-1',
     defaultTheme: 'engineering-light',
     dataSourceMode: 'live',
@@ -112,10 +112,10 @@ describe('Display mode & strict brand purification', () => {
     expect(defaultHtml).toContain('登录 HMI')
 
     const brandedHtml = renderToStaticMarkup(
-      <LoginModal open branding={crrcBranding} projectName="CRRC 试验台" onClose={() => {}} />,
+      <LoginModal open branding={demoBranding} projectName="Demo 试验台" onClose={() => {}} />,
     )
-    expect(brandedHtml).toContain('中车电驱试验监控系统')
-    expect(brandedHtml).toContain('/api/assets/crrc-logo.png')
+    expect(brandedHtml).toContain('示例电驱试验监控系统')
+    expect(brandedHtml).toContain('/api/assets/sample-logo.png')
     expect(brandedHtml).not.toContain('HMI')
 
     // P2-1: Display mode before branding loads must show neutral '系统登录', never '登录 HMI'
@@ -130,14 +130,14 @@ describe('Display mode & strict brand purification', () => {
     const html = renderToStaticMarkup(
       <ReloadErrorBar
         displayMode
-        file="screens/special-bench.json"
+        file="screens/main-view.json"
         message="HMI001 parse error"
-        diagnostics={[{ code: 'HMI001', severity: 'error', file: 'screens/special-bench.json', path: '/nodes', message: 'bad' }]}
+        diagnostics={[{ code: 'HMI001', severity: 'error', file: 'screens/main-view.json', path: '/nodes', message: 'bad' }]}
         onDismiss={() => {}}
       />,
     )
     expect(html).toContain('画面更新失败')
-    expect(html).not.toContain('special-bench.json')
+    expect(html).not.toContain('main-view.json')
     expect(html).not.toContain('展开详情')
     expect(html).not.toContain('HMI001')
   })
@@ -152,7 +152,7 @@ describe('Display mode & strict brand purification', () => {
       tsMs: 1_700_000_000_000,
       payload: {
         alarms: [{
-          id: 1, tagId: 'S1.3DB.KM_CONFLICT', ruleType: 'bool', state: 'active_unack',
+          id: 1, tagId: 'A.Trip', ruleType: 'bool', state: 'active_unack',
           priority: 'critical', raisedAtMs: 1_700_000_000_000, triggerValue: true, message: 'KM conflict',
         }],
       },
@@ -182,22 +182,22 @@ describe('Display mode & strict brand purification', () => {
     wsClient.connect()
     const socket = TestSocket.instances[0]
     socket.open()
-    wsClient.subscribeScreen('special-bench')
-    wsClient.subscribeAuxScreen('popup-1db-feeders')
-    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'subscribe_aux', screenId: 'popup-1db-feeders' }))
+    wsClient.subscribeScreen('main-view')
+    wsClient.subscribeAuxScreen('popup-feeders')
+    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'subscribe_aux', screenId: 'popup-feeders' }))
 
     socket.onmessage?.({
       data: JSON.stringify({
         type: 'topology_state',
         tsMs: 1_700_000_000_000,
-        payload: { screenId: 'popup-1db-feeders', nodes: { qf1: 'energized' }, ports: {}, edges: { e1: 'energized' } },
+        payload: { screenId: 'popup-feeders', nodes: { qf1: 'energized' }, ports: {}, edges: { e1: 'energized' } },
       }),
     })
-    expect(realtimeStore.getTopology('popup-1db-feeders')?.nodes.qf1).toBe('energized')
+    expect(realtimeStore.getTopology('popup-feeders')?.nodes.qf1).toBe('energized')
 
-    wsClient.unsubscribeAuxScreen('popup-1db-feeders')
-    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'unsubscribe_aux', screenId: 'popup-1db-feeders' }))
-    expect(realtimeStore.getTopology('popup-1db-feeders')).toBeUndefined()
+    wsClient.unsubscribeAuxScreen('popup-feeders')
+    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'unsubscribe_aux', screenId: 'popup-feeders' }))
+    expect(realtimeStore.getTopology('popup-feeders')).toBeUndefined()
     unbind()
   })
 
@@ -205,7 +205,7 @@ describe('Display mode & strict brand purification', () => {
     const html = renderToStaticMarkup(
       <TopBar
         displayMode
-        branding={crrcBranding}
+        branding={demoBranding}
         deviceHealth={liveHealth}
         isFullscreen={false}
         onToggleFullscreen={() => {}}
@@ -247,9 +247,9 @@ describe('Display mode & strict brand purification', () => {
     )
     expect(html).toContain('data-display="true"')
     expect(html).toContain('hmi-brand-logo-badge')
-    expect(html).toContain('/api/assets/crrc-logo.png')
-    expect(html).toContain('中车电驱试验监控系统')
-    expect(html).toContain('株洲研发中心')
+    expect(html).toContain('/api/assets/sample-logo.png')
+    expect(html).toContain('示例电驱试验监控系统')
+    expect(html).toContain('研发中心')
     expect(html).toContain('1# 试验台')
     expect(html).toContain('2# 试验台')
     expect(html).not.toContain('变频器弹窗')
@@ -311,7 +311,7 @@ describe('Display mode & strict brand purification', () => {
     const app = mountApp('?mode=display&screen=bench-1')
     app.render()
     const tree = await app.settle()
-    expect(app.doc.title).toBe('中车电驱试验监控系统')
+    expect(app.doc.title).toBe('示例电驱试验监控系统')
     expect(app.fetch).toHaveBeenCalledWith('/api/devices/health', expect.anything())
     expect(getProps(tree, ProjectExplorerSidebar)).toBeUndefined()
     const topBar = getProps(tree, TopBar)!
@@ -321,7 +321,7 @@ describe('Display mode & strict brand purification', () => {
     expect(topBar.simulatorAvailable).toBe(false)
     expect(topBar.onToggleExplorer).toBeUndefined()
     expect(topBar.onOpenTagManager).toBeUndefined()
-    expect(topBar.branding).toEqual(crrcBranding)
+    expect(topBar.branding).toEqual(demoBranding)
     expect(topBar.deviceHealth).toEqual(liveHealth)
     expect(getProps(tree, FaceplateHost)?.readonly).toBe(true)
   })
@@ -695,7 +695,7 @@ describe('Display mode & strict brand purification', () => {
     expect(renderToStaticMarkup(afterLogout as never)).toContain('此工程需要登录后才能查看')
   })
 
-  it('masks already-opened TrendDialog immediately when 2DB shared channel transitions to conflict/inactive/unknown (P0-2)', async () => {
+  it('masks already-opened TrendDialog immediately when the shared channel transitions to conflict/inactive/unknown (P0-2)', async () => {
     const browser = new EventTarget()
     vi.stubGlobal('window', browser)
     let capturedDetail: { tagId?: string; gate?: TrendTarget['gate'] } | null = null
@@ -713,48 +713,48 @@ describe('Display mode & strict brand purification', () => {
       topology: { state: 'unknown', ports: {} },
       onOpenFaceplate: vi.fn(),
       props: {
-        title: '2DB 直流测量（被试侧）',
+        title: '直流测量（通道 A）',
         inactiveText: '未切入',
         conflictText: '通道冲突',
         rows: [{ key: 'row1', label: '直流电压', unit: 'V', decimals: 1 }],
       },
       tagBindings: {
-        row1: 'S1.2DB.DUT_U_DC',
-        activeGate: 'S1.2DB.DC_SIDE_DUT',
-        conflict: 'S1.2DB.DC_SIDE_CONFLICT',
-        exclusivePeer: 'S1.2DB.DC_SIDE_PEER',
+        row1: 'Sample.Left',
+        activeGate: 'Select.Left',
+        conflict: 'Select.Conflict',
+        exclusivePeer: 'Select.Right',
       },
       values: {
-        row1: { id: 'S1.2DB.DUT_U_DC', value: 749.8, quality: 'good', tsMs: 1 },
-        activeGate: { id: 'S1.2DB.DC_SIDE_DUT', value: true, quality: 'good', tsMs: 1 },
-        conflict: { id: 'S1.2DB.DC_SIDE_CONFLICT', value: false, quality: 'good', tsMs: 1 },
-        exclusivePeer: { id: 'S1.2DB.DC_SIDE_PEER', value: false, quality: 'good', tsMs: 1 },
+        row1: { id: 'Sample.Left', value: 749.8, quality: 'good', tsMs: 1 },
+        activeGate: { id: 'Select.Left', value: true, quality: 'good', tsMs: 1 },
+        conflict: { id: 'Select.Conflict', value: false, quality: 'good', tsMs: 1 },
+        exclusivePeer: { id: 'Select.Right', value: false, quality: 'good', tsMs: 1 },
       },
     })
     const rowEl = findElement<{ onClick?: () => void }>(cardTree, (el) => el.props.className === 'hmi-telemetry-card-row')
     expect(rowEl?.props.onClick).toBeDefined()
     rowEl!.props.onClick!()
     expect(capturedDetail).toMatchObject({
-      tagId: 'S1.2DB.DUT_U_DC',
+      tagId: 'Sample.Left',
       gate: {
-        activeGateTag: 'S1.2DB.DC_SIDE_DUT',
-        conflictTag: 'S1.2DB.DC_SIDE_CONFLICT',
-        exclusivePeerTag: 'S1.2DB.DC_SIDE_PEER',
+        activeGateTag: 'Select.Left',
+        conflictTag: 'Select.Conflict',
+        exclusivePeerTag: 'Select.Right',
       },
     })
 
     // Step 2: Open TrendDialog with captured target while DUT active -> shows 749.8
     const historySpy = vi.spyOn(apiClient, 'getHistory').mockResolvedValue({
-      tagId: 'S1.2DB.DUT_U_DC', name: '直流电压', unit: 'V', alarm: null, points: [], fromMs: 0, toMs: 1000,
+      tagId: 'Sample.Left', name: '直流电压', unit: 'V', alarm: null, points: [], fromMs: 0, toMs: 1000,
     })
     const pushSnapshot = (values: Record<string, { id: string; value: number | boolean | null; quality: 'good' | 'bad' | 'uncertain' | 'simulated'; tsMs: number }>) => {
       realtimeStore.applyFrame({ type: 'tag_snapshot', tsMs: 100, payload: { values } })
     }
     pushSnapshot({
-      'S1.2DB.DUT_U_DC': { id: 'S1.2DB.DUT_U_DC', value: 749.8, quality: 'good', tsMs: 100 },
-      'S1.2DB.DC_SIDE_DUT': { id: 'S1.2DB.DC_SIDE_DUT', value: true, quality: 'good', tsMs: 100 },
-      'S1.2DB.DC_SIDE_CONFLICT': { id: 'S1.2DB.DC_SIDE_CONFLICT', value: false, quality: 'good', tsMs: 100 },
-      'S1.2DB.DC_SIDE_PEER': { id: 'S1.2DB.DC_SIDE_PEER', value: false, quality: 'good', tsMs: 100 },
+      'Sample.Left': { id: 'Sample.Left', value: 749.8, quality: 'good', tsMs: 100 },
+      'Select.Left': { id: 'Select.Left', value: true, quality: 'good', tsMs: 100 },
+      'Select.Conflict': { id: 'Select.Conflict', value: false, quality: 'good', tsMs: 100 },
+      'Select.Right': { id: 'Select.Right', value: false, quality: 'good', tsMs: 100 },
     })
 
     const target: TrendTarget = { tagId: capturedDetail!.tagId!, label: '直流电压', gate: capturedDetail!.gate }
@@ -765,10 +765,10 @@ describe('Display mode & strict brand purification', () => {
 
     // Step 3: Peer becomes active (conflict!) and voltage updates to 987.6 -> TrendDialog MUST mask reading & block refresh!
     pushSnapshot({
-      'S1.2DB.DUT_U_DC': { id: 'S1.2DB.DUT_U_DC', value: 987.6, quality: 'good', tsMs: 200 },
-      'S1.2DB.DC_SIDE_DUT': { id: 'S1.2DB.DC_SIDE_DUT', value: true, quality: 'good', tsMs: 200 },
-      'S1.2DB.DC_SIDE_CONFLICT': { id: 'S1.2DB.DC_SIDE_CONFLICT', value: true, quality: 'good', tsMs: 200 },
-      'S1.2DB.DC_SIDE_PEER': { id: 'S1.2DB.DC_SIDE_PEER', value: true, quality: 'good', tsMs: 200 },
+      'Sample.Left': { id: 'Sample.Left', value: 987.6, quality: 'good', tsMs: 200 },
+      'Select.Left': { id: 'Select.Left', value: true, quality: 'good', tsMs: 200 },
+      'Select.Conflict': { id: 'Select.Conflict', value: true, quality: 'good', tsMs: 200 },
+      'Select.Right': { id: 'Select.Right', value: true, quality: 'good', tsMs: 200 },
     })
     const conflictTree = renderTrend()
     const conflictHtml = renderToStaticMarkup(conflictTree as never)
@@ -786,7 +786,7 @@ describe('Display mode & strict brand purification', () => {
   })
 
   it('retains branding after 1008 in non-display branded project and neutralizes AlarmDrawer network errors (P2-1, P2-2, P2-3)', async () => {
-    // P2-1 & P2-3: non-display branded project (hidePlatformBrand: true) retains CRRC title after 1008 and hides reload details
+    // P2-1 & P2-3: non-display branded project (hidePlatformBrand: true) retains Demo title after 1008 and hides reload details
     let authed = true
     const doc = Object.assign(new EventTarget(), {
       title: '工业监控系统',
@@ -841,14 +841,14 @@ describe('Display mode & strict brand purification', () => {
     expect(reloadHtml).not.toContain('screens/bench-1.json')
     expect(reloadHtml).not.toContain('展开详情')
 
-    // P2-1: 1008 clears project, but LoginModal still retains CRRC title (never falls back to "登录 HMI")
+    // P2-1: 1008 clears project, but LoginModal still retains Demo title (never falls back to "登录 HMI")
     authed = false
     sock.close(1008)
     const expiredTree = await settle()
     const loginProps = getProps(expiredTree, LoginModal)
     expect(loginProps?.open).toBe(true)
     const loginHtml = renderToStaticMarkup(<LoginModal {...loginProps!} />)
-    expect(loginHtml).toContain('中车电驱试验监控系统')
+    expect(loginHtml).toContain('示例电驱试验监控系统')
     expect(loginHtml).not.toContain('登录 HMI')
 
     // P2-2: AlarmDrawer history error in display/branded mode never leaks "HMI"

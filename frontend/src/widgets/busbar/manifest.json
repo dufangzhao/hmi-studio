@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0",
   "id": "busbar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "母线",
   "category": "electrical",
   "renderKind": "svg",
@@ -12,14 +12,17 @@
   "propsSchema": {
     "label": { "type": "string", "title": "母线名", "default": "1AH" },
     "voltageLevel": { "type": "string", "title": "电压等级", "default": "" },
-    "portCount": { "type": "number", "title": "端口数量", "default": 4 },
-    "portSide": { "type": "enum", "title": "端口所在边", "options": ["bottom", "top"], "default": "bottom" },
-    "portSides": { "type": "array", "title": "逐端口方位", "default": [] },
-    "portOffsets": { "type": "array", "title": "自定义端口偏移", "default": [] },
+    "portCount": { "type": "number", "title": "上下支路端口数", "default": 4 },
+    "portSide": { "type": "enum", "title": "支路默认方向", "options": ["bottom", "top"], "default": "bottom" },
+    "portSides": { "type": "array", "title": "各支路方向", "default": [] },
+    "portOffsets": { "type": "array", "title": "各支路位置", "default": [] },
     "orientation": { "type": "enum", "title": "走向", "options": ["horizontal", "vertical"], "default": "horizontal" }
   },
   "tagSlots": {},
-  "ports": [],
+  "ports": [
+    { "id": "left", "side": "left", "offset": 0.5, "electrical": true },
+    { "id": "right", "side": "right", "offset": 0.5, "electrical": true }
+  ],
   "topology": { "role": "conductor" },
   "themeTokens": [
     "--hmi-energized",

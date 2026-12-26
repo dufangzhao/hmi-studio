@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import type { AlarmEvent, TagRuntimeValue, TopologyState, WsServerFrame } from '../contracts'
+import type { AlarmEvent, DataSourceMode, TagRuntimeValue, TopologyState, WsServerFrame } from '../contracts'
 import { isQualityReliable } from '../core/quality'
 import { invalidateAlarmHistory } from './alarmHistoryRevision'
 import type { ConnectionStatus, WsClient } from './wsClient'
@@ -50,6 +50,7 @@ export class RealtimeStore {
   private activeScreenId: string | null = null
   private alarms: readonly AlarmEvent[] = EMPTY_ALARMS
   private status: ConnectionStatus = 'disconnected'
+  private sourceMode?: DataSourceMode
 
   getTag(tagId: string): TagRuntimeValue | undefined { return this.tags.get(tagId) }
   getTopology(screenId: string): TopologyState | undefined { return this.topologyByScreen.get(screenId) }
@@ -104,6 +105,11 @@ export class RealtimeStore {
   applyFrame = (frame: WsServerFrame): void => {
     switch (frame.type) {
       case 'tag_snapshot':
+        if (this.sourceMode && frame.payload.dataSourceMode && this.sourceMode !== frame.payload.dataSourceMode) {
+          for (const id of this.topologyByScreen.keys()) this.clearTopology(id)
+          this.applyTags([], true)
+        }
+        this.sourceMode = frame.payload.dataSourceMode
         this.applyTags(Object.values(frame.payload.values), true)
         break
       case 'tag_delta':
@@ -125,6 +131,7 @@ export class RealtimeStore {
     if (this.status === status) return
     this.status = status
     if (status !== 'connected') {
+      this.sourceMode = undefined
       const screens = [...this.topologyByScreen.keys()]
       this.topologyByScreen.clear()
       this.applyTags([], true)

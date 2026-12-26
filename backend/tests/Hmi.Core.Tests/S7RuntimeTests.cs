@@ -464,6 +464,71 @@ public sealed class S7RuntimeTests
     }
 
     [Fact]
+    public async Task OfflineSwitchStopsAndRestartsReadOnlyPollingWithoutReusingASampleOrConfirmation()
+    {
+        using var fixture = new SampleProject();
+        using var peer = new Peer();
+        using var deadline = Deadline();
+        var ct = deadline.Token;
+        var configured = Configure(fixture, peer, Point("watts", "uint16", "DB1.DBW2"));
+        fixture.Edit("project.json", project =>
+        {
+            project["dataSourceMode"] = "simulator";
+            project["simulationValues"] = new JsonObject { ["watts"] = 375, [Close] = true };
+        });
+        await using var app = HmiApplication.Build([.. fixture.ServerArgs("dev"),
+            "--HMI_ALLOW_LIVE_CONTROL=false", "--HMI_S7_TARGETS=" + peer.Target]);
+        await app.StartAsync(ct);
+        try
+        {
+            var session = app.Services.GetRequiredService<ProjectSession>();
+            var actor = new SaveActor(new(1, "engineer", HmiRoles.Engineer), "", false);
+            async Task Change(string mode)
+            {
+                var current = (await session.CaptureAsync()).Project.Project;
+                var data = JsonSerializer.SerializeToUtf8Bytes(current.Data with { DataSourceMode = mode }, HmiJson.Options);
+                await session.SaveProjectAsync(data, current.Etag, actor);
+                var saved = (await session.CaptureAsync()).Project;
+                Assert.Equal(mode, saved.Project.Data.DataSourceMode);
+                Assert.Equal(configured.Tags.Etag, saved.Tags.Etag);
+            }
+            async Task<TagRuntimeValue> Reading() => (await session.CaptureAsync(true)).Values!["watts"];
+            Assert.Equal("simulated", (await Reading()).Quality);
+            Assert.Equal(375, (await Reading()).Value.GetInt32());
+            Assert.NotEqual(JsonValueKind.True, (await session.CaptureAsync(true)).Values![Close].Value.ValueKind);
+            Assert.False(peer.Pending);
+            var initial = (await session.CaptureAsync()).Project.Project;
+            var refused = await session.SaveProjectAsync(JsonSerializer.SerializeToUtf8Bytes(
+                initial.Data with { DataSourceMode = "live" }, HmiJson.Options), initial.Etag, actor, "stale-tags");
+            Assert.Equal(409, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(refused).StatusCode);
+            Assert.True(session.IsSimulation);
+
+            foreach (var value in new byte[] { 27, 41 })
+            {
+                await Change("live");
+                Assert.Equal(JsonValueKind.Null, (await Reading()).Value.ValueKind);
+                Assert.Equal("bad", (await Reading()).Quality);
+                Assert.Equal(403, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+                    await session.SetAsync(new("watts", ToJson(42)), actor)).StatusCode);
+                var old = await session.WriteAsync(new(Close, ToJson(true), true, ExpectedDataSourceMode: "simulator"),
+                    null, null, actor.Principal, ct);
+                Assert.Equal("STALE_DATA_SOURCE_MODE", old.Code);
+                using var socket = await peer.Accept(ct);
+                await Peer.Read(socket, 0x84, 1, 16, [0, value], ct);
+                while ((await Reading()).Quality != "good") await Task.Delay(5, ct);
+                Assert.Equal((int)value, (await Reading()).Value.GetInt32());
+                await Change("simulator");
+                Assert.Equal("simulated", (await Reading()).Quality);
+                Assert.Equal(375, (await Reading()).Value.GetInt32());
+                Assert.Equal("simulated", (await session.DeviceStatusAsync(ct)).Devices.Single(d => d.DeviceId == "plc").State);
+                await Task.Delay(80, ct);
+                Assert.False(peer.Pending);
+            }
+        }
+        finally { await app.StopAsync(CancellationToken.None); }
+    }
+
+    [Fact]
     public async Task HostedPollCoalescesAreasAndPublishesAllTypesAndDisconnect()
     {
         using var fixture = new SampleProject();

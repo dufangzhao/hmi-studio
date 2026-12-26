@@ -55,7 +55,7 @@ internal static class RealtimeSocket
             var lastProject = snapshot.Project;
             receive = ReceiveAsync();
             ticks = TickAsync();
-            await SendAsync("tag_snapshot", new { values = lastValues });
+            await SendValuesAsync(snapshot);
             await SendAsync("alarm_snapshot", new { alarms });
             await foreach (var notice in queue.Reader.ReadAllAsync(token))
             {
@@ -94,8 +94,8 @@ internal static class RealtimeSocket
                         var removed = lastValues.Count > 0 && lastValues.Keys.Any(id => !values.ContainsKey(id));
                         var changes = values.Values.Where(value => !lastValues.TryGetValue(value.Id, out var old) ||
                             !ReferenceEquals(old, value)).ToArray();
-                        if (removed)
-                            await SendAsync("tag_snapshot", new { values });
+                        if (removed || lastProject.Project.Data.DataSourceMode != snapshot.Project.Project.Data.DataSourceMode)
+                            await SendValuesAsync(snapshot);
                         else if (changes.Length > 0)
                             await SendAsync("tag_delta", new { changes });
                         if (removed || changes.Length > 0 || !ReferenceEquals(lastProject, snapshot.Project))
@@ -106,7 +106,16 @@ internal static class RealtimeSocket
                     default:
                         await SendAsync(notice.Type, notice.Payload);
                         if (notice.Type == "project_reloaded")
-                            await SendTopologyAsync(await session.CaptureAsync(includeValues: true));
+                        {
+                            var updated = await session.CaptureAsync(includeValues: true);
+                            if (lastProject.Project.Data.DataSourceMode != updated.Project.Project.Data.DataSourceMode)
+                            {
+                                lastValues = updated.Values!;
+                                lastProject = updated.Project;
+                                await SendValuesAsync(updated);
+                            }
+                            await SendTopologyAsync(updated);
+                        }
                         break;
                 }
             }
@@ -191,6 +200,14 @@ internal static class RealtimeSocket
         bool AddAux(string id, SessionSnapshot current) =>
             id != main?.Id && auxiliary.Count < MaxAuxScreens && current.Project.Screens.ContainsKey(id) &&
             auxiliary.TryAdd(id, new(id));
+
+        async Task SendValuesAsync(SessionSnapshot current)
+        {
+            // An identical line color still needs to be sent again after switching sources.
+            if (main is not null) main.LastState = null;
+            foreach (var entry in auxiliary.Values) entry.LastState = null;
+            await SendAsync("tag_snapshot", new { values = current.Values, dataSourceMode = current.Project.Project.Data.DataSourceMode });
+        }
 
         async Task SendTopologyAsync(SessionSnapshot current)
         {

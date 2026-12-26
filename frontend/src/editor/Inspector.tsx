@@ -2,12 +2,14 @@ import { EquipmentBinding } from './EquipmentBinding'
 import { equipmentKinds } from '../core/equipment'
 import type { EquipmentControls } from './EquipmentBinding'
 import { resolveDestination } from '../core/screenTarget'
+import { disconnectedCablePort } from '../core/cableTerminal'
 import type { BuiltInThemeId, ScreenIndexEntry } from '../contracts'
 import { SectionHint } from '../components/SectionHint'
 import { Tooltip } from '../components/Tooltip'
 import { useMemo, useState } from 'react'
 import type { EdgeArrow, EdgeKind, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, WidgetManifest } from '../contracts'
 import type { NodePatch, EdgePatch } from '../canvas/HmiCanvas'
+import { rotatedBox } from '../canvas/selectionGroups'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import { resolveWidgetSlot, widgetDefaults } from '../core/widgetRegistry'
 import { supportsConnectionPoints } from '../core/connectionPoints'
@@ -20,6 +22,7 @@ import {
 } from '../app/icons'
 import { styleDefaults } from '../widgets/_shared/style'
 import { telemetryCardDefaultRows } from '../widgets/telemetry-card'
+import { hasTelemetryCardRowBindings } from './telemetryCardGroups'
 import { DEFAULT_GAUGE_MAX, DEFAULT_GAUGE_MIN, rescaleZonesForRange } from '../widgets/analog-gauge/zones'
 import { ConnectionPointsSection } from './ConnectionPointsSection'
 import { AppearanceColorField } from './AppearanceColorField'
@@ -260,6 +263,26 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
     !isStructuredField(name) && (prop.type === 'array' || prop.type === 'object'))
   const bindingPatterns = dynamicSlotPatterns(manifest).filter(pattern => !pattern.startsWith('^entry'))
   const locked = node.locked === true
+  const { defaultSize } = manifest
+  const customSize = manifest.resizable && (node.width !== defaultSize.width || node.height !== defaultSize.height)
+  function resetSize() {
+    if (!customSize || locked) return
+    // 从中心缩放以保留接线轴线。靠近画布边缘时让外框留在画布内。
+    const pageW = props.meta.width ?? props.screen.canvas.width
+    const pageH = props.meta.height ?? props.screen.canvas.height
+    const x = node.x + (node.width - defaultSize.width) / 2
+    const y = node.y + (node.height - defaultSize.height) / 2
+    const bounds = rotatedBox({ x, y, ...defaultSize, rotation: node.rotation })
+    if (bounds.right - bounds.left > pageW + 0.001 || bounds.bottom - bounds.top > pageH + 0.001) {
+      onNotify('默认尺寸超出画布，请调整画布或手动设置宽高。', 'warn')
+      return
+    }
+    onUpdateNode({
+      x: x + Math.max(0, -bounds.left) - Math.max(0, bounds.right - pageW),
+      y: y + Math.max(0, -bounds.top) - Math.max(0, bounds.bottom - pageH),
+      ...defaultSize,
+    })
+  }
   const gaugeMin = finiteNumber(merged.min, DEFAULT_GAUGE_MIN)
   const gaugeMax = finiteNumber(merged.max, DEFAULT_GAUGE_MAX)
 
@@ -284,6 +307,13 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
     }
     if (value === undefined) delete next[name]
     else next[name] = value
+    if (manifest.id === 'cable-terminal' && (name === 'terminalMode' || name === 'terminalDirection')) {
+      const removed = disconnectedCablePort(node.id, next, props.edges)
+      if (removed) {
+        onNotify(`${removed === 'top' ? '上端' : '下端'}仍有连线。请先移开该连线，或使用贯通连接。`, 'warn')
+        return
+      }
+    }
     if (manifest.id === 'analog-gauge' && (name === 'min' || name === 'max')
       && typeof value === 'number' && Number.isFinite(value)) {
       const oldMin = finiteNumber(merged.min, DEFAULT_GAUGE_MIN)
@@ -303,7 +333,24 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
     const next: Record<string, unknown> = { ...node.props }
     if (value === undefined) delete next[name]
     else next[name] = value
-    onUpdateNode({ props: next, tagBindings })
+    const patch: NodePatch = { props: next, tagBindings }
+    // 第一次批量填入时保留原先十行卡的容量。手调尺寸、已有读数或下方没有空位时沿用滚动列表。
+    if (manifest.id === 'telemetry-card' && name === 'rows' && Array.isArray(value) &&
+      Array.isArray(merged.rows) && merged.rows.length === 1 && !hasTelemetryCardRowBindings(node.tagBindings) &&
+      !customSize && !node.rotation) {
+      const lines = Math.ceil(value.length / (String(merged.columns) === '2' ? 2 : 1))
+      const height = Math.min(240, 40 + lines * (merged.compact === false ? 24 : 20))
+      if (height > node.height && node.y + height <= (props.meta.height ?? props.screen.canvas.height)) {
+        const occupied = props.screen.nodes.some(other => {
+          if (other.id === node.id) return false
+          const box = rotatedBox(other)
+          return box.right > node.x && box.left < node.x + node.width &&
+            box.bottom > node.y + node.height && box.top < node.y + height
+        })
+        if (!occupied) patch.height = height
+      }
+    }
+    onUpdateNode(patch)
   }
 
   const customField: PropCustomFieldRenderer = (name, _prop, value, change) => {
@@ -526,7 +573,13 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
       <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
           <span className="hmi-section-title">几何与层</span>
-          <span className="hmi-muted">{locked ? '已锁定' : '可编辑'}</span>
+          {customSize && !locked
+            ? <Tooltip content={`恢复到 ${defaultSize.width} × ${defaultSize.height}，保留变量和接线`}>
+                <button type="button" className="hmi-btn hmi-btn--ghost hmi-btn--tiny" onClick={resetSize}>
+                  恢复默认尺寸
+                </button>
+              </Tooltip>
+            : <span className="hmi-muted">{locked ? '已锁定' : '可编辑'}</span>}
         </header>
         <div className="hmi-grid2">
           <NumberField
@@ -604,6 +657,9 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
           </span>
           <span className="hmi-muted">{Object.keys(dynamicSchema).length}</span>
         </header>
+        {manifest.id === 'busbar' && (
+          <div className="hmi-muted">母线左右两端各有一个固定接线点，可直接拖线。下方的端口数只计算上下支路。</div>
+        )}
         <PropsForm
           schema={dynamicSchema}
           props={merged}

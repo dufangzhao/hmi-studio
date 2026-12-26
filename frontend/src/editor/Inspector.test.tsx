@@ -10,11 +10,13 @@ import {
   DEFAULT_GAUGE_ZONES, defaultZonesForRange, rescaleZonesForRange,
 } from '../widgets/analog-gauge/zones'
 import analogGauge from '../widgets/analog-gauge/manifest.json'
+import cableTerminal from '../widgets/cable-terminal/manifest.json'
 import equipmentImage from '../widgets/equipment-image/manifest.json'
 import numericInput from '../widgets/numeric-input/manifest.json'
 import pushButton from '../widgets/push-button/manifest.json'
 import textLabel from '../widgets/text-label/manifest.json'
 import transformer2w from '../widgets/transformer-2w/manifest.json'
+import instrumentTransformer from '../widgets/instrument-transformer/manifest.json'
 import { Inspector } from './Inspector'
 import { InspectorGaugeZones } from './InspectorGaugeZones'
 import { JsonField, PropsForm } from './PropsForm'
@@ -99,6 +101,67 @@ function renderNodeInspector(
 }
 
 describe('Inspector form polish', () => {
+  it('restores the default symbol size in one patch around the original center', () => {
+    const node = nodeFor('instrument-transformer', { kind: 'hall' }, {
+      x: 100, y: 100, width: 96, height: 48, rotation: 90, tagBindings: { measuring: '3D.1TA' },
+    })
+    const manifest = instrumentTransformer as unknown as WidgetManifest
+    const update = vi.fn()
+    const renderer = createHookRenderer()
+    const tree = renderNodeInspector(renderer, inspectorProps(node, manifest, { onUpdateNode: update }))
+    const reset = findElement<{ onClick: () => void }>(tree, el =>
+      el.type === 'button' && textOf(el.props.children) === '恢复默认尺寸')
+    reset!.props.onClick()
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledWith({ x: 128, y: 102, width: 40, height: 44 })
+    expect(markup({ ...node, locked: true }, manifest)).not.toContain('恢复默认尺寸')
+    expect(markup({ ...node, ...manifest.defaultSize }, manifest)).not.toContain('恢复默认尺寸')
+    renderer.unmount()
+  })
+
+  it('fits the rotated default to the draft page or keeps the original size if it cannot fit', () => {
+    const node = nodeFor('instrument-transformer', {}, { x: 309, y: 229, width: 10, height: 10, rotation: 90 })
+    const manifest = instrumentTransformer as unknown as WidgetManifest
+    const update = vi.fn()
+    const warn = vi.fn()
+    const renderer = createHookRenderer()
+    function reset(width: number) {
+      const tree = renderNodeInspector(renderer, inspectorProps(node, manifest, {
+        meta: { width, height: 240 }, onUpdateNode: update, onNotify: warn,
+      }))
+      findElement<{ onClick: () => void }>(tree, el =>
+        el.type === 'button' && textOf(el.props.children) === '恢复默认尺寸')!.props.onClick()
+    }
+    reset(320)
+    expect(update).toHaveBeenCalledWith({ x: 278, y: 198, width: 40, height: 44 })
+    reset(40)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('超出画布'), 'warn')
+    expect(update).toHaveBeenCalledTimes(1)
+    renderer.unmount()
+  })
+
+  it('offers both terminal modes and prevents a change from removing a wired port', () => {
+    const manifest = cableTerminal as unknown as WidgetManifest
+    const node = nodeFor(manifest.id, { terminalMode: 'through', label: 'L1' })
+    const html = markup(node, manifest)
+    for (const label of ['终端形式', '末端出线', '贯通连接', '符号方向', '向上', '向下']) expect(html).toContain(label)
+    const renderer = createHookRenderer()
+    const update = vi.fn()
+    const notify = vi.fn()
+    const props = inspectorProps(node, manifest, {
+      edges: [{ id: 'wire', kind: 'cable', source: { nodeId: node.id, portId: 'bottom' }, target: { nodeId: 'load', portId: 'top' } }],
+      onUpdateNode: update, onNotify: notify,
+    })
+    const tree = renderNodeInspector(renderer, props)
+    const form = findElement<ComponentProps<typeof PropsForm>>(tree, el => el.type === PropsForm)!
+    form.props.onChange('terminalMode', 'end')
+    expect(update).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('下端仍有连线'), 'warn')
+    form.props.onChange('terminalDirection', 'up')
+    expect(update).toHaveBeenCalledWith({ props: { ...node.props, terminalDirection: 'up' } })
+    renderer.unmount()
+  })
+
   it('left-aligns numeric inputs by default while keeping tabular monospace', () => {
     const appCss = readFileSync(new URL('../app/app.css', import.meta.url), 'utf8')
     const rule = appCss.match(/\.hmi-input--num\s*\{([^}]*)\}/)?.[1] ?? ''

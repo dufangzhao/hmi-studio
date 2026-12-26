@@ -2,6 +2,7 @@ import { Model, Node } from '@antv/x6/es/index.js'
 import type { Edge } from '@antv/x6'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ScreenJson, WidgetManifest } from '../contracts'
+import { getWidgetManifest } from '../core/widgetRegistry'
 import { applyScreenSnapshot, AI_APPLY_BATCH, writeNodeCell } from './applyScreenSnapshot'
 import type { SnapshotGraphHost } from './applyScreenSnapshot'
 import { bindEditorEdgeLayout } from './editorEdgeLayout'
@@ -303,6 +304,30 @@ describe('applyScreenSnapshot', () => {
     runtime.history.undo()
     expect(exportScreen(runtime, baseline)).toStrictEqual(baseline)
   })
+})
+
+it('switches an end to a through terminal in one undo step without moving its existing wire', () => {
+  const manifest = getWidgetManifest('cable-terminal')!
+  const library = new Map([...manifests, [manifest.id, manifest]])
+  const terminal = { ...baseline.nodes[1], widgetId: manifest.id, props: { label: 'L1' } }
+  const input = { ...baseline, nodes: [baseline.nodes[0], terminal], edges: [baseline.edges[0]] }
+  const runtime = seed(input, library)
+  const node = runtime.host.getNodes().find(n => n.id === terminal.id)!
+  const next = { ...terminal, props: { ...terminal.props, terminalMode: 'through' } }
+  const ports = () => node.getPorts().map(port => port.id)
+  expect(ports()).toEqual(['top'])
+  runtime.host.batchUpdate('update-node', () =>
+    writeNodeCell(node, next, createNodePorts(next, manifest, input.edges, 'edit')))
+  expect(ports()).toEqual(['top', 'bottom'])
+  expect(runtime.history.getUndoSize()).toBe(1)
+  runtime.history.undo()
+  expect(ports()).toEqual(['top'])
+  expect(exportScreen(runtime, input)).toStrictEqual(input)
+  runtime.history.redo()
+  const saved = exportScreen(runtime, input)
+  expect(saved.edges).toEqual(input.edges)
+  const reopened = seed(saved, library)
+  expect(reopened.host.getNodes().find(n => n.id === terminal.id)!.getPorts().map(p => p.id)).toEqual(['top', 'bottom'])
 })
 
 describe('editing custom connection points in X6', () => {

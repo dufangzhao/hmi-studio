@@ -442,7 +442,27 @@ function AppShell({ params }: { params: AppUrlParams }) {
   const equipmentOpen = tagManagerAvailable && equipmentDialog?.version === auth.sessionVersion
   useEffect(() => { if (!equipmentOpen) setEquipmentDialog(null) }, [equipmentOpen])
   const tagManagerOpen = tagManagerAvailable && tagManagerSession?.version === auth.sessionVersion
-  const simulatorAvailable = canEdit && project?.project.dataSourceMode === 'simulator' && !isPublishedVersion
+  const dataSourceMode = project?.project.dataSourceMode
+  // The drawer is also the way back to simulation from a live project.
+  const offline = dataSourceMode === 'simulator'
+  const simulatorAvailable = canEdit && projectReadyForRealtime && (offline || workspaceMode === 'root')
+  const canUseSimulation = simulatorAvailable && offline && !session.sourceModeMismatch
+  const authSessionKey = `${auth.sessionVersion}:${auth.user?.id ?? ''}:${auth.user?.role ?? ''}`
+  const lastSourceMode = useRef(dataSourceMode)
+  useLayoutEffect(() => {
+    const before = lastSourceMode.current
+    lastSourceMode.current = dataSourceMode
+    if (!before || !dataSourceMode || before === dataSourceMode) return
+    // Going offline makes personal workspaces available. Stay in the current project.
+    if (offline && !emptyWorkspaceLanding) setOnboardingDismissedFor(authSessionKey)
+    // A confirmation from another source must never survive a project-wide mode switch.
+    setFaceplate(null)
+    setRunQuickBar(null)
+    setPopupScreenId(null)
+    setConfirmRequest(null)
+    setDrift(false)
+    setDriftPending(false)
+  }, [dataSourceMode, offline, emptyWorkspaceLanding, authSessionKey])
   const canAck = roleAllows(auth.user?.role, 'operator') && !effectiveReadonly && !isPublishedVersion &&
     auth.authenticated && !auth.sessionExpired
   const canAudit = roleAllows(auth.user?.role, 'operator') && !params.display
@@ -452,7 +472,6 @@ function AppShell({ params }: { params: AppUrlParams }) {
    */
   const workspaceManagerAvailable =
     !embedOrReadonly && project?.workspaceEnabled === true && hasEditRole(auth) && projectReadyForRealtime
-  const authSessionKey = `${auth.sessionVersion}:${auth.user?.id ?? ''}:${auth.user?.role ?? ''}`
   // 只读用户也能手动刷新目录。卸载、切换账号或编辑权限变化时，作废之前的读取和保存。
   useLayoutEffect(() => {
     projectConfigScope.current = { saving: false }
@@ -628,7 +647,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     session.tags?.devices ?? [], project?.project.dataSourceMode === 'live', project?.screenInterlocks,
     session.controlRulesVerified, project?.entryProtectedCommands, project?.project.screens, project?.project.equipment), [session.tagsMap, session.tags, project, session.controlRulesVerified])
   const simulatorTagIds = useMemo(() => simulatorTags.map(({ id }) => id), [simulatorTags])
-  const simulatorValues = useTagSnapshot(simulatorOpen ? simulatorTagIds : [])
+  const simulatorValues = useTagSnapshot(simulatorOpen && canUseSimulation ? simulatorTagIds : [])
   // 复用当前工程点表：命令弹窗按绑定点位真实类型校验数值写入，而不是只看 Manifest 声明。
   const tagTypes = useMemo(
     () => new Map(Array.from(session.tagsMap, ([id, definition]) => [id, definition.dataType] as const)),
@@ -659,7 +678,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [branding?.title, effectiveProjectName])
 
   const shouldPollDeviceHealth = Boolean(
-    params.display && project && !session.authRequired && !session.error && personalWorkspaceVerified && !personalWorkspaceVerifying,
+    params.display && dataSourceMode === 'live' && projectReadyForRealtime,
   )
 
   useEffect(() => {
@@ -739,7 +758,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         document.removeEventListener('visibilitychange', onVisibility)
       }
     }
-  }, [shouldPollDeviceHealth, session.tagsEtag])
+  }, [shouldPollDeviceHealth, session.tagsEtag, dataSourceMode])
 
   useEffect(() => {
     if (!params.display || typeof document === 'undefined') return
@@ -1146,10 +1165,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
   }, [])
 
   useEffect(() => {
-    if (!simulatorAvailable) {
+    if (!simulatorAvailable) setSimulatorOpen(false)
+    if (!canUseSimulation) {
       driftSeqRef.current += 1
       driftSyncingSeqRef.current = null
-      setSimulatorOpen(false)
+      setDrift(false)
+      setDriftPending(false)
       setDriftLoaded(false)
       setDriftCount(undefined)
       return
@@ -1168,11 +1189,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (driftSyncingSeqRef.current === seq) driftSyncingSeqRef.current = null
       /* 忽略静默同步失败，待重新打开抽屉时再试。 */
     })
-  }, [driftLoaded, simulatorAvailable, simulatorOpen])
+  }, [driftLoaded, simulatorAvailable, canUseSimulation, simulatorOpen])
 
   // The service owns this setting. Recheck after a catalog change or a toggle in another tab.
   useEffect(() => {
-    if (!simulatorOpen || !simulatorAvailable || !driftLoaded || driftPending) return
+    if (!simulatorOpen || !canUseSimulation || !driftLoaded || driftPending) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
     const seq = driftSeqRef.current
@@ -1187,7 +1208,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
     }
     timer = setTimeout(sync, 350)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [simulatorOpen, simulatorAvailable, driftLoaded, driftPending, session.tagsEtag])
+  }, [simulatorOpen, canUseSimulation, driftLoaded, driftPending, session.tagsEtag])
 
   // 权限收紧时立即关闭无权面板，避免残留在屏幕上的空壳抽屉。
   useEffect(() => {
@@ -2306,23 +2327,20 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   const toggleSimulatorWithAuth = useCallback(() => {
     if (!simulatorAvailable) {
-      if (devMode && project?.project.dataSourceMode === 'simulator' &&
-        !roleAllows(auth.user?.role, 'engineer')) {
+      if (devMode && !roleAllows(auth.user?.role, 'engineer')) {
         notify('仿真面板需要工程师及以上账号，请先登录。', 'warn')
         openLogin('仿真写入与微波动需要工程师（engineer）或管理员（admin）账号。')
       }
       return
     }
+    setAlarmDrawerOpen(false)
+    setAuditDrawerOpen(false)
+    setAiOpen(false)
     setSimulatorOpen((open) => !open)
-  }, [auth.user?.role, devMode, notify, openLogin, project?.project.dataSourceMode, simulatorAvailable])
-
-  // 仿真抽屉与 AI 侧栏互斥：打开仿真面板时收起 AI 侧栏。
-  useEffect(() => {
-    if (simulatorOpen) setAiOpen(false)
-  }, [simulatorOpen])
+  }, [auth.user?.role, devMode, notify, openLogin, simulatorAvailable])
 
   const changeDrift = async (enabled: boolean) => {
-    if (!driftLoaded || driftPending) return
+    if (!canUseSimulation || !driftLoaded || driftPending || session.readProject()?.project.dataSourceMode !== 'simulator') return
     const seq = ++driftSeqRef.current
     setDriftPending(true)
     try {
@@ -2331,11 +2349,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
       setDrift(result.enabled)
       setDriftCount(result.eligibleCount)
       if (result.enabled && result.eligibleCount === 0) notify('微波动已开启，当前没有可波动的变量。请检查数据源和初值。', 'warn')
-      else notify(result.enabled ? '已开启演示微波动' : '已关闭演示微波动', 'success')
     } catch (cause) {
+      if (seq !== driftSeqRef.current) return
       notify(`微波动开关失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
     } finally {
-      setDriftPending(false)
+      if (seq === driftSeqRef.current) setDriftPending(false)
     }
   }
 
@@ -2431,12 +2449,13 @@ function AppShell({ params }: { params: AppUrlParams }) {
     }
     setAlarmDrawerOpen(false)
     setAiOpen(false)
+    setSimulatorOpen(false)
     setAuditDrawerOpen((open) => !open)
   }, [canAudit, notify, openLogin])
 
   const toggleAlarmDrawer = useCallback(() => {
     setAuditDrawerOpen(false)
-    // 右侧抽屉互斥：打开报警中心必须收起 AI 侧栏，避免两侧栏叠加挤占画布。
+    setSimulatorOpen(false)
     setAiOpen(false)
     setAlarmDrawerOpen((open) => !open)
   }, [])
@@ -2687,7 +2706,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
 
   // 受控真机与发布版只读门控：发布快照强制只读禁写，live 工程默认只读，FaceplateHost/RunQuickActionBar/PopupScreenHost 共用同一判定。
   const requireVersionContext = project.project.dataSourceMode === 'live'
-  const writeReadonly = effectiveReadonly || isPublishedVersion || session.reconnectUnverified ||
+  const writeReadonly = effectiveReadonly || isPublishedVersion || session.reconnectUnverified || session.sourceModeMismatch ||
     (isPersonalWorkspace && project.project.dataSourceMode !== 'simulator') ||
     (requireVersionContext && project.liveControlEnabled !== true)
   // Phase 11 防过期版本凭据：去除 HTTP ETag 首尾可选引号，与后端原样 ETag 对齐。
@@ -2745,7 +2764,9 @@ function AppShell({ params }: { params: AppUrlParams }) {
         await session.refreshProject({ shouldContinue: isCurrent })
         return false
       }
-      const saved = await apiClient.saveProject(next, baseEtag)
+      const saved = next.dataSourceMode !== project.project.dataSourceMode
+        ? await apiClient.saveProject(next, baseEtag, undefined, session.tagsEtag ?? undefined)
+        : await apiClient.saveProject(next, baseEtag)
       if (!isCurrent()) return false
       const result = await session.refreshProject({ shouldContinue: isCurrent })
       if (!isCurrent()) return false
@@ -2756,7 +2777,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (result === 'stale') {
         // 另一轮读取可能已经采用了结果，也可能只使本次读取失效。
         const latest = session.readProject()
-        const changed = (['defaultTheme', 'defaultScreen', 'name'] as const).filter(key => next[key] !== project.project[key])
+        const changed = (['defaultTheme', 'defaultScreen', 'name', 'dataSourceMode'] as const).filter(key => next[key] !== project.project[key])
         const synced = changed.length > 0
           ? changed.every(key => latest?.project[key] === next[key])
           : !!latest?.projectEtag && sameEtag(latest.projectEtag, saved.projectEtag)
@@ -2774,6 +2795,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
       if (!isCurrent()) return false
       if (cause instanceof HmiApiError && cause.status === 409) {
         notify('工程版本冲突，请核对最新配置后重试。', 'warn')
+        if (next.dataSourceMode !== project.project.dataSourceMode) void session.refreshTags()
         await session.refreshProject({ shouldContinue: isCurrent })
       } else {
         notify(`保存工程配置失败：${describeApiFailure(cause, neutralBrand)}`, 'error')
@@ -2785,6 +2807,38 @@ function AppShell({ params }: { params: AppUrlParams }) {
         setProjectConfigSaving(false)
       }
     }
+  }
+
+  const activeFieldDevices = session.tags?.devices.filter(d => d.protocol !== 'simulator' && d.enabled) ?? []
+  const sourceBusy = saving || status !== 'connected' || projectConfigSaving || session.screenBusy || !project.projectEtag || !session.tagsEtag || !session.tags || !session.controlRulesVerified ||
+    session.reconnectUnverified || session.sourceModeMismatch || !!confirmRequest || tagManagerOpen || driftPending
+  const changeOfflineMode = (offline: boolean) => {
+    const nextMode = offline ? 'simulator' : 'live'
+    if (!canEdit || workspaceMode !== 'root' || sourceBusy || status !== 'connected' ||
+      !project.projectEtag || !session.tags || nextMode === dataSourceMode) return
+    const enabled = activeFieldDevices
+    const save = () => {
+      if (session.readTagsEtag() !== session.tagsEtag || session.readProject()?.projectEtag !== project.projectEtag) {
+        notify('工程或点表已变化，请核对后重新切换。', 'warn')
+        return
+      }
+      void saveProjectConfig({ ...project.project, dataSourceMode: nextMode },
+        offline ? '已切换到离线模拟，现场采集已停止。' :
+          enabled.length ? '已切换到现场模式，请查看 PLC 连接状态。' : '已回到现场模式，PLC 采集仍暂停。')
+    }
+    if (!enabled.length && !project.liveControlEnabled) {
+      save()
+      return
+    }
+    setConfirmRequest({
+      title: offline ? '切换到离线模拟？' : '切换到现场模式？',
+      message: (offline ? '现场采集将停止，所有打开此工程的页面将改用仿真数据。' :
+        enabled.length ? `将停止模拟，尝试连接已启用且获准的设备（${enabled.map(d => d.id).join('、')}）。` :
+          '将停止模拟，当前没有启用的现场设备。') +
+        (!offline && project.liveControlEnabled ? ' 服务台已允许现场写入，请核对操作权限。' : ''),
+      confirmLabel: offline ? '开始离线模拟' : '切换到现场',
+      onConfirm: save,
+    })
   }
 
   const openEquipment = (initial?: EquipmentDefinition, source?: ScreenNode) => {
@@ -2865,7 +2919,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
         pending={ackPending}
         muted={muted}
         onAck={(alarm) => { void ackAlarm(alarm) }}
-        onOpenAll={() => { setAuditDrawerOpen(false); setAlarmDrawerOpen(true) }}
+        onOpenAll={() => { setAuditDrawerOpen(false); setSimulatorOpen(false); setAiOpen(false); setAlarmDrawerOpen(true) }}
         onToggleMute={toggleMute}
         onDismiss={() => setBannerDismissed(true)}
       />
@@ -3056,6 +3110,7 @@ function AppShell({ params }: { params: AppUrlParams }) {
             canEdit={canEdit}
             simulatorAvailable={simulatorAvailable}
             simulatorOpen={simulatorOpen}
+            fieldPaused={!!session.tags && activeFieldDevices.length === 0}
             diagnosticErrors={params.display ? null : (diagnosticReport?.errorCount ?? null)}
             switching={session.switching}
             saving={saving}
@@ -3283,6 +3338,11 @@ function AppShell({ params }: { params: AppUrlParams }) {
             <ButtonTitleTooltips>
               <SimulatorDrawer
                 controlCatalog={controls}
+                offline={offline}
+                onOfflineChange={workspaceMode === 'root' ? changeOfflineMode : undefined}
+                sourceBusy={sourceBusy}
+                fieldPaused={!!session.tags && activeFieldDevices.length === 0}
+                simulationValues={offline ? project.project.simulationValues : undefined}
                 onOpenDevice={id => openTagManager(undefined, id)}
                 tags={simulatorTags}
                 values={simulatorValues}
@@ -3542,6 +3602,12 @@ function AppShell({ params }: { params: AppUrlParams }) {
         />
       )}
 
+      {session.sourceModeMismatch && (
+        <div className="hmi-source-sync" role="status">
+          正在核对数据来源，已暂停显示读数。
+          <button type="button" className="hmi-btn" onClick={() => void session.refreshProject()}>重新核对</button>
+        </div>
+      )}
       {confirmRequest && (mode !== 'edit' || canEdit)
         ? <ConfirmDialog request={confirmRequest} onCancel={() => setConfirmRequest(null)} />
         : null}

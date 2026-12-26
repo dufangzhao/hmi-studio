@@ -2596,6 +2596,17 @@
   display: contents;
 }
 
+.hmi-source-sync {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  background: var(--hmi-surface);
+  color: var(--hmi-text-primary);
+}
 .hmi-topbar__cluster {
   display: inline-flex;
   align-items: center;
@@ -2632,6 +2643,12 @@
   width: 28px;
   padding: 0;
   justify-content: center;
+}
+
+.hmi-app .hmi-topbar .hmi-topbar__simulator {
+  gap: 5px;
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 .hmi-app .hmi-topbar .hmi-topbar__alarm {
@@ -2723,7 +2740,7 @@
     border: 0;
   }
 
-  .hmi-app .hmi-topbar .hmi-status-pill {
+  .hmi-app .hmi-topbar .hmi-status-pill:not(.hmi-source-status) {
     width: 28px;
     padding: 0;
     justify-content: center;
@@ -2731,6 +2748,16 @@
 }
 
 @media (max-width: 1200px) {
+  .hmi-app .hmi-topbar .hmi-topbar__simulator {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .hmi-topbar__simulator > span {
+    display: none;
+  }
+
   .hmi-editor {
     --hmi-editor-left: 220px;
     --hmi-editor-right: 280px;
@@ -2881,14 +2908,6 @@
   flex: none;
 }
 .hmi-topbar .hmi-tab { display: inline-flex; align-items: center; gap: 5px; }
-.hmi-drift.hmi-drift--paused {
-  color: var(--hmi-alarm-warn);
-  font-size: 12px;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-  background: color-mix(in srgb, var(--hmi-alarm-warn) 7%, var(--hmi-surface));
-}
-.hmi-drift--paused button { flex-shrink: 0; }
 
 /* 空工作台着陆页：仅使用纯中性 --hmi-* 主题 Token，零空白占位工程画布。 */
 .hmi-empty-workspace {

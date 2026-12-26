@@ -351,6 +351,26 @@ describe('Inspector structured editors (telemetry-table, trend-panel, telemetry-
     })
   })
 
+  it('grows a new one-row card with a group in one edit only when the extra space is free', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ key: `row${i + 1}` }))
+    const card = { ...nodeFor('telemetry-card', { rows: rows.slice(0, 1) }), ...cardManifest.defaultSize }
+    const fill = (node: ScreenNode, others: ScreenNode[] = []) => {
+      const onUpdateNode = vi.fn()
+      const form = renderPropsFormFromInspector(renderer, inspectorProps(node, cardManifest, {
+        onUpdateNode, screen: { ...screen, nodes: [node, ...others] },
+      }))
+      const editor = findElement<ComponentProps<typeof TelemetryCardRowsEditor>>(form, el => el.type === TelemetryCardRowsEditor)!
+      editor.props.onCommit!(rows, { row1: 'WT1.Ia' })
+      expect(onUpdateNode).toHaveBeenCalledTimes(1)
+      return onUpdateNode.mock.calls[0][0]
+    }
+    expect(fill(card)).toMatchObject({ height: 240, props: { rows }, tagBindings: { row1: 'WT1.Ia' } })
+    expect(fill(card, [{ ...card, id: 'below', y: card.height + 2 }])).not.toHaveProperty('height')
+    expect(fill({ ...card, y: 670 })).not.toHaveProperty('height')
+    expect(fill({ ...card, height: 120 })).not.toHaveProperty('height')
+    expect(fill({ ...card, tagBindings: { row1: 'old' } })).not.toHaveProperty('height')
+  })
+
   it('telemetry-card defaults row2 to auto (not red/alarm) and allows editing row color without raw JSON', () => {
     const onUpdateNode = vi.fn()
     // 未物化 props.rows 时应使用安全默认行（第 2 行颜色为 auto 而非 alarm）

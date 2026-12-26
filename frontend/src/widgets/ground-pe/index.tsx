@@ -1,11 +1,10 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf } from '../_shared/electrical'
+import { colorOf, dashOf, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_W = 56
-const UNIT_H = 52
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const groundKinds = ['pe', 'functional', 'chassis', 'star-short'] as const
 
@@ -26,12 +25,8 @@ export default function GroundPe({ props, topology, width, height, mode }: Widge
   const color = colorOf(state)
   const dash = dashOf(state)
 
-  const w = width > 0 ? width : UNIT_W
-  const h = height > 0 ? height : UNIT_H
-  const scale = Math.min(w / UNIT_W, h / UNIT_H)
-  const cx = w / 2
-  const cy = h / 2
-  const leadEnd = cy + (24 - UNIT_H / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 28, 29)
+  const leadEnd = y(24)
 
   return (
     <div
@@ -48,7 +43,7 @@ export default function GroundPe({ props, topology, width, height, mode }: Widge
       >
         <line data-lead="top" x1={cx} y1={0} x2={cx} y2={leadEnd} stroke={color} strokeDasharray={dash} strokeWidth={2.2} />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_W / 2} ${-UNIT_H / 2})`} stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash}>
+        <g transform={transform} stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash}>
           {groundKind === 'pe' && (
             <>
               <circle cx={28} cy={31} r={14} strokeWidth={1.8} />

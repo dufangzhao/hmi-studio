@@ -543,7 +543,7 @@ internal sealed partial class ProjectSession : ILiveWriteSession
         var catalog = _project.Tags.Data;
         if (UsesSimulator)
         {
-            _simulator.Configure(catalog, true);
+            _simulator.Configure(catalog, true, simulationValues: _project.Project.Data.SimulationValues);
             return;
         }
 
@@ -582,7 +582,7 @@ internal sealed partial class ProjectSession : ILiveWriteSession
             _values.Apply([], previousModbus.Tags.Keys.ToArray());
         if (UsesSimulator)
         {
-            _simulator.Configure(_project.Tags.Data, true, modeChanged ? null : previousTags);
+            _simulator.Configure(_project.Tags.Data, true, modeChanged ? null : previousTags, _project.Project.Data.SimulationValues);
         }
         else
         {
@@ -872,6 +872,18 @@ internal sealed partial class ProjectSession : ILiveWriteSession
         return true;
     }
 
+    // Reconfiguring an unchanged simulator republishes derived samples and can
+    // send a spurious tag_delta before the screen-list reload notification.
+    private static bool SimulationValuesChanged(ProjectDefinition before, ProjectDefinition after)
+    {
+        var previous = before.SimulationValues;
+        var current = after.SimulationValues;
+        if ((previous?.Count ?? 0) != (current?.Count ?? 0)) return true;
+        if (previous is null || current is null) return false;
+        return previous.Any(pair => !current.TryGetValue(pair.Key, out var value) ||
+            !JsonElement.DeepEquals(pair.Value, value));
+    }
+
     public Task ReloadAsync() => ReloadLocked(async () =>
     {
         var loaded = ProjectLoader.Load(Directory, ManifestsPath, localAmsNetId: _adsTargets.LocalAmsNetId);
@@ -898,6 +910,8 @@ internal sealed partial class ProjectSession : ILiveWriteSession
         var modeChanged = old.Project.Data.DataSourceMode != next.Project.Data.DataSourceMode;
         if (tagsChanged || modeChanged || definitionChanged && !UsesSimulator)
             await ReconfigureSourcesAsync(modeChanged ? null : old.Tags.Data);
+        else if (definitionChanged && UsesSimulator && SimulationValuesChanged(old.Project.Data, next.Project.Data))
+            _simulator.Configure(next.Tags.Data, true, old.Tags.Data, next.Project.Data.SimulationValues);
         _simulator.ConfigureDrives(_project);
         if (UsesSimulator) await EvaluateAfterChangeAsync();
         if (projectChanged || recovered)
@@ -1073,6 +1087,6 @@ internal sealed class ScreenResponse(ProjectFile<ScreenDefinition> screen) : IRe
     {
         context.Response.Headers.ETag = $"\"{screen.Etag}\"";
         context.Response.Headers["X-Screen-Revision"] = screen.Data.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return Results.Bytes(screen.Bytes, "application/json; charset=utf-8").ExecuteAsync(context);
+        return Results.Bytes(screen.ContentBytes, "application/json; charset=utf-8").ExecuteAsync(context);
     }
 }

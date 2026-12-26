@@ -1,12 +1,11 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
 import { booleanValue, oneOf, text } from '../_shared/props'
 import { readStyle, styleData, toneColor } from '../_shared/style'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
 
-const UNIT_WIDTH = 56
-const UNIT_HEIGHT = 72
 const labelPositions = ['top', 'left', 'right', 'bottom'] as const
 const monitoringModes = ['monitored', 'passive'] as const
 
@@ -59,13 +58,9 @@ export default function Fuse({ props, values, topology, width, height, mode }: W
   const statusText = passive ? '无监测' : blown ? '已熔断' : stateUnknown ? '状态未知' : '正常'
   const dataState = passive ? 'passive' : blown ? 'blown' : stateUnknown ? 'unknown' : 'normal'
 
-  const w = width > 0 ? width : UNIT_WIDTH
-  const h = height > 0 ? height : UNIT_HEIGHT
-  const scale = Math.min(w / UNIT_WIDTH, h / UNIT_HEIGHT)
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (22 - UNIT_HEIGHT / 2) * scale
-  const bottomLeadStart = cy + (50 - UNIT_HEIGHT / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 28, 36)
+  const topLeadEnd = y(22)
+  const bottomLeadStart = y(50)
 
   return (
     <div
@@ -91,7 +86,7 @@ export default function Fuse({ props, values, topology, width, height, mode }: W
           stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2}
         />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT_WIDTH / 2} ${-UNIT_HEIGHT / 2})`}>
+        <g transform={transform}>
           <rect
             className="hmi-symbol-body" x={18} y={22} width={20} height={28} rx={2}
             fill="var(--hmi-surface)" stroke={frame} strokeWidth={2.2} strokeDasharray={dash}
@@ -108,9 +103,9 @@ export default function Fuse({ props, values, topology, width, height, mode }: W
               />}
 
           {stateUnknown && <g>
-            <circle cx={44} cy={18} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
+            <circle cx={41} cy={19} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
             <text
-              x={44} y={18} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)"
+              x={41} y={19} textAnchor="middle" dominantBaseline="central" fill="var(--hmi-unknown)"
               fontFamily="var(--hmi-font-mono)" fontSize={8} fontWeight={700}
             >?</text>
           </g>}

@@ -5,7 +5,7 @@
   "name": "避雷器 (F)",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 56, "height": 72 },
+  "defaultSize": { "width": 44, "height": 68 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

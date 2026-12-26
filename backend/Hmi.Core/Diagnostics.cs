@@ -377,6 +377,15 @@ public static partial class ProjectValidator
         {
             var node = screen.Nodes[index];
             var path = $"/nodes/{index}";
+            if (node.WidgetId == "cable-terminal")
+            {
+                if (node.Props.ContainsKey("terminalMode") && !WidgetRules.IsMode(node, "terminalMode", "end") &&
+                    !WidgetRules.IsMode(node, "terminalMode", "through"))
+                    Add("HMI001", path + "/props/terminalMode", "电缆终端头只支持末端出线或贯通连接。");
+                if (node.Props.ContainsKey("terminalDirection") && !WidgetRules.IsMode(node, "terminalDirection", "up") &&
+                    !WidgetRules.IsMode(node, "terminalDirection", "down"))
+                    Add("HMI001", path + "/props/terminalDirection", "电缆终端头方向只支持向上或向下。");
+            }
             widgets.TryGetValue(node.WidgetId, out var rules);
             var ports = rules?.Ports(node, connected[node.Id].Select(port => port.PortId), (code, suffix, message) =>
                 Add(code, $"{path}/props/{ConnectionPoints.PropertyName}{suffix}", message));

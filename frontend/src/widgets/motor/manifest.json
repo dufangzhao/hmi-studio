@@ -5,7 +5,7 @@
   "name": "电动机 (M)",
   "category": "electrical",
   "renderKind": "svg",
-  "defaultSize": { "width": 88, "height": 88 },
+  "defaultSize": { "width": 76, "height": 76 },
   "resizable": true,
   "rotatable": true,
   "propsSchema": {

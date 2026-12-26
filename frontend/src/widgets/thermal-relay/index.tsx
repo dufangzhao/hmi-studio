@@ -1,10 +1,9 @@
 import type { WidgetRenderProps } from '../../contracts'
-import { colorOf, dashOf, isUnreliable } from '../_shared/electrical'
+import { colorOf, dashOf, isUnreliable, fitSymbol } from '../_shared/electrical'
 import { labelStyle } from '../_shared/labelStyle'
-import { booleanValue, text } from '../_shared/props'
+import { booleanValue, oneOf, text } from '../_shared/props'
+import { defaultSize } from './manifest.json'
 import '../_shared/widgets.css'
-
-const UNIT = 64
 
 /**
  * 热继电器热元件符号（GB/T 4728.7 阶梯式双金属发热元件折线）。
@@ -26,13 +25,9 @@ export default function ThermalRelay({ props, values, topology, width, height, m
   const bottomState = topology.ports.bottom ?? topology.state
   const statusText = reliable ? (active ? '已动作' : '未动作') : '状态未知'
 
-  const w = width > 0 ? width : UNIT
-  const h = height > 0 ? height : UNIT
-  const scale = Math.min(w, h) / UNIT
-  const cx = w / 2
-  const cy = h / 2
-  const topLeadEnd = cy + (16 - UNIT / 2) * scale
-  const bottomLeadStart = cy + (48 - UNIT / 2) * scale
+  const { w, h, cx, transform, y } = fitSymbol(width, height, defaultSize, 32, 32)
+  const topLeadEnd = y(16)
+  const bottomLeadStart = y(48)
 
   return (
     <div
@@ -53,7 +48,7 @@ export default function ThermalRelay({ props, values, topology, width, height, m
           stroke={colorOf(bottomState)} strokeDasharray={dashOf(bottomState)} strokeWidth={2.2}
         />
 
-        <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-UNIT / 2} ${-UNIT / 2})`}>
+        <g transform={transform}>
           {/* 背景承接通用 variant 表面填充，不干扰阶梯热元件轮廓 */}
           <rect
             className="hmi-symbol-body"
@@ -77,7 +72,7 @@ export default function ThermalRelay({ props, values, topology, width, height, m
       {active && <span className="hmi-thermal-badge">动作</span>}
       {showLabel && label && <span
         className="hmi-symbol-label"
-        data-position="bottom"
+        data-position={oneOf(props, 'labelPosition', ['top', 'left', 'right', 'bottom'] as const, 'bottom')}
         data-label-key="label"
         style={labelStyle(props, 'label')}
       >{label}</span>}
