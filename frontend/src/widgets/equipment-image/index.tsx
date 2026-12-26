@@ -11,7 +11,7 @@ import '../_shared/widgets.css'
  * 端口短引线只读取画布传入的 `visiblePorts`，缺省时不画。
  */
 export default function EquipmentImage({
-  props, values, topology, visiblePorts, width, height, mode,
+  props, values, topology, visiblePorts, portLeads, width, height, mode,
 }: WidgetRenderProps) {
   // 质量异常时不把「故障」当成确定结论，避免操作员据坏质量误判停机。
   const faultValue = values.fault
@@ -33,6 +33,7 @@ export default function EquipmentImage({
       values={values}
       topology={topology}
       visiblePorts={visiblePorts}
+      portLeads={portLeads}
       fault={fault}
     />
   )

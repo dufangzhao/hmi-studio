@@ -1,6 +1,13 @@
 import type { Point, Size } from '../contracts'
 
-export interface GuideBox extends Point, Size {}
+export interface GuideBox extends Point, Size {
+  /** 节点的垂直端口（top/bottom）X 坐标，用于高优先级端口对齐。 */
+  portX?: readonly number[]
+  /** 节点的水平端口（left/right）Y 坐标，用于高优先级端口对齐。 */
+  portY?: readonly number[]
+  /** 背景分组框标记：拖动前景控件时不让分组框边框抢占对齐吸附。 */
+  isFrame?: boolean
+}
 export interface GuideLine {
   from: Point
   to: Point
@@ -17,12 +24,20 @@ function project(box: GuideBox, axis: Axis) {
   const start = box[axis]
   const size = horizontal ? box.width : box.height
   const low = horizontal ? box.y : box.x
+  const ports = (horizontal ? box.portX : box.portY) ?? []
   return {
     start, end: start + size, anchors: [start, start + size / 2, start + size],
+    ports,
     low, high: low + (horizontal ? box.height : box.width),
   }
 }
 type Projection = ReturnType<typeof project>
+
+function perpendicularGap(a: Projection, b: Projection): number {
+  if (a.high < b.low) return b.low - a.high
+  if (b.high < a.low) return a.low - b.high
+  return 0
+}
 
 function neighbours(active: Projection, refs: Projection[]) {
   let before: Projection | undefined
@@ -55,33 +70,79 @@ function spacing(active: Projection, refs: Projection[]) {
   return { before, after, previous, next, middle, leading, trailing }
 }
 
-function snap(active: Projection, refs: Projection[]) {
+function snap(active: Projection, refs: Projection[]): { delta: number; matched: boolean } {
+  // 1) 端口对端口优先对齐：避免远处无关节点边框抢占电气元件的端口对齐。
+  if (active.ports.length > 0) {
+    let bestPort = Infinity
+    let bestPerp = Infinity
+    for (const ref of refs) {
+      if (ref.ports.length === 0) continue
+      const perp = perpendicularGap(active, ref)
+      for (const a of active.ports) {
+        for (const b of ref.ports) {
+          const delta = b - a
+          const abs = Math.abs(delta)
+          if (abs > GUIDE_TOLERANCE) continue
+          const bestAbs = Math.abs(bestPort)
+          if (abs + 0.5 < bestAbs || (Math.abs(abs - bestAbs) <= 0.5 && perp < bestPerp)) {
+            bestPort = delta
+            bestPerp = perp
+          }
+        }
+      }
+    }
+    if (Number.isFinite(bestPort)) {
+      return { delta: Math.abs(bestPort) > epsilon ? bestPort : 0, matched: true }
+    }
+  }
+
+  // 2) 常规外框三锚点（起/中/终）与等距分布对齐，等距差时优先就近参照。
   let best = Infinity
-  const consider = (delta: number | undefined) => {
-    if (delta !== undefined && Math.abs(delta) <= GUIDE_TOLERANCE && Math.abs(delta) < Math.abs(best)) best = delta
+  let bestPerp = Infinity
+  const consider = (delta: number | undefined, perp: number) => {
+    if (delta === undefined) return
+    const abs = Math.abs(delta)
+    if (abs > GUIDE_TOLERANCE) return
+    const bestAbs = Math.abs(best)
+    if (abs < bestAbs - epsilon || (Math.abs(abs - bestAbs) <= epsilon && perp < bestPerp)) {
+      best = delta
+      bestPerp = perp
+    }
   }
   for (const ref of refs) {
+    const perp = perpendicularGap(active, ref)
     for (const a of active.anchors) {
-      for (const b of ref.anchors) consider(b - a)
+      for (const b of ref.anchors) consider(b - a, perp)
     }
   }
   const { middle, leading, trailing } = spacing(active, refs)
-  consider(middle)
-  consider(leading)
-  consider(trailing)
-  return Number.isFinite(best) && Math.abs(best) > epsilon ? best : 0
+  consider(middle, 0)
+  consider(leading, 0)
+  consider(trailing, 0)
+  if (!Number.isFinite(best)) return { delta: 0, matched: false }
+  return { delta: Math.abs(best) > epsilon ? best : 0, matched: true }
+}
+
+function uniqueNumbers(primary: readonly number[], extra: readonly number[]): number[] {
+  const out = [...primary]
+  for (const v of extra) {
+    if (!out.some((item) => Math.abs(item - v) <= epsilon)) out.push(v)
+  }
+  return out
 }
 
 function drawAxis(axis: Axis, active: Projection, refs: Projection[], resizing: boolean, lines: GuideLine[]) {
   const point = (along: number, across: number) =>
     axis === 'x' ? { x: along, y: across } : { x: across, y: along }
-  for (const anchor of active.anchors) {
+  const activeValues = uniqueNumbers(active.anchors, active.ports)
+  for (const anchor of activeValues) {
     let low = active.low
     let high = active.high
     let nearest = Infinity
     let position = anchor
     for (const ref of refs) {
-      for (const value of ref.anchors) {
+      const refValues = uniqueNumbers(ref.anchors, ref.ports)
+      for (const value of refValues) {
         const distance = Math.abs(value - anchor)
         if (distance > (resizing ? GUIDE_TOLERANCE : epsilon) || distance > nearest) continue
         if (distance < nearest) {
@@ -90,7 +151,7 @@ function drawAxis(axis: Axis, active: Projection, refs: Projection[], resizing: 
           nearest = distance
           position = value
         }
-        if (position === value) {
+        if (Math.abs(position - value) <= epsilon) {
           low = Math.min(low, ref.low)
           high = Math.max(high, ref.high)
         }
@@ -119,15 +180,21 @@ function drawAxis(axis: Axis, active: Projection, refs: Projection[], resizing: 
 
 /** All measurements are in drawing pixels. Resize geometry belongs to X6. */
 export function computeSmartGuides(active: GuideBox, references: GuideBox[], resizing = false) {
-  const xRefs = references.map((box) => project(box, 'x'))
-  const yRefs = references.map((box) => project(box, 'y'))
-  const delta = {
-    x: resizing ? 0 : snap(project(active, 'x'), xRefs),
-    y: resizing ? 0 : snap(project(active, 'y'), yRefs),
+  const filteredRefs = active.isFrame ? references : references.filter((ref) => !ref.isFrame)
+  const xRefs = filteredRefs.map((box) => project(box, 'x'))
+  const yRefs = filteredRefs.map((box) => project(box, 'y'))
+  const xSnap = resizing ? { delta: 0, matched: false } : snap(project(active, 'x'), xRefs)
+  const ySnap = resizing ? { delta: 0, matched: false } : snap(project(active, 'y'), yRefs)
+  const delta = { x: xSnap.delta, y: ySnap.delta }
+  const final: GuideBox = {
+    ...active,
+    x: active.x + delta.x,
+    y: active.y + delta.y,
+    portX: active.portX?.map((v) => v + delta.x),
+    portY: active.portY?.map((v) => v + delta.y),
   }
-  const final = { ...active, x: active.x + delta.x, y: active.y + delta.y }
   const lines: GuideLine[] = []
   drawAxis('x', project(final, 'x'), xRefs, resizing, lines)
   drawAxis('y', project(final, 'y'), yRefs, resizing, lines)
-  return { delta, lines }
+  return { delta, snapped: { x: xSnap.matched, y: ySnap.matched }, lines }
 }

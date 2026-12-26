@@ -16,7 +16,7 @@ const MIN_DURATION = 0.2
  * 显示层与实物图共用：图像、读数、名称规格和端口引线分区处理。
  */
 export default function StateEquipment({
-  props, values, topology, visiblePorts, width, height, mode,
+  props, values, topology, visiblePorts, portLeads, width, height, mode,
 }: WidgetRenderProps) {
   const label = text(props, 'label', '变频器')
   const subtitle = text(props, 'subtitle')
@@ -63,6 +63,7 @@ export default function StateEquipment({
       values={values}
       topology={topology}
       visiblePorts={visiblePorts}
+      portLeads={portLeads}
       fault={fault}
       state={bounded}
       spinning={spinning}

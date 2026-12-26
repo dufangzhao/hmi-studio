@@ -175,7 +175,8 @@ public sealed record ScreenNode(string Id, string WidgetId, double X, double Y, 
     double Rotation = 0, int ZIndex = 0, bool Locked = false, string? FaceplateOverride = null, string? GroupId = null,
     string? EquipmentId = null, string? OperationMode = null);
 public sealed record ScreenEdge(string Id, Endpoint Source, Endpoint Target, string Kind,
-    string? VoltageLevel = null, IReadOnlyList<Vertex>? Vertices = null, string? Label = null, string? Arrow = null);
+    string? VoltageLevel = null, IReadOnlyList<Vertex>? Vertices = null, string? Label = null, string? Arrow = null,
+    string? Color = null);
 public readonly record struct Endpoint(string NodeId, string PortId);
 public readonly record struct Vertex(double X, double Y);
 

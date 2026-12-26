@@ -59,7 +59,7 @@ export default function PowerSource({ props, values, topology, width, height, mo
           d="M24 20 Q28 13 32 20 T40 20" fill="none" stroke={color} strokeWidth={2}
           strokeLinecap="round" strokeDasharray={dashOf(state)}
         />
-        <line x1={32} y1={33} x2={32} y2={48} stroke={color} strokeWidth={2.5} strokeDasharray={dashOf(state)} />
+        <line data-lead="out" x1={32} y1={33} x2={32} y2={48} stroke={color} strokeWidth={2.5} strokeDasharray={dashOf(state)} />
         {active === undefined && <g>
           <circle cx={50} cy={7} r={6} fill="var(--hmi-surface)" stroke="var(--hmi-unknown)" strokeWidth={1.5} />
           <text

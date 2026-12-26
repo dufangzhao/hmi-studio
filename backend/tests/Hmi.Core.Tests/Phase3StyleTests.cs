@@ -210,6 +210,56 @@ public sealed class Phase3StyleTests : IDisposable
         Assert.Contains("not supported", error.Message);
     }
 
+    [Theory]
+    [InlineData("auto", true)]
+    [InlineData("energized", true)]
+    [InlineData("accent", true)]
+    [InlineData("good", true)]
+    [InlineData("warning", true)]
+    [InlineData("deenergized", true)]
+    [InlineData("neutral", true)]
+    [InlineData("#0EA5E9", true)]
+    [InlineData("#a1b2c3", true)]
+    [InlineData("purple", false)]
+    [InlineData("#123", false)]
+    [InlineData("red;background:url(x)", false)]
+    public void AppearanceColorValidatesPresetsAndSixDigitHexOnNodesAndEdges(string color, bool valid)
+    {
+        var nodeReport = Validate(Widget("breaker-qf"), Props(("color", color)));
+        Assert.Equal(valid, nodeReport.Valid);
+        if (!valid)
+        {
+            var err = Assert.Single(nodeReport.Diagnostics);
+            Assert.Equal("HMI001", err.Code);
+            Assert.Equal("/nodes/0/props/color", err.Path);
+        }
+
+        var port = new WidgetPort("p1", "right", 0.5, true);
+        var widget = Widget("busbar") with { Ports = [port] };
+        var project = new ProjectDefinition("1.0", "demo", "Demo", "main", "engineering-light", "simulator",
+            [new("main", "Main", "screens/main.json")]);
+        var screen = new ScreenDefinition("1.0", "main", "Main", 1,
+            new CanvasDefinition(400, 300, 10, "--hmi-bg-canvas"),
+            [
+                new ScreenNode("n1", widget.Id, 10, 10, 40, 40, new Dictionary<string, JsonElement>(), new Dictionary<string, string>()),
+                new ScreenNode("n2", widget.Id, 120, 10, 40, 40, new Dictionary<string, JsonElement>(), new Dictionary<string, string>()),
+            ],
+            [new ScreenEdge("e1", new("n1", "p1"), new("n2", "p1"), "cable", Color: color)]);
+        var snapshot = new ProjectSnapshot(_root,
+            Document("project.json", project),
+            Document("tags.json", new TagCatalog("1.0", [], [])),
+            Document("widget-manifests.bundle.json", new WidgetBundle("1.0", [widget])),
+            new Dictionary<string, ProjectFile<ScreenDefinition>> { ["main"] = Document("screens/main.json", screen) });
+        var edgeReport = ProjectValidator.Validate(snapshot);
+        Assert.Equal(valid, edgeReport.Valid);
+        if (!valid)
+        {
+            var err = Assert.Single(edgeReport.Diagnostics);
+            Assert.Equal("HMI001", err.Code);
+            Assert.Equal("/edges/0/color", err.Path);
+        }
+    }
+
     private DiagnosticsReport Validate(WidgetManifest widget, IReadOnlyDictionary<string, JsonElement> props)
     {
         var project = new ProjectDefinition("1.0", "demo", "Demo", "main", "engineering-light", "simulator",

@@ -83,11 +83,11 @@ export default function TorqueSensor({ props, values, tagBindings, width, height
         aria-label={`${label || '扭矩转速传感器'}${hasBadQuality ? ' 数据不可信' : ''}`}
       >
         <line
-          data-shaft="left" x1={0} y1={cy} x2={leftFlangeX} y2={cy}
+          data-shaft="left" data-lead="left" x1={0} y1={cy} x2={leftFlangeX} y2={cy}
           stroke="var(--hmi-text-muted)" strokeWidth={3.5}
         />
         <line
-          data-shaft="right" x1={rightFlangeX} y1={cy} x2={w} y2={cy}
+          data-shaft="right" data-lead="right" x1={rightFlangeX} y1={cy} x2={w} y2={cy}
           stroke="var(--hmi-text-muted)" strokeWidth={3.5}
         />
         <line

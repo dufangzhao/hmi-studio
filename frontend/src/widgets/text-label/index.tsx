@@ -1,4 +1,5 @@
 import type { TagRuntimeValue, WidgetRenderProps } from '../../contracts'
+import { resolveAppearanceColor } from '../../core/appearanceColor'
 import { isQualityReliable } from '../../core/quality'
 import {
   densityScale, radiusValue, readStyle, resolveWidgetIcon, styleData, toneColor,
@@ -57,7 +58,9 @@ export default function TextLabel({ props, values, mode }: WidgetRenderProps) {
   const baseSize = Math.min(48, Math.max(8, numberValue(props, 'fontSize', 14)))
   const style = readStyle(props)
   const fontSize = Math.max(8, Math.min(56, baseSize * densityScale(style.density)))
-  const tone = toneColor(style.tone)
+  const tone = display?.state === 'unknown'
+    ? undefined
+    : (resolveAppearanceColor(props.color) ?? toneColor(style.tone))
   const icon = resolveWidgetIcon(props.icon)
   // 默认 md 不覆盖旧 badge(sm)/card(md) 的既有圆角；显式设置其他档位才改写。
   const radius = style.radius === 'md' ? undefined : radiusValue(style.radius)

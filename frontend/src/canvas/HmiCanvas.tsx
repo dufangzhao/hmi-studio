@@ -5,14 +5,14 @@ import { newWidgetExamples } from '../editor/newWidgetExamples'
 import {
   Graph, Selection, Transform, edgeToolPresets,
 } from '@antv/x6'
-import type { Edge, Node } from '@antv/x6'
+import type { Edge, EdgeView, Node } from '@antv/x6'
 import { register } from '@antv/x6-react-shape'
 import {
   forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore,
 } from 'react'
 import type { CSSProperties } from 'react'
 import type {
-  NodeTopologyState, Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, TopologyState, WidgetPort,
+  ElectricalState, NodeTopologyState, Point, ScreenEdge, ScreenJson, ScreenNode, TagDefinition, TopologyState, WidgetPort,
 } from '../contracts'
 import type { ControlCatalog } from '../contracts'
 import { parseConnectionPoints, supportsConnectionPoints } from '../core/connectionPoints'
@@ -20,17 +20,24 @@ import { computeWidgetSwap } from '../core/swapWidget'
 import type { WidgetSwapResult } from '../core/swapWidget'
 import { getWidgetComponent, getWidgetManifest, resolveBusbarPorts, widgetDefaults, widgetManifests } from '../core/widgetRegistry'
 import { radiusValue, readStyle, resolveWidgetStyle, styleDefaults, toneColor } from '../widgets/_shared/style'
+import { normalizeAppearanceColor, resolveAppearanceColor, widgetAppearanceVars } from '../core/appearanceColor'
+import { computePortLeads, portLeadHostBindings } from './portLeads'
+import type { ConnectedPortEdge } from './portLeads'
+import type { PortLeadStyle } from '../contracts'
 import { telemetryCardDefaultRows } from '../widgets/telemetry-card'
 import { matchesLocation, type AlarmLocation } from '../panels/alarmTraceModel'
 import { realtimeStore, useTagValues } from '../services/realtimeStore'
 import type { RealtimeStore } from '../services/realtimeStore'
 import {
   HMI_NODE_SHAPE, createNodePorts, edgeLineAttrs, edgePresentation, nodeFromX6Cell, nodeToX6Cell,
-  screenToX6Cells, topologyColor, topologyPortKey, x6ToScreenJson,
+  portAnchor, screenToX6Cells, topologyColor, topologyPortKey, x6ToScreenJson,
 } from './serialization'
 import { applyScreenSnapshot, screenEdgeIdOf as screenEdgeId, writeNodeCell } from './applyScreenSnapshot'
 import type { SnapshotApplyResult } from './applyScreenSnapshot'
 import { bindEditorEdgeLayout } from './editorEdgeLayout'
+import { HMI_ORTH_PADDING, HMI_ORTH_ROUTER, routeHmiOrthogonal } from './edgeRouter'
+import type { CardinalSide } from './edgeRouter'
+import { nodeGridAnchorOffset, snapPointByAnchor } from './gridSnap'
 import { ScreenHistory } from './screenHistory'
 import type { ScreenMetaChange } from './screenHistory'
 import type { ScreenMetaDraft } from '../app/screenMeta'
@@ -72,7 +79,7 @@ export interface CanvasEditorState {
 }
 
 export type NodePatch = Partial<Omit<ScreenNode, 'id' | 'widgetId'>>
-export type EdgePatch = Partial<Pick<ScreenEdge, 'kind' | 'label' | 'voltageLevel' | 'vertices' | 'arrow'>>
+export type EdgePatch = Partial<Pick<ScreenEdge, 'kind' | 'label' | 'voltageLevel' | 'vertices' | 'arrow' | 'color'>>
 
 export type CanvasContextMenuTarget =
   | { kind: 'blank'; clientX: number; clientY: number; canvasPoint: Point }
@@ -174,9 +181,10 @@ interface CanvasRuntime {
 const runtimeByGraph = new WeakMap<Graph, CanvasRuntime>()
 const DRAFT_CELL_FIELDS = new Set(['data', 'position', 'size', 'angle', 'zIndex', 'source', 'target', 'vertices'])
 
-function useNodeTopology(graph: Graph, node: Node, runtime: CanvasRuntime): NodeTopologyState {
+function useNodeTopology(graph: Graph, node: Node, runtime: CanvasRuntime, editFallbackEnergized = false): NodeTopologyState {
   const selector = useMemo(() => {
     let previous: NodeTopologyState = { state: 'unknown', ports: {} }
+    const fallback: ElectricalState = runtime.mode === 'edit' && editFallbackEnergized ? 'energized' : 'unknown'
     return {
       subscribe: (listener: () => void) => {
         const unsubStore = runtime.store.subscribeTopology(runtime.screenId, listener)
@@ -187,17 +195,64 @@ function useNodeTopology(graph: Graph, node: Node, runtime: CanvasRuntime): Node
         }
       },
       snapshot: () => {
-        const topology = runtime.topologyOverride ?? runtime.store.getTopology(runtime.screenId)
+        const raw = runtime.topologyOverride ?? runtime.store.getTopology(runtime.screenId)
+        const topology = raw?.screenId === runtime.screenId ? raw : undefined
         const ids = node.getPorts().flatMap(({ id }) => id === undefined ? [] : [id])
-        const state = topology?.nodes[node.id] ?? 'unknown'
-        const portState = (id: string) => topology?.ports[topologyPortKey(node.id, id)] ?? 'unknown'
+        const state = topology?.nodes[node.id] ?? fallback
+        const portState = (id: string) => topology?.ports[topologyPortKey(node.id, id)] ?? fallback
         if (previous.state === state && Object.keys(previous.ports).length === ids.length &&
           ids.every((id) => previous.ports[id] === portState(id))) return previous
         previous = { state, ports: Object.fromEntries(ids.map((id) => [id, portState(id)])) }
         return previous
       },
     }
-  }, [graph, node, runtime])
+  }, [graph, node, runtime, editFallbackEnergized])
+  return useSyncExternalStore(selector.subscribe, selector.snapshot, selector.snapshot)
+}
+
+function readConnectedPortEdges(graph: Graph, node: Node): ConnectedPortEdge[] {
+  const out: ConnectedPortEdge[] = []
+  for (const edge of graph.getConnectedEdges(node)) {
+    const data = edge.getData<HmiEdgeCell['data'] | undefined>()
+    const kind = data?.kind ?? 'cable'
+    const color = data?.color
+    const source = edge.getSource()
+    if (source && typeof source === 'object' && 'cell' in source && source.cell === node.id &&
+      typeof source.port === 'string' && source.port) {
+      out.push({ portId: source.port, kind, color })
+    }
+    const target = edge.getTarget()
+    if (target && typeof target === 'object' && 'cell' in target && target.cell === node.id &&
+      typeof target.port === 'string' && target.port) {
+      out.push({ portId: target.port, kind, color })
+    }
+  }
+  return out
+}
+
+function useNodePortLeads(graph: Graph, node: Node, widgetId: string): Readonly<Record<string, PortLeadStyle>> {
+  const selector = useMemo(() => {
+    let previous: Record<string, PortLeadStyle> = {}
+    let previousKey = ''
+    return {
+      subscribe: (listener: () => void) => {
+        const events = [
+          'edge:added', 'edge:removed', 'edge:connected',
+          'edge:change:source', 'edge:change:target', 'edge:change:data',
+        ] as const
+        for (const event of events) graph.on(event, listener)
+        return () => { for (const event of events) graph.off(event, listener) }
+      },
+      snapshot: () => {
+        const next = computePortLeads(readConnectedPortEdges(graph, node), widgetId)
+        const key = stableJson(next)
+        if (key === previousKey) return previous
+        previous = next
+        previousKey = key
+        return previous
+      },
+    }
+  }, [graph, node, widgetId])
   return useSyncExternalStore(selector.subscribe, selector.snapshot, selector.snapshot)
 }
 
@@ -221,7 +276,14 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
     widgetPort && hmiVisible ? [widgetPort] : [],
   )
   const values = useTagValues(data.tagBindings, runtime.store)
-  const topology = useNodeTopology(graph, node, runtime)
+  const appearanceColor = resolveAppearanceColor(data.props.color)
+  const isElectricalHost = manifest?.category === 'electrical' || (manifest?.topology.role ?? 'none') !== 'none'
+  const topology = useNodeTopology(graph, node, runtime, isElectricalHost && Boolean(appearanceColor))
+  const portLeads = useNodePortLeads(graph, node, data.widgetId)
+  const leadHost = useMemo(
+    () => portLeadHostBindings(portLeads, data.widgetId, size.width),
+    [portLeads, data.widgetId, size.width],
+  )
   const selector = useMemo(() => ({
     subscribe: (listener: () => void) => {
       if (runtime.mode !== 'edit') return () => {}
@@ -273,15 +335,17 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
   const explicitRadius = support?.radius.find((radius) => radius === data.props.radius)
   // 旧画面没保存圆角时沿用控件外观；显式保存的 md 和其他档位一样生效。
   const styleVars = useMemo(() => {
-    if (!support) return {} as CSSProperties
-    const vars: Record<string, string> = {}
-    if (support.tone.length > 0 && style.tone !== 'auto') {
-      const color = toneColor(style.tone)
-      if (color) vars['--hmi-style-tone'] = color
+    const vars = widgetAppearanceVars(appearanceColor, isElectricalHost)
+    if (support) {
+      if (support.tone.length > 0 && style.tone !== 'auto') {
+        const color = toneColor(style.tone)
+        if (color) vars['--hmi-style-tone'] = color
+      }
+      if (explicitRadius) vars['--hmi-style-radius'] = radiusValue(explicitRadius)
     }
-    if (explicitRadius) vars['--hmi-style-radius'] = radiusValue(explicitRadius)
+    Object.assign(vars, leadHost.vars)
     return vars as CSSProperties
-  }, [support, style.tone, explicitRadius])
+  }, [support, style.tone, explicitRadius, appearanceColor, isElectricalHost, leadHost.vars])
 
   function open(id: string, target: string) {
     if (runtime.mode === 'run' && manifest) {
@@ -305,13 +369,15 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
     data-style-variant={support && support.variant.length > 0 && style.variant !== 'solid' ? style.variant : undefined}
     data-style-density={support && support.density.length > 0 && style.density !== 'normal' ? style.density : undefined}
     data-style-radius={explicitRadius}
+    data-appearance-color={appearanceColor ? 'true' : undefined}
+    {...leadHost.attrs}
     style={styleVars}
     role={faceplateId ? 'button' : undefined}
     tabIndex={runtime.mode === 'run' ? (faceplateId ? 0 : -1) : undefined}
   >
     <Component
       {...size} nodeId={node.id} mode={runtime.mode} props={props} values={values} tagBindings={data.tagBindings}
-      tagsMap={tagsMap} topology={topology} visiblePorts={visiblePorts} selected={selected} onOpenFaceplate={open}
+      tagsMap={tagsMap} topology={topology} visiblePorts={visiblePorts} portLeads={portLeads} selected={selected} onOpenFaceplate={open}
       controlCatalog={controlCatalog} controlReadonly={controlReadonly || !!operationRestriction(data)}
     />
     {runtime.mode === 'run' && controlEntry &&
@@ -319,6 +385,27 @@ function WidgetNodeContent({ node, graph, runtime, data }: {
       <OperationLock node={data} catalog={controlCatalog} readonly={controlReadonly} />}
   </div>
 }
+
+function portSideOf(node: Node | null, portId: string | null | undefined): CardinalSide | undefined {
+  if (!node || !portId) return undefined
+  const meta = node.getPort(portId) as WidgetPortMetadata | undefined
+  if (!meta?.widgetPort) return undefined
+  return portAnchor({ ...node.getPosition(), ...node.getSize(), rotation: node.getAngle() }, meta.widgetPort)?.side
+}
+
+Graph.registerRouter(
+  HMI_ORTH_ROUTER,
+  (vertices: Point[], options: { padding?: number }, edgeView: EdgeView) => {
+    const edge = edgeView.cell
+    return routeHmiOrthogonal(
+      { x: edgeView.sourceAnchor.x, y: edgeView.sourceAnchor.y, side: portSideOf(edge.getSourceNode(), edge.getSourcePortId()) },
+      { x: edgeView.targetAnchor.x, y: edgeView.targetAnchor.y, side: portSideOf(edge.getTargetNode(), edge.getTargetPortId()) },
+      vertices,
+      options?.padding ?? HMI_ORTH_PADDING,
+    )
+  },
+  true,
+)
 
 register({
   shape: HMI_NODE_SHAPE,
@@ -353,17 +440,22 @@ export function applyNodePatch(current: ScreenNode, patch: NodePatch): ScreenNod
   return next
 }
 
-function refreshTopology(graph: Graph, topology?: TopologyState): void {
+function refreshTopology(graph: Graph, screenId: string, topology?: TopologyState, editing = false): void {
+  const live = topology?.screenId === screenId ? topology : undefined
+  const mode: CanvasMode = editing ? 'edit' : 'run'
   for (const edge of graph.getEdges()) {
     const edgeData = edge.getData<HmiEdgeCell['data']>()
-    const state = topology?.edges[screenEdgeId(edge)] ?? 'unknown'
-    const attrs = edgeLineAttrs(edgeData.kind, state, edgeData.arrow)
-    if (edge.attr('line/stroke') !== attrs.stroke) edge.attr('line', attrs)
+    const state = live?.edges[screenEdgeId(edge)] ?? (editing ? 'energized' : 'unknown')
+    const attrs = edgeLineAttrs(edgeData.kind, state, edgeData.arrow, edgeData.color, mode)
+    if (edge.attr('line/stroke') !== attrs.stroke || edge.attr('line/strokeDasharray') !== attrs.strokeDasharray) {
+      edge.attr('line', attrs, editing ? { presentationOnly: true } : undefined)
+    }
   }
+  if (editing) return
   for (const node of graph.getNodes()) {
     for (const { id } of node.getPorts()) {
       if (id === undefined) continue
-      const state = topology?.ports[topologyPortKey(node.id, id)] ?? 'unknown'
+      const state = live?.ports[topologyPortKey(node.id, id)] ?? 'unknown'
       const color = topologyColor(state)
       const path = 'attrs/portBody/stroke'
       if (node.getPortProp(id, path) !== color) node.setPortProp(id, path, color)
@@ -695,6 +787,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     hostElement.appendChild(container)
     const editing = mode === 'edit'
     let snapToGridEnabled = editing
+    let draggingNode = false
     // 拾取开关只改变已有 Graph 的交互，不重建画布/撤销栈。
     const pick = { active: false }
     const canEditLabels = () => latest.current.mode === 'edit' && latest.current.screen === screen &&
@@ -715,7 +808,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       connecting: {
         anchor: 'center',
         connectionPoint: 'anchor',
-        router: 'orth',
+        router: { name: HMI_ORTH_ROUTER, args: { padding: HMI_ORTH_PADDING } },
         allowBlank: false,
         allowLoop: false,
         allowEdge: false,
@@ -729,16 +822,17 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
           const edge = this.createEdge({
             data: { kind: 'cable' },
             zIndex: -1,
-            ...edgePresentation({ kind: 'cable' }, 'deenergized'),
+            ...edgePresentation({ kind: 'cable' }, 'energized', undefined, 'edit'),
           })
           return edge
         },
       },
     })
     const gridSize = graph.getGridSize.bind(graph)
-    // X6 node dragging and selection translation both read graph.getGridSize().
-    // A 1px grid disables visible grid snapping while keeping the drawn grid intact.
-    graph.getGridSize = () => (snapToGridEnabled ? gridSize() : 1)
+    // X6 node dragging reads graph.getGridSize() before node:moving and snaps by top-left only.
+    // Yield to 1px while actively dragging a node so SmartGuides can run port-first alignment and
+    // port-centered grid snapping without X6's top-left jump hijacking electrical centerlines.
+    graph.getGridSize = () => (snapToGridEnabled && !draggingNode ? gridSize() : 1)
     const runtime: CanvasRuntime = {
       screenId: screen.id, mode, store,
       topologyOverride: latest.current.topology,
@@ -807,13 +901,16 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       set snapToGridEnabled(value: boolean) { snapToGridEnabled = value },
     }
     active.current = session
-    const colorSubscription = editing ? undefined : store.subscribeTopology(screen.id, () => refreshTopology(graph, topology()))
+    const colorSubscription = store.subscribeTopology(screen.id, () => refreshTopology(graph, screen.id, topology(), editing))
     let themeObserver: MutationObserver | undefined
     if (!editing) {
       session.focusRun = bindRunInteractions(graph, runtime, () => latest.current, inputListeners.signal)
     } else {
       const signal = inputListeners.signal
-      const guides = bindSmartGuides(graph, (frame) => overlay.current?.show(frame), signal)
+      const guides = bindSmartGuides(graph, (frame) => overlay.current?.show(frame), signal, {
+        getGridSize: () => (snapToGridEnabled ? gridSize() : 1),
+        onDragStateChange: (active) => { draggingNode = active },
+      })
       session.guides = guides
       const groups = createGroupFocus(graph, (info) => {
         guides.group(info?.groupId)
@@ -1019,7 +1116,7 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
     const session = active.current
     if (!session) return
     session.runtime.topologyOverride = props.topology
-    if (!session.editing) refreshTopology(session.graph, props.topology ?? store.getTopology(screen.id))
+    refreshTopology(session.graph, screen.id, props.topology ?? store.getTopology(screen.id), session.editing)
     session.runtime.viewListeners.forEach((listener) => listener())
   }, [props.topology, screen.id, store])
 
@@ -1089,11 +1186,13 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       if (!session?.history) return undefined
       session.labels?.cancelInteraction()
       const metaChanged = stableJson(meta.prevMeta) !== stableJson(meta.nextMeta)
-      return applyScreenSnapshot(session.graph, next, widgetManifests, (changed) => {
+      const result = applyScreenSnapshot(session.graph, next, widgetManifests, (changed) => {
         if (!changed && !metaChanged) return
         session.history?.recordAiApply(meta, metaChanged)
         if (metaChanged) latest.current.onHistoryMetaChange?.(meta.nextMeta, session.screen)
       })
+      refreshTopology(session.graph, session.screen.id, session.runtime.topologyOverride ?? store.getTopology(session.screen.id), true)
+      return result
     },
     getUnsavedAiTxId() { return active.current?.history?.getUnsavedAiTxId() ?? 0 },
     markAiChangesSaved(txId) {
@@ -1108,7 +1207,10 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       const { graph, screen } = session
       const size = manifest.defaultSize
       const page = latest.current.editSize ?? screen.canvas
-      const point = pos ?? { x: (page.width - size.width) / 2, y: (page.height - size.height) / 2 }
+      const rawPoint = pos ?? { x: (page.width - size.width) / 2, y: (page.height - size.height) / 2 }
+      const gridStep = session.snapToGridEnabled ? screen.canvas.gridSize : 1
+      const anchor = nodeGridAnchorOffset({ widgetId, width: size.width, height: size.height, ports: manifest.ports })
+      const point = snapPointByAnchor(rawPoint, anchor, gridStep)
       const defaults = newWidgetExamples(widgetId, widgetDefaults(manifest))
       if (manifest.propsSchema.simulationFeedback && latest.current.controlCatalog?.live === false)
         defaults.simulationFeedback = 'bound'
@@ -1207,11 +1309,21 @@ export const HmiCanvas = forwardRef<HmiCanvasHandle, HmiCanvasProps>(function Hm
       if (!cell) return
       graph.batchUpdate('update-edge', () => {
         const { vertices, ...fields } = patch
-        const data = { ...cell.getData<HmiEdgeCell['data']>(), ...fields }
+        const data: HmiEdgeCell['data'] = { ...cell.getData<HmiEdgeCell['data']>(), ...fields }
+        if (Object.hasOwn(fields, 'color')) {
+          const normalized = normalizeAppearanceColor(fields.color)
+          if (normalized) data.color = normalized
+          else delete data.color
+        }
+        if (data.arrow === undefined) delete data.arrow
+        if (data.label === undefined) delete data.label
+        if (data.voltageLevel === undefined) delete data.voltageLevel
         cell.replaceData(data)
-        const style = edgePresentation(data, 'deenergized')
+        const live = session.runtime.topologyOverride ?? store.getTopology(session.screen.id)
+        const edgeState = (live?.screenId === session.screen.id ? live.edges[edgeId] : undefined) ?? 'energized'
+        const style = edgePresentation(data, edgeState, undefined, 'edit')
         cell.setConnector(style.connector)
-        cell.attr('line', edgeLineAttrs(data.kind, 'deenergized', data.arrow))
+        cell.attr('line', edgeLineAttrs(data.kind, edgeState, data.arrow, data.color, 'edit'))
         if (vertices !== undefined) cell.setVertices(vertices)
       })
     },

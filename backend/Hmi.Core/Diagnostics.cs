@@ -480,6 +480,9 @@ public static partial class ProjectValidator
             if (!edges.Add(edge.Id)) Add("HMI003", path + "/id", $"Duplicate edge '{edge.Id}'.");
             var source = CheckEndpoint(edge.Source, path + "/source");
             var target = CheckEndpoint(edge.Target, path + "/target");
+            if (edge.Color is not null && !IsValidAppearanceColor(edge.Color))
+                Add("HMI001", path + "/color",
+                    $"Unsupported edge color '{edge.Color}'. Expected: {string.Join('|', AppearanceColors)} or #RRGGBB.");
             if (edge.Kind is not ("signal" or "mechanical") && source && target)
             {
                 electricalLinks.Add(edge.Source.NodeId);
@@ -507,6 +510,11 @@ public static partial class ProjectValidator
     }
 
     private static readonly string[] StyleTones = ["auto", "neutral", "accent", "warning", "alarm", "success"];
+    private static readonly string[] AppearanceColors = ["auto", "energized", "accent", "good", "warning", "deenergized", "neutral"];
+    private static readonly Regex HexColorPattern = new(@"\A#[0-9A-Fa-f]{6}\z", RegexOptions.CultureInvariant);
+
+    private static bool IsValidAppearanceColor(string value) =>
+        AppearanceColors.Contains(value) || HexColorPattern.IsMatch(value);
     private static readonly string[] StyleVariants = ["solid", "soft", "outline", "ghost"];
     private static readonly string[] StyleDensities = ["compact", "normal", "large"];
     private static readonly string[] StyleRadii = ["none", "sm", "md", "lg", "pill"];
@@ -612,6 +620,14 @@ public static partial class ProjectValidator
                         Add("HMI012", iconPath, "Icon asset is missing or outside the project assets directory.");
                 }
             }
+        }
+
+        if (node.Props.TryGetValue("color", out var colorProp))
+        {
+            var colorPath = $"{path}/props/color";
+            if (colorProp.ValueKind != JsonValueKind.String || !IsValidAppearanceColor(colorProp.GetString()!))
+                Add("HMI001", colorPath,
+                    $"Unsupported color '{colorProp}' on widget '{manifest.Id}'. Expected: {string.Join('|', AppearanceColors)} or #RRGGBB.");
         }
 
         return results;

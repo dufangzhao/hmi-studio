@@ -1,9 +1,11 @@
 import { Snapline } from '@antv/x6'
 import type { Graph, Node } from '@antv/x6'
 import { forwardRef, useImperativeHandle, useState } from 'react'
-import type { Point } from '../contracts'
+import type { Point, ScreenNode, WidgetPort } from '../contracts'
+import { nodeGridAnchorOffset, nodePortAxes, snapPointByAnchor } from './gridSnap'
 import { moveSelectedPeers } from './selectionEditing'
 import { editableNodes, groupOf } from './selectionGroups'
+import type { WidgetPortMetadata } from './serialization'
 import { computeSmartGuides, GUIDE_TOLERANCE } from './smartGuides'
 import type { GuideBox, GuideLine } from './smartGuides'
 
@@ -15,6 +17,13 @@ interface OverlayFrame {
 
 export interface OverlayHandle {
   show(frame: OverlayFrame | null): void
+}
+
+export interface SmartGuidesOptions {
+  /** 返回当前生效的网格吸附步长（<=1 表示关闭网格吸附）。 */
+  getGridSize?: () => number
+  /** 通知画布当前是否处于节点拖动中，以便按端口中心接管网格吸附。 */
+  onDragStateChange?: (dragging: boolean) => void
 }
 
 // Only this small overlay rerenders on pointer movement. Strokes and text
@@ -57,15 +66,35 @@ export function GuideDrawing(frame: OverlayFrame) {
   )
 }
 
-function referenceBoxes(graph: Graph) {
-  return graph.getNodes().filter((node) => !graph.isSelected(node))
-    .map((node) => node.getBBox().bbox(node.getAngle()))
+function widgetPortsOf(node: Node): WidgetPort[] {
+  return (node.getPorts() as WidgetPortMetadata[]).flatMap((port) => (port.widgetPort ? [port.widgetPort] : []))
 }
 
-/** X6 moves the grabbed node to the grid before each node:moving event.
- * Apply the correction there, then move peers and internal bends once by
+function guideBoxOf(node: Node): GuideBox {
+  const bbox = node.getBBox().bbox(node.getAngle())
+  const data = node.getData<Partial<ScreenNode> | undefined>()
+  const pos = node.getPosition()
+  const size = node.getSize()
+  const { portX, portY } = nodePortAxes({ ...pos, ...size }, widgetPortsOf(node), node.getAngle())
+  return {
+    x: bbox.x,
+    y: bbox.y,
+    width: bbox.width,
+    height: bbox.height,
+    ...(portX.length > 0 ? { portX } : {}),
+    ...(portY.length > 0 ? { portY } : {}),
+    ...(data?.widgetId === 'group-frame' ? { isFrame: true } : {}),
+  }
+}
+
+function referenceBoxes(graph: Graph) {
+  return graph.getNodes().filter((node) => !graph.isSelected(node)).map(guideBoxOf)
+}
+
+/** X6 moves the grabbed node before each node:moving event.
+ * Apply SmartGuides (port-first) and port-centered grid snapping there, then move peers and internal bends once by
  * the net distance since the last frame, inside X6's existing mouse batch. */
-export function startSelectionDrag(graph: Graph, node: Node) {
+export function startSelectionDrag(graph: Graph, node: Node, getGridSize?: () => number) {
   if (!graph.isSelected(node)) graph.resetSelection(node)
   const nodes = editableNodes(graph.getSelectedCells().filter((cell) => cell.isNode()))
   const box = graph.getCellsBBox(nodes)
@@ -73,25 +102,73 @@ export function startSelectionDrag(graph: Graph, node: Node) {
   const references = referenceBoxes(graph)
   const edges = graph.getEdges()
   const start = node.getPosition()
+  const grabbedData = node.getData<Partial<ScreenNode> | undefined>()
+  const grabbedPorts = widgetPortsOf(node)
+  const grabbedSize = node.getSize()
+  const gridAnchor = nodeGridAnchorOffset({
+    widgetId: grabbedData?.widgetId,
+    width: grabbedSize.width,
+    height: grabbedSize.height,
+    rotation: node.getAngle(),
+    ports: grabbedPorts,
+  })
+  const basePorts = nodes.length === 1
+    ? nodePortAxes({ ...start, ...grabbedSize }, grabbedPorts, node.getAngle())
+    : { portX: [] as number[], portY: [] as number[] }
+  const isFrameDrag = nodes.length === 1 && grabbedData?.widgetId === 'group-frame'
   let last: Point = start
   return (snap: boolean) => {
     const current = node.getPosition()
-    const bounds = {
-      x: box.x + current.x - start.x, y: box.y + current.y - start.y,
-      width: box.width, height: box.height,
+    const offsetX = current.x - start.x
+    const offsetY = current.y - start.y
+    const bounds: GuideBox = {
+      x: box.x + offsetX,
+      y: box.y + offsetY,
+      width: box.width,
+      height: box.height,
+      ...(basePorts.portX.length > 0 ? { portX: basePorts.portX.map((v) => v + offsetX) } : {}),
+      ...(basePorts.portY.length > 0 ? { portY: basePorts.portY.map((v) => v + offsetY) } : {}),
+      ...(isFrameDrag ? { isFrame: true } : {}),
     }
     const guides = snap ? computeSmartGuides(bounds, references) : undefined
-    if (guides) node.translate(guides.delta.x, guides.delta.y)
+    let adjX = guides?.delta.x ?? 0
+    let adjY = guides?.delta.y ?? 0
+    const step = snap ? (getGridSize?.() ?? 1) : 1
+    if (step > 1) {
+      const snappedGrid = snapPointByAnchor(current, gridAnchor, step)
+      if (!guides?.snapped.x) adjX = snappedGrid.x - current.x
+      if (!guides?.snapped.y) adjY = snappedGrid.y - current.y
+    }
+    if (adjX || adjY) node.translate(adjX, adjY)
     const final = node.getPosition()
     const dx = final.x - last.x
     const dy = final.y - last.y
     if (dx || dy) moveSelectedPeers(nodes, edges, node, dx, dy)
     last = final
-    return guides?.lines ?? []
+    if (!guides) return []
+    if (step > 1 && ((!guides.snapped.x && adjX !== 0) || (!guides.snapped.y && adjY !== 0))) {
+      const finalOffsetX = final.x - start.x
+      const finalOffsetY = final.y - start.y
+      return computeSmartGuides({
+        x: box.x + finalOffsetX,
+        y: box.y + finalOffsetY,
+        width: box.width,
+        height: box.height,
+        ...(basePorts.portX.length > 0 ? { portX: basePorts.portX.map((v) => v + finalOffsetX) } : {}),
+        ...(basePorts.portY.length > 0 ? { portY: basePorts.portY.map((v) => v + finalOffsetY) } : {}),
+        ...(isFrameDrag ? { isFrame: true } : {}),
+      }, references, true).lines
+    }
+    return guides.lines
   }
 }
 
-export function bindSmartGuides(graph: Graph, show: OverlayHandle['show'], signal: AbortSignal) {
+export function bindSmartGuides(
+  graph: Graph,
+  show: OverlayHandle['show'],
+  signal: AbortSignal,
+  options?: SmartGuidesOptions,
+) {
   let groupId: string | undefined
   let lines: GuideLine[] = []
   let drag: ReturnType<typeof startSelectionDrag>
@@ -115,13 +192,15 @@ export function bindSmartGuides(graph: Graph, show: OverlayHandle['show'], signa
   }
   const finish = () => {
     if (!drag && !resizing) return
+    if (drag) options?.onDragStateChange?.(false)
     drag = undefined
     resizing = false
     hide()
   }
   graph.on('node:move', ({ node }) => {
     dismissed = false
-    drag = startSelectionDrag(graph, node)
+    drag = startSelectionDrag(graph, node, options?.getGridSize)
+    if (drag) options?.onDragStateChange?.(true)
   })
   graph.on('node:moving', () => {
     if (!drag) return
@@ -134,7 +213,7 @@ export function bindSmartGuides(graph: Graph, show: OverlayHandle['show'], signa
   })
   graph.on('node:resizing', ({ node }) => {
     if (!resizing || dismissed || !graph.isSnaplineEnabled()) return
-    lines = computeSmartGuides(node.getBBox().bbox(node.getAngle()), referenceBoxes(graph), true).lines
+    lines = computeSmartGuides(guideBoxOf(node), referenceBoxes(graph), true).lines
     display()
   })
   graph.on('node:moved', finish)
@@ -153,7 +232,10 @@ export function bindSmartGuides(graph: Graph, show: OverlayHandle['show'], signa
   doc.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && (drag || resizing)) hide()
   }, { capture: true, signal })
-  signal.addEventListener('abort', () => show(null), { once: true })
+  signal.addEventListener('abort', () => {
+    if (drag) options?.onDragStateChange?.(false)
+    show(null)
+  }, { once: true })
   return {
     hide,
     group(id?: string) {

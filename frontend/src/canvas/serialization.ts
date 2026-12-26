@@ -4,13 +4,14 @@ import type {
   WidgetManifest, WidgetPort,
 } from '../contracts'
 import { portPosition, supportsConnectionPoints } from '../core/connectionPoints'
+import { normalizeAppearanceColor, resolveAppearanceColor } from '../core/appearanceColor'
 import { resolveBusbarPorts } from '../core/widgetRegistry'
 
 export const HMI_NODE_SHAPE = 'hmi-widget'
 export type CanvasMode = 'run' | 'edit'
 export type ManifestLookup = ReadonlyMap<string, WidgetManifest>
 
-type EdgeData = Pick<ScreenEdge, 'kind' | 'voltageLevel' | 'label' | 'arrow'> & { screenEdgeId?: string }
+type EdgeData = Pick<ScreenEdge, 'kind' | 'voltageLevel' | 'label' | 'arrow' | 'color'> & { screenEdgeId?: string }
 export interface HmiNodeCell extends NodeMetadata {
   id: string
   shape: typeof HMI_NODE_SHAPE
@@ -38,21 +39,41 @@ const edgeStyles = {
   mechanical: { width: 4, dash: 'none', radius: 2 },
 } satisfies Record<EdgeKind, { width: number; dash: string; radius: number }>
 
+export function edgeStrokeWidth(kind: EdgeKind | undefined): number {
+  return kind && kind in edgeStyles ? edgeStyles[kind].width : edgeStyles.cable.width
+}
+
 export function topologyColor(state: ElectricalState): string {
   return `var(--hmi-${state})`
 }
 
-export function edgeLineAttrs(kind: EdgeKind, state: ElectricalState, arrow?: ScreenEdge['arrow']) {
+export function edgeLineAttrs(
+  kind: EdgeKind,
+  state: ElectricalState,
+  arrow?: ScreenEdge['arrow'],
+  customColor?: ScreenEdge['color'],
+  mode: CanvasMode = 'run',
+) {
   const style = edgeStyles[kind]
   const isMechanical = kind === 'mechanical'
-  const color = isMechanical ? 'var(--hmi-text-muted)' : topologyColor(state)
+  const resolvedCustom = resolveAppearanceColor(customColor)
+  // 安全语义优先：
+  // - 机械轴连线（非电气）：优先采用用户设置色，未设置时保持中性灰；
+  // - 编辑态：有用户指定色时直接回显所选色，便于组态确认；
+  // - 运行态：仅带电态采用用户指定色，失电与状态未知仍让位给工业安全语义色，防止误判带电。
+  const color = isMechanical
+    ? (resolvedCustom ?? 'var(--hmi-text-muted)')
+    : resolvedCustom && (mode === 'edit' || state === 'energized')
+      ? resolvedCustom
+      : topologyColor(state)
   const marker = { name: 'block', width: 6, height: 6, fill: color, stroke: 'none' }
   const hasStart = arrow === 'start' || arrow === 'both'
   const hasEnd = arrow === 'end' || arrow === 'both' || (arrow === undefined && kind === 'signal')
+  const showUnknownDash = !isMechanical && state === 'unknown' && (mode === 'run' || !resolvedCustom)
   return {
     stroke: color,
     strokeWidth: style.width,
-    strokeDasharray: isMechanical ? style.dash : (state === 'unknown' ? '6 4' : style.dash),
+    strokeDasharray: isMechanical ? style.dash : (showUnknownDash ? '6 4' : style.dash),
     sourceMarker: hasStart ? marker : null,
     targetMarker: hasEnd ? marker : null,
     pointerEvents: 'none',
@@ -163,9 +184,11 @@ function nodeCell(node: ScreenNode, ports: NodeMetadata['ports']): HmiNodeCell {
   }
 }
 
-const orthogonalRouter = { name: 'orth', args: { padding: 6 } }
+const orthogonalRouter = { name: 'hmi-orth', args: { padding: 14 } }
 
-export function edgePresentation(data: EdgeData, state: ElectricalState, layout?: ReturnType<typeof edgeLayout>): Pick<
+export function edgePresentation(
+  data: EdgeData, state: ElectricalState, layout?: ReturnType<typeof edgeLayout>, mode: CanvasMode = 'run',
+): Pick<
   HmiEdgeCell, 'markup' | 'attrs' | 'connector' | 'router' | 'labels'
 > {
   return {
@@ -177,7 +200,7 @@ export function edgePresentation(data: EdgeData, state: ElectricalState, layout?
     router: layout?.router ?? orthogonalRouter,
     connector: { name: 'rounded', args: { radius: edgeStyles[data.kind].radius } },
     attrs: {
-      line: edgeLineAttrs(data.kind, state, data.arrow),
+      line: edgeLineAttrs(data.kind, state, data.arrow, data.color, mode),
       lines: { connection: true, fill: 'none', strokeLinejoin: 'round' },
       wrap: { cursor: 'pointer', stroke: 'transparent', strokeWidth: 12, pointerEvents: 'stroke' },
       selection: {
@@ -206,13 +229,17 @@ export function edgeLabels(data: EdgeData, raiseLabel = false): NonNullable<HmiE
   }] : []
 }
 
-export function edgeToX6Cell(edge: ScreenEdge, state: ElectricalState, layout?: ReturnType<typeof edgeLayout>): HmiEdgeCell {
+export function edgeToX6Cell(
+  edge: ScreenEdge, state: ElectricalState, layout?: ReturnType<typeof edgeLayout>, mode: CanvasMode = 'run',
+): HmiEdgeCell {
   const { kind, voltageLevel, label, arrow } = edge
+  const color = normalizeAppearanceColor(edge.color)
   const data: EdgeData = {
     kind,
     ...(voltageLevel !== undefined ? { voltageLevel } : {}),
     ...(label !== undefined ? { label } : {}),
     ...(arrow !== undefined ? { arrow } : {}),
+    ...(color !== undefined ? { color } : {}),
   }
   return {
     id: edge.id,
@@ -222,7 +249,7 @@ export function edgeToX6Cell(edge: ScreenEdge, state: ElectricalState, layout?: 
     target: { cell: edge.target.nodeId, port: edge.target.portId, connectionPoint: 'anchor' },
     vertices: edge.vertices?.map(({ x, y }) => ({ x, y })),
     data,
-    ...edgePresentation(data, state, layout),
+    ...edgePresentation(data, state, layout, mode),
   }
 }
 
@@ -287,8 +314,8 @@ export function screenToX6Cells(
     edges: screen.edges.map((edge) => {
       const source = anchorsByNode.get(edge.source.nodeId)?.get(edge.source.portId)
       const target = anchorsByNode.get(edge.target.nodeId)?.get(edge.target.portId)
-      const state = mode === 'edit' ? 'deenergized' : (live?.edges[edge.id] ?? 'unknown')
-      const cell = edgeToX6Cell(edge, state, edgeLayout(edge.kind, !!edge.vertices?.length, source, target))
+      const state = mode === 'edit' ? (live?.edges[edge.id] ?? 'energized') : (live?.edges[edge.id] ?? 'unknown')
+      const cell = edgeToX6Cell(edge, state, edgeLayout(edge.kind, !!edge.vertices?.length, source, target), mode)
       // X6 uses one cell ID namespace, while a screen has separate node and edge IDs.
       if (anchorsByNode.has(edge.id)) {
         let id = `edge:${edge.id}`

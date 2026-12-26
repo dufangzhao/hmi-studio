@@ -79,6 +79,13 @@ export interface WidgetManifest {
   style?: WidgetStyleCapability
 }
 
+export interface PortLeadStyle {
+  /** 连接该端口的连线最大线宽（画布 px），用于让控件端口短引线与外接连线无缝等宽。 */
+  width: number
+  /** 当该端口仅连接机械轴连线时，短引线同步机械轴色（默认中性灰或自定义轴色）且实线显示。 */
+  mechanicalStroke?: string
+}
+
 export interface WidgetRenderProps extends Size {
   controlCatalog?: ControlCatalog
   controlReadonly?: boolean
@@ -92,6 +99,8 @@ export interface WidgetRenderProps extends Size {
   topology: NodeTopologyState
   /** 编辑时是已启用的点，运行时是实际接有连线的点。 */
   visiblePorts?: readonly WidgetPort[]
+  /** 按端口 ID 汇总的外接连线样式，供端口引线自适应线宽与机械轴样式。 */
+  portLeads?: Readonly<Record<string, PortLeadStyle>>
   selected: boolean
   onOpenFaceplate: (faceplateId: string, nodeId: string) => void
 }

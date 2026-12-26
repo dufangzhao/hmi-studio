@@ -1,7 +1,7 @@
 import { screenTarget } from '../../core/screenTarget'
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { NodeTopologyState, TagRuntimeValue, WidgetPort } from '../../contracts'
+import type { NodeTopologyState, PortLeadStyle, TagRuntimeValue, WidgetPort } from '../../contracts'
 import { formatTagValue, isQualityReliable } from '../../core/quality'
 import { getAssetUrl } from '../../services/apiClient'
 import { isUnreliable } from './electrical'
@@ -26,6 +26,7 @@ export interface EquipmentViewProps {
   values: Record<string, TagRuntimeValue | undefined>
   topology: NodeTopologyState
   visiblePorts?: readonly WidgetPort[]
+  portLeads?: Readonly<Record<string, PortLeadStyle>>
   fault: boolean
   state?: number
   spinning?: boolean
@@ -50,7 +51,7 @@ function assetUrl(src: string): string | undefined {
  */
 export function EquipmentView({
   width, height, mode, rootClassName, props, label, subtitle, src, emptyText, failedText,
-  overlays, values, topology, visiblePorts, fault, state, spinning, spinDuration,
+  overlays, values, topology, visiblePorts, portLeads, fault, state, spinning, spinDuration,
 }: EquipmentViewProps) {
   const url = assetUrl(src)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
@@ -114,24 +115,28 @@ export function EquipmentView({
         >
           {leads.map((lead) => {
             const style = equipmentLeadStyle(lead.state, mode)
+            const matched = portLeads?.[lead.id]
+            const leadWidth = matched?.width ?? 2.2
+            const leadStroke = matched?.mechanicalStroke ?? style.stroke
+            const leadDash = matched?.mechanicalStroke ? undefined : style.dash
             return (
               <g key={lead.id} data-lead={lead.id} data-lead-side={lead.side}>
                 <line
                   x1={lead.x1} y1={lead.y1} x2={lead.x2} y2={lead.y2}
-                  stroke={style.stroke}
-                  strokeWidth={2.2}
+                  stroke={leadStroke}
+                  strokeWidth={leadWidth}
                   strokeLinecap="round"
-                  strokeDasharray={style.dash}
+                  strokeDasharray={leadDash}
                   strokeOpacity={style.opacity}
                 />
                 {lead.pad && (
                   <line
                     data-lead-pad={lead.id}
                     x1={lead.pad.x1} y1={lead.pad.y1} x2={lead.pad.x2} y2={lead.pad.y2}
-                    stroke={style.stroke}
-                    strokeWidth={2.2}
+                    stroke={leadStroke}
+                    strokeWidth={leadWidth}
                     strokeLinecap="round"
-                    strokeDasharray={style.dash}
+                    strokeDasharray={leadDash}
                     strokeOpacity={style.opacity}
                   />
                 )}

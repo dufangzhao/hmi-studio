@@ -1,4 +1,5 @@
 import type { WidgetRenderProps } from '../../contracts'
+import { resolveAppearanceColor } from '../../core/appearanceColor'
 import { booleanValue, text } from '../_shared/props'
 import { readStyle, resolveWidgetIcon, styleData, toneColor } from '../_shared/style'
 import '../_shared/widgets.css'
@@ -14,7 +15,9 @@ export default function GroupFrame({ props, mode }: WidgetRenderProps) {
   const subtitle = text(props, 'subtitle')
   const showTitle = booleanValue(props, 'showTitle', true)
   const style = readStyle(props)
-  const accent = toneColor(style.tone) ?? 'var(--hmi-border)'
+  const custom = resolveAppearanceColor(props.color)
+  const accent = custom ?? toneColor(style.tone) ?? 'var(--hmi-border)'
+  const titleColor = custom ?? toneColor(style.tone) ?? 'var(--hmi-text-primary)'
   const icon = resolveWidgetIcon(props.icon)
 
   return (
@@ -37,7 +40,7 @@ export default function GroupFrame({ props, mode }: WidgetRenderProps) {
               ))}
             </svg>
           )}
-          <strong className="hmi-group-frame__title" style={{ color: toneColor(style.tone) ?? 'var(--hmi-text-primary)' }}>{title}</strong>
+          <strong className="hmi-group-frame__title" style={{ color: titleColor }}>{title}</strong>
           {subtitle && <span className="hmi-group-frame__subtitle">{subtitle}</span>}
         </header>
       )}

@@ -416,6 +416,92 @@
   border-radius: var(--hmi-style-radius);
 }
 
+/* ---------- 控件外观主色（props.color，安全语义优先） ----------
+ * 电气一次元件已由宿主覆盖 --hmi-energized 生效，失电/未知/故障色天然不受影响；
+ * 非电气展示/控制/标注控件仅在正常态和装饰层采用 --hmi-appearance-color，
+ * 遇到异常质量、告警、故障或危险按钮时绝不覆盖工业安全语义色。 */
+.hmi-widget-host[data-appearance-color='true'] :is(
+  .hmi-telemetry-card,
+  .hmi-telemetry-table,
+  .hmi-led-matrix,
+  .hmi-alarm-panel,
+  .hmi-trend-panel
+) {
+  border-top: 2px solid var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] :is(
+  .hmi-telemetry-card-title,
+  .hmi-telemetry-table-title,
+  .hmi-led-matrix-title,
+  .hmi-alarm-panel-title,
+  .hmi-trend-panel-title,
+  .hmi-bar-gauge-label,
+  .hmi-multi-state-label,
+  .hmi-selector-label,
+  .hmi-clock-time,
+  .hmi-clock-label
+) {
+  color: var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-gauge-label {
+  fill: var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-numeric-box[data-quality='good'][data-value-tone='auto'] {
+  border-color: var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-numeric-box[data-quality='good'][data-value-tone='auto'] .hmi-numeric-box-label {
+  color: var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-nav-button[data-variant='primary'] {
+  background: var(--hmi-appearance-color);
+  border-color: var(--hmi-appearance-color);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-nav-button:not([data-variant='primary']) {
+  border-color: var(--hmi-appearance-color);
+  color: var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-push-button[data-variant='primary'] {
+  background: var(--hmi-appearance-color);
+  border-color: var(--hmi-appearance-color);
+  color: var(--hmi-text-inverse);
+}
+
+.hmi-widget-host[data-appearance-color='true'] .hmi-push-button:not([data-variant='primary']):not([data-variant='danger']) {
+  border-color: var(--hmi-appearance-color);
+  color: var(--hmi-appearance-color);
+}
+
+.hmi-widget-host[data-appearance-color='true'] :is(.hmi-image-frame, .hmi-numeric-input:not([data-state='unknown']), .hmi-toggle-switch:not([data-state='unknown'])) {
+  border-color: var(--hmi-appearance-color);
+}
+
+/* ---------- 端口引线粗细与机械轴色自适应外接连线 ---------- */
+.hmi-widget-host[data-lead-w-top='true'] [data-lead='top'] { stroke-width: var(--hmi-lead-w-top); }
+.hmi-widget-host[data-lead-w-bottom='true'] [data-lead='bottom'] { stroke-width: var(--hmi-lead-w-bottom); }
+.hmi-widget-host[data-lead-w-left='true'] [data-lead='left'] { stroke-width: var(--hmi-lead-w-left); }
+.hmi-widget-host[data-lead-w-right='true'] [data-lead='right'] { stroke-width: var(--hmi-lead-w-right); }
+.hmi-widget-host[data-lead-w-out='true'] [data-lead='out'] { stroke-width: var(--hmi-lead-w-out); }
+.hmi-widget-host[data-lead-w-bottomleft='true'] [data-lead='bottomLeft'] { stroke-width: var(--hmi-lead-w-bottomleft); }
+.hmi-widget-host[data-lead-w-bottomright='true'] [data-lead='bottomRight'] { stroke-width: var(--hmi-lead-w-bottomright); }
+.hmi-widget-host[data-lead-w-through='true'] [data-lead='through'] { stroke-width: var(--hmi-lead-w-through); }
+
+.hmi-widget-host[data-lead-m-top='true'] [data-lead='top'] { stroke: var(--hmi-lead-m-top); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-bottom='true'] [data-lead='bottom'] { stroke: var(--hmi-lead-m-bottom); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-left='true'] [data-lead='left'] { stroke: var(--hmi-lead-m-left); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-right='true'] [data-lead='right'] { stroke: var(--hmi-lead-m-right); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-out='true'] [data-lead='out'] { stroke: var(--hmi-lead-m-out); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-bottomleft='true'] [data-lead='bottomLeft'] { stroke: var(--hmi-lead-m-bottomleft); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-bottomright='true'] [data-lead='bottomRight'] { stroke: var(--hmi-lead-m-bottomright); stroke-dasharray: none; }
+.hmi-widget-host[data-lead-m-through='true'] [data-lead='through'] { stroke: var(--hmi-lead-m-through); stroke-dasharray: none; }
+
 /* ============================================================
    方案 D · 画布外观（WP-3D）
    ------------------------------------------------------------

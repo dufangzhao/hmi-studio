@@ -40,7 +40,7 @@ const screen: ScreenJson = {
   })),
 }
 
-const orthRouter = { name: 'orth', args: { padding: 6 } }
+const orthRouter = { name: 'hmi-orth', args: { padding: 14 } }
 
 function routedScreen(
   from: string, to: string, x: number, y: number, edgePatch: Partial<ScreenJson['edges'][number]> = {},
@@ -109,6 +109,53 @@ describe('ScreenJson conversion', () => {
     for (const { attrs } of screenToX6Cells(screen).edges) {
       expect(attrs?.line).toMatchObject({ stroke: 'var(--hmi-unknown)', strokeDasharray: '6 4' })
     }
+  })
+
+  it('defaults electrical edges to energized red in edit mode and honors live topology when available', () => {
+    const withoutTopology = screenToX6Cells(screen, manifests, 'edit')
+    for (const { attrs } of withoutTopology.edges) {
+      expect(attrs?.line).toMatchObject({ stroke: 'var(--hmi-energized)' })
+    }
+    const withTopology = screenToX6Cells(screen, manifests, 'edit', {
+      screenId: screen.id,
+      nodes: {},
+      ports: {},
+      edges: { bus: 'energized', cable: 'deenergized', dashed: 'unknown' },
+    })
+    expect(withTopology.edges.find(({ id }) => id === 'bus')?.attrs?.line).toMatchObject({ stroke: 'var(--hmi-energized)' })
+    expect(withTopology.edges.find(({ id }) => id === 'cable')?.attrs?.line).toMatchObject({ stroke: 'var(--hmi-deenergized)' })
+    expect(withTopology.edges.find(({ id }) => id === 'dashed')?.attrs?.line).toMatchObject({ stroke: 'var(--hmi-unknown)', strokeDasharray: '6 4' })
+    expect(withTopology.edges.find(({ id }) => id === 'signal')?.attrs?.line).toMatchObject({ stroke: 'var(--hmi-energized)' })
+  })
+
+  it('applies custom edge colors in edit & energized run states while yielding to deenergized/unknown in run mode', () => {
+    const colored = routedScreen('right', 'left', 112, 50, { kind: 'cable', color: '#0ea5e9' })
+    const editDeenergized = screenToX6Cells(colored, routingManifests, 'edit', {
+      screenId: colored.id, nodes: {}, ports: {}, edges: { wire: 'deenergized' },
+    })
+    expect(editDeenergized.edges[0].attrs?.line).toMatchObject({ stroke: '#0EA5E9' })
+    expect(x6ToScreenJson(colored, editDeenergized).edges[0].color).toBe('#0EA5E9')
+
+    const runEnergized = screenToX6Cells(colored, routingManifests, 'run', {
+      screenId: colored.id, nodes: {}, ports: {}, edges: { wire: 'energized' },
+    })
+    expect(runEnergized.edges[0].attrs?.line).toMatchObject({ stroke: '#0EA5E9' })
+
+    const runDeenergized = screenToX6Cells(colored, routingManifests, 'run', {
+      screenId: colored.id, nodes: {}, ports: {}, edges: { wire: 'deenergized' },
+    })
+    expect(runDeenergized.edges[0].attrs?.line).toMatchObject({ stroke: 'var(--hmi-deenergized)' })
+
+    const runUnknown = screenToX6Cells(colored, routingManifests, 'run', {
+      screenId: colored.id, nodes: {}, ports: {}, edges: { wire: 'unknown' },
+    })
+    expect(runUnknown.edges[0].attrs?.line).toMatchObject({ stroke: 'var(--hmi-unknown)', strokeDasharray: '6 4' })
+
+    const presetMech = routedScreen('right', 'left', 112, 50, { kind: 'mechanical', color: 'accent' })
+    const mechRun = screenToX6Cells(presetMech, routingManifests, 'run', {
+      screenId: presetMech.id, nodes: {}, ports: {}, edges: { wire: 'deenergized' },
+    })
+    expect(mechRun.edges[0].attrs?.line).toMatchObject({ stroke: 'var(--hmi-accent)' })
   })
 
   it('renders mechanical edges with neutral solid 4px styling regardless of electrical state', () => {

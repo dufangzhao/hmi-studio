@@ -22,6 +22,7 @@ import { styleDefaults } from '../widgets/_shared/style'
 import { telemetryCardDefaultRows } from '../widgets/telemetry-card'
 import { DEFAULT_GAUGE_MAX, DEFAULT_GAUGE_MIN, rescaleZonesForRange } from '../widgets/analog-gauge/zones'
 import { ConnectionPointsSection } from './ConnectionPointsSection'
+import { AppearanceColorField } from './AppearanceColorField'
 import { InspectorGaugeZones } from './InspectorGaugeZones'
 import {
   LedMatrixItemsEditor,
@@ -240,7 +241,7 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
         if (supportsConnectionPoints(manifest.id) && (name === 'enabledPorts' || name === 'connectionPoints')) {
           return false
         }
-        if (name === 'tone' || name === 'density' || name === 'radius') return false
+        if (name === 'tone' || name === 'density' || name === 'radius' || name === 'color') return false
         if (name === 'variant' && Array.isArray(manifest.style?.variant)) return false
         return true
       }),
@@ -585,6 +586,18 @@ function NodeInspector(props: InspectorProps & { node: ScreenNode; manifest: Wid
       )}
 
       <section className="hmi-inspector__section">
+        <header className="hmi-inspector__head"><span className="hmi-section-title">外观</span></header>
+        <AppearanceColorField
+          id={`node-color-${node.id}`}
+          label="控件颜色"
+          hint="默认跟随状态与主题。指定颜色后在编辑态与正常/带电态生效；运行态遇到失电、故障、告警或未知质量时仍优先显示安全语义色。"
+          value={node.props.color}
+          disabled={locked}
+          onChange={(color) => updateProp('color', color)}
+        />
+      </section>
+
+      <section className="hmi-inspector__section">
         <header className="hmi-inspector__head">
           <span className="hmi-section-title">
             动态属性{hasJsonProps && <SectionHint label="动态属性" content="离开 JSON 输入框时会检查格式。检查通过后，修改才会应用到画面。" />}
@@ -775,6 +788,13 @@ function EdgeInspector(props: InspectorProps & { edge: ScreenEdge }) {
             {EDGE_ARROWS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
           </select>
         </label>
+        <AppearanceColorField
+          id={`edge-color-${edge.id}`}
+          label="连线颜色"
+          hint="默认跟随带电拓扑自动着色。指定颜色后在编辑态与带电态生效；运行态遇到失电或未知时仍自动切换为安全语义色。"
+          value={edge.color}
+          onChange={(color) => onUpdateEdge({ color })}
+        />
       </section>
 
       <section className="hmi-inspector__section">

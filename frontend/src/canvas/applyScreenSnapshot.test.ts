@@ -335,7 +335,7 @@ describe('editing custom connection points in X6', () => {
     edit(next)
     expect(portIds()).toEqual(['bottom', 'p1'])
     expect(node.getPort('bottom')?.args).toEqual({ x: '25%', y: '100%' })
-    expect(edge.getRouter()).toEqual({ name: 'orth', args: { padding: 6 } })
+    expect(edge.getRouter()).toEqual({ name: 'hmi-orth', args: { padding: 14 } })
     expect(runtime.host.getEdges()[0]).toBe(edge)
     const trimmed = { ...next, props: { connectionPoints: next.props.connectionPoints.slice(0, 1) } }
     edit(trimmed)
@@ -371,7 +371,7 @@ describe('editing custom connection points in X6', () => {
       const cell = edgeToX6Cell(wire, 'deenergized')
       runtime.host.addEdge({ ...cell, target: { x: 100, y: 200 } })
       const [edge] = runtime.host.getEdges()
-      expect(edge.getRouter()?.name).toBe('orth')
+      expect(edge.getRouter()?.name).toBe('hmi-orth')
       edge.setTarget({ cell: target.id, port: 'top' })
       expect(edge.getRouter()?.name).toBe('normal')
     })

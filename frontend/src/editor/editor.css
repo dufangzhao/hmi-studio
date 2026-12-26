@@ -1080,3 +1080,163 @@
 .hmi-inspector .hmi-form:not([data-show-keys='true']) .hmi-form__key {
   display: none;
 }
+
+/* ---------- 外观颜色选择器（连线与控件共用） ---------- */
+
+.hmi-color-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hmi-color-field[data-disabled='true'] {
+  opacity: 0.56;
+}
+
+.hmi-color-field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hmi-color-field__value {
+  color: var(--hmi-text-muted);
+  font: 500 11px/1.2 var(--hmi-font-mono);
+}
+
+.hmi-color-field__swatches {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.hmi-color-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  color: var(--hmi-text-muted);
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.hmi-color-swatch:hover:not(:disabled) {
+  border-color: var(--hmi-accent);
+  background: var(--hmi-surface-elevated);
+}
+
+.hmi-color-swatch[data-active='true'] {
+  border-color: var(--hmi-accent);
+  box-shadow: 0 0 0 2px var(--hmi-focus-ring);
+}
+
+.hmi-color-swatch:disabled {
+  cursor: not-allowed;
+}
+
+.hmi-color-swatch__auto-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.hmi-color-swatch__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--hmi-border);
+}
+
+.hmi-color-swatch[data-preset='energized'] .hmi-color-swatch__dot {
+  background: var(--hmi-energized);
+}
+
+.hmi-color-swatch[data-preset='accent'] .hmi-color-swatch__dot {
+  background: var(--hmi-accent);
+}
+
+.hmi-color-swatch[data-preset='good'] .hmi-color-swatch__dot {
+  background: var(--hmi-good);
+}
+
+.hmi-color-swatch[data-preset='warning'] .hmi-color-swatch__dot {
+  background: var(--hmi-unknown);
+}
+
+.hmi-color-swatch[data-preset='deenergized'] .hmi-color-swatch__dot {
+  background: var(--hmi-deenergized);
+}
+
+.hmi-color-swatch[data-preset='neutral'] .hmi-color-swatch__dot {
+  background: var(--hmi-text-muted);
+}
+
+.hmi-color-field__custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hmi-color-field__picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--hmi-border-strong);
+  border-radius: var(--hmi-radius-sm);
+  background: var(--hmi-surface);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.hmi-color-field__native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.hmi-color-field__native:disabled {
+  cursor: not-allowed;
+}
+
+.hmi-color-field__preview {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--hmi-border);
+  pointer-events: none;
+}
+
+.hmi-color-field__preview[data-custom='true'] {
+  box-shadow: 0 0 0 1.5px var(--hmi-accent);
+}
+
+.hmi-color-field__hex {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  font-family: var(--hmi-font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.hmi-color-field__hex[aria-invalid='true'] {
+  border-color: var(--hmi-alarm-high);
+}
+
+.hmi-color-field__reset {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 8px;
+  white-space: nowrap;
+}

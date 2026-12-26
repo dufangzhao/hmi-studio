@@ -117,8 +117,17 @@
           }
         },
         "label": { "type": "string" },
-        "arrow": { "enum": ["none", "end", "start", "both"], "default": "none", "description": "连线端点箭头样式。" }
+        "arrow": { "enum": ["none", "end", "start", "both"], "default": "none", "description": "连线端点箭头样式。" },
+        "color": { "$ref": "#/$defs/appearanceColor" }
       }
+    },
+    "appearanceColor": {
+      "type": "string",
+      "anyOf": [
+        { "enum": ["auto", "energized", "accent", "good", "warning", "deenergized", "neutral"] },
+        { "pattern": "^#[0-9A-Fa-f]{6}$" }
+      ],
+      "description": "外观颜色：auto 跟随拓扑/状态，或主题预设工程色 / 6位十六进制色值 (#RRGGBB)。"
     },
     "endpoint": {
       "type": "object",

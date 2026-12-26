@@ -26,6 +26,8 @@ export interface ScreenNode extends Point, Size {
 
 export type EdgeKind = 'bus' | 'cable' | 'dashed' | 'signal' | 'mechanical'
 export type EdgeArrow = 'none' | 'end' | 'start' | 'both'
+export type AppearanceColorPreset = 'auto' | 'energized' | 'accent' | 'good' | 'warning' | 'deenergized' | 'neutral'
+export type AppearanceColor = AppearanceColorPreset | `#${string}`
 
 export interface EdgeEndpoint {
   nodeId: string
@@ -41,6 +43,7 @@ export interface ScreenEdge {
   vertices?: Point[]
   label?: string
   arrow?: EdgeArrow
+  color?: AppearanceColor
 }
 
 export interface ScreenJson {
