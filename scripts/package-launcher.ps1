@@ -56,6 +56,14 @@ Get-ChildItem -LiteralPath $stageDir -File | Where-Object {
   Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $resolvedOut $_.Name) -Force
 }
 
+# Ensure HmiLauncher.exe carries standard Medium integrity even when packaged inside
+# a workspace directory that inherited a Low Mandatory Level NTFS label (which otherwise
+# causes Windows MIC to demote the launcher and block opening tabs in Medium-IL Edge).
+$exeOut = Join-Path $resolvedOut "HmiLauncher.exe"
+if (Get-Command icacls -ErrorAction SilentlyContinue) {
+  & icacls $exeOut /setintegritylevel Medium | Out-Null
+}
+
 # Copy frontend static webroot
 Copy-Item -LiteralPath $frontendDist -Destination (Join-Path $resolvedOut "wwwroot") -Recurse -Force
 
